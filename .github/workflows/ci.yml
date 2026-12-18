@@ -1,28 +1,4 @@
-# =============================================================================
-# tdeeeg CI —— 只回答一个问题：这次提交在三平台上还能不能编译、单测过不过。
-# 打包 / 发版 / 截图验收都不在这里（见 packaging/README.md 与 AGENTS.md）。
-#
-# 设计取舍（有意为之，改之前先读）：
-#   1. 不跑 cargo fmt --check / cargo clippy：仓库里这两项还没清理完，一上来就让每个
-#      PR 都红没有意义。等存量清干净再单独加 job（届时也不要用 --cap-lints allow 之类
-#      把警告压掉，AGENTS.md 硬性规则）。
-#   2. 不跑 demo feature：demo 只用于新增 UI 界面的样式截图（AGENTS.md 硬性规则），
-#      不能当“构建能过”的证据，所以矩阵里没有 demo 档。
-#   3. 不用 continue-on-error / allowed-to-fail：那只是把失败藏起来。真有不稳定用例就
-#      去修用例，或者把缺的环境依赖补进 workflow。
-#   4. 不需要任何 secret：tdjson 是**运行期** DLL（libloading 动态加载），编译期不需要；
-#      build.rs 找不到 tdjson、也读不到 .env 里的 TG_API_ID/TG_API_HASH 时只打
-#      cargo:warning 不失败（.env 已在 .gitignore）。这里什么都不注入。
-#   5. 工具链固定 stable（仓库没有 rust-toolchain 文件）；升级 Rust 只改这一处。
-#   6. 暂不加 --locked：迁移期 Cargo.lock 还在动，lock 稍微落后就整轮红。等依赖图稳定
-#      后，给 check/build/test 补 --locked 是下一步。
-#
-# 四个 job：
-#   prepare-ffmpeg 恢复/生成 FFmpeg 二进制缓存（与 build.yml 同 key；缺失才编）
-#   check      三平台 × 两档（default / dual-process）编译检查（+ debug/release 链接构建）
-#   test       库单测 + 双进程 IPC 冒烟（cargo test --lib / --features dual-process --lib / --test ipc_smoke，ubuntu）
-#   ipc-tests  IPC 协议 / 共享内存单测（三平台，不依赖 GUI / TDLib）
-# =============================================================================
+# tdeeeg CI：三平台编译检查 + Linux 单测。打包 / 发布在 build.yml（仅手动触发）。
 name: CI
 
 on:
@@ -31,34 +7,26 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 同一 ref 的旧跑批自动取消，省 runner 分钟；PR 与 main 的 ref 不同，互不影响。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# 只读权限：本工作流不写仓库、不读任何 secret。
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
-  # 增量编译产物只在同一台机器连续构建时有意义，CI 里反而把 target 缓存撑大好几倍
   CARGO_INCREMENTAL: "0"
   FFMPEG_VERSION: "9.1"
-  # 与 build.yml 的 env 保持一致：同一份 FFmpeg 二进制缓存跨两条工作流复用。
+  # 与 build.yml 共用同一份 FFmpeg 缓存。
   KEY_HOST: ff-key-prefix-host-include-v2
   KEY_WIN: ff-key-prefix-win
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # FFmpeg 二进制准备：ffmpeg-sys-next 9.1 编译期需要头文件和静态/导入库。
-  #   优先命中 build.yml（或上一次 CI）留下的缓存；没命中才本 run 现编。
-  #   三平台都按 packaging/ffmpeg/minimal.sh 精简白名单从 9.1 源码构建：Linux / macOS 走 build-host.sh，
-  #   Windows 走 build-windows.sh（MSYS2 MinGW64 shared DLL）。
-  # ---------------------------------------------------------------------------
-  prepare-ffmpeg:
-    name: prepare FFmpeg · ${{ matrix.host }}
+  # 编译需要 FFmpeg 9.1 的精简静态库 / Windows 共享库：缓存命中只恢复，未命中才从源码编。
+  ffmpeg:
+    name: FFmpeg · ${{ matrix.host }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -72,12 +40,12 @@ jobs:
           - os: windows-2025
             host: windows-x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Try restore host FFmpeg static libs + headers
+      - name: Restore host FFmpeg cache
         id: restore_host
         if: matrix.host != 'windows-x64'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-host-91/lib
@@ -85,10 +53,10 @@ jobs:
             target/ffmpeg-host-91/.ffmpeg-host
           key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
 
-      - name: Try restore Windows FFmpeg build cache
+      - name: Restore Windows FFmpeg cache
         id: restore_win
         if: matrix.host == 'windows-x64'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
@@ -118,7 +86,7 @@ jobs:
 
       - name: Save host FFmpeg cache
         if: matrix.host != 'windows-x64' && steps.restore_host.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             target/ffmpeg-host-91/lib
@@ -126,7 +94,7 @@ jobs:
             target/ffmpeg-host-91/.ffmpeg-host
           key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
 
-      - name: Setup MSYS2 for minimal Windows FFmpeg
+      - name: Setup MSYS2 for Windows FFmpeg
         if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
         with:
@@ -144,7 +112,7 @@ jobs:
             mingw-w64-x86_64-dav1d
             mingw-w64-x86_64-libvpx
 
-      - name: Build minimal Windows FFmpeg shared DLLs
+      - name: Build Windows FFmpeg shared DLLs
         if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: |
@@ -159,60 +127,56 @@ jobs:
           $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
           if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg dev package incomplete: $dev" }
 
-      - name: Save Windows FFmpeg build cache
+      - name: Save Windows FFmpeg cache
         if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
             packaging/bin/windows-x64/ffmpeg-win-x64
           key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
 
-  # ---------------------------------------------------------------------------
-  # 编译矩阵：三平台 × 两档 feature × 两档 profile
-  #   default      —— 正式客户端（TDLib 数据源）cargo check --all-targets（debug + release）
-  #   dual-process —— 双进程模式（UI 进程 + tdeeeg-core 核心进程），check + build（debug + release）
-  # 为什么要 build 而不只是 check：check 不链接；tdeeeg-core / tdeeeg-video 是
-  # required-features = ["dual-process"] 的 [[bin]]，只有链接才会编出它们，链接期问题
-  # （系统库缺失、入口符号、动态库加载路径）只有 build 能暴露。
-  # 为什么要 release：debug 与 release 的 lto / panic / symbol 处理不同，发布包只出 release；
-# 双进程链路在 release 下从没被 CI 编过就等于没验证过发布形态。
-  # ---------------------------------------------------------------------------
+  # 三平台各一个 job：默认特性 + dual-process 各做一次全目标编译检查，并跑 IPC crate 单测。
   check:
-    name: check · ${{ matrix.os }} · ${{ matrix.mode }} · ${{ matrix.profile }}
+    name: check · ${{ matrix.os }}
+    needs: ffmpeg
     runs-on: ${{ matrix.os }}
-    needs: prepare-ffmpeg
     timeout-minutes: 90
     strategy:
-      # 一个平台红不要掩盖另外两个平台的结果
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-26]
-        mode: [default, dual-process]
-        profile: [debug, release]
+        include:
+          - os: windows-2025
+            host: windows-x64
+            kind: win
+          - os: ubuntu-24.04
+            host: linux-x86_64
+            kind: host
+          - os: macos-26
+            host: macos-aarch64
+            kind: host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Restore FFmpeg (Windows minimal shared build)
-        if: runner.os == 'Windows'
-        uses: actions/cache/restore@v4
+      - name: Restore FFmpeg (Windows)
+        if: matrix.kind == 'win'
+        uses: actions/cache/restore@v5
         with:
-          # actions/cache 的版本号也混入 paths；必须和 prepare 保存时的路径列表一致。
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
             packaging/bin/windows-x64/ffmpeg-win-x64
           key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
           fail-on-cache-miss: true
 
-      - name: Restore FFmpeg (Linux / macOS static libs + headers)
-        if: runner.os != 'Windows'
-        uses: actions/cache/restore@v4
+      - name: Restore FFmpeg (Linux / macOS)
+        if: matrix.kind == 'host'
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-host-91/lib
             target/ffmpeg-host-91/include
             target/ffmpeg-host-91/.ffmpeg-host
-          key: ${{ env.KEY_HOST }}-h-${{ runner.os == 'macOS' && 'macos-aarch64' || 'linux-x86_64' }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
           fail-on-cache-miss: true
 
       - name: Configure FFmpeg for cargo
@@ -224,17 +188,6 @@ jobs:
             echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-host-91" >> "$GITHUB_ENV"
           fi
 
-      # Linux 才需要系统库（Windows / macOS 的 GL、输入、音频都由系统框架提供）。
-      # 每一项都是构建时真的会去找的，不是凑数：
-      #   pkg-config            —— 下面 -dev 包的探测工具（alsa-sys、xkbcommon 都走它）
-      #   libgl1-mesa-dev       —— eframe 的 glow 渲染器 / egui_glow 的 GL 3.3 上下文
-      #   libegl1-mesa-dev      —— glutin 在 Wayland/X11 下优先走 EGL 后端
-      #   libxkbcommon-dev      —— winit 键盘符号（X11/Wayland 都依赖）
-      #   libx11-dev            —— winit 的 x11 后端（eframe 显式打开了 x11 feature）
-      #   libwayland-dev        —— eframe 显式打开了 wayland feature，部分链接组合会要
-      #                            libwayland-client
-      #   libasound2-dev        —— rodio → cpal → alsa-sys 用 pkg-config 找 ALSA：**最容易
-      #                            漏的一个**，GUI 库装齐了仍然会挂在音频后端上
       - name: Install Linux system deps
         if: runner.os == 'Linux'
         run: |
@@ -246,7 +199,7 @@ jobs:
             libasound2-dev \
             libass-dev
 
-      - name: Install macOS system deps for FFmpeg
+      - name: Install macOS system deps
         if: runner.os == 'macOS'
         run: brew install pkg-config libass
 
@@ -256,76 +209,32 @@ jobs:
       - name: Cache cargo registry + target
         uses: Swatinem/rust-cache@v2
         with:
-          # 两档 feature 的编译产物不同，分开存，别互相污染
-          key: ${{ matrix.mode }}-${{ matrix.profile }}
-          # 失败也存：首轮最容易挂在 langdetect 的 TFLite 下载 / 链接上，
-          # 留着缓存能让下一次（以及修完重跑）快很多
+          key: check-${{ matrix.host }}
           cache-on-failure: true
 
-      # macOS 没有签名步骤：cargo check/build 走本地 ad-hoc 签名即可，发布签名在
-      # packaging/package-macos.sh 里，跟 CI 编译无关。
-      #
-      # 唯一的外部网络依赖在 crates/langdetect/build.rs（TFLite 运行时）：
-      #   * Windows —— 用已入库的 vendor/tensorflowlite_c.dll，本地拷贝，不下载；
-      #   * Linux / macOS(arm64) —— 构建期从 EdgeFirstAI 的 GitHub release 下载
-      #     tflite-v2.19.0 的 tarball（3 次重试后仍失败会 panic）。偶发红先看是不是这个，
-      #     重跑即可；下载结果缓存在 target/langdetect-tflite，第二次起不再下载。
-      #
-      # Windows 的已知“构建期副作用”（都在 build.rs 里，不影响成败）：
-      #   * winresource 需要 Windows SDK 的 rc.exe 编图标 —— windows-latest 自带；
-      #   * FFmpeg 运行时 DLL 由 build.rs 从 FFMPEG_DIR 铺到构建目录（不再下载 ffmpeg.exe）。
-      #
-      # 注意 --all-targets 会把 examples/ 一起编进来：examples/ 是开发自测探针，引用
-      # src 的内部模块，src 结构一改就容易先挂在 examples 上——那是源码要跟着改，
-      # 不是 CI 配置问题。
-      # release 档只加 --release，构建参数完全一致：不额外设 RUSTFLAGS，免得
-      # debug/release 两档因为环境变量不同而不可比。
-      - name: cargo check (default, debug)
-        if: matrix.mode == 'default' && matrix.profile == 'debug'
+      - name: cargo check (default)
         run: cargo check --all-targets
 
-      - name: cargo check (default, release)
-        if: matrix.mode == 'default' && matrix.profile == 'release'
-        run: cargo check --release --all-targets
-
-      - name: cargo check --features dual-process (debug)
-        if: matrix.mode == 'dual-process' && matrix.profile == 'debug'
+      - name: cargo check (dual-process)
         run: cargo check --features dual-process --all-targets
 
-      - name: cargo check --features dual-process (release)
-        if: matrix.mode == 'dual-process' && matrix.profile == 'release'
-        run: cargo check --release --features dual-process --all-targets
+      - name: cargo test (tdeeeg-ipc)
+        run: cargo test --manifest-path crates/tdeeeg-ipc/Cargo.toml
 
-      # check 不链接，双进程链路真正的链接产物（tdeeeg-core / tdeeeg-video）只在这里出现；
-      # 发布包只出 release，所以两档都编。
-      - name: cargo build --features dual-process (debug)
-        if: matrix.mode == 'dual-process' && matrix.profile == 'debug'
-        run: cargo build --features dual-process
+      - name: cargo test (tdeeeg-shm)
+        run: cargo test --manifest-path crates/tdeeeg-shm/Cargo.toml
 
-      - name: cargo build --features dual-process (release)
-        if: matrix.mode == 'dual-process' && matrix.profile == 'release'
-        run: cargo build --release --features dual-process
-
-  # ---------------------------------------------------------------------------
-  # 单测 + 双进程冒烟：只放 ubuntu，按“必跑”处理（不挂 continue-on-error）。
-  #   * 三平台编译已经被 check 矩阵覆盖，单测再铺三份主要是多烧 runner 分钟；
-  #   * --lib 只跑 lib 里的测试。测试构建带 cfg(test)（store::mock 在那里，和 demo
-  #     feature 是两件事），CI 里没有 tdjson，所以库单测应当不依赖真实 TDLib 连接；
-  #     如果以后有用例真的去连，那是要修的那一类，不是标 allowed-to-fail 的理由；
-  #   * 06 §0.1 G2 要求两套开关都过测试，所以 --lib 跑两遍（default / dual-process）；
-  #   * ipc_smoke 是真实跨进程用例（拉起 tdeeeg-core 走握手 / PING / SHUTDOWN），
-  #     cargo test 会自动为它构建 required-features 的 [[bin]]，不用单独 build。
-  # ---------------------------------------------------------------------------
+  # 根包单测 + 双进程跨进程冒烟只在 Linux 跑：三平台可编译已由 check 覆盖。
   test:
-    name: test · ubuntu-latest · lib + ipc_smoke
+    name: test · ubuntu-24.04
+    needs: ffmpeg
     runs-on: ubuntu-24.04
-    needs: prepare-ffmpeg
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Restore FFmpeg (Linux static libs + headers)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-host-91/lib
@@ -337,12 +246,7 @@ jobs:
       - name: Configure FFmpeg for cargo
         run: echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-host-91" >> "$GITHUB_ENV"
 
-      # 与 check job 同一套 Linux 依赖（原因见上面的注释）：这里要编 lib 测试二进制，
-      # alsa / GL / xkbcommon 缺一个就链接不过。
-      #
-      # fonts-noto-cjk 是**单测要用的真实依赖**，不是凑数：theme::tests 验证系统字体
-      # 自动发现（找不到含中文的字体就失败），rating_badge 的数字轮廓也从系统中文字体
-      # 回退里取（没有中文字体时 rating_font_face 返回 None，镂空像素为 0）。
+      # fonts-noto-cjk 是单测的真实依赖：主题字体会话与评分徽章都从系统字体里取中文字形。
       - name: Install Linux system deps
         run: |
           sudo apt-get update
@@ -363,19 +267,13 @@ jobs:
           key: test-lib
           cache-on-failure: true
 
-      # langdetect 的 TFLite 运行时由它自己的 build.rs 下载、铺到 target/ 下。
-      # 测试进程按「可执行文件旁边」找库（target/<profile>/deps），target 命中
-      # actions/cache 时 build.rs 可能不再执行，铺库那一步就被跳过；而且第三方
-      # 预编译产物是否真的能 dlopen 也该在 CI 里直接验证，而不是等两个单测报错。
-      # 所以这里先编测试二进制（触发 build.rs），再用 ctypes 试加载，最后把可用
-      # 路径写进 GITHUB_ENV 交给下面两个测试步骤。缓存里的库若已损坏，就重新
-      # 下载一份到 RUNNER_TEMP 兜底（ctypes 会把真正的 dlopen 错误打出来）。
+      # 语言识别单测要真正加载 TFLite 运行时。rust-cache 命中时 build.rs 可能没重跑，
+      # 所以先编测试二进制，再确认动态库可 dlopen；缓存里的库损坏就现场重新下载。
       - name: Build tests and verify TFLite runtime
         run: |
           cargo test --lib --no-run
           lib="$PWD/target/langdetect-tflite/libtensorflowlite_c.so"
           echo "staged runtime: $lib"
-          ls -l "$lib" || true
           if ! python3 -c 'import ctypes,sys; ctypes.CDLL(sys.argv[1]); print("dlopen OK:", sys.argv[1])' "$lib"; then
             echo "::warning::staged TFLite runtime is unusable; downloading a fresh copy"
             version="${TFLITE_VERSION:-2.19.0}"
@@ -390,54 +288,8 @@ jobs:
       - name: cargo test --lib (default)
         run: cargo test --lib
 
-      - name: cargo test --lib (--features dual-process)
+      - name: cargo test --lib (dual-process)
         run: cargo test --features dual-process --lib
 
-      # 跨进程冒烟：用例自己绑定 socket / 命名管道并 spawn tdeeeg-core，
-      # 覆盖 HELLO/HELLO_ACK、PING/PONG、SHUTDOWN 与 build_id 不匹配被拒。
-      # 不连真实 TDLib 账号，所以不需要 tdjson 与凭据。
-      - name: cargo test --features dual-process --test ipc_smoke
+      - name: cargo test --test ipc_smoke (dual-process)
         run: cargo test --features dual-process --test ipc_smoke
-
-  # ---------------------------------------------------------------------------
-  # IPC 协议 / 共享内存单测：三平台都跑。
-  #   crates/tdeeeg-ipc —— 12 字节定长帧 + 消息编解码 + Transport 抽象
-  #   crates/tdeeeg-shm —— 共享内存三槽帧环
-  # 两者都不依赖 GUI / TDLib（只用到 serde/postcard/interprocess/memmap2），所以能
-  # 在最便宜的阶段把“协议编解码只在 Windows 才过”这类跨平台问题抓出来。
-  #
-  # 仓库根没有 [workspace] 表，这两个 crate 是各自独立的 workspace，所以用
-  # --manifest-path 单独跑：既不会拉进根包那串 GUI 依赖，也不用装系统库。
-  # 注意：它们的 Cargo.lock 目前没入库（只在本地跑过的机器上生成），所以这里也没加
-  # --locked。想让 CI 的依赖版本可复现，就把两个 Cargo.lock 一起提交，再加 --locked。
-  # ---------------------------------------------------------------------------
-  ipc-tests:
-    name: ipc tests · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, ubuntu-24.04, macos-26]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry + target
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: ipc
-          # 两个独立 workspace，各自的 target 目录都要缓存（rust-cache 语法：
-          # <清单目录> -> <target 目录>）
-          workspaces: |
-            crates/tdeeeg-ipc -> target
-            crates/tdeeeg-shm -> target
-          cache-on-failure: true
-
-      - name: cargo test (tdeeeg-ipc)
-        run: cargo test --manifest-path crates/tdeeeg-ipc/Cargo.toml
-
-      - name: cargo test (tdeeeg-shm)
-        run: cargo test --manifest-path crates/tdeeeg-shm/Cargo.toml

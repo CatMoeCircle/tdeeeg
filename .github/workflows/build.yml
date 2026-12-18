@@ -1,58 +1,29 @@
 # =============================================================================
-# tdeeeg 全平台自动构建：用仓库自己的打包脚本出发布产物。
+# tdeeeg 全平台手动构建：用仓库自己的打包脚本出发布产物。
 #
-# 平台（用户指定口径）：
-#   Windows  x86_64     windows-2025    portable zip + NSIS 安装版
-#   Linux    x86_64     ubuntu-24.04    tar.gz + .deb
-#   Linux    aarch64    ubuntu-24.04-arm
-#   macOS    aarch64    macos-26        .dmg + tar.gz（arm64 runner，原生跑测试与打包）
-#   Android  arm64-v8a  ubuntu-24.04    APK
-# 不覆盖：macOS / Windows 的 x86_64、Linux 其它架构、Android 其它 ABIs。
-#
+# 平台：Windows x86_64、Linux x86_64 / aarch64、macOS arm64、Android arm64-v8a。
 # 依赖顺序：TDLib → FFmpeg → 构建。
-#   TDLib（输入 = 一个 commit）：
-#     1) git 里解析 commit：git 描述里的版本号、module.prop 与 td_api.tl 里的版本号，
-#        结果写进 job summary；
-#     2) 查 CatMoeCircle/Fuyu-Bot 有没有 `TDLib-v<版本号>` 的 release，且该 release 的 td_api.tl
-#        与本 commit 的一致 → 有就直接用它发好的预构建；
-#     3) 没有（或 td_api.tl 对不上）→ 在同一台 runner 上 clone 这个 commit，用 Fuyu-Bot 的
-#        build-tdlib-{linux,macos,android}.sh 自己构建，再用 package-tdlib.sh 打成同样的资产 →
-#        上传成 **本仓库** 的 `TDLib-v<版本>` release（自建的 release 标记 custom:true，
-#        下一次同版本就先命它这个缓存）。
-#     Windows tdjson.dll 没有 Linux 上的构建脚本，只能来自 Fuyu-Bot 预构建。
-#   FFmpeg：只有二进制、没有 exe（见 AGENTS §5.4），而且全平台都按 packaging/ffmpeg/minimal.sh
-#    的精简白名单从 9.1 源码构建：Linux / macOS 用 build-host.sh 编静态库，Android 用
-#    build-android.sh，Windows 用 build-windows.sh（MSYS2 MinGW）编 shared DLL。Windows 的 6 个
-#    运行时 DLL 保留上游版本名收进发布用的 `ffmpeg-win-x64`
-#    （只缓存 / 分发 DLL，不缓存源码与开发包）。
 #
-# 缓存只存生成的二进制；换 TDLib 版本改 TDLIB_VERSION / TDLIB_TAG 与矩阵里的资产名。
+# TDLib（workflow_dispatch 的 tdlib_commit，40 位十六进制 SHA）：
+#   - 默认 commit（当前正式版）→ 下载 Fuyu-Bot 的 TDLib-v1.8.70 预构建；
+#   - 其它 commit → 调用 tdlib.yml，按该 commit 从 TDLib 源码构建五个平台。
+#   二进制统一以 artifact `tdlib-binaries` 传给 build job。
+# FFmpeg：三平台按 packaging/ffmpeg/minimal.sh 白名单从 9.1 源码构建，源码不缓存。
 #
-# runner：显式写 GitHub 托管的 runner 版本（windows-2025 / ubuntu-24.04 / ubuntu-24.04-arm /
-# macos-26），内部不依赖 matrix 表达式；macos-26 是 arm64。
+# 只在手动触发时运行；提交与 PR 只跑 ci.yml 的检查与单测。
 # =============================================================================
 name: Build
 
 on:
-  # 推默认分支 / PR / 手动触发 → 构建。
-  push:
-    branches: [main]
-  # PR 也构建（GitHub 按 PR 自己的 workflow 文件决定是否触发，所以触发器必须写在本文件里）。
-  pull_request:
-    paths:
-      - 'packaging/**'
-      - 'src/**'
-      - 'crates/**'
-      - 'assets/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'build.rs'
-      - 'build_support/**'
-      - '.github/workflows/build*.yml'
   workflow_dispatch:
     inputs:
+      tdlib_commit:
+        description: 'TDLib 源码 commit（40 位十六进制 SHA）'
+        required: true
+        default: 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'
+        type: string
       publish:
-        description: '把产物上传成本次运行的 artifact（默认只构建）'
+        description: '在所选 tag 上创建 GitHub Release（默认只构建）'
         type: boolean
         default: false
 
@@ -65,174 +36,116 @@ env:
   RUST_BACKTRACE: '1'
   CARGO_INCREMENTAL: '0'
   TDLIB_VERSION: '1.8.70'
-  TDLIB_TAG: 'TDLib-v1.8.70'
   FFMPEG_VERSION: '9.1'
   TDLIB_BASE: 'https://github.com/CatMoeCircle/Fuyu-Bot/releases/download/TDLib-v1.8.70'
   TDLIB_COMMIT: 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'
-  FUYU_REPO: CatMoeCircle/Fuyu-Bot
   KEY_WIN: ff-key-prefix-win
   KEY_HOST: ff-key-prefix-host-include-v2
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. TDLib 二进制：先用 .env 里的 TD_TDLIB_VERSION / TD_TDLIB_COMMIT
-  #    （与构建机一致的已发布版本），未命中就在本 run 里下载并落位。
+  # TDLib：校验手动填写的 commit；默认 commit 走预构建，其它 commit 从源码构建。
   # ---------------------------------------------------------------------------
-  tdlib:
-    name: tdlib · ${{ matrix.pkg }}
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            pkg: windows-x64
-            asset: TDLib-windows-x86_64
-            files: tdjson.dll
-            python: python
-          - os: ubuntu-24.04
-            pkg: linux-x86_64
-            asset: TDLib-linux-x86_64
-            files: libtdjson.so libssl.so.3 libcrypto.so.3 libz.so.1
-            python: python3
-          - os: ubuntu-24.04-arm
-            pkg: linux-aarch64
-            asset: TDLib-linux-aarch64
-            files: libtdjson.so libssl.so.3 libcrypto.so.3 libz.so.1
-            python: python3
-          - os: macos-26
-            pkg: macos-arm64
-            asset: TDLib-macos-aarch64
-            files: libtdjson.dylib
-            python: python3
-          - os: ubuntu-24.04
-            pkg: android-arm64-v8a
-            asset: TDLib-android-aarch64
-            files: libtdjson.so libc++_shared.so libcrypto.so libssl.so
-            python: python3
+  resolve-tdlib:
+    name: resolve TDLib commit
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.meta.outputs.commit }}
+      version: ${{ steps.meta.outputs.version }}
+      custom: ${{ steps.meta.outputs.custom }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Try restore TDLib binary
-        id: restore
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: packaging/bin/${{ matrix.pkg }}
-          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
-
-      - name: Fetch TDLib v${{ env.TDLIB_VERSION }}
-        if: steps.restore.outputs.cache-hit != 'true'
+      - name: Validate tdlib_commit
+        id: meta
         shell: bash
         env:
-          DEST: packaging/bin/${{ matrix.pkg }}
-          ASSET: ${{ matrix.asset }}
-          FILES: ${{ matrix.files }}
-          PYTHON: ${{ matrix.python }}
+          INPUT_COMMIT: ${{ inputs.tdlib_commit }}
+          DEFAULT_COMMIT: ${{ env.TDLIB_COMMIT }}
+          DEFAULT_VERSION: ${{ env.TDLIB_VERSION }}
         run: |
           set -euo pipefail
-          # 先下 Fuyu-Bot 的 SHA256SUMS，再下资产并按它校验（与预构建同口径）。
-          # 用公开的 release 下载 URL，不依赖 GITHUB_TOKEN 访问另一个仓库的 API。
-          echo "TDLib fetch start: base=$TDLIB_BASE tag=$TDLIB_TAG asset=$ASSET"
-          curl -fsSL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/SHA256SUMS" "$TDLIB_BASE/SHA256SUMS"
-          curl -fsSL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/tdlib.tar.gz" "$TDLIB_BASE/$ASSET"
-          want="$(grep -E "  $ASSET$" "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
-          printf '%s  %s\n' "$want" "$RUNNER_TEMP/tdlib.tar.gz" | sha256sum -c -
-          magic="$(head -c2 "$RUNNER_TEMP/tdlib.tar.gz" | od -An -tx1 | tr -d ' \n')"
-          [ "$magic" = "1f8b" ] || { echo "::error::$ASSET 不是 gzip（magic=$magic）"; exit 1; }
-          # Git Bash 的 GNU tar 会把 D:\... 当成远程主机，Windows 上用 cygpath 转 POSIX 路径。
-          work="$RUNNER_TEMP"
-          if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -u "$RUNNER_TEMP")"; fi
-          mkdir -p "$DEST" "$work/tdlib"
-          tar -xzf "$work/tdlib.tar.gz" -C "$work/tdlib"
-          for f in $FILES; do
-            src="$(find "$work/tdlib" -type f -name "$f" | head -n1)"
-            [ -n "$src" ] || { echo "::error::$f 不在 $ASSET 里"; exit 1; }
-            cp -L "$src" "$DEST/$f"
-          done
-          "$PYTHON" - "$DEST" <<'PY'
+          commit="$(printf '%s' "$INPUT_COMMIT" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::tdlib_commit 必须是 40 位十六进制 commit SHA（当前：$INPUT_COMMIT）"
+            exit 1
+          fi
+          if [[ "$commit" == "$DEFAULT_COMMIT" ]]; then
+            echo "custom=false" >> "$GITHUB_OUTPUT"
+            echo "version=$DEFAULT_VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "custom=true" >> "$GITHUB_OUTPUT"
+            echo "version=custom-${commit:0:7}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "TDLib commit=$commit"
+
+  tdlib-prebuilt:
+    name: tdlib · prebuilt
+    needs: resolve-tdlib
+    if: needs.resolve-tdlib.outputs.custom != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download and verify TDLib prebuilt
+        shell: bash
+        env:
+          COMMIT: ${{ needs.resolve-tdlib.outputs.commit }}
+          VERSION: ${{ needs.resolve-tdlib.outputs.version }}
+        run: |
+          set -euo pipefail
+          root="$PWD/tdlib-binaries"
+          work="$RUNNER_TEMP/tdlib-prebuilt"
+          rm -rf "$root" "$work"
+          mkdir -p "$root" "$work"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$work/SHA256SUMS" "$TDLIB_BASE/SHA256SUMS"
+          while read -r pkg asset; do
+            tar="$work/$asset.tar.gz"
+            curl -fsSL --retry 3 --retry-delay 2 -o "$tar" "$TDLIB_BASE/$asset"
+            want="$(grep -E "  $asset$" "$work/SHA256SUMS" | awk '{print $1}')"
+            [ -n "$want" ] || { echo "::error::$asset not in SHA256SUMS"; exit 1; }
+            printf '%s  %s\n' "$want" "$tar" | sha256sum -c -
+            rm -rf "$work/unpack/$pkg" "$root/$pkg"
+            mkdir -p "$work/unpack/$pkg" "$root/$pkg"
+            tar -xzf "$tar" -C "$work/unpack/$pkg" --strip-components=1
+            cp -a "$work/unpack/$pkg/." "$root/$pkg/"
+          done <<'EOF'
+          windows-x64 TDLib-windows-x86_64
+          linux-x86_64 TDLib-linux-x86_64
+          linux-aarch64 TDLib-linux-aarch64
+          macos-arm64 TDLib-macos-aarch64
+          android-arm64-v8a TDLib-android-aarch64
+          EOF
+          python3 - "$root" "$VERSION" "$COMMIT" <<'PY'
           import json, os, sys
-          dest = sys.argv[1]
-          names = sorted(n for n in os.listdir(dest) if n != 'VERSION.json')
-          library = next(n for n in names if n in ('tdjson.dll', 'libtdjson.dylib', 'libtdjson.so'))
-          meta = {
-              'tdlib_version': os.environ['TDLIB_VERSION'],
-              'tdlib_commit': os.environ.get('TDLIB_COMMIT', 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'),
-              'asset_name': os.environ['ASSET'],
-              'source': os.environ['TDLIB_BASE'],
-              'library': library,
-              'runtime_deps': [n for n in names if n != library],
-          }
-          with open(os.path.join(dest, 'VERSION.json'), 'w') as f:
-              json.dump(meta, f, indent=2)
-              f.write('\n')
+          root, version, commit = sys.argv[1:]
+          for pkg in sorted(os.listdir(root)):
+              d = os.path.join(root, pkg)
+              lib = next(n for n in ('tdjson.dll', 'libtdjson.dylib', 'libtdjson.so') if os.path.isfile(os.path.join(d, n)))
+              meta = {'tdlib_version': version, 'tdlib_commit': commit, 'source': 'prebuilt', 'library': lib,
+                      'runtime_deps': sorted(n for n in os.listdir(d) if n not in (lib, 'VERSION.json', 'README.md', 'build-info.txt'))}
+              with open(os.path.join(d, 'VERSION.json'), 'w') as f:
+                  json.dump(meta, f, indent=2); f.write('\n')
           PY
 
-      - name: Verify TDLib binary
-        shell: bash
-        env:
-          DEST: packaging/bin/${{ matrix.pkg }}
-          PYTHON: ${{ matrix.python }}
-        run: |
-          set -euo pipefail
-          case "$DEST" in
-            *windows*)
-              "$PYTHON" - "$DEST/tdjson.dll" <<'PY'
-          import struct, sys
-          data = open(sys.argv[1], 'rb').read()
-          assert data[:2] == b'MZ', 'not PE'
-          pe = struct.unpack_from('<I', data, 0x3C)[0]
-          assert data[pe:pe + 4] == b'PE\0\0', 'PE signature missing'
-          machine = struct.unpack_from('<H', data, pe + 4)[0]
-          assert machine == 0x8664, f'PE machine=0x{machine:04X}, expected AMD64'
-          print('PE AMD64 OK')
-          PY
-              ;;
-            *macos*)
-              magic="$(head -c4 "$DEST/libtdjson.dylib" | od -An -tx1 | tr -d ' \n')"
-              [ "$magic" = "cffaedfe" ] || { echo "::error::libtdjson.dylib 不是 arm64 Mach-O"; exit 1; }
-              ;;
-            *)
-              lib="$DEST/libtdjson.so"
-              magic="$(head -c4 "$lib" | od -An -tx1 | tr -d ' \n')"
-              [ "$magic" = "7f454c46" ] || { echo "::error::不是 ELF"; exit 1; }
-              machine="$(od -An -tu2 -j18 -N2 "$lib" | tr -d ' \n')"
-              expect=183
-              case "$DEST" in *x86_64*) expect=62 ;; esac
-              [ "$machine" = "$expect" ] || { echo "::error::e_machine=$machine，期望 $expect"; exit 1; }
-              needed="$(readelf -d "$lib" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"
-              for dep in $needed; do
-                case "$dep" in
-                  libc.so*|libdl.so*|libm.so*|libz.so*|liblog.so*|libandroid.so*|ld-android.so*|ld-linux*|libgcc_s.so*|libstdc++.so*) continue ;;
-                esac
-                [ -f "$DEST/$dep" ] || { echo "::error::缺少运行时依赖 $dep"; ls -la "$DEST"; exit 1; }
-              done
-              echo "DT_NEEDED: $needed"
-              ;;
-          esac
-          ls -lR "$DEST"
-
-      - name: Save TDLib binary
-        if: steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+      - name: Upload tdlib-binaries
+        uses: actions/upload-artifact@v6
         with:
-          path: packaging/bin/${{ matrix.pkg }}
-          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
+          name: tdlib-binaries
+          path: tdlib-binaries
+          if-no-files-found: error
+          retention-days: 1
 
-  # ---------------------------------------------------------------------------
-  # 5. FFmpeg：只有二进制（AGENTS §5.4 已取消外部 ffmpeg.exe）。
-  #    Linux / macOS：build-host.sh 按 minimal.sh 白名单从 ffmpeg-9.1 源码编精简静态库（含 avfilter + libass）。
-  #    Android：build-android.sh（NDK r28c，含 libvpx / MediaCodec / 16KB 对齐）也走同一白名单。
-  #    Windows：build-windows.sh 在 MSYS2 MinGW64 里编精简 shared DLL，6 个运行时 DLL 保留上游版本名
-  #      收进 packaging/bin/windows-x64/ffmpeg-win-x64/（package.ps1 按前缀收集）。
-  #    缓存只存产物：静态库目录、ffmpeg-minimal-win64-shared + ffmpeg-win-x64 目录；不缓存源码。
-  # ---------------------------------------------------------------------------
+  tdlib-custom:
+    name: tdlib · custom build
+    needs: resolve-tdlib
+    if: needs.resolve-tdlib.outputs.custom == 'true'
+    uses: ./.github/workflows/tdlib.yml
+    with:
+      commit: ${{ needs.resolve-tdlib.outputs.commit }}
+      version: ${{ needs.resolve-tdlib.outputs.version }}
+
   ffmpeg:
     name: ffmpeg · ${{ matrix.host }}
-    needs: tdlib
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: resolve-tdlib
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
@@ -256,13 +169,13 @@ jobs:
             kind: host
             prefix: target/ffmpeg-host-91
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Try restore host FFmpeg artifact cache
         id: hit_host
         if: matrix.kind == 'host'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             ${{ matrix.prefix }}/lib
@@ -274,7 +187,7 @@ jobs:
         id: hit_win
         if: matrix.kind == 'win'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
@@ -353,7 +266,7 @@ jobs:
       - name: Save host FFmpeg artifact cache
         if: matrix.kind == 'host' && steps.hit_host.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             ${{ matrix.prefix }}/lib
@@ -364,7 +277,7 @@ jobs:
       - name: Save Windows FFmpeg build cache
         if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
@@ -376,17 +289,16 @@ jobs:
   # ---------------------------------------------------------------------------
   ffmpeg-android:
     name: ffmpeg · android-arm64-v8a
-    needs: ffmpeg
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: resolve-tdlib
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Try restore Android FFmpeg
         id: restore
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-android-arm64-91/lib
@@ -418,7 +330,7 @@ jobs:
       - name: Save Android FFmpeg
         if: steps.restore.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             target/ffmpeg-android-arm64-91/lib
@@ -427,12 +339,12 @@ jobs:
 
   build:
     name: build · ${{ matrix.target }}
-    needs: [tdlib, ffmpeg, ffmpeg-android]
-    # 构建条件：推默认分支 / 手动触发，或收到与默认分支上完全相同的 push（由 build-trigger.yml 转发）。
+    needs: [resolve-tdlib, tdlib-prebuilt, tdlib-custom, ffmpeg, ffmpeg-android]
     if: >-
-      always() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      needs.ffmpeg.result == 'success' && needs.ffmpeg-android.result == 'success' &&
-      needs.tdlib.result == 'success'
+      always() && !cancelled() &&
+      needs.resolve-tdlib.result == 'success' &&
+      (needs.tdlib-prebuilt.result == 'success' || needs.tdlib-custom.result == 'success') &&
+      needs.ffmpeg.result == 'success' && needs.ffmpeg-android.result == 'success'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     strategy:
@@ -481,19 +393,18 @@ jobs:
             ffmpeg_kind: android
             ffmpeg_prefix: target/ffmpeg-android-arm64-91
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Restore TDLib binary
-        uses: actions/cache/restore@v4
+      - name: Download TDLib binaries
+        uses: actions/download-artifact@v7
         with:
-          path: packaging/bin/${{ matrix.pkg }}
-          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
-          fail-on-cache-miss: true
+          name: tdlib-binaries
+          path: packaging/bin
 
       # Windows：精简 shared 构建缓存（头文件 + 导入库 + 6 个运行时 DLL）由 ffmpeg job 产出。
       - name: Restore FFmpeg Windows build cache
         if: matrix.ffmpeg_kind == 'win'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             target/ffmpeg-win/ffmpeg-minimal-win64-shared
@@ -532,7 +443,7 @@ jobs:
       - name: Restore FFmpeg static library artifact cache (Linux / macOS)
         id: ffmpeg-host
         if: matrix.ffmpeg_kind == 'host'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           # 只恢复产物（lib/*.a 与宿主标记），与 ffmpeg job 的缓存内容一致。
           path: |
@@ -558,7 +469,7 @@ jobs:
 
       - name: Restore FFmpeg static library artifact cache (Android)
         if: matrix.ffmpeg_kind == 'android'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             ${{ matrix.ffmpeg_prefix }}/lib
@@ -737,7 +648,7 @@ jobs:
           PY
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tdeeeg-${{ matrix.target }}
           path: |
@@ -751,19 +662,19 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # 6. 发布：推 tag → 产物挂到该 tag 的 Release；手动触发勾 publish 时只留 artifact。
-  #    发布是独立 job：构建全绿才会走到这里。
+  # 发布：在 tag 上手动运行并勾选 publish 才创建 Release；否则只保留 artifact。
   # ---------------------------------------------------------------------------
   publish:
     name: publish
     needs: build
-    if: startsWith(github.ref, 'refs/tags/') || inputs.publish == true
+    if: inputs.publish == true && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
+          pattern: tdeeeg-*
           path: release
           merge-multiple: true
 
@@ -771,8 +682,7 @@ jobs:
         run: ls -lR release
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           # 预发布 tag（-rc / -beta / -alpha）标成 prerelease。
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}

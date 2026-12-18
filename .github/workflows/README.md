@@ -1,37 +1,37 @@
-# tdeeeg GitHub Actions 构建
+# tdeeeg GitHub Actions
 
 | 文件 | 作用 |
 |---|---|
-| [`build.yml`](build.yml) | 全平台构建 + 测试 + 打包：推 main / PR / 手动触发 |
-| [`ci.yml`](ci.yml) | 三平台 check / build / test（不含打包）；`prepare-ffmpeg` 复用/生成 FFmpeg 二进制缓存，与 build.yml 同 key |
+| [`ci.yml`](ci.yml) | 提交 / PR 的三平台编译检查与 Linux 单测，不打包、不发布 |
+| [`build.yml`](build.yml) | 手动触发的全平台构建、打包与发布（`workflow_dispatch`） |
+| [`tdlib.yml`](tdlib.yml) | 被 `build.yml` 调用：按填写的 TDLib commit 从源码构建五个平台 |
 
-## 触发器
+## 触发
 
-`build.yml` 一条工作流包含全部 job，PR 触发器也写在同一份文件里（GitHub 按该 commit 自己的
-workflow 文件判定 PR 触发）。不要拆成同名的第二条工作流：同名运行会被合并，checkout 到哪一份
-文件取决于 GitHub，改得少的那份会让改动看似不生效。
+- `ci.yml`：push `main`、`pull_request`、手动触发。共三类 job：`ffmpeg`（三平台缓存）、
+  `check`（三平台 × 默认 / dual-process 编译 + IPC crate 单测）、`test`（Linux 根包单测 + IPC 冒烟）。
+- `build.yml`：**只有 `workflow_dispatch`**，提交和 PR 不会触发。
+  - `tdlib_commit`（必填）：40 位十六进制 commit SHA，默认 `c8828d50...`（TDLib 1.8.70 正式版）。
+  - `publish`：在所选 tag 上创建 GitHub Release；不勾选只出 artifact。
 
 ## TDLib
 
-从 `CatMoeCircle/Fuyu-Bot` 的 `TDLib-v<版本>` release（当前 `TDLIB_TAG: TDLib-v1.8.70`）取资产，
-按同 release 的 `SHA256SUMS` 校验后落 `packaging/bin/<platform>/<arch>/`（tdjson + 运行时依赖 +
-`VERSION.json`），再缓存成 `tdlib-v<版本>-<pkg>`。平台目录：`windows-x86_64`、`linux-x86_64`、
-`linux-aarch64`、`macos-arm64`、`android-arm64-v8a`。
+- `tdlib_commit` 等于 `TDLIB_COMMIT`（默认值）时，`tdlib-prebuilt` 下载
+  `CatMoeCircle/Fuyu-Bot` 的 `TDLib-v1.8.70` 预构建，按同 release 的 `SHA256SUMS` 校验。
+- 其它 commit 走 `tdlib.yml`：下载 Fuyu-Bot 固定提交里的 TDLib 构建脚本，从
+  `tdlib/td` 的该 commit 源码构建 Windows / Linux / macOS / Android 五套 `tdjson`。
+- 两条路径都产出 `tdlib-binaries/<pkg>/`，由 `build` job 展开到 `packaging/bin/`。
+- 换默认版本：改 `build.yml` 的 `TDLIB_VERSION`、`TDLIB_BASE`、`TDLIB_COMMIT`、`tdlib-prebuilt`
+  里的资产名与 `tdlib.yml` 矩阵中的资产名。
 
-换版本：改 env 里的 `TDLIB_VERSION` 与 `TDLIB_TAG`，以及 `tdlib` 矩阵里对应的资产名（`asset` / `files`）。
-`TDLIB_COMMIT` 只记录在 `VERSION.json` 里。
+## FFmpeg（只有二进制）
 
-## FFmpeg（只有二进制，精简构建）
-
-- 三平台共用 `packaging/ffmpeg/minimal.sh` 的组件白名单：只编播放 / 字幕 / 流媒体 / 贴纸需要的组件
-  （`--disable-everything`，不是完整 FFmpeg 或 BtbN 共享包）。
-- Linux / macOS / Android：仓库脚本从 ffmpeg-9.1 源码现编精简静态库，缓存 `target/ffmpeg-host-91/{lib,include,.ffmpeg-host}`
+- 三平台共用 `packaging/ffmpeg/minimal.sh` 的组件白名单（`--disable-everything`）。
+- Linux / macOS / Android：从 ffmpeg-9.1 源码现编精简静态库，缓存 `target/ffmpeg-host-91/{lib,include,.ffmpeg-host}`
   与 `target/ffmpeg-android-arm64-91/{lib,include}`。
-- Windows：MSYS2 MinGW64 里 `build-windows.sh` 编精简 shared DLL（含 libass/libdav1d/libvpx，SChannel HTTPS），
-  `fetch-windows.ps1` 把 6 个运行库 DLL 按**上游带版本号的原名**（`avcodec-*.dll` …）收进
-  `packaging/bin/windows-x64/ffmpeg-win-x64/`；缓存 `target/ffmpeg-win/ffmpeg-minimal-win64-shared` + 该运行库目录。
-  `package.ps1` 从那里收进 exe 同级。不存在外部 `ffmpeg.exe`。
-- 源码一律不缓存。
+- Windows：MSYS2 MinGW64 里 `build-windows.sh` 编精简 shared DLL，`fetch-windows.ps1` 把 6 个运行库 DLL
+  收进 `packaging/bin/windows-x64/ffmpeg-win-x64/`；缓存 `target/ffmpeg-win/ffmpeg-minimal-win64-shared` + 该目录。
+- 源码一律不缓存，不发布 `ffmpeg.exe`。
 
 ## 产物
 

@@ -1,0 +1,222 @@
+# 由 build.yml 的 tdlib-custom job 调用：按手动填写的 TDLib commit 从源码构建 tdjson。
+# 构建脚本取自 Fuyu-Bot 的固定提交（运行时下载，不复制进本仓库）；输出统一为
+# tdlib-binaries/<pkg>/，由 build.yml 的 build job 下载并展开到 packaging/bin/。
+name: TDLib build
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: TDLib source commit (40 hex)
+        required: true
+        type: string
+      version:
+        description: TDLib version label used in package metadata
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FUYU_COMMIT: b399368e2f2551a740da236919dff5f6c6ed31e7
+  ANDROID_API_LEVEL: "21"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: tdlib · ${{ matrix.pkg }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            pkg: linux-x86_64
+            platform: linux
+            arch: x86_64
+            asset: TDLib-linux-x86_64
+            lib: libtdjson.so
+          - os: ubuntu-24.04-arm
+            pkg: linux-aarch64
+            platform: linux
+            arch: arm64
+            asset: TDLib-linux-aarch64
+            lib: libtdjson.so
+          - os: macos-15
+            pkg: macos-arm64
+            platform: macos
+            arch: arm64
+            asset: TDLib-macos-aarch64
+            lib: libtdjson.dylib
+          - os: windows-2025
+            pkg: windows-x64
+            platform: windows
+            arch: x86_64
+            asset: TDLib-windows-x86_64
+            lib: tdjson.dll
+          - os: ubuntu-24.04
+            pkg: android-arm64-v8a
+            platform: android
+            arch: arm64
+            abi: arm64-v8a
+            asset: TDLib-android-aarch64
+            lib: libtdjson.so
+    steps:
+      - uses: actions/checkout@v5
+
+      # Android 交叉编译要先在 host 生成源码，并依赖 NDK 里的 libc++_shared 等产物。
+      - name: Install Android host deps + NDK
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            gperf g++ make perl cmake ninja-build ca-certificates curl
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          NDK="$SDK/ndk/28.2.13676358"
+          if [[ ! -f "$NDK/build/cmake/android.toolchain.cmake" ]]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null || true
+          fi
+          test -f "$NDK/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Fetch TDLib build helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf tdlib-build-helpers
+          mkdir -p tdlib-build-helpers
+          curl -fsSL --retry 3 "https://github.com/CatMoeCircle/Fuyu-Bot/archive/$FUYU_COMMIT.tar.gz" -o tdlib-helpers.tar.gz
+          tar -xzf tdlib-helpers.tar.gz -C tdlib-build-helpers --strip-components=1
+          chmod +x tdlib-build-helpers/.github/scripts/*.sh
+
+      - name: Fetch TDLib source
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf td-src
+          mkdir -p td-src
+          curl -fsSL --retry 3 "https://github.com/tdlib/td/archive/${{ inputs.commit }}.tar.gz" -o td-src.tar.gz
+          tar -xzf td-src.tar.gz -C td-src --strip-components=1
+          test -f td-src/td/generate/scheme/td_api.tl
+
+      - name: Build TDLib (Linux / macOS)
+        if: matrix.platform == 'linux' || matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./tdlib-build-helpers/.github/scripts/build-tdlib-${{ matrix.platform }}.sh \
+            "$PWD/td-src" "$PWD/out" "${{ matrix.arch }}"
+
+      - name: Install vcpkg deps (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:GITHUB_WORKSPACE/td-src"
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git
+          .\vcpkg\bootstrap-vcpkg.bat
+          .\vcpkg\vcpkg.exe install gperf:x64-windows-static openssl:x64-windows-static zlib:x64-windows-static
+
+      - name: Build TDLib (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:GITHUB_WORKSPACE/td-src"
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Set-Location build
+          cmake -A x64 `
+            -DCMAKE_INSTALL_PREFIX:PATH=../tdlib `
+            -DCMAKE_TOOLCHAIN_FILE:FILEPATH=../vcpkg/scripts/buildsystems/vcpkg.cmake `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DTD_ENABLE_OPENSSL_STATIC=ON `
+            -DTD_ENABLE_ZLIB_STATIC=ON `
+            -DBUILD_SHARED_LIBS=ON `
+            ..
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
+          cmake --build . --target install --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE/out/tdjson" | Out-Null
+          $dll = Get-ChildItem "$env:GITHUB_WORKSPACE/td-src/tdlib/bin/*.dll" -File | Select-Object -First 1
+          if (-not $dll) { throw 'TDLib DLL not produced' }
+          Copy-Item $dll.FullName "$env:GITHUB_WORKSPACE/out/tdjson/$($dll.Name)" -Force
+
+      - name: Build TDLib (Android)
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./tdlib-build-helpers/.github/scripts/build-tdlib-android.sh \
+            "$PWD/td-src" "$PWD/out" "${{ matrix.abi }}"
+
+      - name: Package and verify TDLib
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          ASSET: ${{ matrix.asset }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          helpers=./tdlib-build-helpers/.github/scripts
+          "$helpers/package-tdlib.sh" "$PWD/out/tdjson" "$PWD/dist/$ASSET" \
+            "$PLATFORM" "$ARCH" "$VERSION" "$COMMIT" "$ASSET"
+          "$helpers/verify-tdlib.sh" "$PWD/dist/$ASSET" "$PLATFORM" "$ARCH" "$ASSET"
+
+      - name: Stage TDLib binaries
+        shell: bash
+        env:
+          PKG: ${{ matrix.pkg }}
+          ASSET: ${{ matrix.asset }}
+          LIB: ${{ matrix.lib }}
+        run: |
+          set -euo pipefail
+          stage="$PWD/tdlib-binaries/$PKG"
+          unpack="$PWD/.tdlib-unpack"
+          rm -rf "$stage" "$unpack"
+          mkdir -p "$stage" "$unpack"
+          tar -xzf "dist/$ASSET" -C "$unpack"
+          find "$unpack" -type f -exec cp -L {} "$stage/" \;
+          test -f "$stage/$LIB"
+
+      - name: Upload TDLib part
+        uses: actions/upload-artifact@v6
+        with:
+          name: tdlib-part-${{ matrix.pkg }}
+          path: tdlib-binaries
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: tdlib · assemble
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download TDLib parts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: tdlib-part-*
+          path: tdlib-all
+          merge-multiple: true
+
+      - name: Verify all TDLib packages are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pkg in windows-x64 linux-x86_64 linux-aarch64 macos-arm64 android-arm64-v8a; do
+            test -d "tdlib-all/$pkg" || { echo "::error::missing TDLib package $pkg"; exit 1; }
+          done
+
+      - name: Upload tdlib-binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: tdlib-binaries
+          path: tdlib-all
+          if-no-files-found: error
+          retention-days: 1

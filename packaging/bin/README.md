@@ -34,13 +34,12 @@ TDLib 的 shared library 不随本仓库分发（体积大、且要跟 TDLib 版
 - Android arm64-v8a：`packaging/bin/android-arm64-v8a/{libtdjson,libc++_shared,libcrypto,libssl}.so`
 - Linux / macOS：尚未提供（放 `packaging/bin/linux-x86_64/`、`packaging/bin/macos-arm64/` 等）
 
-GitHub Actions（`.github/workflows/build.yml`）不靠本地文件：`tdlib` job 用
-`TDLIB_TAG`（当前 `TDLib-v1.8.70`）从 `CatMoeCircle/Fuyu-Bot` 下载已发布的预构建资产，
-按该 release 的 `SHA256SUMS` 校验（当前版本已有预构建，不需要自建）。
-
-落位仍是上面的目录结构（Windows / Android 的资产名沿用 Fuyu-Bot 加载器的契约名），并写
-`VERSION.json`（版本 / commit / 来源 / 运行时依赖），存成缓存 `tdlib-v<版本>-<platform>-<arch>`。
-要换 TDLib 版本：改 `build.yml` env 里的 `TDLIB_VERSION` / `TDLIB_TAG` 及矩阵里的资产名。
+GitHub Actions 的 `build.yml` 只手动触发：在 `tdlib_commit` 里填写 TDLib 的 40 位 commit SHA。
+默认提交（`c8828d50...`，TDLib 1.8.70）走 `CatMoeCircle/Fuyu-Bot` 的 `TDLib-v1.8.70`
+预构建并按 `SHA256SUMS` 校验；其它提交由 `tdlib.yml` 从该 commit 源码构建五个平台。
+两条路径都落位到上面的目录结构（Windows / Android 资产名沿用 Fuyu-Bot 加载器的契约名），
+并写 `VERSION.json`（版本 / commit / 来源 / 运行时依赖）。
+换 TDLib 正式版：改 `build.yml` 里的 `TDLIB_VERSION`、`TDLIB_BASE`、`TDLIB_COMMIT` 与预构建资产名。
 
 FFmpeg 在 Actions 里同样只缓存二进制：Linux / macOS / Android 的静态库，以及 Windows 的
 `packaging/bin/windows-x64/ffmpeg-win-x64/`（6 个运行库 DLL，保留上游带版本号的原名；没有 exe）。
