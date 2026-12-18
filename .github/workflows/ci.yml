@@ -17,7 +17,8 @@
 #   6. 暂不加 --locked：迁移期 Cargo.lock 还在动，lock 稍微落后就整轮红。等依赖图稳定
 #      后，给 check/build/test 补 --locked 是下一步。
 #
-# 三个 job：
+# 四个 job：
+#   prepare-ffmpeg 恢复/生成 FFmpeg 二进制缓存（与 build.yml 同 key；缺失才编）
 #   check      三平台 × 两档（default / dual-process）编译检查（+ debug/release 链接构建）
 #   test       库单测 + 双进程 IPC 冒烟（cargo test --lib / --features dual-process --lib / --test ipc_smoke，ubuntu）
 #   ipc-tests  IPC 协议 / 共享内存单测（三平台，不依赖 GUI / TDLib）
@@ -44,8 +45,129 @@ env:
   RUST_BACKTRACE: "1"
   # 增量编译产物只在同一台机器连续构建时有意义，CI 里反而把 target 缓存撑大好几倍
   CARGO_INCREMENTAL: "0"
+  FFMPEG_VERSION: "9.1"
+  # 与 build.yml 的 env 保持一致：同一份 FFmpeg 二进制缓存跨两条工作流复用。
+  KEY_HOST: ff-key-prefix-host-include-v2
+  KEY_WIN: ff-key-prefix-win
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # FFmpeg 二进制准备：ffmpeg-sys-next 9.1 编译期需要头文件和静态/导入库。
+  #   优先命中 build.yml（或上一次 CI）留下的缓存；没命中才本 run 现编。
+  #   三平台都按 packaging/ffmpeg/minimal.sh 精简白名单从 9.1 源码构建：Linux / macOS 走 build-host.sh，
+  #   Windows 走 build-windows.sh（MSYS2 MinGW64 shared DLL）。
+  # ---------------------------------------------------------------------------
+  prepare-ffmpeg:
+    name: prepare FFmpeg · ${{ matrix.host }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            host: linux-x86_64
+          - os: macos-26
+            host: macos-aarch64
+          - os: windows-2025
+            host: windows-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Try restore host FFmpeg static libs + headers
+        id: restore_host
+        if: matrix.host != 'windows-x64'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/ffmpeg-host-91/lib
+            target/ffmpeg-host-91/include
+            target/ffmpeg-host-91/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Try restore Windows FFmpeg build cache
+        id: restore_win
+        if: matrix.host == 'windows-x64'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Install Linux FFmpeg build deps
+        if: matrix.host == 'linux-x86_64' && steps.restore_host.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libass-dev nasm
+
+      - name: Install macOS FFmpeg build deps
+        if: matrix.host == 'macos-aarch64' && steps.restore_host.outputs.cache-hit != 'true'
+        run: brew install pkg-config libass openssl@3
+
+      - name: Build Linux / macOS FFmpeg static libraries
+        if: matrix.host != 'windows-x64' && steps.restore_host.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          PREFIX: ${{ github.workspace }}/target/ffmpeg-host-91
+        run: |
+          set -euo pipefail
+          bash packaging/ffmpeg/build-host.sh
+          test -f "$PREFIX/lib/libavfilter.a"
+          echo "${{ matrix.host }} ${{ env.FFMPEG_VERSION }}" > "$PREFIX/.ffmpeg-host"
+
+      - name: Save host FFmpeg cache
+        if: matrix.host != 'windows-x64' && steps.restore_host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/ffmpeg-host-91/lib
+            target/ffmpeg-host-91/include
+            target/ffmpeg-host-91/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Setup MSYS2 for minimal Windows FFmpeg
+        if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            nasm
+            diffutils
+            tar
+            xz
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libass
+            mingw-w64-x86_64-dav1d
+            mingw-w64-x86_64-libvpx
+
+      - name: Build minimal Windows FFmpeg shared DLLs
+        if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          bash packaging/ffmpeg/build-windows.sh
+
+      - name: Publish Windows FFmpeg runtime DLLs
+        if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          packaging/ffmpeg/fetch-windows.ps1
+          $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
+          if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg dev package incomplete: $dev" }
+
+      - name: Save Windows FFmpeg build cache
+        if: matrix.host == 'windows-x64' && steps.restore_win.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
+
   # ---------------------------------------------------------------------------
   # 编译矩阵：三平台 × 两档 feature × 两档 profile
   #   default      —— 正式客户端（TDLib 数据源）cargo check --all-targets（debug + release）
@@ -59,16 +181,48 @@ jobs:
   check:
     name: check · ${{ matrix.os }} · ${{ matrix.mode }} · ${{ matrix.profile }}
     runs-on: ${{ matrix.os }}
+    needs: prepare-ffmpeg
     timeout-minutes: 90
     strategy:
       # 一个平台红不要掩盖另外两个平台的结果
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-2025, ubuntu-24.04, macos-26]
         mode: [default, dual-process]
         profile: [debug, release]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore FFmpeg (Windows minimal shared build)
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          # actions/cache 的版本号也混入 paths；必须和 prepare 保存时的路径列表一致。
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
+          fail-on-cache-miss: true
+
+      - name: Restore FFmpeg (Linux / macOS static libs + headers)
+        if: runner.os != 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/ffmpeg-host-91/lib
+            target/ffmpeg-host-91/include
+            target/ffmpeg-host-91/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ runner.os == 'macOS' && 'macos-aarch64' || 'linux-x86_64' }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          fail-on-cache-miss: true
+
+      - name: Configure FFmpeg for cargo
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-win/ffmpeg-minimal-win64-shared" >> "$GITHUB_ENV"
+          else
+            echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-host-91" >> "$GITHUB_ENV"
+          fi
 
       # Linux 才需要系统库（Windows / macOS 的 GL、输入、音频都由系统框架提供）。
       # 每一项都是构建时真的会去找的，不是凑数：
@@ -91,6 +245,10 @@ jobs:
             libxkbcommon-dev libx11-dev libwayland-dev \
             libasound2-dev \
             libass-dev
+
+      - name: Install macOS system deps for FFmpeg
+        if: runner.os == 'macOS'
+        run: brew install pkg-config libass
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -160,10 +318,24 @@ jobs:
   # ---------------------------------------------------------------------------
   test:
     name: test · ubuntu-latest · lib + ipc_smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    needs: prepare-ffmpeg
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore FFmpeg (Linux static libs + headers)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/ffmpeg-host-91/lib
+            target/ffmpeg-host-91/include
+            target/ffmpeg-host-91/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-linux-x86_64-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          fail-on-cache-miss: true
+
+      - name: Configure FFmpeg for cargo
+        run: echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-host-91" >> "$GITHUB_ENV"
 
       # 与 check job 同一套 Linux 依赖（原因见上面的注释）：这里要编 lib 测试二进制，
       # alsa / GL / xkbcommon 缺一个就链接不过。
@@ -246,7 +418,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-2025, ubuntu-24.04, macos-26]
     steps:
       - uses: actions/checkout@v4
 

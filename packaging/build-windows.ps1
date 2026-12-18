@@ -7,9 +7,10 @@
 #   powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1 -NoNsis
 #
 # Steps:
-#   1. FFmpeg development package (headers + import libs + DLLs) for ffmpeg-sys-next 9.1:
-#      downloaded once into target/ffmpeg-win/ (see packaging/ffmpeg/fetch-windows.ps1).
-#      Skip when FFMPEG_DIR is already set or -SkipFfmpeg is passed.
+#   1. Trimmed FFmpeg 9.1 shared build (headers + import libs + DLLs) for ffmpeg-sys-next:
+#      built once by packaging/ffmpeg/build-windows.sh inside MSYS2 MinGW64 (fetch-windows.ps1
+#      auto-locates MSYS2 and passes the build through). Skip when FFMPEG_DIR is already set or
+#      -SkipFfmpeg is passed.
 #   2. TDLib tdjson.dll: from packaging/bin/windows-<arch>/ or -TdjsonDir. Missing only
 #      prints a warning (the app still builds, but cannot connect to TDLib).
 #   3. cargo build (release by default).
@@ -17,7 +18,7 @@
 #
 # Environment:
 #   FFMPEG_DIR         use an existing FFmpeg dev tree instead of downloading
-#   FFMPEG_WIN_SHA256  pin the download hash (see fetch-windows.ps1)
+#   MSYS2_BASH         path to MSYS2 usr/bin/bash.exe when it is not in a standard location
 #   TDJSON_URL         download tdjson.dll (+ tensorflowlite_c.dll if bundled) from a zip
 #   TDJSON_DIR         directory holding tdjson.dll
 [CmdletBinding()]

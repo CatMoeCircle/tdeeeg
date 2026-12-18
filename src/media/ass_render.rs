@@ -3,7 +3,7 @@
 //! Windows 走 FFmpeg 的 `avfilter` 链里的 libass（`ass` 滤镜，alpha=1）：
 //! 字体回退、样式继承、边距定位、描边 / 阴影 / 模糊、淡入淡出与各类 `\\t` 动画
 //! 全部由 libass 负责，和桌面专业播放器同一套排版语义。
-//! FFmpeg 在 Windows 上是 BtbN 的共享构建，libass 已编进 `avfilter` DLL，但不导出
+//! FFmpeg 在 Windows 上是本仓库精简构建的共享 DLL，libass 已编进 `avfilter` DLL，但不导出
 //! `ass_*` 符号，所以只能通过 avfilter 调用，不能直接链接 libass。
 //!
 //! 安卓直接链接独立的 libass.so（libass-android 0.5.1 预构建，见

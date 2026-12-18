@@ -3,7 +3,7 @@
 | 文件 | 作用 |
 |---|---|
 | [`build.yml`](build.yml) | 全平台构建 + 测试 + 打包：推 main / PR / 手动触发 |
-| [`ci.yml`](ci.yml) | 原有 CI：三平台 check / build / test（不含打包） |
+| [`ci.yml`](ci.yml) | 三平台 check / build / test（不含打包）；`prepare-ffmpeg` 复用/生成 FFmpeg 二进制缓存，与 build.yml 同 key |
 
 ## 触发器
 
@@ -21,13 +21,16 @@ workflow 文件判定 PR 触发）。不要拆成同名的第二条工作流：�
 换版本：改 env 里的 `TDLIB_VERSION` 与 `TDLIB_TAG`，以及 `tdlib` 矩阵里对应的资产名（`asset` / `files`）。
 `TDLIB_COMMIT` 只记录在 `VERSION.json` 里。
 
-## FFmpeg（只有二进制）
+## FFmpeg（只有二进制，精简构建）
 
-- Linux / macOS / Android：仓库脚本从 ffmpeg-9.1 源码现编静态库，缓存 `target/ffmpeg-host-91/{lib,.ffmpeg-host}`
+- 三平台共用 `packaging/ffmpeg/minimal.sh` 的组件白名单：只编播放 / 字幕 / 流媒体 / 贴纸需要的组件
+  （`--disable-everything`，不是完整 FFmpeg 或 BtbN 共享包）。
+- Linux / macOS / Android：仓库脚本从 ffmpeg-9.1 源码现编精简静态库，缓存 `target/ffmpeg-host-91/{lib,include,.ffmpeg-host}`
   与 `target/ffmpeg-android-arm64-91/{lib,include}`。
-- Windows：BtbN 9.1 lgpl 共享包现下（sha256 固定在 env `BTBN_SHA256`），`fetch-windows.ps1` 把 6 个运行库
-  DLL 按**上游带版本号的原名**（`avcodec-*.dll` …）收进 `packaging/bin/windows-x64/ffmpeg-win-x64/`，
-  只缓存这个目录；`package.ps1` 从那里收进 exe 同级。不存在外部 `ffmpeg.exe`。
+- Windows：MSYS2 MinGW64 里 `build-windows.sh` 编精简 shared DLL（含 libass/libdav1d/libvpx，SChannel HTTPS），
+  `fetch-windows.ps1` 把 6 个运行库 DLL 按**上游带版本号的原名**（`avcodec-*.dll` …）收进
+  `packaging/bin/windows-x64/ffmpeg-win-x64/`；缓存 `target/ffmpeg-win/ffmpeg-minimal-win64-shared` + 该运行库目录。
+  `package.ps1` 从那里收进 exe 同级。不存在外部 `ffmpeg.exe`。
 - 源码一律不缓存。
 
 ## 产物

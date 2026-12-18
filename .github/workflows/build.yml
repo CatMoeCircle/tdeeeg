@@ -20,9 +20,10 @@
 #        上传成 **本仓库** 的 `TDLib-v<版本>` release（自建的 release 标记 custom:true，
 #        下一次同版本就先命它这个缓存）。
 #     Windows tdjson.dll 没有 Linux 上的构建脚本，只能来自 Fuyu-Bot 预构建。
-#   FFmpeg：只有二进制、没有 exe（见 AGENTS §5.4）。Linux / macOS 用本仓库 build-host.sh 编
-#    静态库、Android 用 build-android.sh 编；Windows 用 BtbN 9.1 lgpl 共享包（DLL）里的头文件
-#    + 构建用导入库，再把 6 个运行时 DLL 保留上游原名收进发布用的 `ffmpeg-win-x64`
+#   FFmpeg：只有二进制、没有 exe（见 AGENTS §5.4），而且全平台都按 packaging/ffmpeg/minimal.sh
+#    的精简白名单从 9.1 源码构建：Linux / macOS 用 build-host.sh 编静态库，Android 用
+#    build-android.sh，Windows 用 build-windows.sh（MSYS2 MinGW）编 shared DLL。Windows 的 6 个
+#    运行时 DLL 保留上游版本名收进发布用的 `ffmpeg-win-x64`
 #    （只缓存 / 分发 DLL，不缓存源码与开发包）。
 #
 # 缓存只存生成的二进制；换 TDLib 版本改 TDLIB_VERSION / TDLIB_TAG 与矩阵里的资产名。
@@ -69,8 +70,6 @@ env:
   TDLIB_BASE: 'https://github.com/CatMoeCircle/Fuyu-Bot/releases/download/TDLib-v1.8.70'
   TDLIB_COMMIT: 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'
   FUYU_REPO: CatMoeCircle/Fuyu-Bot
-  BTBN_BASE: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip'
-  BTBN_SHA256: 'd1211d236bf1f267ced1a57a3d900fa6b31ea266bef40d0123f7f8c353edc636'
   KEY_WIN: ff-key-prefix-win
   KEY_HOST: ff-key-prefix-host-include-v2
 
@@ -224,11 +223,11 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # 5. FFmpeg：只有二进制（AGENTS §5.4 已取消外部 ffmpeg.exe）。
-  #    Linux / macOS：本仓库 build-host.sh 从 ffmpeg-9.1 源码现编静态库（含 libavfilter + libass）。
-  #    Android：build-android.sh（NDK r28c，含 libvpx / MediaCodec / 16KB 对齐）。
-  #    Windows：BtbN 9.1 lgpl 共享包现下（不缓存开发包），把 6 个运行时 DLL 保留上游原名收进
-  #      packaging/bin/windows-x64/ffmpeg-win-x64/（package.ps1 按前缀从这里收发布包里的 DLL）。
-  #    缓存只存产物：静态库目录、ffmpeg-win-x64 目录。
+  #    Linux / macOS：build-host.sh 按 minimal.sh 白名单从 ffmpeg-9.1 源码编精简静态库（含 avfilter + libass）。
+  #    Android：build-android.sh（NDK r28c，含 libvpx / MediaCodec / 16KB 对齐）也走同一白名单。
+  #    Windows：build-windows.sh 在 MSYS2 MinGW64 里编精简 shared DLL，6 个运行时 DLL 保留上游版本名
+  #      收进 packaging/bin/windows-x64/ffmpeg-win-x64/（package.ps1 按前缀收集）。
+  #    缓存只存产物：静态库目录、ffmpeg-minimal-win64-shared + ffmpeg-win-x64 目录；不缓存源码。
   # ---------------------------------------------------------------------------
   ffmpeg:
     name: ffmpeg · ${{ matrix.host }}
@@ -269,16 +268,18 @@ jobs:
             ${{ matrix.prefix }}/lib
             ${{ matrix.prefix }}/include
             ${{ matrix.prefix }}/.ffmpeg-host
-          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
 
-      - name: Try restore Windows FFmpeg runtime DLL cache
+      - name: Try restore Windows FFmpeg build cache
         id: hit_win
         if: matrix.kind == 'win'
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          path: packaging/bin/windows-x64/ffmpeg-win-x64
-          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
 
       - name: Install build dependencies
         if: matrix.kind == 'host' && steps.hit_host.outputs.cache-hit != 'true'
@@ -288,10 +289,10 @@ jobs:
           set -euo pipefail
           case "$HOST" in
             linux-*)
-              # build-host.sh 的 configure 用 pkg-config 找系统 libass（avfilter 的 ass 滤镜）。
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libass-dev
-          sudo apt-get install -y --no-install-recommends nasm
+              # build-host.sh 的 configure 用 pkg-config 找系统 libass。
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends build-essential pkg-config libass-dev
+              sudo apt-get install -y --no-install-recommends nasm
               ;;
             macos-*)
               brew install pkg-config libass openssl@3
@@ -310,16 +311,36 @@ jobs:
           test -f "$PREFIX/lib/libavfilter.a"
           echo "${{ matrix.host }} ${{ env.FFMPEG_VERSION }}" > "$PREFIX/.ffmpeg-host"
 
-      - name: Prepare FFmpeg binaries (Windows)
+      - name: Setup MSYS2 for minimal Windows FFmpeg
+        if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            nasm
+            diffutils
+            tar
+            xz
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libass
+            mingw-w64-x86_64-dav1d
+            mingw-w64-x86_64-libvpx
+
+      - name: Build minimal Windows FFmpeg shared DLLs
+        if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          bash packaging/ffmpeg/build-windows.sh
+
+      - name: Publish Windows FFmpeg runtime DLLs
         if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          SHA256: ${{ env.BTBN_SHA256 }}
-          DEVURL: ${{ env.BTBN_BASE }}
         run: |
-          # 开发包现下（不缓存）：头文件 + 构建用导入库；shared 构建的 .dll.a 也在包里。
-          # fetch-windows.ps1 会把 6 个运行库 DLL 按上游原名（avcodec-*.dll 等）发布到 packaging/bin/。
-          packaging/ffmpeg/fetch-windows.ps1 -Url $env:DEVURL -Sha256 $env:SHA256 -Force
+          packaging/ffmpeg/fetch-windows.ps1
           $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
           if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg 开发包不完整：$dev" }
           $dest = "packaging/bin/windows-x64/ffmpeg-win-x64"
@@ -338,15 +359,17 @@ jobs:
             ${{ matrix.prefix }}/lib
             ${{ matrix.prefix }}/include
             ${{ matrix.prefix }}/.ffmpeg-host
-          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
 
-      - name: Save Windows FFmpeg runtime DLL cache
+      - name: Save Windows FFmpeg build cache
         if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: packaging/bin/windows-x64/ffmpeg-win-x64
-          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
 
   # ---------------------------------------------------------------------------
   # 6. Android 的 FFmpeg 静态库（NDK 交叉编译，含 libvpx + MediaCodec 硬解 + 16KB 对齐）。
@@ -368,7 +391,7 @@ jobs:
           path: |
             target/ffmpeg-android-arm64-91/lib
             target/ffmpeg-android-arm64-91/include
-          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
 
       - name: Install Android NDK r28c
         if: steps.restore.outputs.cache-hit != 'true'
@@ -400,7 +423,7 @@ jobs:
           path: |
             target/ffmpeg-android-arm64-91/lib
             target/ffmpeg-android-arm64-91/include
-          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
 
   build:
     name: build · ${{ matrix.target }}
@@ -467,32 +490,29 @@ jobs:
           key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
           fail-on-cache-miss: true
 
-      # Windows：FFmpeg 只有二进制（运行库 DLL + 构建用头文件 / 导入库）。
-      #   dev   —— 头文件与 .lib / .dll.a 导入库（构建用，BtbN 现下，不缓存）
-      #   win   —— 6 个运行时 DLL（发布用，来自 ffmpeg job 的缓存，已在 exe 同级）
-      - name: Prepare FFmpeg binaries (Windows)
-        if: matrix.ffmpeg_kind == 'win'
-        shell: pwsh
-        env:
-          DEVURL: ${{ env.BTBN_BASE }}
-          SHA256: ${{ env.BTBN_SHA256 }}
-        run: |
-          packaging/ffmpeg/fetch-windows.ps1 -Url $env:DEVURL -Sha256 $env:SHA256 -Force
-          $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
-          if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg 开发包不完整：$dev" }
-          # 头文件与导入库用开发包本身；构建期运行库由 build.rs 从 $dev\bin 铺进 target\release。
-          # 发布用的 6 个运行库 DLL 由下面的 cache restore 提供（保留上游版本号，供 package.ps1 收集）。
-          $env:FFMPEG_DIR = $dev
-          "FFMPEG_DIR=$dev" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "PATH=$dev\bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Restore FFmpeg runtime DLLs (Windows)
+      # Windows：精简 shared 构建缓存（头文件 + 导入库 + 6 个运行时 DLL）由 ffmpeg job 产出。
+      - name: Restore FFmpeg Windows build cache
         if: matrix.ffmpeg_kind == 'win'
         uses: actions/cache/restore@v4
         with:
-          path: packaging/bin/windows-x64/ffmpeg-win-x64
-          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+          path: |
+            target/ffmpeg-win/ffmpeg-minimal-win64-shared
+            packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
           fail-on-cache-miss: true
+
+      - name: Prepare FFmpeg binaries (Windows)
+        if: matrix.ffmpeg_kind == 'win'
+        shell: pwsh
+        run: |
+          packaging/ffmpeg/fetch-windows.ps1
+          $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
+          if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg 开发包不完整：$dev" }
+          # 头文件与导入库用开发包本身；构建期运行库由 build.rs 从 $dev\bin 铺进 target\release。
+          # 发布用的 6 个运行库 DLL 也由 fetch-windows.ps1 发布到 packaging/bin/windows-x64/ffmpeg-win-x64。
+          $env:FFMPEG_DIR = $dev
+          "FFMPEG_DIR=$dev" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PATH=$dev\bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Install VC++ runtime (TDLib needs MSVCP140 / VCRUNTIME140)
         if: matrix.platform == 'windows'
@@ -519,7 +539,7 @@ jobs:
             ${{ matrix.ffmpeg_prefix }}/lib
             ${{ matrix.ffmpeg_prefix }}/include
             ${{ matrix.ffmpeg_prefix }}/.ffmpeg-host
-          key: ${{ env.KEY_HOST }}-h-${{ matrix.target }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.target }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
           fail-on-cache-miss: true
 
       - name: Verify FFmpeg static libs belong to this host
@@ -543,7 +563,7 @@ jobs:
           path: |
             ${{ matrix.ffmpeg_prefix }}/lib
             ${{ matrix.ffmpeg_prefix }}/include
-          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
           fail-on-cache-miss: true
 
       - name: Install Linux system deps

@@ -6,7 +6,7 @@
 //! alpha 平面直接丢掉，所以贴纸强制走 FFmpeg 的 `libvpx-vp9` 解码器。
 //!
 //! [`super::sticker_frames`] 把整段解一次 → 图集纹理 → 播放只改 UV。一屏几十上百格
-//! 也零解码开销。所链接的 FFmpeg 必须带 `libvpx-vp9`（Windows 的 BtbN 共享构建包含）；
+//! 也零解码开销。所链接的 FFmpeg 必须带 `libvpx-vp9`（Windows / Android 的精简构建包含）；
 //! 没有时 [`supported()`] 返回 false：调用方不下载 WebM 本体，停在 TDLib 缩略图。
 
 use std::path::Path;

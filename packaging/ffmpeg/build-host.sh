@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# 宿主机（Linux / macOS）用的 FFmpeg：从固定版本的源码编成**静态库**，给
-# ffmpeg-sys-next 用（`FFMPEG_DIR=<prefix>`）。
+# 宿主机（Linux / macOS）用的**精简 FFmpeg 9.1**：从固定版本的源码编成静态库，给
+# ffmpeg-sys-next 用（`FFMPEG_DIR=<prefix>`）。组件白名单见 packaging/ffmpeg/minimal.sh：
+# 只保留媒体播放需要的解封装 / 解码 / 解析器 / 协议，以及 ASS 字幕用的 avfilter + libass；
+# 不再编全部 codec、encoder、muxer、滤镜。
 #
 # 为什么要自己编：ffmpeg-sys-next 9.1 要求「crate 主次版本 = FFmpeg 主次版本」，
 # 而发行版仓库里的 libavcodec-dev 基本还是 5.x/6.x，装上去会直接编译失败。
@@ -12,8 +14,8 @@
 #
 # 产物：target/ffmpeg-host-<版本号>/lib/libav*.a（静态；libass 本体以系统动态库链接，
 # 与 Windows 的 avfilter 内置 libass 是同一套技术栈：FFmpeg avfilter 的 `ass` 滤镜）。
-# 前置依赖（Linux / macOS 理论接入，尚未实机验证）：
-#   Linux：libass-dev、pkg-config（libass-dev 会带 FreeType / FriBidi / HarfBuzz / Fontconfig）
+# 前置依赖（Linux / macOS）：
+#   Linux：libass-dev、pkg-config（libass-dev 会带 FreeType / FriBidi / HarfBuzz）
 #   macOS：libass、pkg-config（Homebrew：brew install libass pkg-config）
 # 环境：FFMPEG_VERSION（默认 9.1）、FFMPEG_URL、FFMPEG_SHA256、PREFIX、JOBS。
 #
@@ -48,6 +50,7 @@ PREFIX="${PREFIX:-$ROOT/target/ffmpeg-host-$FF_VERSION_TAG}"
 JOBS="${JOBS:-$( (getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4) )}"
 
 . "$ROOT/packaging/ffmpeg/fetch.sh"
+. "$ROOT/packaging/ffmpeg/minimal.sh"
 
 step() { echo; echo "==> $*"; }
 
@@ -73,15 +76,13 @@ fi
 
 step "[2/4] 准备安装目录" "$PREFIX"
 mkdir -p "$PREFIX"
-if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
+if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER" ] \
+   && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
    && [ -f "$PREFIX/lib/libavutil.a" ] && [ -f "$PREFIX/lib/libswscale.a" ] \
    && [ -f "$PREFIX/lib/libswresample.a" ] && [ -f "$PREFIX/lib/libavfilter.a" ]; then
-  echo "==> 已有静态库（含 libavfilter.a），跳过编译：$PREFIX/lib（--force 可重编）"
+  echo "==> 已有精简静态库（含 libavfilter.a + minimal marker），跳过编译：$PREFIX/lib（--force 可重编）"
   echo "完成：FFMPEG_DIR=$PREFIX"
   exit 0
-fi
-if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/libavcodec.a" ] && [ ! -f "$PREFIX/lib/libavfilter.a" ]; then
-  echo "!! $PREFIX/lib 是旧的宿主 FFmpeg 静态库（无 libavfilter.a），缺少 ASS 字幕所需的 avfilter + libass；将重新编译……"
 fi
 
 if [ -f "$SRC/config.mak" ]; then
@@ -102,15 +103,27 @@ if ! pkg-config --exists 'libass >= 0.11.0'; then
 fi
 echo "==> 系统 libass：$(pkg-config --modversion libass)（$(pkg-config --variable=libdir libass)）"
 
-step "[3/4] configure" "宿主编译，静态库，不编 ffmpeg/ffprobe；开启 avfilter + libass（ASS ass 滤镜）"
+step "[3/4] configure" "精简组件白名单，静态库，不编 ffmpeg/ffprobe；开启 avfilter + libass（ASS ass 滤镜）"
 cd "$SRC"
 ./configure \
   --prefix="$PREFIX" \
+  --disable-everything \
   --disable-doc \
   --disable-debug \
   --disable-programs \
   --disable-avdevice \
+  --enable-avcodec \
+  --enable-avformat \
+  --enable-avutil \
   --enable-avfilter \
+  --enable-swscale \
+  --enable-swresample \
+  --enable-network \
+  --enable-protocol="$FFMPEG_MINIMAL_PROTOCOLS" \
+  --enable-demuxer="$FFMPEG_MINIMAL_DEMUXERS" \
+  --enable-decoder="$FFMPEG_MINIMAL_VIDEO_DECODERS,$FFMPEG_MINIMAL_AUDIO_DECODERS,$FFMPEG_MINIMAL_SUBTITLE_DECODERS" \
+  --enable-parser="$FFMPEG_MINIMAL_PARSERS" \
+  --enable-filter="$FFMPEG_MINIMAL_FILTERS" \
   --enable-libass \
   --disable-autodetect \
   --disable-zlib \
@@ -135,9 +148,11 @@ fi
 step "[4/4] make -j$JOBS" "编译中（约 5–15 分钟）"
 make -j"$JOBS"
 make install
+: > "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER"
 
 LIBS="$(find "$PREFIX/lib" -maxdepth 1 -name 'lib*.a' | wc -l | tr -d ' ')"
 [ "$LIBS" -ge 6 ] || { echo "$PREFIX/lib 下只有 $LIBS 个静态库，编译可能没成功" >&2; exit 3; }
 [ -f "$PREFIX/lib/libavfilter.a" ] || { echo "$PREFIX/lib/libavfilter.a 不存在：avfilter 未编出，ASS 字幕的 libass 滤镜不可用" >&2; exit 3; }
+[ -f "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER" ] || { echo "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER 不存在" >&2; exit 3; }
 ls -lh "$PREFIX"/lib/libav*.a
 echo "完成：FFMPEG_DIR=$PREFIX"

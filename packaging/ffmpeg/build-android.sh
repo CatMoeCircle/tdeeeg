@@ -74,6 +74,7 @@ JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 
 # 下载器（fetch_archive / fetch_file）：FFmpeg 源码缺失时用。
 . "$ROOT/packaging/ffmpeg/fetch.sh"
+. "$ROOT/packaging/ffmpeg/minimal.sh"
 
 # 目标固定 arm64-v8a：改 ABI 就把这三行一起换（并同步 PREFIX 默认值）。
 ABI="arm64-v8a"
@@ -166,11 +167,12 @@ LIBVPX_PREFIX="$VPX_PREFIX" NDK="$NDK" API="$API" LIBVPX_VERSION="$LIBVPX_VERSIO
 # 已经编译过同一版本（5 个静态库 + libvpx 齐全，且 FFmpeg 配置里启用了 libvpx）
 # 就跳过 make：整条链路可反复跑，只有源码 / 版本 / PREFIX / 依赖变了才会重新编译
 # （--force 可强制）。
-if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
+if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER" ] \
+   && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
    && [ -f "$PREFIX/lib/libavutil.a" ] && [ -f "$PREFIX/lib/libswscale.a" ] \
    && [ -f "$PREFIX/lib/libswresample.a" ] && [ -f "$PREFIX/lib/libvpx.a" ] \
    && grep -qE '^CONFIG_LIBVPX(_VP9_DECODER)?=yes' "$SRC/ffbuild/config.mak" 2>/dev/null; then
-  echo "==> 已有 FFmpeg 静态库，跳过编译：$PREFIX/lib"
+  echo "==> 已有精简 FFmpeg 静态库（minimal marker），跳过编译：$PREFIX/lib"
   echo "    （要重新编译：packaging/ffmpeg/build-android.sh --force）"
   ls -lh "$PREFIX/lib"/*.a
   echo "完成：FFMPEG_DIR=$PREFIX"
@@ -232,6 +234,7 @@ step "3/6 configure" "目标 ${ABI}（${TRIPLE}，API ${API}）"
 cd "$SRC"
 ./configure \
   --prefix="$(win_path "$PREFIX")" \
+  --disable-everything \
   --enable-cross-compile \
   --target-os=android \
   --arch="$FF_ARCH" \
@@ -253,14 +256,21 @@ cd "$SRC"
   --disable-debug \
   --disable-avdevice \
   --disable-avfilter \
+  --enable-avcodec \
+  --enable-avformat \
+  --enable-avutil \
+  --enable-swscale \
+  --enable-swresample \
+  --enable-network \
+  --enable-protocol="$FFMPEG_MINIMAL_PROTOCOLS" \
+  --enable-demuxer="$FFMPEG_MINIMAL_DEMUXERS" \
   --enable-jni \
   --enable-mediacodec \
   --disable-gpl \
   --disable-version3 \
   --disable-nonfree \
-  --enable-decoder=h264,hevc,av1,vp8,vp9,aac,opus,vorbis,flac,mp3,mp3float \
-  --enable-decoder="$MC_DECODERS" \
-  --enable-parser=h264,hevc,av1,vp8,vp9,aac,opus,vorbis,flac,mpegaudio \
+  --enable-decoder="$FFMPEG_MINIMAL_VIDEO_DECODERS,$FFMPEG_MINIMAL_AUDIO_DECODERS,$FFMPEG_MINIMAL_SUBTITLE_DECODERS,$MC_DECODERS" \
+  --enable-parser="$FFMPEG_MINIMAL_PARSERS" \
   --extra-cflags="--sysroot=$(win_path "$SYSROOT") -fPIC -D__ANDROID_API__=$API -O2 -I$(win_path "$VPX_PREFIX/include")" \
   --extra-ldflags="--sysroot=$(win_path "$SYSROOT") -fPIC -L$(win_path "$VPX_PREFIX/lib")" \
   --pkg-config="$(win_path "$PKG_CONFIG_BIN")" \
@@ -292,6 +302,7 @@ done
 mkdir -p "$PREFIX/lib" "$PREFIX/include/vpx"
 cp -f "$VPX_PREFIX/lib/libvpx.a" "$PREFIX/lib/libvpx.a"
 cp -a "$VPX_PREFIX/include/vpx/." "$PREFIX/include/vpx/"
+: > "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER"
 
 step "6/6 校验产物" "$PREFIX/lib/*.a"
 LIBS=()

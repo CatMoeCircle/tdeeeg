@@ -37,8 +37,11 @@ tdeeeg/
   macOS 在整包 ad-hoc 签名前先单独签 `Contents/MacOS/bin/tdeeeg-core`（见下）。
 - **媒体播放（FFmpeg）**：解码由 `ffmpeg-sys-next` 9.1 承担（Linux / macOS / Android 静态链接；
   Windows 是共享 DLL）：
-  - Windows 使用 BtbN 共享构建：`avcodec` / `avformat` / `avfilter` / `avutil` / `swresample` /
-    `swscale` DLL 由 `build.rs` 铺到构建目录，`package.ps1` 会把它们放到主程序旁；
+  - 所有平台都按 `packaging/ffmpeg/minimal.sh` 的组件白名单**从 FFmpeg 9.1 源码精简构建**
+    （`--disable-everything`，只保留播放所需的解封装 / 解码 / 解析器 / 协议，以及 ASS 字幕的
+    avfilter + libass；不再用完整 FFmpeg / BtbN 共享包）。
+  - Windows 由 `build-windows.sh` 在 MSYS2 MinGW64 里编 shared 构建：`avcodec` / `avformat` / `avfilter` /
+    `avutil` / `swresample` / `swscale` DLL 由 `build.rs` 铺到构建目录，`package.ps1` 会把它们放到主程序旁；
     `avfilter` 内置 libass，负责 Windows 的 ASS/SSA 字幕渲染；Linux / macOS 与 Windows 使用
     同一套技术栈：静态 `libavfilter.a`（`build-host.sh` 的 `--enable-avfilter --enable-libass`）
     + 系统 libass 动态库（**理论接入，目标平台未实际验证**）；安卓使用独立的 `libass.so`
@@ -137,13 +140,13 @@ packaging/package-android.sh --skip-build   # 复用 target/<triple>/release 的
 
 | 平台 | 形态 | 由谁提供 |
 |---|---|---|
-| Windows | 共享 **DLL**（`avcodec-*` / `avformat-*` / `avfilter-*` / `avutil-*` / `swresample-*` / `swscale-*`，保留上游版本号后缀），放在主程序旁 | `fetch-windows.ps1` 下载 BtbN LGPL shared 构建，并把 6 个运行库 DLL 按原名收进 `packaging/bin/windows-x64/ffmpeg-win-x64/`；`build.rs` 铺进构建目录，`package.ps1` 按前缀从该目录收进发布包 |
-| Linux / macOS / Android | 静态库链接进主程序 | `build-android.sh` / `build-host.sh` 自动下载并编译 |
+| Windows | 共享 **DLL**（`avcodec-*` / `avformat-*` / `avfilter-*` / `avutil-*` / `swresample-*` / `swscale-*`，保留上游版本号后缀），放在主程序旁 | `fetch-windows.ps1` 调用 MSYS2 里的 `build-windows.sh` 精简编译，并把 6 个运行库 DLL 按原名收进 `packaging/bin/windows-x64/ffmpeg-win-x64/`；`build.rs` 铺进构建目录，`package.ps1` 按前缀从该目录收进发布包 |
+| Linux / macOS / Android | 静态库链接进主程序 | `build-host.sh` / `build-android.sh` 按同一白名单自动下载源码并精简编译（Android 仍带 libvpx + MediaCodec；Linux / macOS 带 libavfilter + libass） |
 
 不再下载、查找或启动任何 `ffmpeg.exe`，`package.ps1` 也没有 `-WithFfmpeg` 参数了。
 视频壁纸主路径仍是 Windows Media Foundation，打不开时由进程内的 `FFmpegPlayer`
 兜底（D3D11VA 硬解优先，失败自动回退软解）。视频贴纸由进程内的 `libvpx-vp9`
-一次解完整段再排图集；Windows 的共享构建已包含该解码器。
+一次解完整段再排图集；Windows / Android 的精简构建已包含该解码器。
 
 ## Windows
 
@@ -153,12 +156,13 @@ powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1 -NoNsis    
 powershell -ExecutionPolicy Bypass -File packaging/build-windows.ps1 -SkipFfmpeg
 ```
 
-`build-windows.ps1` 依次做四件事，同样**不需要手动下载 dev 包**：
+`build-windows.ps1` 依次做四件事，同样**不需要手动下载 dev 包**（首次需要 MSYS2 MinGW64 工具链）：
 
-1. **FFmpeg 开发包**（头文件 + `.lib` + DLL，`ffmpeg-sys-next` 9.1 必需）：没有 `FFMPEG_DIR` 时调用
-   `packaging/ffmpeg/fetch-windows.ps1`，从 BtbN 的 LGPL shared 构建下载到 `target/ffmpeg-win/`
-   （首次约 80 MB），解压后把路径写进 `target/ffmpeg-win/.ffmpeg_dir.txt`；下载的 sha256 记在
-   同名 `.sha256` 里，下次自动校验，也可以用 `-Sha256` / `FFMPEG_WIN_SHA256` 显式固定。
+1. **FFmpeg 精简共享构建**（头文件 + `.lib` + DLL，`ffmpeg-sys-next` 9.1 必需）：没有 `FFMPEG_DIR` 时调用
+   `packaging/ffmpeg/fetch-windows.ps1`；它会在 `target/ffmpeg-win/ffmpeg-minimal-win64-shared` 缺失时
+   自动找到 MSYS2 的 `usr/bin/bash.exe`（找不到时用 `MSYS2_BASH` 指定）并运行
+   `packaging/ffmpeg/build-windows.sh`，产物齐全后把路径写进 `target/ffmpeg-win/.ffmpeg_dir.txt`。
+   需要的 MSYS2 包（`gcc` / `pkgconf` / `nasm` / `libass` / `dav1d` / `libvpx` 等）列在 `build-windows.sh` 头部。
 2. **TDLib**：`packaging/bin/windows-<arch>/tdjson.dll` 或 `-TdjsonDir` / `TDJSON_DIR`；
    也可以 `-TdjsonUrl <zip>` 现下。缺了只告警（能构建，但连不上 TDLib）。
 3. `cargo build --release`（FFmpeg 的 DLL 目录会临时加进 `PATH`，测试/运行都能找到）。
@@ -247,7 +251,8 @@ packaging/package-macos.sh                # 低层打包（要求 FFMPEG_DIR 已
 
 - `tensorflowlite_c`：`crates/langdetect/build.rs` 构建期下载/暂存到 `target/<profile>/bin/`，脚本自动收。
 - FFmpeg 运行时：Windows 是 `build.rs` 铺到 `target/<profile>/`、打包时放主程序旁的
-  `av*.dll`（开发包由 `fetch-windows.ps1` 下载）；Linux / macOS / Android 静态链接进主程序。
+  `av*.dll`（精简 shared 构建由 `build-windows.sh` / `fetch-windows.ps1` 准备）；Linux / macOS / Android
+  静态链接进主程序（源码由 `build-host.sh` / `build-android.sh` 按白名单编译）。
 - `tdjson`：不随仓库分发，放 `packaging/bin/<platform>/<arch>/`（见 `packaging/bin/README.md`），
   或 `TDJSON_DIR` / `-TdjsonDir` 指定。
 - `tdeeeg-core`：只有 `cargo build --release --features dual-process` 才产出的辅助进程，

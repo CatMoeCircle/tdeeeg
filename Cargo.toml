@@ -149,7 +149,7 @@ rodio = { version = "0.23", default-features = false, features = [
 # FFMPEG_DIR：Windows 见 packaging/ffmpeg/fetch-windows.ps1，Android 见 packaging/ffmpeg/build-android.sh，
 # Linux / macOS 见 packaging/ffmpeg/build-host.sh。
 # 解码只需要 4 个库（avcodec / avformat / swscale / swresample）；Windows 的 avfilter 由
-# build.rs 显式链接 BtbN 开发包里的 avfilter DLL，Android 交叉构建关闭 avfilter（见
+# build.rs 显式链接 Windows 精简 shared 构建里的 avfilter DLL，Android 交叉构建关闭 avfilter（见
 # packaging/ffmpeg/build-android.sh）。Linux / macOS 在下面的 target 段额外启用 avfilter
 # feature：ASS 字幕与 Windows 使用同一套技术栈（FFmpeg avfilter 的 libass `ass` 滤镜）。
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"] }

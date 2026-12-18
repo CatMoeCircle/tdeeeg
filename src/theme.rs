@@ -1736,7 +1736,9 @@ mod tests {
         assert_eq!(monospace.last().map(String::as_str), Some(CJK_FONT_NAME));
     }
 
-    /// 行内代码的基线补偿：等宽面要比中文字体下移约 0.24em。
+    /// 行内代码的基线补偿：等宽面要比中文字体下移（不同系统的中文字体 / 等宽字体
+    /// 度量不同，Ubuntu runner 的 Noto Sans CJK SC + DejaVu Sans Mono 实测约 0.09em，
+    /// 其他环境约 0.24em；只要求明确向下且量级合理）。
     ///
     /// （`ascent + 0.5*(line_height - row_height)`），中文面 ascent ≈ 1.06em、
     /// Consolas ≈ 0.74em + 0.17em lineGap，两者差约 0.24em。
@@ -1754,10 +1756,10 @@ mod tests {
         };
         let shift = baseline_shift_em(cjk.bytes(), mono.bytes())
             .unwrap_or_else(|| panic!("{cjk_name} / {mono_name} 都应能解析"));
-        // 中文比等宽高，所以偏移为正（下移）；量级应在 0.1–0.4em 之间。
+        // 中文比等宽高，所以偏移为正（下移）；量级应在 0.05–0.4em 之间。
         assert!(
-            (0.1..=0.4).contains(&shift),
-            "{cjk_name} vs {mono_name} 的基线补偿应约 0.24em，实际 {shift:.3}"
+            (0.05..=0.4).contains(&shift),
+            "{cjk_name} vs {mono_name} 的基线补偿应为明显正值（约 0.09–0.24em），实际 {shift:.3}"
         );
     }
 

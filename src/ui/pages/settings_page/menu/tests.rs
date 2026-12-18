@@ -134,25 +134,38 @@ fn official_group_is_never_removed_and_developer_group_only_exists_in_debug() {
             .any(|item| item.title == "TDEEEG 官方群组"),
         "官方群组应始终存在，不能因为隐藏开发者选项被 pop 掉"
     );
-    assert!(
-        !visible
-            .iter()
-            .flatten()
-            .any(|item| item.page == Some(SettingsPage::Developer)),
-        "未开启 debug_mode 时不显示开发者选项"
-    );
     let with_toggle = groups(true);
-    let has_developer = with_toggle
-        .iter()
-        .flatten()
-        .any(|item| item.page == Some(SettingsPage::Developer));
-    assert_eq!(
-        has_developer,
-        cfg!(debug_assertions),
-        "开发者选项只编译进 debug 构建（H8）"
-    );
     assert!(with_toggle
         .iter()
         .flatten()
         .any(|item| item.title == "TDEEEG 官方群组"));
+    // SettingsPage::Developer 只在 debug 构建存在（H8）；release 的 --all-targets
+    // 也要能编译这份单测，所以按 profile 分别断言。
+    #[cfg(debug_assertions)]
+    {
+        assert!(
+            !visible
+                .iter()
+                .flatten()
+                .any(|item| item.page == Some(SettingsPage::Developer)),
+            "未开启 debug_mode 时不显示开发者选项"
+        );
+        assert!(
+            with_toggle
+                .iter()
+                .flatten()
+                .any(|item| item.page == Some(SettingsPage::Developer)),
+            "开启 debug_mode 后显示开发者选项"
+        );
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        assert!(
+            !with_toggle
+                .iter()
+                .flatten()
+                .any(|item| item.title == "开发者选项"),
+            "开发者选项只编译进 debug 构建（H8）"
+        );
+    }
 }

@@ -1,0 +1,2 @@
+# FFmpeg build scripts run in MSYS2 / Linux shells; CRLF breaks `set -o pipefail`.
+packaging/ffmpeg/*.sh text eol=lf
