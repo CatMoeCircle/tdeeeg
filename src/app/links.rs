@@ -1,0 +1,599 @@
+//! t.me / tg:// 内部链接的跳转。
+//!
+//! 1. 外部 http(s) 交给系统浏览器；
+//! 2. Telegram 内部链接先发 TDLib `getInternalLinkType`，由 TDLib 判定链接类型；
+//! 3. 按返回的 `internalLinkType*` 分派到 `searchPublicChat` / `getMessageLinkInfo` /
+//!    `checkChatInviteLink` / `searchUserByPhoneNumber` 等请求；
+//! 4. 这些请求的回包通过 `link:*` @extra 收敛（[App::handle_link_response]）。
+//!
+//! UI 侧（消息正文、资料页简介、内联键盘…）只调用 [App::open_link]，
+//! 不直接发 TDLib 请求、也不判断 t.me / tg:// 的具体形态。
+
+use super::*;
+use crate::data::links;
+use crate::tdlib::api::td_api as td;
+
+/// 一次内部链接跳转在等待 TDLib 回包时保留的意图（key = 请求 @extra）。
+#[derive(Debug, Clone)]
+pub(crate) enum LinkRequest {
+    /// searchPublicChat 之后：打开会话；profile = 打开资料页。
+    OpenChat { profile: bool, draft: String },
+    /// searchPublicChat 之后：给机器人发 /start 再打开会话。
+    BotStart { start_parameter: String },
+    /// getMessageLinkInfo 之后：打开会话并跳到消息。
+    Message,
+    /// checkChatInviteLink 之后：还没加入就 joinChatByInviteLink。
+    Invite { url: String },
+    /// getInternalLinkType 的原始链接：解析失败时退回系统浏览器。
+    Internal { url: String },
+}
+
+impl App {
+    /// UI 里点链接 / 点 @用户名 / 点隐藏用户实体的统一入口。
+    pub(crate) fn open_link(&mut self, ctx: &egui::Context, raw: &str) {
+        let target = raw.trim();
+        if target.is_empty() {
+            return;
+        }
+        // 隐藏用户实体 / 显式 tg://user?id=：直接按 user id 建私聊。
+        if let Some(user_id) = parse_user_id_link(target) {
+            self.link_open_private_chat(user_id);
+            return;
+        }
+        // @用户名（TDLib textEntityTypeMention 的可见文本）。
+        if let Some(username) = target.strip_prefix('@') {
+            let username = username.trim();
+            if !username.is_empty() {
+                self.link_search_chat(username, String::new(), false);
+            }
+            return;
+        }
+        if target.starts_with("mailto:") || target.starts_with("tel:") {
+            self.queue_open_external(target);
+            return;
+        }
+        if links::is_telegram_link(target) {
+            self.open_telegram_url(target);
+            return;
+        }
+        if target.starts_with("http://")
+            || target.starts_with("https://")
+            || target.starts_with("www.")
+        {
+            let url = if target.starts_with("www.") {
+                format!("https://{target}")
+            } else {
+                target.to_owned()
+            };
+            self.queue_open_external(&url);
+            return;
+        }
+        // 裸域名（github.com/x 等）。
+        if target.contains('.') && !target.contains(char::is_whitespace) {
+            self.queue_open_external(&format!("https://{target}"));
+            return;
+        }
+        // 电话号码实体：复制到剪贴板（会打开「添加联系人」；本项目没有该弹窗）。
+        if target.starts_with('+') || target.chars().all(|c| c.is_ascii_digit()) {
+            ctx.copy_text(target.to_owned());
+            crate::ui::components::toast::success(crate::i18n::tr(
+                "TextCopied",
+                "已复制文本到剪贴板",
+            ));
+        }
+    }
+
+    /// 打开 Telegram 内部链接：TDLib 解析链接类型后分派。
+    fn open_telegram_url(&mut self, raw: &str) {
+        let Some(url) = links::normalize(raw) else {
+            return;
+        };
+        if !links::is_telegram_link(&url) {
+            self.queue_open_external(&url);
+            return;
+        }
+        let seq = self.next_link_seq();
+        let extra = format!("link:internal:{seq}");
+        self.link_requests
+            .insert(extra.clone(), LinkRequest::Internal { url });
+        self.queue.push(
+            extra,
+            Priority::High,
+            td::get_internal_link_type(raw_url_of(raw)),
+        );
+    }
+
+    fn next_link_seq(&mut self) -> u64 {
+        self.link_seq = self.link_seq.wrapping_add(1);
+        self.link_seq
+    }
+
+    /// 异步回包时拿不到 egui Context：先记下 URL，下一帧由 UI 桥接打开系统浏览器。
+    fn queue_open_external(&mut self, url: &str) {
+        self.pending_open_url = Some(url.to_owned());
+    }
+
+    /// 按用户名查公开会话后打开（t.me/xxx、tg://resolve、@mention 共用）。
+    fn link_search_chat(&mut self, username: &str, draft: String, profile: bool) {
+        let seq = self.next_link_seq();
+        let extra = format!("link:chat:{seq}");
+        self.link_requests
+            .insert(extra.clone(), LinkRequest::OpenChat { profile, draft });
+        self.queue.push(
+            extra,
+            Priority::High,
+            td::search_public_chat(username.to_owned()),
+        );
+    }
+
+    /// 按 user id 建私聊（tg://user?id= / 隐藏用户名实体）。
+    fn link_open_private_chat(&mut self, user_id: i64) {
+        if user_id <= 0 {
+            return;
+        }
+        let seq = self.next_link_seq();
+        let extra = format!("link:private:{seq}");
+        self.link_requests.insert(
+            extra.clone(),
+            LinkRequest::OpenChat {
+                profile: false,
+                draft: String::new(),
+            },
+        );
+        self.queue.push(
+            extra,
+            Priority::High,
+            td::create_private_chat(user_id, false),
+        );
+    }
+
+    fn link_request_message(&mut self, url: &str) {
+        let seq = self.next_link_seq();
+        let extra = format!("link:message:{seq}");
+        self.link_requests
+            .insert(extra.clone(), LinkRequest::Message);
+        self.queue.push(
+            extra,
+            Priority::High,
+            td::get_message_link_info(url.to_owned()),
+        );
+    }
+
+    fn link_check_invite(&mut self, invite_link: &str) {
+        let seq = self.next_link_seq();
+        let extra = format!("link:invite:{seq}");
+        self.link_requests.insert(
+            extra.clone(),
+            LinkRequest::Invite {
+                url: invite_link.to_owned(),
+            },
+        );
+        self.queue.push(
+            extra,
+            Priority::High,
+            td::check_chat_invite_link(invite_link.to_owned()),
+        );
+    }
+
+    /// TDLib 回包统一入口；返回 true 表示这个 @extra 已被内部链接逻辑消费。
+    pub(crate) fn handle_link_response(&mut self, extra: &str, update: &Value) -> bool {
+        if !extra.starts_with("link:") {
+            return false;
+        }
+        let kind = update
+            .get("@type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if kind == "error" {
+            let message = update
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let request = self.link_requests.remove(extra);
+            // 内部链接类型解析失败（旧 TDLib / telegram.org 页面等）：退回系统浏览器。
+            if let Some(LinkRequest::Internal { url }) = request {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    self.queue_open_external(&url);
+                    return true;
+                }
+            }
+            // 打开会话 / 消息链接 / 邀请链接失败（消息已删除、无权限、链接失效）：
+            // 日志 + 可见错误（V3）；TDLib 给了文案就用它，别把真实原因盖成通用提示。
+            eprintln!("[links] {extra} 失败：{message}");
+            let text = if message.trim().is_empty() {
+                crate::i18n::tr("LinkNotFound", "链接不存在")
+            } else {
+                message
+            };
+            crate::ui::components::toast::error(text);
+            return true;
+        }
+        if kind.starts_with("internalLinkType") {
+            // 链接类型已解析：原始 URL 的兜底记录可以释放了。
+            self.link_requests.remove(extra);
+            self.handle_internal_link(&kind, update);
+            return true;
+        }
+        match kind.as_str() {
+            "messageLinkInfo" => {
+                self.link_requests.remove(extra);
+                let Some((chat_id, message_id)) = message_link_target(update) else {
+                    // 链接没解析出会话（已删除 / 私有且无权查看）：必须有可见错误（V3）。
+                    eprintln!("[links] messageLinkInfo 没有可用的 chat_id：{update}");
+                    crate::ui::components::toast::error(crate::i18n::tr(
+                        "LinkNotFound",
+                        "链接不存在",
+                    ));
+                    return true;
+                };
+                // 统一走 App 层跳转：打开会话（必要时先 getChat）→ 按目标拉历史 →
+                // 居中高亮。资料页共享内容 / 搜索结果 / 消息链接共用这一条路径。
+                // message_id = 0 表示链接只指向会话 / 话题，按普通打开处理。
+                self.jump_to_message_in_chat(chat_id, message_id);
+            }
+            "chatInviteLinkInfo" => {
+                let request = self.link_requests.remove(extra);
+                let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
+                if chat_id != 0 {
+                    self.finish_link_chat(chat_id, false);
+                } else if let Some(LinkRequest::Invite { url }) = request {
+                    // 还没加入：直接 join（会先弹 JoinChatPopup；本项目暂用轻量确认）。
+                    let seq = self.next_link_seq();
+                    let join_extra = format!("link:join:{seq}");
+                    self.queue.push(
+                        join_extra,
+                        Priority::High,
+                        td::join_chat_by_invite_link(url),
+                    );
+                }
+            }
+            "chatJoinResultSuccess" => {
+                let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
+                if chat_id != 0 {
+                    crate::ui::components::toast::success(crate::i18n::tr_own("已加入会话"));
+                    self.finish_link_chat(chat_id, false);
+                }
+            }
+            "chatJoinResultRequestSent" => {
+                crate::ui::components::toast::info(crate::i18n::tr_own("已提交加入申请"));
+            }
+            "chatJoinResultDeclined" => {
+                crate::ui::components::toast::error(crate::i18n::tr_own("加入申请被拒绝"));
+            }
+            "chat" => {
+                let chat = update.get("chat").unwrap_or(update);
+                let Some(chat_id) = crate::store::models::int_field(chat, "id") else {
+                    return true;
+                };
+                let Some(request) = self.link_requests.remove(extra) else {
+                    return true;
+                };
+                match request {
+                    LinkRequest::OpenChat { profile, draft } => {
+                        if !draft.is_empty() {
+                            self.draft = draft;
+                            self.clear_draft_entities();
+                        }
+                        self.finish_link_chat(chat_id, profile);
+                    }
+                    LinkRequest::BotStart { start_parameter } => {
+                        let bot_user_id = chat
+                            .pointer("/type/user_id")
+                            .and_then(crate::store::models::int_of)
+                            .unwrap_or(0);
+                        if bot_user_id > 0 {
+                            let seq = self.next_link_seq();
+                            self.queue.push(
+                                format!("link:botstart:{seq}"),
+                                Priority::High,
+                                td::send_bot_start_message(bot_user_id, chat_id, start_parameter),
+                            );
+                        }
+                        self.finish_link_chat(chat_id, false);
+                    }
+                    _ => {}
+                }
+            }
+            "user" => {
+                let user = update.get("user").unwrap_or(update);
+                let Some(user_id) = crate::store::models::int_field(user, "id") else {
+                    return true;
+                };
+                if let Some(LinkRequest::OpenChat { profile, draft }) =
+                    self.link_requests.remove(extra)
+                {
+                    let seq = self.next_link_seq();
+                    let create_extra = format!("link:private:{seq}");
+                    self.link_requests.insert(
+                        create_extra.clone(),
+                        LinkRequest::OpenChat { profile, draft },
+                    );
+                    self.queue.push(
+                        create_extra,
+                        Priority::High,
+                        td::create_private_chat(user_id, false),
+                    );
+                }
+            }
+            // sendBotStartMessage 的成功回包：会话已经打开，不需要额外动作。
+            "message" | "ok" => {}
+            _ => {}
+        }
+        true
+    }
+
+    /// internalLinkType* → 具体请求 / 页面跳转。
+    fn handle_internal_link(&mut self, kind: &str, update: &Value) {
+        let text = |key: &str| -> String {
+            update
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let flag =
+            |key: &str| -> bool { update.get(key).and_then(Value::as_bool).unwrap_or(false) };
+        match kind {
+            "internalLinkTypePublicChat" => {
+                self.link_search_chat(
+                    &text("chat_username"),
+                    text("draft_text"),
+                    flag("open_profile"),
+                );
+            }
+            "internalLinkTypeMessage" => self.link_request_message(&text("url")),
+            "internalLinkTypeChatInvite" => self.link_check_invite(&text("invite_link")),
+            "internalLinkTypeUserPhoneNumber" => {
+                let seq = self.next_link_seq();
+                let extra = format!("link:phone:{seq}");
+                self.link_requests.insert(
+                    extra.clone(),
+                    LinkRequest::OpenChat {
+                        profile: flag("open_profile"),
+                        draft: text("draft_text"),
+                    },
+                );
+                self.queue.push(
+                    extra,
+                    Priority::High,
+                    td::search_user_by_phone_number(text("phone_number"), false),
+                );
+            }
+            "internalLinkTypeUserToken" => {
+                let seq = self.next_link_seq();
+                let extra = format!("link:token:{seq}");
+                self.link_requests.insert(
+                    extra.clone(),
+                    LinkRequest::OpenChat {
+                        profile: false,
+                        draft: String::new(),
+                    },
+                );
+                self.queue.push(
+                    extra,
+                    Priority::High,
+                    td::search_user_by_token(text("token")),
+                );
+            }
+            "internalLinkTypeBotStart" => {
+                let seq = self.next_link_seq();
+                let extra = format!("link:bot:{seq}");
+                self.link_requests.insert(
+                    extra.clone(),
+                    LinkRequest::BotStart {
+                        start_parameter: text("start_parameter"),
+                    },
+                );
+                self.queue.push(
+                    extra,
+                    Priority::High,
+                    td::search_public_chat(text("bot_username")),
+                );
+            }
+            // t.me/<bot>?startapp=<参数>：机器人主 Mini App。必须在客户端 WebView 里打开，
+            // 交给系统浏览器只会落到 Telegram 官网。
+            "internalLinkTypeMainWebApp" => {
+                self.miniapp_open_link(&text("bot_username"), &text("start_parameter"), None);
+            }
+            // t.me/<bot>/<app>?startapp=<参数>：按短名指定的 Mini App（searchWebApp 后再取 URL）。
+            "internalLinkTypeWebApp" => {
+                self.miniapp_open_link(
+                    &text("bot_username"),
+                    &text("start_parameter"),
+                    Some(&text("web_app_short_name")),
+                );
+            }
+            "internalLinkTypeSavedMessages" => {
+                if let Some(user_id) = self.self_user_id {
+                    self.link_open_private_chat(user_id);
+                } else {
+                    crate::ui::components::toast::info(crate::i18n::tr_own("自己的资料还没加载完"));
+                }
+            }
+            "internalLinkTypeMyProfilePage" => {
+                // 资料页直接覆盖在右侧内容区（左侧保持当前栏目），和点头像打开资料页一致。
+                let data = crate::store::profile::for_self(
+                    &self.profile,
+                    self.self_photo.clone(),
+                    self.self_user_id,
+                );
+                self.open_profile(data);
+            }
+            "internalLinkTypeSettings" => {
+                self.close_profile();
+                self.route = Route::Settings;
+                self.settings_page = SettingsPage::Home;
+            }
+            "internalLinkTypeContactsPage" => {
+                self.close_profile();
+                self.route = Route::Contacts;
+            }
+            "internalLinkTypeLanguagePack" => {
+                self.close_profile();
+                self.route = Route::Settings;
+                self.settings_page = SettingsPage::Language;
+            }
+            "internalLinkTypeProxy" => {
+                self.close_profile();
+                self.route = Route::Settings;
+                self.settings_page = SettingsPage::Proxy;
+            }
+            "internalLinkTypePremiumFeaturesPage" => {
+                self.close_profile();
+                self.route = Route::Settings;
+                self.settings_page = SettingsPage::Stars;
+            }
+            "internalLinkTypeSearch" => {
+                self.close_profile();
+                self.route = Route::Chats;
+            }
+            "internalLinkTypeCallsPage" => {
+                crate::ui::components::toast::info(crate::i18n::tr_own(
+                    "通话功能暂不支持（尚未实现语音与视频通话）",
+                ));
+            }
+            "internalLinkTypeUnknownDeepLink" => {
+                let link = text("link");
+                if link.starts_with("http://") || link.starts_with("https://") {
+                    self.queue_open_external(&link);
+                } else {
+                    crate::ui::components::toast::warning(crate::i18n::tr_own("无法打开该链接"));
+                }
+            }
+            "internalLinkTypeOauth" | "internalLinkTypePassportDataRequest" => {
+                // 从聊天里点到的 OAuth / Passport 链接不处理（也只在外部来源时处理）。
+            }
+            "internalLinkTypeQrCodeAuthentication" | "internalLinkTypeAuthenticationCode" => {
+                crate::ui::components::toast::info(crate::i18n::tr_own(
+                    "请从登录页扫描二维码 / 输入验证码",
+                ));
+            }
+            other => {
+                eprintln!("[links] 暂不支持 {other}");
+                crate::ui::components::toast::info(crate::i18n::tr_own("该链接类型暂未支持"));
+            }
+        }
+    }
+
+    /// 打开会话；profile = true 时尽量先打开资料页。
+    fn finish_link_chat(&mut self, chat_id: i64, profile: bool) {
+        if profile {
+            if let Some(item) = self.chats.get(chat_id).cloned() {
+                self.open_profile(crate::store::profile::for_chat(&item));
+                return;
+            }
+        }
+        self.close_profile();
+        self.route = Route::Chats;
+        self.open_chat(chat_id);
+    }
+}
+
+/// tg://user?id=123 / https://t.me/user?id=123 里的 user id。
+fn parse_user_id_link(target: &str) -> Option<i64> {
+    let query = target.split_once('?')?.1;
+    for pair in query.split('&') {
+        if let Some(value) = pair.strip_prefix("id=") {
+            if let Ok(id) = value.parse::<i64>() {
+                if id > 0 {
+                    return Some(id);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `getMessageLinkInfo` 回包 → （目标会话, 目标消息 id）。
+///
+/// - `message` 可以为 null：链接只指向会话 / 话题时返回 `(chat_id, 0)`；
+/// - `chat_id` 为 0 表示链接没有解析出会话（失效 / 无权查看），返回 None，
+///   调用方必须给可见错误，不能静默（V3）；
+/// - 跨频道转发用**链接目标**的 chat_id + message id。转发来源（forward origin）的
+///   源消息 id 只用于展示，跳到原频道不是这条链接的语义。
+fn message_link_target(info: &Value) -> Option<(i64, i64)> {
+    let chat_id = crate::store::models::int_field(info, "chat_id").filter(|id| *id != 0)?;
+    let message_id = crate::store::models::int_at(info, "/message/id")
+        .filter(|id| *id > 0)
+        .unwrap_or(0);
+    Some((chat_id, message_id))
+}
+
+fn raw_url_of(raw: &str) -> String {
+    links::normalize(raw).unwrap_or_else(|| raw.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 消息链接解析：目标会话 + 目标消息；跨频道转发取链接目标而不是转发来源。
+    #[test]
+    fn message_link_target_uses_link_destination() {
+        use serde_json::json;
+        // 公开频道消息链接：负 chat id + 目标消息 id。
+        assert_eq!(
+            message_link_target(&json!({
+                "@type": "messageLinkInfo",
+                "chat_id": -1001234567890_i64,
+                "message": { "id": 42 }
+            })),
+            Some((-1001234567890, 42))
+        );
+        // 跨频道转发：即使回包里带了转发来源，目标仍取链接自己的消息 id。
+        assert_eq!(
+            message_link_target(&json!({
+                "@type": "messageLinkInfo",
+                "chat_id": -1009,
+                "message": {
+                    "id": 7,
+                    "forward_origin": {
+                        "@type": "messageOriginChannel",
+                        "message_id": 900
+                    }
+                }
+            })),
+            Some((-1009, 7))
+        );
+        // 只指向会话 / 话题（message 为 null）：消息 id 按 0 处理，走普通打开。
+        assert_eq!(
+            message_link_target(&json!({
+                "@type": "messageLinkInfo",
+                "chat_id": -1009,
+                "message": null
+            })),
+            Some((-1009, 0))
+        );
+        // 没解析出会话：交给调用方报错，不能拿 chat 0 去开会话。
+        assert_eq!(
+            message_link_target(&json!({ "@type": "messageLinkInfo", "chat_id": 0 })),
+            None
+        );
+        assert_eq!(
+            message_link_target(&json!({ "@type": "messageLinkInfo" })),
+            None
+        );
+        // tdjson 对超大 int64 会序列化成字符串，两种形态都要认。
+        assert_eq!(
+            message_link_target(&json!({
+                "chat_id": "-1001234567890",
+                "message": { "id": "42" }
+            })),
+            Some((-1001234567890, 42))
+        );
+    }
+
+    #[test]
+    fn parses_user_id_links() {
+        assert_eq!(parse_user_id_link("tg://user?id=123"), Some(123));
+        assert_eq!(
+            parse_user_id_link("https://t.me/user?id=42&ref=1"),
+            Some(42)
+        );
+        assert_eq!(parse_user_id_link("https://t.me/durov"), None);
+        assert_eq!(parse_user_id_link("tg://user?id=0"), None);
+        assert_eq!(parse_user_id_link("tg://user?id=abc"), None);
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "tgs-render"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+# 独立 workspace：不参与 tdeeeg 主工程构建（避免把测试依赖带进客户端）
+[workspace]
+
+[dependencies]
+# tlottie 未发布到 crates.io，固定 git 提交保证可复现
+tlottie = { git = "https://github.com/dkaraush/tlottie", rev = "92df98dc209bc39b1e567ec74a8c86a0af5239de" }
+# 唯一的渲染/播放实现：单帧光栅化 + 缓存 / 自动分辨率 / 定帧 / 倒放 / 停止帧 / 单帧
+lottie-player = { path = "../../crates/lottie-player" }
+flate2 = "1"
+png = "0.17"
+gif = "0.13"
+serde_json = "1"

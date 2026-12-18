@@ -1,0 +1,379 @@
+//! 页面状态：确认弹窗、对外动作、输出与草稿状态机。
+//!
+//! 包含 GroupConfirm（确认弹窗种类）、GroupEditAction（用户操作 → App 接线）、
+//! GroupEditOutcome（一帧的输出）、GroupEditState（页面内草稿 + sync）。
+
+use super::types::{
+    AdminRights, GroupEditData, GroupEditPage, GroupKind, GroupPermissions, InviteLinkDraft,
+    ReactionsMode, TopicsLayout,
+};
+use crate::store::models::AvatarPhoto;
+
+/// 删除 / 退出 / 撤销链接确认弹窗。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GroupConfirm {
+    Delete,
+    Leave,
+    RevokeInviteLink,
+}
+
+impl GroupConfirm {
+    pub(super) fn title(self, kind: GroupKind) -> String {
+        match self {
+            Self::Delete => {
+                if kind.is_channel() {
+                    crate::i18n::web("groupEdit.deleteChannel", "删除频道")
+                } else {
+                    crate::i18n::web("groupEdit.deleteGroup", "删除群组")
+                }
+            }
+            Self::Leave => {
+                if kind.is_channel() {
+                    crate::i18n::web("groupEdit.leaveChannel", "退出频道")
+                } else {
+                    crate::i18n::web("groupEdit.leaveGroup", "退出群组")
+                }
+            }
+            Self::RevokeInviteLink => crate::i18n::tr("InviteLinksRevokeTitle", "撤销邀请链接"),
+        }
+    }
+
+    pub(super) fn about(self, kind: GroupKind) -> String {
+        match self {
+            Self::Delete => {
+                if kind.is_channel() {
+                    crate::i18n::web(
+                        "groupEdit.deleteChannelConfirm",
+                        "删除频道会同时删除所有消息，确定继续？",
+                    )
+                } else {
+                    crate::i18n::web(
+                        "groupEdit.deleteGroupConfirm",
+                        "删除群组会同时删除所有消息，确定继续？",
+                    )
+                }
+            }
+            Self::Leave => {
+                if kind.is_channel() {
+                    crate::i18n::web(
+                        "groupEdit.leaveChannelConfirm",
+                        "退出后，该频道将从你的聊天列表中移除。",
+                    )
+                } else {
+                    crate::i18n::web(
+                        "groupEdit.leaveGroupConfirm",
+                        "退出后，该群组将从你的聊天列表中移除。",
+                    )
+                }
+            }
+            Self::RevokeInviteLink => crate::i18n::web(
+                "inviteLinkEdit.revokeConfirm",
+                "撤销后该链接将立即失效，确定继续？",
+            ),
+        }
+    }
+
+    pub(super) fn primary_label(self, kind: GroupKind) -> String {
+        match self {
+            Self::Delete => {
+                if kind.is_channel() {
+                    crate::i18n::web("groupEdit.deleteChannel", "删除频道")
+                } else {
+                    crate::i18n::web("groupEdit.deleteGroup", "删除群组")
+                }
+            }
+            Self::Leave => {
+                if kind.is_channel() {
+                    crate::i18n::web("groupEdit.leaveChannel", "退出频道")
+                } else {
+                    crate::i18n::web("groupEdit.leaveGroup", "退出群组")
+                }
+            }
+            Self::RevokeInviteLink => crate::i18n::tr("InviteLinksRevoke", "撤销"),
+        }
+    }
+}
+
+/// 编辑页 UI 动作：本模块只产出动作，App 接线成 TDLib 请求。
+#[derive(Clone, Debug, PartialEq)]
+pub enum GroupEditAction {
+    /// 返回上一级（Root 时由 App 关闭编辑页）。
+    Back,
+    /// 进入二级页。
+    Open(GroupEditPage),
+    /// 返回主编辑页。
+    BackToRoot,
+    /// 保存标题（已 trim、非空）。
+    SaveTitle(String),
+    /// 保存简介（已 trim）。
+    SaveDescription(String),
+    /// 打开头像编辑器。
+    OpenPhotoEditor,
+    /// 切换「新成员可见历史」（保存时 toggleSupergroupIsAllHistoryAvailable）。
+    /// 当前 UI 不逐帧产出这个动作（保留变体兼容 App）。
+    SetHistoryVisible(bool),
+    /// 保存时提交「新成员可见历史」：只改历史开关再点保存也要发请求
+    /// （与 SaveTitle / SaveDescription 同帧产出）。
+    /// App 侧接线：超级群 toggleSupergroupIsAllHistoryAvailable；基本群需先升级。
+    SaveHistoryVisible(bool),
+    /// 切换「限制保存内容」（hasProtectedContent → TDLib setChatPermissions /
+    /// toggleSupergroupHasProtectedContent；App 侧接线待补）。
+    SetProtectedContent(bool),
+    /// 切换自动翻译。
+    SetAutoTranslate(bool),
+    /// 保存群组类型（公开 + t.me 用户名）。
+    SaveType { public: bool, username: String },
+    /// 保存默认成员权限（含慢速模式 / 付费消息 / 助推免限）。
+    SavePermissions(Box<GroupPermissions>),
+    /// 保存话题开关与布局。
+    SaveTopics { enabled: bool, layout: TopicsLayout },
+    /// 保存私信设置。
+    SaveDirectMessages { enabled: bool, star_count: u32 },
+    /// 保存表情回应设置。
+    SaveReactions {
+        mode: ReactionsMode,
+        emoji: Vec<String>,
+    },
+    /// 保存外观（名称色 / 封面色 id；-1 = 默认）。
+    SaveAppearance {
+        name_color: i32,
+        profile_color: i32,
+        emoji_status_id: Option<i64>,
+    },
+    /// 关联讨论组 / 关联群。
+    LinkChat(i64),
+    /// 取消关联讨论组。
+    UnlinkChat,
+    /// 新建讨论组。
+    CreateDiscussion,
+    /// 「谁可以发消息」：只允许成员。
+    SetJoinToSend(bool),
+    /// 「谁可以发消息」：需管理员批准。
+    SetJoinByRequest(bool),
+    /// 复制文本（链接等）。
+    Copy(String),
+    /// 助推页「分享链接」卡上的按钮：还没有 chatBoostLink 时先要 getChatBoostLink。
+    CopyBoostLink,
+    /// 助推页「加载更多」：按 next_offset 再要一页 chatBoosts。
+    LoadMoreBoosters,
+    /// 「用我的助推位助推」：getAvailableChatBoostSlots → 取一个空位 → boostChat。
+    BoostChat,
+    /// 新建邀请链接。
+    CreateInviteLink,
+    /// 编辑邀请链接（打开页面内编辑弹窗；保留给 App 兜底提示）。
+    EditInviteLink(String),
+    /// 保存邀请链接编辑（名称 / 人数上限 / 原过期时间）。
+    SaveInviteLink {
+        link: String,
+        name: String,
+        member_limit: u32,
+        expiration_date: i32,
+        creates_join_request: bool,
+    },
+    /// 撤销邀请链接（确认后）。
+    RevokeInviteLink(String),
+    /// 删除群组 / 频道（确认后）。
+    DeleteChat,
+    /// 退出群组 / 频道（确认后）。
+    LeaveChat,
+    /// 重新加载（错误态重试）。
+    Retry,
+    /// 列表行右键菜单：打开该成员的资料页。
+    OpenMemberProfile(i64),
+    /// 列表行右键菜单「设为管理员 / 管理员权限」：由页面打开权限弹窗（App 不处理）。
+    OpenAdminRights(i64),
+    /// 管理员权限弹窗保存：setChatMemberStatus(Administrator, rights)。
+    SaveAdminRights {
+        user_id: i64,
+        rights: AdminRights,
+        custom_title: String,
+    },
+    /// 撤销管理员（降为普通成员）。
+    DemoteMember(i64),
+    /// 从群组 / 频道移除成员（status → Banned）。
+    RemoveMember(i64),
+    /// 黑名单「加回群组 / 频道」（status → Member）。
+    AddBackMember(i64),
+    /// 黑名单「从列表中移除」（status → Left，解除封禁但不加回）。
+    DeleteBannedMember(i64),
+}
+
+/// 页面交互结果。
+#[derive(Debug, Default)]
+pub struct GroupEditOutcome {
+    /// 点了返回（Root 时表示退出编辑页）。
+    pub back: bool,
+    pub actions: Vec<GroupEditAction>,
+}
+
+impl GroupEditOutcome {
+    pub fn push(&mut self, action: GroupEditAction) {
+        if matches!(action, GroupEditAction::Back) {
+            self.back = true;
+        }
+        self.actions.push(action);
+    }
+}
+
+/// 编辑页列表行右键 / 「…」菜单的一项（数据化保存：`ContextMenu` 里是 FnOnce，
+/// 不能塞进需要 Clone 的页面状态）。
+#[derive(Clone, Debug)]
+pub struct EditMenuEntry {
+    pub label: String,
+    pub icon: crate::ui::components::icons::Icon,
+    pub action: GroupEditAction,
+    /// 红色危险项（移除 / 撤销 / 从列表移除）。
+    pub danger: bool,
+}
+
+/// 一帧内的右键菜单请求：弹出位置 + 菜单项。
+#[derive(Clone, Debug)]
+pub struct EditMenuRequest {
+    pub position: eframe::egui::Pos2,
+    pub items: Vec<EditMenuEntry>,
+}
+
+/// 管理员权限弹窗草稿（user_id 决定写谁；None = 弹窗未打开）。
+#[derive(Clone, Debug)]
+pub struct AdminEditDraft {
+    pub user_id: i64,
+    pub name: String,
+    /// 目标成员头像照片（`user.profile_photo`）。
+    pub photo: Option<AvatarPhoto>,
+    pub custom_title: String,
+    pub rights: AdminRights,
+    /// 目标已经是管理员（true = 修改权限，false = 新设为管理员）。
+    pub existing: bool,
+}
+
+/// 页面内草稿状态（每个聊天一份；切换 chat_id 时由 sync 重置）。
+#[derive(Clone, Debug)]
+pub struct GroupEditState {
+    chat_id: Option<i64>,
+    pub page: GroupEditPage,
+    pub title: String,
+    pub about: String,
+    /// 标题为空时在输入框下方提示（toast 的本地等价）。
+    pub title_error: bool,
+    /// 「限制保存内容」草稿。
+    pub protected_content: bool,
+    pub history_visible: bool,
+    pub auto_translate: bool,
+    pub is_public: bool,
+    pub username: String,
+    pub topics_enabled: bool,
+    pub topics_layout: usize,
+    pub dm_enabled: bool,
+    pub dm_stars: u32,
+    pub permissions: GroupPermissions,
+    pub reactions_mode: ReactionsMode,
+    pub selected_reactions: Vec<String>,
+    /// 外观页选中项（-1 = 默认）。
+    pub name_color: i32,
+    pub profile_color: i32,
+    pub confirm: Option<GroupConfirm>,
+    pub revoke_link: Option<String>,
+    /// 邀请链接编辑弹窗草稿；None = 弹窗未打开。
+    pub invite_edit: Option<InviteLinkDraft>,
+    pub media_expanded: bool,
+    /// 列表行右键菜单请求（本帧由行发起，同一帧由 menu::group_edit_menu 消费）。
+    pub menu: Option<EditMenuRequest>,
+    /// 管理员权限弹窗草稿。
+    pub admin_edit: Option<AdminEditDraft>,
+}
+
+impl Default for GroupEditState {
+    fn default() -> Self {
+        Self {
+            chat_id: None,
+            page: GroupEditPage::Root,
+            title: String::new(),
+            about: String::new(),
+            title_error: false,
+            protected_content: false,
+            history_visible: true,
+            auto_translate: false,
+            is_public: false,
+            username: String::new(),
+            topics_enabled: false,
+            topics_layout: 0,
+            dm_enabled: false,
+            dm_stars: 0,
+            permissions: GroupPermissions::default(),
+            reactions_mode: ReactionsMode::All,
+            selected_reactions: Vec::new(),
+            name_color: -1,
+            profile_color: -1,
+            confirm: None,
+            revoke_link: None,
+            invite_edit: None,
+            media_expanded: false,
+            menu: None,
+            admin_edit: None,
+        }
+    }
+}
+
+impl GroupEditState {
+    /// 进入新聊天时把只读数据同步成草稿；同一聊天不覆盖用户正在编辑的内容。
+    pub fn sync(&mut self, data: &GroupEditData) {
+        if self.chat_id == Some(data.chat_id) {
+            return;
+        }
+        self.chat_id = Some(data.chat_id);
+        self.page = GroupEditPage::Root;
+        self.title = data.title.clone();
+        self.about = data.description.clone();
+        self.title_error = false;
+        self.protected_content = data.has_protected_content;
+        self.history_visible = data.is_all_history_available;
+        self.auto_translate = data.has_automatic_translation;
+        self.is_public = data.has_username;
+        self.username = data.username.clone();
+        self.topics_enabled = data.is_forum;
+        self.topics_layout =
+            TopicsLayout::from_flags(data.is_forum, data.has_forum_sidebar, data.has_forum_tabs)
+                .index();
+        self.dm_enabled = data.direct_messages_enabled;
+        self.dm_stars = data.direct_messages_star_count;
+        self.permissions = data.permissions.clone();
+        self.reactions_mode = data.reactions_mode;
+        self.selected_reactions = data.selected_reactions.clone();
+        self.name_color = data.accent_color_id;
+        self.profile_color = data.profile_accent_color_id;
+        self.confirm = None;
+        self.revoke_link = None;
+        self.invite_edit = None;
+        self.media_expanded = false;
+        self.menu = None;
+        self.admin_edit = None;
+    }
+
+    /// 首次只读数据全部到齐后灌进草稿（保留当前二级页与弹窗；加载期间的编辑会被覆盖）。
+    pub fn apply_loaded(&mut self, data: &GroupEditData) {
+        let page = self.page;
+        let confirm = self.confirm;
+        let revoke_link = self.revoke_link.clone();
+        let invite_edit = self.invite_edit.clone();
+        self.chat_id = None;
+        self.sync(data);
+        self.page = page;
+        self.confirm = confirm;
+        self.revoke_link = revoke_link;
+        self.invite_edit = invite_edit;
+    }
+
+    pub fn title_dirty(&self, data: &GroupEditData) -> bool {
+        self.title.trim() != data.title.trim()
+    }
+
+    pub fn about_dirty(&self, data: &GroupEditData) -> bool {
+        self.about.trim() != data.description.trim()
+    }
+
+    pub fn title_valid(&self) -> bool {
+        !self.title.trim().is_empty()
+    }
+}
+
+// ── 主编辑页显隐规则 ──

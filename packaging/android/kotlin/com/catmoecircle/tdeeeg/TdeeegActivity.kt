@@ -1,0 +1,776 @@
+package com.catmoecircle.tdeeeg
+
+import android.Manifest
+import android.app.NativeActivity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.window.OnBackInvokedDispatcher
+import org.json.JSONArray
+import java.io.File
+import java.io.FileOutputStream
+import java.lang.ref.WeakReference
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * NativeActivity 子类：
+ * 1. 接管系统返回键（窄窗单栏逐级返回，见 `nativeBackPressed`）；
+ * 2. 让窗口 edge-to-edge：状态栏 / 导航栏透明（去掉系统对比度灰罩），Rust 侧把应用背景
+ *    一直画到屏幕边缘，只在交互内容上避让安全区；
+ * 3. 把系统栏 / 刘海 / 输入法 inset（物理像素）经 JNI 报给 Rust——winit 0.30 不转发
+ *    InsetsChanged，也不处理 IME inset，不自己报的话标题栏会顶到状态栏下面、输入法
+ *    弹起时输入条会被键盘盖住（Android 15 强制 edge-to-edge 后 adjustResize 不再生效）。
+ * 4. 提供系统栏图标明暗切换（媒体查看器等全屏深色浮层里状态栏图标切白）。
+ *
+ * 注意：libtdeeeg.so 由 `TdeeegApp.onCreate` 用应用类加载器预先 `System.loadLibrary`
+ * 加载，因此这里第一次回调时 native 方法已经可以解析（否则会 UnsatisfiedLinkError）。
+ *
+ * Rust 侧符号：
+ * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeBackPressed`（返回 true = App 已消费）
+ * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeSetInsets`（left/top/right/bottom/imeBottom，物理像素）
+ * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeSetStableTop`（不受状态栏显隐影响的稳定 top，物理像素）
+ */
+class TdeeegActivity : NativeActivity() {
+    /** 1×1 透明输入法桥：作为 IME 的 InputConnection 编辑目标（见 ImeBridge.kt）。 */
+    private var imeBridge: ImeBridgeView? = null
+
+    /** 当前期望的顶部状态栏可见性（true = 显示）：Rust 只在期望值变化时改它。 */
+    @Volatile
+    private var statusBarVisible: Boolean = true
+
+    /** 本次视频查看期间是否点过旋转按钮（改过 requestedOrientation）。 */
+    @Volatile
+    private var viewerOrientationOverridden: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        current = WeakReference(this)
+        installImeBridge()
+        applyEdgeToEdge()
+        registerPredictiveBack()
+        window.decorView.setOnApplyWindowInsetsListener { _, insets ->
+            val left: Int
+            val top: Int
+            val right: Int
+            val bottom: Int
+            val imeBottom: Int
+            val stableTop: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                )
+                left = bars.left
+                top = bars.top
+                right = bars.right
+                bottom = bars.bottom
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                // 忽略可见性的稳定 top：视频查看器隐藏状态栏（实时 top 变 0）时，
+                // 信息卡仍按状态栏高度避让，避免唤出控制层时先顶到最上再被状态栏顶下去。
+                stableTop = insets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+                ).top.coerceAtLeast(0)
+            } else {
+                @Suppress("DEPRECATION")
+                val l = insets.systemWindowInsetLeft
+                @Suppress("DEPRECATION")
+                val t = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                val r = insets.systemWindowInsetRight
+                @Suppress("DEPRECATION")
+                val b = insets.systemWindowInsetBottom
+                // 旧版没有忽略可见性的完整 API：stableInsetTop 即不受系统栏显隐影响的顶部 inset。
+                @Suppress("DEPRECATION")
+                val stable = insets.stableInsetTop.coerceAtLeast(0)
+                // API 30 以下输入法高度并进 systemWindowInsetBottom；stableInsetBottom 是
+                // 导航栏 / 手势条高度，剩下的部分就是输入法高度。
+                val nav = insets.stableInsetBottom.coerceAtLeast(0)
+                left = l
+                top = t
+                right = r
+                bottom = minOf(b, nav)
+                stableTop = stable
+                // b 含输入法时是从屏幕底边算起的总高度（覆盖导航栏）；Rust 侧会再和
+                // bottom 取最大值，这里直接报 b 即可。
+                imeBottom = if (b > nav) b else 0
+            }
+            nativeSetInsets(left, top, right, bottom, imeBottom)
+            nativeSetStableTop(stableTop)
+            insets
+        }
+        window.decorView.requestApplyInsets()
+    }
+
+    /**
+     * 系统文件选择器（ACTION_OPEN_DOCUMENT）返回：把选中的 Markdown 复制到 cacheDir 暂存，
+     * 再通过 nativeOnSkillFilesPicked 把暂存路径交给 Rust（由 Rust 统一校验并导入技能目录）。
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_SKILLS) return
+        if (resultCode != RESULT_OK || data == null) {
+            nativeOnSkillFilesPicked("[]", 0, "")
+            return
+        }
+        val uris = ArrayList<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        val appContext = applicationContext
+        Thread {
+            var skipped = 0
+            var error = ""
+            val paths = JSONArray()
+            try {
+                val cache = File(appContext.cacheDir, "skill_import")
+                deleteTree(cache)
+                if (uris.isNotEmpty() && !cache.exists() && !cache.mkdirs()) {
+                    error = "mkdir_failed"
+                } else {
+                    for ((index, uri) in uris.withIndex()) {
+                        val name = displayName(appContext, uri)
+                        if (name == null || !name.lowercase().endsWith(".md")) {
+                            skipped++
+                            continue
+                        }
+                        val safeName = File(name).name
+                        if (!safeName.lowercase().endsWith(".md")) {
+                            skipped++
+                            continue
+                        }
+                        val bytes = try {
+                            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                                input.readBytes()
+                            }
+                        } catch (t: Throwable) {
+                            android.util.Log.w("TdeeegActivity", "read skill file failed: $uri", t)
+                            null
+                        }
+                        if (bytes == null || bytes.size == 0 || bytes.size > MAX_SKILL_FILE_BYTES) {
+                            skipped++
+                            continue
+                        }
+                        try {
+                            val dir = File(cache, "skill-$index")
+                            if (!dir.mkdirs()) {
+                                skipped++
+                                continue
+                            }
+                            val dest = File(dir, safeName)
+                            FileOutputStream(dest).use { it.write(bytes) }
+                            paths.put(dest.absolutePath)
+                        } catch (t: Throwable) {
+                            android.util.Log.w("TdeeegActivity", "stage skill file failed", t)
+                            skipped++
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "prepare skill import failed", t)
+                error = "read_failed"
+            }
+            try {
+                nativeOnSkillFilesPicked(paths.toString(), skipped, error)
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "notify skill pick failed", t)
+            }
+        }.start()
+    }
+
+    /** SAF 文档的显示名；查询失败时退回 URI 最后一段。 */
+    private fun displayName(context: Context, uri: Uri): String? {
+        try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0) {
+                        val value = cursor.getString(column)
+                        if (!value.isNullOrBlank()) return value
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("TdeeegActivity", "query display name failed: $uri", t)
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+    private fun deleteTree(file: File) {
+        try {
+            if (file.isDirectory) {
+                file.listFiles()?.forEach { child -> deleteTree(child) }
+            }
+            file.delete()
+        } catch (_: Throwable) {
+            // 缓存清理失败不影响本次选择。
+        }
+    }
+
+    /**
+     * 把输入法桥挂到窗口 View 树里。它不参与触摸（只有 1×1 像素、透明、不可点击），
+     * 只在 Rust 侧有 TextEdit 聚焦时由 showSoftKeyboard 请求焦点，让系统输入法把
+     * InputConnection 连到它身上，而不是只给 NativeActivity 发原生 KeyEvent。
+     */
+    private fun installImeBridge() {
+        try {
+            val bridge = ImeBridgeView(this)
+            val content = (findViewById<View>(android.R.id.content) as? ViewGroup)
+                ?: (window.decorView as? ViewGroup)
+            if (content == null) {
+                android.util.Log.w("TdeeegActivity", "no view group for IME bridge")
+                return
+            }
+            content.addView(bridge, ViewGroup.LayoutParams(1, 1))
+            imeBridge = bridge
+        } catch (t: Throwable) {
+            android.util.Log.w("TdeeegActivity", "install IME bridge failed", t)
+        }
+    }
+
+    /** 铺满到状态栏 / 导航栏后面，并让系统栏真正透明。 */
+    @Suppress("DEPRECATION")
+    private fun applyEdgeToEdge() {
+        val w = window
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false)
+        } else {
+            w.decorView.systemUiVisibility = w.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+        w.statusBarColor = Color.TRANSPARENT
+        w.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            // Android 10+ 手势导航默认给导航栏垫一层对比度灰罩，关掉才是真透明。
+            w.isStatusBarContrastEnforced = false
+            w.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = w.attributes
+            lp.layoutInDisplayCutoutMode =
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            w.attributes = lp
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        current = WeakReference(this)
+        // 从后台 / 分屏回来时系统栏可能被系统重置：先重施期望的显隐；inset 也可能变了
+        //（导航方式、挖孔方向、输入法状态），再重报一次（applyStatusBarVisible 内也会 request）。
+        applyStatusBarVisible(statusBarVisible)
+        window.decorView.requestApplyInsets()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 部分系统在失焦 / 回前台时会把系统栏恢复成默认显示：重新施加当前期望状态，
+        // 否则视频查看器隐藏控制 UI 后状态栏会自己冒出来。
+        if (hasFocus) {
+            applyStatusBarVisible(statusBarVisible)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 旋转 / 折叠屏切换后重施状态栏期望显隐并请求重新上报 inset：新方向的稳定 top 与
+        // 实时 system inset 都要重新算，信息卡 / 控制条不能沿用旧方向的值。
+        applyStatusBarVisible(statusBarVisible)
+        window.decorView.requestApplyInsets()
+    }
+
+    override fun onDestroy() {
+        imeBridge = null
+        if (current?.get() === this) {
+            current = null
+        }
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyBarAppearance(dark: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val controller = window.insetsController ?: return
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            // dark = 深色背景 → 去掉 LIGHT_* 外观（图标变白）；false = 浅色背景 → 深色图标。
+            controller.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+        } else {
+            val lightStatus = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            val lightNav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            var flags = window.decorView.systemUiVisibility
+            flags = if (dark) {
+                flags and lightStatus.inv() and lightNav.inv()
+            } else {
+                flags or lightStatus or lightNav
+            }
+            window.decorView.systemUiVisibility = flags
+        }
+    }
+
+    /**
+     * 应用顶部状态栏显隐：只动 statusBars，不碰导航栏 / 手势条。
+     *
+     * - API 30+：WindowInsetsController.show / hide(WindowInsets.Type.statusBars())；
+     * - 旧版：SYSTEM_UI_FLAG_FULLSCREEN（保留 edge-to-edge 的 LAYOUT_* 标志）。
+     *
+     * 改完调用 requestApplyInsets：状态栏隐藏后 systemBars inset 的 top 变 0、显示后恢复，
+     * Rust 侧 nativeSetInsets 才能跟着更新 chrome_rect 的避让。
+     */
+    @Suppress("DEPRECATION")
+    private fun applyStatusBarVisible(visible: Boolean) {
+        statusBarVisible = visible
+        if (Build.VERSION.SDK_INT >= 30) {
+            val controller = window.insetsController
+            if (controller != null) {
+                if (visible) {
+                    controller.show(WindowInsets.Type.statusBars())
+                } else {
+                    controller.hide(WindowInsets.Type.statusBars())
+                }
+            }
+        } else {
+            val flags = window.decorView.systemUiVisibility
+            window.decorView.systemUiVisibility = if (visible) {
+                flags and View.SYSTEM_UI_FLAG_FULLSCREEN.inv()
+            } else {
+                flags or View.SYSTEM_UI_FLAG_FULLSCREEN
+            }
+        }
+        window.decorView.requestApplyInsets()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_POST_NOTIFICATIONS) {
+            // 授权框关闭后立即按最新权限重发媒体通知（不必等下一次进度更新）。
+            MediaPlaybackSession.refreshNotification()
+        }
+    }
+
+    /**
+     * Android 13+ 的预测性返回（Android 15 / targetSdk 35 默认启用）：系统调用
+     * OnBackInvokedCallback，**不会**再走 onBackPressed()。这里注册同一套消费逻辑；
+     * 低版本 / 未启用预测性返回的设备仍由 onBackPressed() 路径接管。
+     */
+    private fun registerPredictiveBack() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) {
+                // 只把请求交给 Rust：有可返回层级时 Rust 下一帧逐级关闭；根页面时由 Rust
+                // 做退出清理并结束进程（只 finish Activity 会把单次 EventLoop 留在进程里，
+                // 重新打开会白屏）。这里不直接 finish，避免 onDestroy 等原生线程造成卡死。
+                nativeBackPressed()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        // 同预测性返回：逐级返回 / 根页面退出进程统一由 Rust 处理。
+        nativeBackPressed()
+    }
+
+    private external fun nativeBackPressed(): Boolean
+
+    /** HDR 视频独立 SurfaceView 的 Surface 生命周期 → Rust（surfaceCreated 给 Surface，销毁给 null）。 */
+    private external fun nativeOnHdrSurface(surface: Surface?)
+
+    private external fun nativeSetInsets(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        imeBottom: Int,
+    )
+
+    private external fun nativeSetStableTop(top: Int)
+
+    private external fun nativeOnSkillFilesPicked(paths: String, skipped: Int, error: String?)
+
+    companion object {
+        private const val REQUEST_POST_NOTIFICATIONS = 0x4e4f
+        private const val REQUEST_PICK_SKILLS = 0x534b
+        private const val MAX_SKILL_FILE_BYTES = 1024 * 1024
+
+        @Volatile
+        private var current: WeakReference<TdeeegActivity>? = null
+
+        /** HDR 视频专用独立原生 SurfaceView（不占主窗口 glow 交换链）。 */
+        private var hdrSurfaceView: SurfaceView? = null
+        @Volatile
+        private var hdrSurfaceLive: Boolean = false
+
+        /**
+         * 创建 / 显示 / 移动 HDR 视频 SurfaceView（物理像素坐标，屏幕左上为原点）。
+         * 首次调用在 Android 主线程创建 SurfaceView 并等待 surfaceCreated 把
+         * ANativeWindow 交给 Rust（最多 1.5s）；已有存活 Surface 时只更新布局。
+         */
+        @JvmStatic
+        fun showHdrSurface(left: Int, top: Int, right: Int, bottom: Int): Boolean {
+            val activity = current?.get() ?: return false
+            val needWait = hdrSurfaceView == null || !hdrSurfaceLive
+            val latch = CountDownLatch(1)
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        latch.countDown()
+                        return@runOnUiThread
+                    }
+                    var view = hdrSurfaceView
+                    if (view == null) {
+                        val created = SurfaceView(activity)
+                        // 置于 NativeActivity 主窗口之上；控件由主窗口绘制，Rust 侧会把
+                        // SurfaceView 收窄到不被控件遮挡的矩形（Android 不能任意区域挖洞）。
+                        // NativeActivity 的主画面本身由框架的 SurfaceView 承载，额外添加的
+                        // SurfaceView 默认会落在它上面；当前架构无法把视频放到 glow 控件
+                        // 下面（控件与视频不在同一个可透明合成的 Java View 层）。保持置顶，
+                        // Rust 侧用收窄矩形避开控制层。
+                        created.setZOrderOnTop(true)
+                        if (Build.VERSION.SDK_INT >= 35) {
+                            // 告诉 SurfaceFlinger 画面需要约 4.93 倍 SDR 白（1000/203 nit）的
+                            // HDR 余量；不设置时默认 desiredHdrSdrRatio=1，系统会把 HDR
+                            // 交换链压回 SDR，真机看似有画面但面板根本没进 HDR 模式。
+                            created.setDesiredHdrHeadroom(1000.0f / 203.0f)
+                        }
+                        created.isClickable = false
+                        created.isFocusable = false
+                        created.isFocusableInTouchMode = false
+                        created.holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: SurfaceHolder) {
+                                hdrSurfaceLive = true
+                                try {
+                                    activity.nativeOnHdrSurface(holder.surface)
+                                } catch (t: Throwable) {
+                                    android.util.Log.w("TdeeegActivity", "notify HDR surface failed", t)
+                                }
+                                latch.countDown()
+                            }
+
+                            override fun surfaceChanged(
+                                holder: SurfaceHolder,
+                                format: Int,
+                                width: Int,
+                                height: Int,
+                            ) {
+                            }
+
+                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                hdrSurfaceLive = false
+                                try {
+                                    activity.nativeOnHdrSurface(null)
+                                } catch (t: Throwable) {
+                                    android.util.Log.w("TdeeegActivity", "clear HDR surface failed", t)
+                                }
+                            }
+                        })
+                        hdrSurfaceView = created
+                        view = created
+                    }
+                    val layoutParams = view.layoutParams as? FrameLayout.LayoutParams
+                        ?: FrameLayout.LayoutParams(1, 1)
+                    layoutParams.width = (right - left).coerceAtLeast(1)
+                    layoutParams.height = (bottom - top).coerceAtLeast(1)
+                    layoutParams.gravity = Gravity.TOP or Gravity.START
+                    layoutParams.setMargins(left, top, 0, 0)
+                    if (view.parent == null) {
+                        activity.addContentView(view, layoutParams)
+                    } else {
+                        view.layoutParams = layoutParams
+                    }
+                    view.visibility = View.VISIBLE
+                    if (Build.VERSION.SDK_INT >= 35) {
+                        // 每次重新显示都要恢复 HDR 余量（隐藏时已经降回 1.0）。
+                        view.setDesiredHdrHeadroom(1000.0f / 203.0f)
+                    }
+                    if (hdrSurfaceLive) {
+                        latch.countDown()
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "show HDR surface failed", t)
+                    latch.countDown()
+                }
+            }
+            if (needWait) {
+                try {
+                    latch.await(1500, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            return hdrSurfaceLive
+        }
+
+        /** 隐藏：移到屏幕外并缩到 1×1，保持 View 可见以保留 Surface / wgpu 交换链。 */
+        @JvmStatic
+        fun hideHdrSurface(): Boolean {
+            val activity = current?.get() ?: return false
+            activity.runOnUiThread {
+                val view = hdrSurfaceView ?: return@runOnUiThread
+                val layoutParams = view.layoutParams as? FrameLayout.LayoutParams ?: return@runOnUiThread
+                if (Build.VERSION.SDK_INT >= 35) {
+                    // 隐藏 HDR 视频时撤销余量请求；否则这个 SurfaceView 即使被移到屏幕外，
+                    // 仍会让显示设备停留在 HDR 模式，普通 SDR 界面也会被拉着走 HDR 映射。
+                    view.setDesiredHdrHeadroom(1.0f)
+                }
+                layoutParams.width = 1
+                layoutParams.height = 1
+                layoutParams.gravity = Gravity.TOP or Gravity.START
+                layoutParams.setMargins(-10000, -10000, 0, 0)
+                view.layoutParams = layoutParams
+            }
+            return true
+        }
+
+        /**
+         * Android 13+ 播放音乐前申请通知权限（媒体会话通知在部分 OEM 上仍会被通知权限拦住）。
+         * 返回 true 表示当前有 Activity 可弹系统授权框（是否真的需要授权由调用方检查）。
+         */
+        @JvmStatic
+        fun requestMediaNotificationPermission(): Boolean {
+            val activity = current?.get() ?: return false
+            activity.runOnUiThread {
+                try {
+                    if (!activity.isFinishing && !activity.isDestroyed &&
+                        Build.VERSION.SDK_INT >= 33 &&
+                        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        activity.requestPermissions(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQUEST_POST_NOTIFICATIONS,
+                        )
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "request notification permission failed", t)
+                }
+            }
+            return true
+        }
+
+        /**
+         * Android 8–12 等没有走 OnBackInvokedCallback 的设备：返回键由 winit 当作
+         * BrowserBack 键事件送进 Rust；Rust 在根页面消费不了时回调这里结束 Activity。
+         */
+        @JvmStatic
+        fun finishFromBack() {
+            val activity = current?.get() ?: return
+            val finish = Runnable {
+                try {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        activity.finish()
+                    }
+                } catch (_: Throwable) {
+                    // Activity 正在销毁：无需处理。
+                }
+            }
+            // Rust 线程调用时等 UI 线程真正调过 finish() 再返回（最多 200ms），
+            // 否则紧接着的 process::exit(0) 可能抢在 runOnUiThread 之前执行，
+            // 系统收不到 finish 请求，任务栈里会留下根 Activity。
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                finish.run()
+            } else {
+                val done = java.util.concurrent.CountDownLatch(1)
+                activity.runOnUiThread {
+                    try {
+                        finish.run()
+                    } finally {
+                        done.countDown()
+                    }
+                }
+                try {
+                    done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
+
+        /** 拉起系统文件选择器选择技能 Markdown（可多选）；结果由 nativeOnSkillFilesPicked 回传。 */
+        @JvmStatic
+        fun pickSkillFiles(): Boolean {
+            val activity = current?.get() ?: return false
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        activity.nativeOnSkillFilesPicked("[]", 0, "no_activity")
+                        return@runOnUiThread
+                    }
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    activity.startActivityForResult(intent, REQUEST_PICK_SKILLS)
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "pick skill files failed", t)
+                    activity.nativeOnSkillFilesPicked("[]", 0, "launch_failed")
+                }
+            }
+            return true
+        }
+
+        /**
+         * 切换系统栏图标明暗：深色背景（深色主题 / 媒体查看器全屏浮层）用浅色图标。
+         * Rust 侧只在状态变化时调一次（见 app_lifecycle::sync_system_bar_appearance）。
+         */
+        @JvmStatic
+        fun setDarkSystemBars(dark: Boolean) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread { activity.applyBarAppearance(dark) }
+        }
+
+        /**
+         * 显示 / 隐藏顶部状态栏（Android 视频查看器控制 UI 显隐联动）。
+         * Rust 侧只在期望值变化时调一次（见 app_lifecycle::sync_video_viewer_status_bar）。
+         */
+        @JvmStatic
+        fun setStatusBarVisible(visible: Boolean) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread { activity.applyStatusBarVisible(visible) }
+        }
+
+        /**
+         * 视频查看器的旋转按钮：按当前方向在竖屏 ↔ 横屏（传感器横屏）之间切换。
+         * 清单默认是 user 方向；这里只做本次查看期间的临时覆盖，
+         * 退出查看器时由 restoreOrientation() 还原成 manifest 的 SCREEN_ORIENTATION_USER。
+         */
+        @JvmStatic
+        fun toggleOrientation() {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    val landscape = activity.resources.configuration.orientation ==
+                        Configuration.ORIENTATION_LANDSCAPE
+                    activity.requestedOrientation = if (landscape) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                    activity.viewerOrientationOverridden = true
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "toggle orientation failed", t)
+                }
+            }
+        }
+
+        /** 退出视频查看器：恢复 manifest 的 user 方向（本次查看没旋转过就不动系统方向）。 */
+        @JvmStatic
+        fun restoreOrientation() {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                try {
+                    if (!activity.viewerOrientationOverridden) return@runOnUiThread
+                    activity.viewerOrientationOverridden = false
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "restore orientation failed", t)
+                }
+            }
+        }
+
+        /**
+         * 主动把输入法叫出来（仅 Android）。
+         *
+         * egui-winit 只在 TextEdit 的「允许输入法」状态从 false 变成 true 时调一次
+         * showSoftInput；键盘被系统返回键收起后输入框焦点还在，再点输入框不会发生
+         * 状态变化，于是键盘再也弹不回来。输入条每次被点击都由 Rust 调这里重新请求。
+         * 调用方式与 android-activity 的 show_soft_input 保持一致（同一套 decorView +
+         * SHOW_IMPLICIT），不抢焦点、不改变输入连接。
+         */
+        @JvmStatic
+        fun showSoftKeyboard() {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
+                        as? InputMethodManager ?: return@runOnUiThread
+                    val bridge = activity.imeBridge
+                    if (bridge != null) {
+                        // 必须让桥拿到焦点，输入法才会绑定到它的 InputConnection；
+                        // 直接对 decorView 调 showSoftInput 只会得到原生 KeyEvent。
+                        if (!bridge.isFocused) {
+                            bridge.requestFocus()
+                        }
+                        imm.showSoftInput(bridge, InputMethodManager.SHOW_IMPLICIT)
+                    } else {
+                        val view = activity.window?.decorView ?: return@runOnUiThread
+                        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "show soft keyboard failed", t)
+                }
+            }
+        }
+
+        /**
+         * 收起输入法并清掉输入法桥的焦点（Rust 侧 TextEdit 失焦时调用）。
+         * 否则桥还拿着焦点，之后输入法会继续往已经不存在的编辑目标送文本。
+         */
+        @JvmStatic
+        fun hideSoftKeyboard() {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE)
+                        as? InputMethodManager ?: return@runOnUiThread
+                    val bridge = activity.imeBridge
+                    if (bridge != null) {
+                        imm.hideSoftInputFromWindow(bridge.windowToken, 0)
+                        if (bridge.isFocused) {
+                            bridge.clearFocus()
+                        }
+                    } else {
+                        val view = activity.window?.decorView ?: return@runOnUiThread
+                        imm.hideSoftInputFromWindow(view.windowToken, 0)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "hide soft keyboard failed", t)
+                }
+            }
+        }
+    }
+}

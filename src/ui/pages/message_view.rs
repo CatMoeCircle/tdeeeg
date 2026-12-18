@@ -1,0 +1,1443 @@
+//! 消息区动作式 UI 组件（ChatDetail/ 的整块）：页头、话题栏 / 话题侧边栏、
+//! 消息搜索、置顶卡、消息滚动列表、输入条 / 成员底栏、@ 提及选择器全部在这里绘制。
+//!
+//! 契约见 docs/ui-action-contract.md：本模块只借只读数据快照 + 组件内 UI 状态，绘制完返回
+//! 动作；TDLib 请求、话题 / 置顶 / 搜索业务、阅读位置与分页状态都留在
+//! src/app/ui_messages.rs。几何 / 颜色 / 圆角 / 动画时长 / i18n key 与搬迁前逐字一致。
+//!
+//! 音乐入口 / 全部翻译栏 / AI 活动条 / AI 输入框在各自组件模块里以动作式入口
+//! （`entry(...)`）在同一帧、同一 Ui 内按原位置绘制；动作随 [`MessageViewOutput`]
+//! 交回 App 分发。hooks 只剩消息行右键 / 长按（[`MessageViewHookSlot::RowContext`]）。
+
+use eframe::egui::{self, Pos2, Rect, Sense, Ui, Vec2};
+
+use crate::store::message::MessageView;
+use crate::store::models::{AvatarPhoto, ChatKind, ContactItem};
+use crate::store::topics::{TopicId, TopicItem};
+use crate::theme;
+use crate::ui::components::ai_activity_strip::{self, AiStripAction, AiStripData, AiStripState};
+use crate::ui::components::ai_input::{self, AiComposerData, AiComposerRequest, AiInputState};
+use crate::ui::components::chat_translate_bar::{
+    self, ChatTranslateBarData, ChatTranslateEntryAction,
+};
+use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::widgets;
+use crate::ui::layout::frost;
+use crate::ui::pages::message::header::{self, HeaderAction, HeaderInfo};
+use crate::ui::pages::message::header_menu::{self, ChatHeaderMenu};
+use crate::ui::pages::message::input::{self, InputContext, InputOutcome};
+use crate::ui::pages::message::jump::{self, JumpState, ScrollMetrics, UnreadMarker};
+use crate::ui::pages::message::membership_bar::{self, BarAction, BarData};
+use crate::ui::pages::message::pinned::{self, PinnedAction, PinnedBarData};
+use crate::ui::pages::message::search::{self, SearchAction, SearchUiState};
+use crate::ui::pages::message::topic_bar::{self, TopicBarAction, TopicBarData};
+use crate::ui::pages::message::{self, RowOpts, RowWindow};
+use crate::ui::pages::music_player::{self, MusicEntryData, MusicPlayerEvent, MusicPlayerState};
+use crate::ui::soft_divider;
+
+/// 消息页顶部 / 底部浮层带的渐变毛玻璃：与对话列表页头同一套模糊半径与 coverage 渐变。
+const BAR_BLUR_RADIUS: f32 = 24.0;
+/// 顶部页头带下沿的渐隐长度（模糊从 1 淡到 0）。
+const TOP_BLUR_FADE: f32 = 16.0;
+/// 底部输入带上方提前开始渐隐的长度（模糊从 0 渐强到 1）。
+const BOTTOM_BLUR_FADE: f32 = 24.0;
+
+/// 提交一块渐变毛玻璃（单 pass）：消息先画、浮层控件后画，本函数夹在两者之间。
+fn gradient_blur(
+    ui: &Ui,
+    rect: Rect,
+    coverage_top: f32,
+    coverage_bottom: f32,
+    corners: egui::CornerRadius,
+) -> bool {
+    if rect.width() <= 1.0 || rect.height() <= 1.0 {
+        return false;
+    }
+    let mut pass = frost::BackdropPass::new(rect, 0.0, BAR_BLUR_RADIUS).with_corners(corners);
+    pass.coverage_top = coverage_top;
+    pass.coverage_bottom = coverage_bottom;
+    ui.ctx()
+        .data(|d| d.get_temp::<frost::Frost>(frost::handle_id()))
+        .is_some_and(|frost| frost.frost_passes(ui, &[pass]))
+}
+
+/// 话题栏位置（settings.topicTagBar.position；轮换顺序）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TopicPlacement {
+    /// 消息区左侧 72pt 图标栏（默认）。
+    #[default]
+    Left,
+    /// 页头下面一条 40pt 悬浮胶囊栏。
+    Top,
+    /// 输入条上面一条 40pt 悬浮胶囊栏。
+    Bottom,
+}
+
+/// 右键命中的消息（便于 App 直接拿到消息快照，不用再按 id 查表）。
+pub struct RowContext<'a> {
+    pub message_id: i64,
+    pub message: &'a MessageView,
+    pub rect: Rect,
+    pub pos: Pos2,
+}
+
+/// 一帧的绘制槽位：只剩消息行右键 / 长按（App 打开右键菜单或切换选择）。
+pub enum MessageViewHookSlot<'a> {
+    /// 消息行右键 / 长按（App 打开右键菜单或切换选择）。
+    RowContext(RowContext<'a>),
+}
+
+/// 消息区的只读数据快照（全部借用，组件不持有 App）。
+pub struct MessageViewData<'a> {
+    pub chat_id: i64,
+    /// 活动账户 id（滚动区 id_salt 的一部分）。
+    pub account_id: &'a str,
+    /// 消息区整块矩形。
+    pub pane: Rect,
+    // 页头
+    pub title: &'a str,
+    pub subtitle: &'a str,
+    /// 连接异常时的页头状态文案（None = 已连接）。
+    pub connection: Option<&'a str>,
+    pub accent: u8,
+    /// 私聊在线态（App 已按 ChatKind::Private 过滤过）。
+    pub online: bool,
+    /// 私聊对方已注销 / 空账户（`userTypeDeleted` / `userTypeUnknown`）：页头头像画幽灵图标。
+    pub deleted: bool,
+    pub kind: ChatKind,
+    pub avatar_radius: u8,
+    pub photo: Option<&'a AvatarPhoto>,
+    /// 话题详情：头像画成话题头像。
+    pub topic_avatar: Option<&'a TopicItem>,
+    /// sidebar 布局：页头是否显示话题侧栏开关。
+    pub topic_button: bool,
+    // 话题
+    pub topics: &'a [TopicItem],
+    pub topics_loading: bool,
+    pub topics_loaded: bool,
+    pub topic_active: Option<TopicId>,
+    pub topic_is_direct_messages: bool,
+    pub topic_placement: TopicPlacement,
+    /// sidebar 布局（右侧话题侧边栏），与 tag 栏的三种位置互斥。
+    pub topic_sidebar_layout: bool,
+    // 消息
+    pub messages: &'a [MessageView],
+    pub opts: RowOpts,
+    pub unread: Option<UnreadMarker>,
+    pub highlight: Option<i64>,
+    pub measure_focus: Option<i64>,
+    /// 待定位消息 id（未读定位 / 显式跳转 / 首屏阅读位置）。
+    pub target: Option<i64>,
+    /// true = 目标是未读分隔线（顶部对齐并额外让出页头带）。
+    pub target_unread: bool,
+    pub initial_pending: bool,
+    /// 首屏阅读位置存在（initial_pending && initial_position.is_some()）。
+    pub initial_position_present: bool,
+    /// 首屏阅读位置偏移（仅当它就是要定位的那条消息时）。
+    pub initial_position_offset: Option<f32>,
+    pub initial_loading: bool,
+    pub preview_skeleton: bool,
+    pub force_bottom: bool,
+    pub stick_to_bottom: bool,
+    /// 上一帧消息列表的滚动偏移（App 每帧写回 `message_detail.scroll_offset`）。
+    ///
+    /// 布局前的锚点补偿要在构造 `ScrollArea` **之前**决定本帧偏移，那时还拿不到
+    /// egui 的滚动 state，只能用上一帧的值。`None` = 还没有上一帧（不覆盖偏移）。
+    pub scroll_offset: Option<f32>,
+    /// 摘要刚展开 / 收起时要钉在原屏幕位置的那一行：(消息 id, 期望 top)。
+    pub summary_hold: Option<(i64, f32)>,
+    /// 上一帧量到的顶部浮层高（页头 + 顶部话题栏 + 置顶卡）。
+    pub top_inset: f32,
+    pub tag_left: bool,
+    pub tag_top: bool,
+    pub tag_bottom: bool,
+    pub messages_loaded: bool,
+    pub has_more: bool,
+    pub pending: bool,
+    pub has_more_newer: bool,
+    /// TDLib 未读数（滚动到底按钮上的角标）。
+    pub unread_total: usize,
+    // 输入条 / 成员底栏
+    pub input_context: &'a InputContext<'a>,
+    pub show_ai_switch: bool,
+    pub ai_mode: bool,
+    /// AI 输入框实际高度（AI 模式输入区预留高度用）。
+    pub ai_composer_height: f32,
+    /// AI 活动条预留高度。
+    pub ai_strip_height: f32,
+    /// AI 活动条数据（None = 本帧不画）。
+    pub ai_strip: Option<AiStripData<'a>>,
+    /// AI 输入框数据（None = 本帧不画）。
+    pub ai_input: Option<AiComposerData>,
+    /// 成员底栏数据（显示时顶掉输入条）。
+    pub membership: Option<&'a BarData>,
+    /// 频道私信未选话题：输入条位置显示提示。
+    pub dm_blocked: bool,
+    /// 秘密聊天加密状态条（Pending / Closed）：有值时输入条位置画这段文案，
+    /// 且不画输入条。
+    pub secret_notice: Option<&'a str>,
+    // 置顶卡
+    pub pinned: Option<&'a PinnedBarData<'a>>,
+    pub pinned_count: usize,
+    /// 顶部音乐入口（None = 不画；消息区固定 Bare 形态）。
+    pub music: Option<MusicEntryData>,
+    /// 「全部翻译」栏（None = 不画）。
+    pub translate: Option<ChatTranslateBarData<'a>>,
+    /// 上一帧置顶卡矩形（挡住卡片下面的消息点击）。
+    pub previous_top_card: Option<Rect>,
+    /// 会话顶栏「更多」菜单的判定状态（类型 / 静音 / 权限 / 未读…）。
+    ///
+    /// App 在 app/ui_messages.rs 里从 ChatItem + MembershipStore + UserInfo 拼好传进来；
+    /// 菜单条目与显示条件在 message::header_menu::header_menu_entries。
+    pub chat_menu: header_menu::ChatMenuState,
+}
+
+/// 消息区的本地 UI 状态（App 把现有 UI 状态字段借进来；不新增 App 字段）。
+pub struct MessageViewUi<'a> {
+    /// 消息行虚拟化行高缓存。
+    pub rows: &'a mut RowWindow,
+    /// 跳转 / 未读分隔 / 滚动到底按钮状态。
+    pub jump: &'a mut JumpState,
+    /// 消息搜索条状态。
+    pub search: &'a mut SearchUiState,
+    /// 输入条草稿。
+    pub draft: &'a mut String,
+    /// 右侧话题侧边栏是否展开（header 开关 / Esc / 关闭钮都在组件内翻转）。
+    pub sidebar_open: &'a mut bool,
+    /// 音乐播放器状态（顶部音乐入口用；None = 本帧没有播放器）。
+    pub music: Option<&'a mut MusicPlayerState>,
+    /// AI 活动条状态。
+    pub ai_strip: &'a mut AiStripState,
+    /// AI 输入框状态。
+    pub ai_input: &'a mut AiInputState,
+    /// 输入区「发送身份」选择器状态（是否展开）。
+    pub sender_picker: &'a mut crate::ui::pages::message::sender_picker::SenderPickerState,
+}
+
+/// 消息区动作：组件唯一的输出方式（业务由 App 分发）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum MessageViewAction {
+    /// 返回：先退出话题详情，再离开会话（App 决定）。
+    Back,
+    /// 打开当前会话资料页。
+    OpenProfile,
+    /// 选中话题（None = 全部话题）。
+    SelectTopic(Option<TopicId>),
+    /// 话题列表补页。
+    LoadMoreTopics,
+    /// 切换话题栏位置（左 -> 底 -> 顶）。
+    CycleTopicPlacement,
+    /// 消息搜索动作（防抖 / 请求 / 跳转 / 关闭）。
+    Search(SearchAction),
+    /// 置顶栏动作。
+    Pinned(PinnedAction),
+}
+
+/// 消息滚动的几何输出（业务滚动状态由 App 更新）。
+#[derive(Clone, Copy, Debug)]
+pub struct MessageScrollOutcome {
+    pub offset: f32,
+    pub max_scroll: f32,
+    pub content_height: f32,
+    pub viewport_height: f32,
+    pub inner_rect: Rect,
+    pub target_rect: Option<Rect>,
+    pub request_older: bool,
+    pub at_bottom: bool,
+    pub visible_anchor: Option<(i64, f32)>,
+    /// 本帧真正落在视口（滚动区里、输入条上方那一块）内的消息里最大的 id。
+    ///
+    /// 已读上报只能用它：`message_rects` 里还有上下各 400pt 的预绘行、跳转定位
+    /// 多画的行、`full_frames` 兜底时的整段历史——都被「画」了但用户没看到。
+    pub visible_max_id: Option<i64>,
+    pub scroll_to_bottom_clicked: bool,
+}
+
+impl Default for MessageScrollOutcome {
+    fn default() -> Self {
+        Self {
+            offset: 0.0,
+            max_scroll: 0.0,
+            content_height: 0.0,
+            viewport_height: 0.0,
+            inner_rect: Rect::from_min_size(Pos2::ZERO, Vec2::ZERO),
+            target_rect: None,
+            request_older: false,
+            at_bottom: false,
+            visible_anchor: None,
+            visible_max_id: None,
+            scroll_to_bottom_clicked: false,
+        }
+    }
+}
+
+/// 一帧的绘制结果。
+#[derive(Default)]
+pub struct MessageViewOutput {
+    /// 本帧产生的动作；App 逐个分发。
+    pub actions: Vec<MessageViewAction>,
+    /// 消息滚动几何。
+    pub scroll: MessageScrollOutcome,
+    /// 输入条交互结果（App 负责草稿 / 附件 / 发送 / 表情等业务）。
+    pub input: InputOutcome,
+    /// 成员底栏动作（App 负责加入 / 静音 / 私信）。
+    pub membership: Option<BarAction>,
+    /// 音乐入口产生的事件（App 调 handle_music_player_event）。
+    pub music_events: Vec<MusicPlayerEvent>,
+    /// 「全部翻译」栏动作（App 交给已有业务方法）。
+    pub translate_actions: Vec<ChatTranslateEntryAction>,
+    /// AI 活动条动作（App 交给已有业务方法）。
+    pub ai_strip_actions: Vec<AiStripAction>,
+    /// AI 输入框请求（App 交给已有业务方法）。
+    pub ai_composer_requests: Vec<AiComposerRequest>,
+    /// 本帧置顶卡矩形。
+    pub top_card_rect: Option<Rect>,
+    /// 本帧是否走完了置顶卡分支（决定 App 是否覆盖 top_card_rect / top_inset）。
+    pub top_card_measured: bool,
+    /// 下一帧消息内容的顶部留白（仅在 top_card_measured 时有效）。
+    pub top_inset: f32,
+    /// 页头带实际高度（含上下留白）。
+    pub header_band_height: f32,
+    /// @ 提及选择器的锚点（scroll_rect 右下角减去输入区高度）；App 用它画选择器。
+    pub mention_anchor: Option<Pos2>,
+    /// 输入区总高（= 输入条 + 底部话题栏）。
+    pub bottom_inset: f32,
+    /// 本帧是否提前结束（返回 / 话题栏点击）。
+    pub early_exit: bool,
+}
+
+fn mention_base(pane: Rect, bottom_inset: f32) -> Pos2 {
+    egui::pos2(pane.right(), pane.bottom() - bottom_inset)
+}
+
+/// 画整块消息区：消息列表 -> 页头 -> 话题栏 -> 搜索 -> 置顶卡 -> 输入条 -> 侧边栏。
+///
+/// hooks 用来把音乐入口 / 全部翻译栏 / AI 活动条 / AI 输入框这几个别的区域的绘制块
+/// 插回原来的位置（同一帧、同一 Ui），以及把消息行右键交回 App。
+pub fn show(
+    ui: &mut Ui,
+    state: &mut MessageViewUi<'_>,
+    data: &MessageViewData<'_>,
+    hooks: &mut dyn FnMut(&mut Ui, MessageViewHookSlot<'_>),
+) -> MessageViewOutput {
+    let mut actions: Vec<MessageViewAction> = Vec::new();
+    // 文本选区按会话隔离：切会话时消息 id 会复用，旧选区必须丢弃。
+    message::text_selection::set_chat(ui.ctx(), data.chat_id);
+    // 引用入口（V1）：Saved / Secret 会话不允许引用，触控工具条也不画这一项。
+    message::text_selection::set_quote_allowed(
+        ui.ctx(),
+        !matches!(data.kind, ChatKind::Saved | ChatKind::Secret),
+    );
+    // 顶栏「更多」菜单：先登记本帧的判定状态（切会话时自动收起上一份菜单），
+    // 面板本身在页头分支之后 show 一次（同帧出面板，动作走 actions）。
+    header_menu::set_state(ui.ctx(), data.chat_menu);
+    // 四块组件产出的动作：本帧末尾随 MessageViewOutput 交回 App。
+    let mut music_events: Vec<MusicPlayerEvent> = Vec::new();
+    let mut translate_actions: Vec<ChatTranslateEntryAction> = Vec::new();
+    let mut ai_strip_actions: Vec<AiStripAction> = Vec::new();
+    let mut ai_composer_requests: Vec<AiComposerRequest> = Vec::new();
+    let pane = data.pane;
+    // 输入区总高：AI 输入框 / 成员底栏 / 私信提示 / 秘密聊天状态条都顶掉普通输入条。
+    let footer_notice = data.secret_notice.is_some();
+    let bar_height = if data.dm_blocked || footer_notice {
+        88.0
+    } else if data.membership.is_some() {
+        membership_bar::BAR_HEIGHT
+    } else if data.ai_mode {
+        data.ai_composer_height + data.ai_strip_height
+    } else {
+        input::height_for_context(ui, state.draft, data.show_ai_switch, data.input_context)
+    };
+    // 底部话题胶囊栏占 40pt（画在消息列表与输入条之间）。
+    let tag_bottom_h = if data.tag_bottom { 40.0 } else { 0.0 };
+    // Android 透明手势条 / 导航栏：消息仍铺到屏幕底边，输入条浮在安全区上方；
+    // 键盘 / 表情抽屉已经把整个页面抬起时 bottom_safe 为 0（不重复留白）。
+    let bottom_safe = crate::ui::bottom_safe_inset(ui.ctx(), pane.bottom());
+    let bottom_inset = bar_height + tag_bottom_h + bottom_safe;
+    // 消息容器铺满整页：页头 / 置顶卡 / 输入条浮在上面，消息从它们背后滚过。
+    let scroll_rect = pane;
+    let scroll_height = scroll_rect.height().max(80.0);
+    let scroll_height = if scroll_height.is_finite() {
+        scroll_height
+    } else {
+        80.0
+    };
+
+    // 消息滚动列表
+    let rows = &mut *state.rows;
+    let mut messages_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(scroll_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let mut target_rect = None;
+    let mut request_older = false;
+    let mut context_request: Option<(i64, Rect, Pos2)> = None;
+    // 布局前准备：行结构 / 行高 + 「锚点行留在原位要让本帧偏移增加多少」。
+    // 必须在构造 ScrollArea **之前**算：`vertical_scroll_offset` 在 `begin()` 里就
+    // 写进 state，本帧布局直接按新偏移进行；`scroll_with_delta` 要等内容布局完才
+    // 生效，上翻补页会先整段错位一帧、下一帧再跳回来（「整段列表跳动」）。
+    let focused = data.stick_to_bottom
+        || data.force_bottom
+        || data.initial_pending
+        || data.measure_focus.is_some()
+        // 跳转目标已经画出来（在上一帧的绘制结果里）就照常补偿；还没画出来（等补页）
+        // 时先不补偿，等它进窗口再恢复正常锚定。
+        || data.target.is_some_and(|id| rows.message_rect(id).is_none());
+    // 行前面的「内容前缀」：顶部浮层留白 + 历史 sentinel（34pt，翻到会话开头 /
+    // 没有更多时整块消失，见 jump::history_sentinel）。它们和行位一样属于内容坐标：
+    // 高度变化同样会让整段消息位移，`prepare` 会把变化量并进本帧偏移补偿。
+    // 首屏隐藏布局期间也保留 sentinel 的占位，并让内容真正分配它：否则揭示时
+    // 它突然从 0 长到 34pt，会把已经定位好的目标行整体往下推一次。
+    let sentinel_inset = if data.has_more || data.pending {
+        jump::HISTORY_SENTINEL_HEIGHT
+    } else {
+        0.0
+    };
+    let prefix_inset = data.top_inset + sentinel_inset;
+    let shift = rows.prepare(
+        ui.ctx(),
+        data.chat_id,
+        data.messages,
+        data.opts,
+        data.unread,
+        focused,
+        prefix_inset,
+        data.scroll_offset,
+    );
+    // 触控竖向手势由消息滚动区仲裁：起点落在正文 / 媒体 / 横向滚动块上都先归列表，
+    // 避免上一帧的子控件拖拽层（尤其是文本选择）抢走按下帧。
+    let scroll_salt = ("chat-messages", data.account_id, data.chat_id);
+    let mut area = crate::ui::components::touch_scroll::vertical(scroll_salt)
+        // 跳转定位 / 「一键到底」期间不要动画：切片换窗后旧偏移可能停在上一窗口
+        // 的底部，逐帧插值期间 stick_to_bottom 会把视口又拽回底部；直接落到目标位置。
+        .animated(!data.initial_pending && !data.force_bottom && data.measure_focus.is_none())
+        .auto_shrink([false, false])
+        .max_height(scroll_height)
+        .stick_to_bottom(data.stick_to_bottom);
+    // 锚点补偿：本帧偏移 = 上一帧偏移 + shift。只在真的需要补、且不是贴底 / 跳转
+    // 定位期间覆盖（那两种情况滚动位置由 egui 与 `scroll_to_rect` 决定）。
+    if !focused && shift.abs() > 0.5 {
+        if let Some(offset) = data.scroll_offset {
+            area = area.vertical_scroll_offset((offset + shift).max(0.0));
+        }
+    }
+    // 选区激活时，从选区正文 / 手柄 / 工具条起手的触摸归选区，不能让纵向滚动仲裁把拖动抢走。
+    crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
+        message::text_selection::captures_touch(ui.ctx(), start)
+    });
+    let scroll = area.show(&mut messages_ui, |ui| {
+        if data.initial_pending || data.preview_skeleton {
+            ui.set_invisible();
+        }
+        // 顶部浮层的留白随内容一起滚走：停在最顶上时首条消息在页头/置顶卡下方。
+        ui.add_space(data.top_inset);
+        // 消息容器本身没有左右内边距，但对话面板是一张 12pt 圆角卡片：内边距为 0 时
+        // 左侧头像列和右对齐气泡会压到卡片边框上。这里与页头 / 置顶卡 / 输入条的
+        // px-3（12）对齐；上下仍为 0，页头与输入条在正常流已经占位。
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                // 左侧话题 island 让位（ForumLeftWidth = 8 + 72 = 80）。
+                left: (message::LIST_PAD_X + if data.tag_left { 80.0 } else { 0.0 }) as i8,
+                right: message::LIST_PAD_X as i8,
+                top: 0,
+                // 末尾留白：贴底时最后一条气泡不贴着滚动裁剪区。
+                bottom: message::LIST_PAD_BOTTOM as i8,
+            })
+            .show(ui, |ui| {
+                let sentinel = jump::history_sentinel(ui, data.pending, data.has_more);
+                if sentinel.request {
+                    request_older = true;
+                }
+                // 空会话按会话类型分流：私密聊天不是「暂无消息」，而是「这里默认是加密的」，
+                // 其它会话沿用聊天空态（文案 key 见 §7.2）。
+                // 判定本身在 `empty_hint` 里（只读数据、可单测）。
+                match empty_hint(
+                    data.kind,
+                    data.messages.is_empty(),
+                    data.messages_loaded,
+                    data.initial_pending,
+                ) {
+                    EmptyHint::None => {}
+                    EmptyHint::SecretIntro => secret_chat_intro(ui, scroll_height),
+                    EmptyHint::NoMessages => {
+                        crate::ui::centered_hint(ui, crate::i18n::tr("NoMessages", "暂无消息…"))
+                    }
+                }
+                let highlight_painter = ui.painter().clone();
+                rows.show(
+                    ui,
+                    data.chat_id,
+                    data.messages,
+                    data.opts,
+                    data.unread,
+                    data.measure_focus,
+                    // 首屏定位 / 一键到底 / 跳转等待期间滚动位置由 egui 决定：
+                    // 这些帧的「视口顶部行」不是真实滚动位置，锚定校正必须跳过。
+                    focused,
+                    Some(&mut |id, rect, pos| {
+                        if data.highlight == Some(id) {
+                            highlight_painter.rect_stroke(
+                                rect,
+                                egui::CornerRadius::same(8),
+                                egui::Stroke::new(2.0, theme::brand()),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        context_request = Some((id, rect, pos));
+                    }),
+                );
+            });
+        // 摘要切换：把被点的那一行按原来的屏幕位置钉回去。贴底 / 内容高度夹紧
+        // 都会让整段内容整体位移，这里用反向滚动补偿差值（下一帧生效）。
+        if let Some((id, want_top)) = data.summary_hold {
+            if let Some(rect) = rows.message_rect(id) {
+                let delta = want_top - rect.top();
+                if delta.abs() > 0.5 {
+                    ui.scroll_with_delta(egui::vec2(0.0, delta));
+                }
+            }
+        }
+        // 底部浮层的留白随内容滚走：贴底时最后一条消息停在输入条上沿。
+        ui.add_space(bottom_inset);
+        target_rect = data.target.and_then(|id| rows.message_rect(id));
+        if let Some(rect) = target_rect {
+            let align = if data.initial_pending || data.target_unread {
+                egui::Align::Min
+            } else {
+                egui::Align::Center
+            };
+            let shift = if data.target_unread {
+                -76.0
+            } else if data.initial_pending {
+                data.initial_position_offset.unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let rect = if align == egui::Align::Min {
+                // 未读定位要额外让到页头下面；阅读位置恢复的 offset 本身就是
+                // 「消息相对视口顶部」的距离，已经包含留白语义，不能再减一次。
+                let lift = if data.target_unread {
+                    data.top_inset
+                } else {
+                    0.0
+                };
+                egui::Rect::from_min_size(
+                    // egui adds item spacing around aligned scroll targets.
+                    egui::pos2(
+                        rect.left(),
+                        rect.top() + shift + ui.spacing().item_spacing.y - lift,
+                    ),
+                    egui::vec2(1.0, 1.0),
+                )
+            } else {
+                rect
+            };
+            ui.scroll_to_rect(rect, Some(align));
+        } else if data.force_bottom || (data.initial_pending && !data.initial_position_present) {
+            ui.scroll_to_rect(ui.min_rect(), Some(egui::Align::BOTTOM));
+        }
+    });
+    // 行右键 / 长按：回调在滚动区闭包里收集，闭包返回后再交给 App（同一个 Ui）。
+    if let Some((message_id, rect, pos)) = context_request {
+        if let Some(message) = data.messages.iter().find(|m| m.id == message_id) {
+            hooks(
+                ui,
+                MessageViewHookSlot::RowContext(RowContext {
+                    message_id,
+                    message,
+                    rect,
+                    pos,
+                }),
+            );
+        }
+    }
+
+    let offset = scroll.state.clamped_offset().y;
+    let max_scroll = (scroll.content_size.y - scroll.inner_rect.height()).max(0.0);
+    // 跟随末尾时关闭滚动锚定，交给 egui 的 stick_to_bottom（跳转 / 未读定位期间也不锚定）。
+    let mut at_bottom = (offset >= max_scroll - 24.0
+        && !data.has_more_newer
+        && !(data.initial_pending && data.initial_position_present))
+        || data.force_bottom;
+    // 目标已经画出来：清掉待跳转，开始短暂高亮（未读分隔不触发高亮）。
+    if target_rect.is_some() {
+        if data.target_unread {
+            at_bottom = false;
+        } else if let Some(id) = data.target {
+            state.jump.target_visible(id);
+        }
+    }
+    let visible_anchor = state.rows.visible_anchor();
+    // 可见区不含底部输入条：输入条是不透明浮层，压住的消息用户看不到，
+    // 不能算「已读」（见 message::window::RowWindow::highest_visible_id）。
+    let viewport = egui::Rect::from_min_max(
+        scroll.inner_rect.min,
+        egui::pos2(
+            scroll.inner_rect.right(),
+            scroll.inner_rect.bottom() - bottom_inset,
+        ),
+    );
+    let visible_max_id = state.rows.highest_visible_id(viewport);
+    let mut scroll_out = MessageScrollOutcome {
+        offset,
+        max_scroll,
+        content_height: scroll.content_size.y,
+        viewport_height: scroll.inner_rect.height(),
+        inner_rect: scroll.inner_rect,
+        target_rect,
+        request_older,
+        at_bottom,
+        visible_anchor,
+        visible_max_id,
+        scroll_to_bottom_clicked: false,
+    };
+    if data.initial_loading {
+        ui.ctx()
+            .request_repaint_after(crate::pacing::frame_interval(ui.ctx()));
+        message::skeleton::paint(ui, scroll.inner_rect, data.opts.show_sender_name);
+    }
+    let metrics = ScrollMetrics::from_values(
+        offset,
+        max_scroll,
+        scroll.inner_rect.height(),
+        scroll.content_size.y,
+    );
+    // 气泡数量直接用 TDLib 的 unread_count（真实值），贴底且没有更多新消息时为 0。
+    let unread_count = if at_bottom && !data.has_more_newer {
+        0
+    } else {
+        data.unread_total
+    };
+    // 滚动到底按钮贴在输入条上沿（viewport 已经在上面按同一几何算过）。
+    if jump::scroll_to_bottom_button(
+        ui,
+        viewport,
+        &mut state.jump.scroll_button,
+        metrics,
+        unread_count,
+    ) {
+        scroll_out.scroll_to_bottom_clicked = true;
+        scroll_out.at_bottom = true;
+        state.jump.clear_unread();
+    }
+    state.jump.tick();
+
+    // 页头所在 64pt（Android 竖屏另加状态栏留白）是浮层带：带内空白处挡掉消息点击
+    // （浮层下能看到气泡，但不该点中）。
+    let header_band = egui::Rect::from_min_max(
+        pane.min,
+        egui::pos2(
+            pane.right(),
+            pane.top() + header::BAND_H + crate::ui::top_safe_inset(ui.ctx()),
+        ),
+    );
+    // 消息页顶部栏：与对话列表页头同样的整片渐变毛玻璃 —— 从屏幕顶边 / 状态栏
+    // （coverage 1，最糊）连续淡到页头带下沿 + 渐隐尾（coverage 0），消息从状态栏和
+    // 页头胶囊后面滚过时是「糊着淡出」；页头胶囊自身的 frost 再画在它上面。
+    let top_glass = egui::Rect::from_min_max(
+        egui::pos2(pane.left(), pane.top()),
+        egui::pos2(
+            pane.right(),
+            (header_band.bottom() + TOP_BLUR_FADE).min(pane.bottom()),
+        ),
+    );
+    let _ = gradient_blur(
+        ui,
+        top_glass,
+        1.0,
+        0.0,
+        crate::ui::card_top_corners(ui.ctx()),
+    );
+    ui.interact(
+        header_band,
+        ui.scope_id().with("chat_header_band_block"),
+        Sense::click(),
+    );
+    let info = HeaderInfo {
+        title: data.title,
+        subtitle: data.subtitle,
+        connection: data.connection,
+        accent: data.accent,
+        online: data.online,
+        deleted: data.deleted,
+        kind: data.kind,
+        avatar_radius: data.avatar_radius,
+        photo: data.photo,
+        topic_avatar: data.topic_avatar,
+        // 左侧话题栏是消息区里的 island，页头不缩进。
+        left_inset: 0.0,
+        // 三种位置由话题栏内部的 ModeButton 切换；页头只留 sidebar 布局的侧栏开关。
+        topic_button: data.topic_button,
+        topic_button_active: *state.sidebar_open,
+        thread: false,
+    };
+    // 顶部栈（页头 / 话题栏 / 搜索条 / 置顶卡）之间不留 egui 默认 8pt 行间距：
+    // 每一块自己的留白已经表达了间距，再叠一层会让「页头 ↔ 置顶卡」看起来比数值大。
+    // 画完顶部栈立刻恢复，别影响后续按流布局的控件。
+    let top_stack_spacing = ui.spacing().item_spacing;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let header_action = header::header(ui, &info);
+    // 页头实际高度（含上下留白）：下一帧消息内容的顶部留白按它算。
+    let header_band_h = (ui.available_rect_before_wrap().top() - pane.top()).max(0.0);
+    let base_mention = mention_base(pane, bottom_inset);
+    match header_action {
+        HeaderAction::Back => {
+            // 话题详情：第一次返回先回会话的「全部消息」，再返回才离开会话。
+            actions.push(MessageViewAction::Back);
+            ui.spacing_mut().item_spacing = top_stack_spacing;
+            return MessageViewOutput {
+                actions,
+                scroll: scroll_out,
+                header_band_height: header_band_h,
+                mention_anchor: Some(base_mention),
+                bottom_inset,
+                early_exit: true,
+                ..MessageViewOutput::default()
+            };
+        }
+        HeaderAction::Topics => {
+            // sidebar 布局：开关右侧话题侧边栏（tag 布局的切换钮在话题栏 island 顶部）。
+            *state.sidebar_open = !*state.sidebar_open;
+        }
+        HeaderAction::More(anchor) => {
+            // 「更多」= 弹会话操作菜单
+            // 不再跳资料页：菜单条目按会话类型 / 权限 / 状态动态生成（见 header_menu）。
+            if let Some(chat_menu_state) = header_menu::state(ui.ctx()) {
+                ChatHeaderMenu.toggle(ui.ctx(), &chat_menu_state, anchor);
+            }
+            ui.spacing_mut().item_spacing = top_stack_spacing;
+            return MessageViewOutput {
+                actions,
+                scroll: scroll_out,
+                header_band_height: header_band_h,
+                mention_anchor: Some(base_mention),
+                bottom_inset,
+                early_exit: true,
+                ..MessageViewOutput::default()
+            };
+        }
+        HeaderAction::Profile => {
+            actions.push(MessageViewAction::OpenProfile);
+            ui.spacing_mut().item_spacing = top_stack_spacing;
+            return MessageViewOutput {
+                actions,
+                scroll: scroll_out,
+                header_band_height: header_band_h,
+                mention_anchor: Some(base_mention),
+                bottom_inset,
+                early_exit: true,
+                ..MessageViewOutput::default()
+            };
+        }
+        HeaderAction::Search => {
+            if state.search.open {
+                state.search.close();
+            } else {
+                state.search.open(Some(data.chat_id));
+            }
+        }
+        HeaderAction::None => {}
+    }
+
+    // 顶栏「更多」菜单：本帧渲染面板；被点的条目进 ctx 队列，由 App 统一分发
+    // （会话页与线程页共用一条链路，见 src/app/ui_messages.rs）。
+    ChatHeaderMenu.show(ui.ctx());
+
+    // 顶部话题栏：页头下面一条 32pt island
+    // 左侧 40pt 是切换按钮，其余是标签；消息区不留左内边距。
+    if data.tag_top {
+        let top = ui.available_rect_before_wrap().top();
+        let left = ui.max_rect().left() + 8.0;
+        let right = ui.max_rect().right() - 8.0;
+        ui.allocate_rect(
+            egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, top + 40.0)),
+            Sense::hover(),
+        );
+        let island =
+            egui::Rect::from_min_max(egui::pos2(left, top + 4.0), egui::pos2(right, top + 36.0));
+        match topic_rail(ui, island, false, data) {
+            RailOutcome::None => {}
+            RailOutcome::Cycle => actions.push(MessageViewAction::CycleTopicPlacement),
+            RailOutcome::Bar(action) => {
+                actions.push(map_topic_bar(action));
+                ui.spacing_mut().item_spacing = top_stack_spacing;
+                return MessageViewOutput {
+                    actions,
+                    scroll: scroll_out,
+                    header_band_height: header_band_h,
+                    mention_anchor: Some(base_mention),
+                    bottom_inset,
+                    music_events,
+                    translate_actions,
+                    ai_strip_actions,
+                    ai_composer_requests,
+                    early_exit: true,
+                    ..MessageViewOutput::default()
+                };
+            }
+        }
+    }
+
+    // 消息搜索条 + 结果列表（搜索请求 / 防抖由 App 分发动作后处理）。
+    let search_action = search::bar(ui, &mut *state.search);
+    if search_action != SearchAction::None {
+        actions.push(MessageViewAction::Search(search_action));
+    }
+    if state.search.open {
+        let result_action = search::results(ui, state.search, 140.0);
+        if let SearchAction::Select(id) = result_action {
+            actions.push(MessageViewAction::Search(SearchAction::Select(id)));
+        }
+    }
+
+    // 置顶卡（置顶 / 音乐 / 全部翻译共用一张顶部玻璃卡）
+    let messages_row_top = ui.available_rect_before_wrap().top();
+    // 上一帧的置顶卡矩形：半透明卡片下能看到气泡，但点击应落在卡片上。
+    if let Some(previous_card) = data.previous_top_card {
+        if previous_card.width() > 1.0 {
+            ui.interact(
+                previous_card,
+                ui.scope_id().with("chat_top_card_block"),
+                Sense::click(),
+            );
+        }
+    }
+    let mut top_card_rect = None;
+    let mut top_card_height = 0.0;
+    // 走到这里说明本帧没有更早的提前返回：置顶卡矩形/顶部留白要按本帧结果覆盖。
+    let top_card_measured = true;
+    if data.pinned_count > 0 || data.music.is_some() || data.translate.is_some() {
+        let mut frame = egui::Frame::new()
+            // 置顶卡 / 输入条同款 bg-white/70：卡片半透明，消息从背后滑过。
+            .fill(theme::composer_surface())
+            .corner_radius(egui::CornerRadius::same(12))
+            .shadow(theme::glass_shadow())
+            .inner_margin(0)
+            .outer_margin(egui::Margin {
+                left: if data.tag_left { 84 } else { 12 },
+                right: 12,
+                top: 0,
+                bottom: 0,
+            });
+        // border-gray-200/50（深色按项目玻璃卡规则不描边）。
+        if !theme::is_dark() {
+            frame = frame.stroke(egui::Stroke::new(1.0, soft_divider()));
+        }
+        let card = frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            let mut action = PinnedAction::None;
+            if data.pinned_count > 0 {
+                if let Some(pinned_data) = data.pinned {
+                    action = pinned::pinned_bar_with_data(ui, pinned_data);
+                }
+            }
+            if let Some(music_data) = data.music {
+                if data.pinned_count > 0 {
+                    let y = ui.cursor().top();
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                        egui::Stroke::new(1.0, soft_divider()),
+                    );
+                }
+                // PinnedMessageBar：音乐入口外面还有一层 w-full px-3（12）
+                // 进度条与内容的左右内缩以这层为基准（12 + 轨道 left-3 12 = 24）。
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(12, 0))
+                    .show(ui, |ui| {
+                        if let Some(player) = state.music.as_deref_mut() {
+                            let out = music_player::entry(ui, player, &music_data);
+                            music_events.extend(out.events);
+                        }
+                    });
+            }
+            if let Some(translate_data) = data.translate.as_ref() {
+                if data.pinned_count > 0 || data.music.is_some() {
+                    let y = ui.cursor().top();
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                        egui::Stroke::new(1.0, soft_divider()),
+                    );
+                }
+                translate_actions.extend(chat_translate_bar::entry(ui, translate_data));
+            }
+            action
+        });
+        top_card_rect = Some(card.response.rect);
+        top_card_height = card.response.rect.height();
+        match card.inner {
+            PinnedAction::None => {}
+            action => actions.push(MessageViewAction::Pinned(action)),
+        }
+    }
+    ui.spacing_mut().item_spacing = top_stack_spacing;
+    // 顶部栈（页头 + 顶部话题栏 + 置顶卡）实际高度：下一帧消息内容的顶部留白。
+    let top_inset = header_band_h + if data.tag_top { 40.0 } else { 0.0 } + top_card_height;
+
+    // 左侧话题栏：只占消息行、浮在消息之上
+    // 顶部 32pt 是切换按钮，下面滚动话题；输入条保持通栏。
+    if data.tag_left {
+        let island = egui::Rect::from_min_max(
+            egui::pos2(scroll_rect.left() + 8.0, messages_row_top + 4.0),
+            egui::pos2(
+                scroll_rect.left() + 8.0 + crate::ui::components::topic_row::TAG_PANEL_WIDTH,
+                scroll_rect.bottom() - bottom_inset - 8.0,
+            ),
+        );
+        match topic_rail(ui, island, true, data) {
+            RailOutcome::None => {}
+            RailOutcome::Cycle => actions.push(MessageViewAction::CycleTopicPlacement),
+            RailOutcome::Bar(action) => {
+                actions.push(map_topic_bar(action));
+                return MessageViewOutput {
+                    actions,
+                    scroll: scroll_out,
+                    top_card_rect,
+                    top_card_measured,
+                    top_inset,
+                    header_band_height: header_band_h,
+                    mention_anchor: Some(base_mention),
+                    bottom_inset,
+                    music_events,
+                    translate_actions,
+                    ai_strip_actions,
+                    ai_composer_requests,
+                    early_exit: true,
+                    ..MessageViewOutput::default()
+                };
+            }
+        }
+    }
+
+    // 底部浮层带：输入条 / 底部话题栏 / 成员底栏 / AI 输入
+    let mut input_outcome = InputOutcome::default();
+    let mut membership_action = None;
+    let mut band_exit = false;
+    {
+        let band_h = (bar_height + tag_bottom_h).max(1.0);
+        // 输入条停在系统导航栏 / 手势条上方，导航栏后面继续透出消息与壁纸。
+        let band_bottom = pane.bottom() - bottom_safe;
+        let band = egui::Rect::from_min_max(
+            egui::pos2(pane.left(), band_bottom - band_h),
+            egui::pos2(pane.right(), band_bottom),
+        );
+        // 消息页底部栏 / 输入条带：镜像对话列表页头的渐变毛玻璃 —— 从输入带上方
+        // BOTTOM_BLUR_FADE 处开始（coverage 0，清晰）向下渐强，到屏幕底部（含手势条 /
+        // 导航栏后面）coverage 1 最糊；消息在输入胶囊后面滚过时同样「糊着淡出」。
+        let bottom_glass = egui::Rect::from_min_max(
+            egui::pos2(pane.left(), (band.top() - BOTTOM_BLUR_FADE).max(pane.top())),
+            egui::pos2(pane.right(), pane.bottom()),
+        );
+        let _ = gradient_blur(ui, bottom_glass, 0.0, 1.0, egui::CornerRadius::ZERO);
+        let mut band_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(band)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        band_ui.interact(
+            band,
+            band_ui.scope_id().with("chat_bottom_band_block"),
+            Sense::click(),
+        );
+        let ui = &mut band_ui;
+        // 底部话题栏：输入条上面一条 32pt island。
+        if data.tag_bottom {
+            let top = ui.available_rect_before_wrap().top();
+            let left = ui.max_rect().left() + 8.0;
+            let right = ui.max_rect().right() - 8.0;
+            ui.allocate_rect(
+                egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, top + 40.0)),
+                Sense::hover(),
+            );
+            let island = egui::Rect::from_min_max(
+                egui::pos2(left, top + 4.0),
+                egui::pos2(right, top + 36.0),
+            );
+            match topic_rail(ui, island, false, data) {
+                RailOutcome::None => {}
+                RailOutcome::Cycle => actions.push(MessageViewAction::CycleTopicPlacement),
+                RailOutcome::Bar(action) => {
+                    actions.push(map_topic_bar(action));
+                    band_exit = true;
+                }
+            }
+        }
+        if !band_exit {
+            // 频道私信未选话题：输入条位置画提示。
+            if data.dm_blocked {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 88.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.add_space(32.0);
+                        ui.label(
+                            egui::RichText::new(crate::i18n::web(
+                                "chat.selectDmTopic",
+                                "请选择一个话题",
+                            ))
+                            .size(14.0)
+                            .color(theme::text_muted()),
+                        );
+                    },
+                );
+            }
+            // 秘密聊天 Pending / Closed：输入条位置显示官方状态文案（与 dm_blocked
+            // 同一套画法），输入条整块不画 = 发不出去。
+            if let Some(notice) = data.secret_notice {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 88.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.add_space(32.0);
+                        ui.label(
+                            egui::RichText::new(notice)
+                                .size(14.0)
+                                .color(theme::text_muted()),
+                        );
+                    },
+                );
+            }
+            if data.ai_mode && data.membership.is_none() && !data.dm_blocked && !footer_notice {
+                if let Some(strip_data) = data.ai_strip.as_ref() {
+                    ai_strip_actions.extend(ai_activity_strip::entry(
+                        ui,
+                        &mut *state.ai_strip,
+                        strip_data,
+                    ));
+                }
+            }
+            if let Some(bar) = data.membership {
+                membership_action = membership_bar::bar(ui, bar);
+            }
+            input_outcome = if data.dm_blocked || footer_notice {
+                // 提示条已画；输入条整块不画，草稿状态保持不变。
+                InputOutcome::default()
+            } else if data.membership.is_some() {
+                // 底栏可见时输入条不画、也不处理输入（App 的草稿状态保持不变）。
+                InputOutcome::default()
+            } else if data.ai_mode {
+                // AI 输入卡的外边距在容器这一层给（`px-3 py-2.5`），
+                // 组件只画卡片内部几何。四个值直接复用普通输入条的常量，两种输入框才对得齐；
+                // 上下 10 正好用掉 height_hint 预留的 COMPOSER_OUTER_V，卡片不会再顶到边上。
+                let band_rect = ui.available_rect_before_wrap();
+                let card_rect = egui::Rect::from_min_max(
+                    egui::pos2(
+                        band_rect.left() + input::OUTER_PAD_X,
+                        band_rect.top() + input::PAD_TOP,
+                    ),
+                    egui::pos2(
+                        band_rect.right() - input::OUTER_PAD_X,
+                        band_rect.bottom() - input::PAD_BOTTOM,
+                    ),
+                );
+                let mut card_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(card_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                if let Some(composer_data) = data.ai_input.as_ref() {
+                    ai_composer_requests =
+                        ai_input::entry(&mut card_ui, &mut *state.ai_input, composer_data);
+                }
+                ui.allocate_rect(card_rect, Sense::hover());
+                InputOutcome::default()
+            } else {
+                input::bar_with_context(
+                    ui,
+                    &mut *state.draft,
+                    data.show_ai_switch,
+                    data.input_context,
+                    state.sender_picker,
+                )
+            };
+        }
+    }
+    if band_exit {
+        message::text_selection::toolbar(ui, pane);
+        return MessageViewOutput {
+            actions,
+            scroll: scroll_out,
+            top_card_rect,
+            top_card_measured,
+            top_inset,
+            header_band_height: header_band_h,
+            mention_anchor: Some(base_mention),
+            bottom_inset,
+            music_events,
+            translate_actions,
+            ai_strip_actions,
+            ai_composer_requests,
+            early_exit: true,
+            ..MessageViewOutput::default()
+        };
+    }
+
+    // 右侧话题侧边栏（sidebar 布局）：浮在消息区之上，点关闭 / Esc 收起。
+    if data.topic_sidebar_layout && *state.sidebar_open {
+        if let Some(action) = topic_sidebar(ui, data, state.sidebar_open) {
+            actions.push(action);
+        }
+    }
+
+    message::text_selection::toolbar(ui, pane);
+    MessageViewOutput {
+        actions,
+        scroll: scroll_out,
+        input: input_outcome,
+        membership: membership_action,
+        top_card_rect,
+        top_card_measured,
+        top_inset,
+        header_band_height: header_band_h,
+        mention_anchor: Some(base_mention),
+        bottom_inset,
+        music_events,
+        translate_actions,
+        ai_strip_actions,
+        ai_composer_requests,
+        early_exit: false,
+    }
+}
+
+/// 话题栏 island 的交互结果。
+enum RailOutcome {
+    None,
+    /// 点了位置切换钮（App 持久化新位置）。
+    Cycle,
+    /// 点了话题标签 / 全部话题 / 需要补页。
+    Bar(TopicBarAction),
+}
+
+// ── 空会话提示（按会话类型分流）─────────────────────────────────────
+
+/// 空会话这一帧要画哪一种提示。
+///
+/// 私密聊天与普通聊天的空会话含义不同：前者是「默认加密、还没有内容」，后者才是
+/// 「没有消息」。
+/// `EmptyChatRoot` 排除了 secret chat），所以这段介绍是自有界面要素，
+/// 但文案仍走 §7.1 的 tr / tr_own，不在绘制里裸写。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EmptyHint {
+    /// 不画：消息还在加载，或者已经有消息。
+    None,
+    /// 普通聊天：「暂无消息…」。
+    NoMessages,
+    /// 私密聊天：端到端加密介绍块。
+    SecretIntro,
+}
+
+/// 空态分流判定（纯数据，便于单测）。
+///
+/// 三个门槛缺一不可：消息为空、历史已经加载过（否则是加载中）、不是首屏 pending
+/// （首屏定位 / 阅读位置恢复期间列表本来就是空的，这时画空态会闪一下再被消息顶掉）。
+fn empty_hint(
+    kind: ChatKind,
+    messages_empty: bool,
+    loaded: bool,
+    initial_pending: bool,
+) -> EmptyHint {
+    if !messages_empty || !loaded || initial_pending {
+        return EmptyHint::None;
+    }
+    if matches!(kind, ChatKind::Secret) {
+        EmptyHint::SecretIntro
+    } else {
+        EmptyHint::NoMessages
+    }
+}
+
+// ── 私密聊天空会话介绍 ─────────────────────────────────────────────
+
+/// 介绍块里锁图标的边长（与页头锁同源，见 message/header.rs 的 secret chat 分支）。
+const SECRET_INTRO_ICON: f32 = 28.0;
+/// 说明正文的宽度上限：再宽单行就过长，居中块也不像一段说明。
+const SECRET_INTRO_TEXT_W: f32 = 420.0;
+/// 正文行距（说明段落用 leading-relaxed 一档）。
+const SECRET_INTRO_LINE_H: f32 = 1.4;
+
+/// 私密聊天的空会话介绍：锁图标 + 标题 + 三行说明，居中排在消息区。
+///
+/// 只往内容流里排（`add_space` / `allocate_exact_size`），不用绝对定位：这段画在
+/// 消息区的 ScrollArea 内容里，绝对定位不会撑出滚动高度，空列表时滚动区会按 0 高算。
+///
+/// 上留白不能用 `ui.available_height()`：纵向 ScrollArea 给内容 Ui 的高度是无穷大，
+/// 乘个系数就成了无穷留白（整块内容被推出视口）。这里用调用方传进来的滚动视口高
+/// （`scroll_height`，即对话面板高），取三成当留白 = 「垂直居中偏上」。
+fn secret_chat_intro(ui: &mut Ui, viewport_h: f32) {
+    let top_pad = if viewport_h.is_finite() {
+        (viewport_h * 0.3).clamp(24.0, 240.0)
+    } else {
+        24.0
+    };
+    ui.add_space(top_pad);
+    ui.vertical_centered(|ui| {
+        let (lock, _) = ui.allocate_exact_size(Vec2::splat(SECRET_INTRO_ICON), Sense::hover());
+        // 与资料页 / 会话列表的私密聊天锁统一为绿色（V8：同一语义同一颜色）。
+        icons::paint(ui, Icon::Lock, lock, theme::ONLINE_GREEN);
+        ui.add_space(12.0);
+        ui.label(
+            egui::RichText::new(crate::i18n::tr("SecretChat", "私密聊天"))
+                .size(15.0)
+                .color(theme::text_primary()),
+        );
+        ui.add_space(8.0);
+        for (index, text) in [
+            "此对话已端到端加密，只有您和对方可以阅读。",
+            "消息仅保存在您和对方的设备上，不经过云端。",
+            "在资料页可以查看加密密钥，并设置阅后即焚计时器。",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if index > 0 {
+                ui.add_space(4.0);
+            }
+            secret_intro_paragraph(ui, text);
+        }
+    });
+}
+
+/// 介绍块的一段正文：12.5pt、静音色、行距 1.4、按 420pt 上限居中换行。
+///
+/// 文本必须先过 `i18n::tr_own`（自有 key），再交给排版；这里用 LayoutJob 而不是 Label
+/// 是为了同时拿到「行距」和「居中换行」——Label 的行高只能走全局文本样式。
+fn secret_intro_paragraph(ui: &mut Ui, text: &str) {
+    let width = ui.available_width().min(SECRET_INTRO_TEXT_W);
+    let size = 12.5;
+    let color = theme::text_muted();
+    let mut job = egui::text::LayoutJob::single_section(
+        crate::i18n::tr_own(text),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(size),
+            color,
+            line_height: Some(size * SECRET_INTRO_LINE_H),
+            ..Default::default()
+        },
+    );
+    job.halign = egui::Align::Center;
+    job.wrap.max_width = width.max(1.0);
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
+    // halign=Center 的 galley 以 x = 0 为行中线（rect.min.x 可能为负），
+    // 绘制原点放在控件水平中心，否则整段会偏出介绍块。
+    ui.painter()
+        .galley(egui::pos2(rect.center().x, rect.top()), galley, color);
+}
+
+fn map_topic_bar(action: TopicBarAction) -> MessageViewAction {
+    match action {
+        TopicBarAction::Select(Some(id)) => MessageViewAction::SelectTopic(Some(id)),
+        TopicBarAction::Select(None) => MessageViewAction::SelectTopic(None),
+        TopicBarAction::LoadMore => MessageViewAction::LoadMoreTopics,
+        // None 已在 topic_rail 里过滤成 RailOutcome::None，这里只是兜底。
+        TopicBarAction::None => MessageViewAction::SelectTopic(None),
+    }
+}
+
+/// 画一条话题栏 island：圆角卡片 + 顶部/左侧切换按钮 + 标签列表。
+fn topic_rail(ui: &mut Ui, rect: Rect, vertical: bool, data: &MessageViewData<'_>) -> RailOutcome {
+    widgets::glass_shadow(ui, rect, 16.0);
+    ui.painter().rect(
+        rect,
+        16.0,
+        theme::glass_surface(),
+        egui::Stroke::new(1.0, theme::divider()),
+        egui::StrokeKind::Inside,
+    );
+    // 切换按钮：竖排占顶部 72x32，横排占最左 40x32。
+    let button = if vertical {
+        egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 32.0))
+    } else {
+        egui::Rect::from_min_size(rect.min, egui::vec2(40.0, rect.height()))
+    };
+    let (icon, flip) = match data.topic_placement {
+        TopicPlacement::Left => (Icon::PanelTop, true),
+        TopicPlacement::Bottom => (Icon::PanelTop, false),
+        TopicPlacement::Top => (Icon::PanelLeft, false),
+    };
+    if topic_bar::mode_button(ui, button, icon, flip).clicked() {
+        return RailOutcome::Cycle;
+    }
+    let list_rect = if vertical {
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 4.0, rect.top() + 36.0),
+            egui::pos2(rect.right() - 4.0, rect.bottom() - 4.0),
+        )
+    } else {
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 44.0, rect.top()),
+            egui::pos2(rect.right() - 4.0, rect.bottom()),
+        )
+    };
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
+    child.set_clip_rect(ui.clip_rect().intersect(list_rect));
+    let bar_data = TopicBarData {
+        items: data.topics,
+        loading: data.topics_loading,
+        loaded: data.topics_loaded,
+        active: data.topic_active,
+        is_direct_messages: data.topic_is_direct_messages,
+        show_all_topics: true,
+    };
+    let action = if vertical {
+        topic_bar::left_rail(&mut child, &bar_data)
+    } else {
+        topic_bar::horizontal(&mut child, &bar_data)
+    };
+    // 只有真的点了标签才上报动作，否则调用方会误以为要结束这一帧（内容/输入条不画）。
+    if matches!(action, TopicBarAction::None) {
+        RailOutcome::None
+    } else {
+        RailOutcome::Bar(action)
+    }
+}
+
+/// 右侧话题侧边栏（sidebar 布局）：300pt 浮层，列表行复用 topic_bar::sidebar。
+fn topic_sidebar(
+    ui: &mut Ui,
+    data: &MessageViewData<'_>,
+    sidebar_open: &mut bool,
+) -> Option<MessageViewAction> {
+    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        *sidebar_open = false;
+        return None;
+    }
+    let pane = ui.max_rect();
+    let width = 300.0_f32.min(pane.width() * 0.5);
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(pane.right() - width, pane.top()),
+        pane.right_bottom(),
+    );
+    let radius = egui::CornerRadius {
+        nw: 12,
+        ne: 0,
+        sw: 12,
+        se: 0,
+    };
+    ui.painter().rect_filled(rect, radius, theme::card_bg());
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, theme::divider()),
+        egui::StrokeKind::Inside,
+    );
+    // 先登记整块热区，拦住下层消息区的点击。
+    ui.interact(
+        rect,
+        ui.scope_id().with("topic_sidebar_block"),
+        Sense::click(),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink(8.0))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    // 关闭钮贴右上角：侧边栏内容自带「话题」标题行，避免重复画标题。
+    let close_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - 36.0, rect.top() + 8.0),
+        egui::Vec2::splat(28.0),
+    );
+    let close_resp = ui.interact(
+        close_rect,
+        ui.scope_id().with("topic_sidebar_close"),
+        Sense::click(),
+    );
+    if close_resp.clicked() {
+        *sidebar_open = false;
+        return None;
+    }
+    icons::paint(
+        ui,
+        Icon::Close,
+        egui::Rect::from_center_size(close_rect.center(), egui::Vec2::splat(16.0)),
+        theme::text_muted(),
+    );
+    let bar_data = TopicBarData {
+        items: data.topics,
+        loading: data.topics_loading,
+        loaded: data.topics_loaded,
+        active: data.topic_active,
+        is_direct_messages: data.topic_is_direct_messages,
+        show_all_topics: false,
+    };
+    let action = topic_bar::sidebar(&mut child, &bar_data);
+    if matches!(action, TopicBarAction::None) {
+        None
+    } else {
+        Some(map_topic_bar(action))
+    }
+}
+
+/// @ 提及选择器（输入框的 mention picker）：在输入条左上方弹出联系人候选。
+pub fn mention_picker(ui: &mut Ui, base: Pos2, contacts: &[ContactItem]) -> Option<String> {
+    let mut selected = None;
+    egui::Area::new(egui::Id::unique("composer-mention-picker"))
+        .fixed_pos(base - egui::vec2(280.0, 40.0 + contacts.len() as f32 * 34.0))
+        .order(egui::Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(theme::card_bg())
+                .stroke(egui::Stroke::new(1.0, theme::divider()))
+                .corner_radius(egui::CornerRadius::same(10))
+                .show(ui, |ui| {
+                    for contact in contacts {
+                        if ui.button(&contact.name).clicked() {
+                            selected = Some(contact.name.clone());
+                        }
+                    }
+                });
+        });
+    selected
+}
+
+#[cfg(test)]
+mod empty_hint_tests {
+    use super::{empty_hint, EmptyHint};
+    use crate::store::models::ChatKind;
+
+    /// 私密聊天：消息为空 + 已加载 + 不在首屏 pending → 画加密介绍，而不是「暂无消息」。
+    #[test]
+    fn secret_chat_without_messages_shows_intro() {
+        assert_eq!(
+            empty_hint(ChatKind::Secret, true, true, false),
+            EmptyHint::SecretIntro
+        );
+    }
+
+    /// 其它会话类型仍走普通空态（每条都断言，避免漏掉某个 kind 落到不画的兜底）。
+    #[test]
+    fn other_kinds_still_show_no_messages() {
+        for kind in [
+            ChatKind::Private,
+            ChatKind::Group,
+            ChatKind::Channel,
+            ChatKind::Bot,
+            ChatKind::Saved,
+        ] {
+            assert_eq!(
+                empty_hint(kind, true, true, false),
+                EmptyHint::NoMessages,
+                "{kind:?} 的空会话应画普通空态"
+            );
+        }
+    }
+
+    /// 不满足门槛时不画：有消息 / 还没加载完 / 首屏 pending。
+    #[test]
+    fn no_hint_while_loading_or_non_empty() {
+        // 有消息：两种会话都不画空态。
+        for kind in [ChatKind::Secret, ChatKind::Private] {
+            assert_eq!(empty_hint(kind, false, true, false), EmptyHint::None);
+        }
+        // 历史还没回来：加载中，画空态会先闪一下「暂无消息」。
+        for kind in [ChatKind::Secret, ChatKind::Private] {
+            assert_eq!(empty_hint(kind, true, false, false), EmptyHint::None);
+        }
+        // 首屏 pending（阅读位置恢复 / 未读定位）：同样不画。
+        for kind in [ChatKind::Secret, ChatKind::Private] {
+            assert_eq!(empty_hint(kind, true, true, true), EmptyHint::None);
+        }
+    }
+}

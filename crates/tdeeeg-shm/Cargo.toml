@@ -1,0 +1,17 @@
+[package]
+name = "tdeeeg-shm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+description = "tdeeeg 双进程数据面：共享内存三槽帧环（字节契约见 docs/multiprocess/03-shared-memory.md §4-§8）"
+
+# 独立 workspace：由 tdeeeg 以 path 依赖复用（与 crates/lottie-player 同一做法），
+# 这样单独 cargo check/test 不会去解析根包的依赖图。
+[workspace]
+
+[dependencies]
+# 文件映射：跨平台 mmap（Windows CreateFileMappingW + MapViewOfFile，Unix mmap(MAP_SHARED)）。
+# 契约 §9 明确只用文件映射（不用 POSIX shm_open / 匿名段 + 句柄传递，见 §9.1）；
+# memmap2 0.9.x 是该库当前稳定线，0.9.11 / 0.9.12 已在本机 cargo registry 缓存，可离线构建。
+memmap2 = "0.9"

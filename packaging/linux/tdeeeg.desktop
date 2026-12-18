@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=tdeeeg
+GenericName=Telegram Client
+Comment=Telegram desktop client (native egui)
+Exec=tdeeeg %U
+Icon=tdeeeg
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupWMClass=tdeeeg

@@ -1,0 +1,5318 @@
+
+in vec2 v_uv;
+out vec4 frag;
+uniform sampler2D u_src;
+uniform vec2 u_origin;
+uniform vec2 u_size;
+uniform vec2 u_uv_offset;
+uniform vec2 u_uv_scale;
+uniform vec4 u_tint;
+uniform vec4 u_radius;
+uniform float u_cov_top;
+uniform float u_cov_bottom;
+
+vec3 srgb_to_linear(vec3 c) {
+    vec3 low = c / 12.92;
+    vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
+    return mix(high, low, vec3(lessThanEqual(c, vec3(0.04045))));
+}
+
+vec3 linear_to_srgb(vec3 c) {
+    vec3 low = c * 12.92;
+    vec3 high = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+    return mix(high, low, vec3(lessThanEqual(c, vec3(0.0031308))));
+}
+
+// 圆角矩形 SDF（内负外正），和 epaint 的圆角几何一致。
+// 四角半径可以不同：按象限取 (nw, ne, sw, se)。注意 framebuffer 的 y 向上，
+// p.y > 0 才是「北」（屏幕上方）——映射反了就会把页头下沿抠成圆角。
+float sd_round_box(vec2 p, vec2 half_size, vec4 radii) {
+    vec2 q = abs(p);
+    float r = (p.x < 0.0)
+        ? ((p.y > 0.0) ? radii.x : radii.z)
+        : ((p.y > 0.0) ? radii.y : radii.w);
+    vec2 d = q - half_size + vec2(r);
+    return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0))) - r;
+}
+
+void main() {
+    vec2 px = gl_FragCoord.xy;
+    vec2 t = (px - u_origin) / u_size;
+    vec2 uv = clamp(u_uv_offset + clamp(t, 0.0, 1.0) * u_uv_scale, 0.0, 1.0);
+    vec4 b = texture(u_src, uv); // linear 光、预乘 alpha
+
+    // 玻璃膜：straight alpha 的 tint 叠在模糊底图上（linear 空间混合）。
+    vec3 tint = srgb_to_linear(u_tint.rgb);
+    float ta = u_tint.a;
+    vec3 rgb = b.rgb * (1.0 - ta) + tint * ta;
+    float alpha = b.a * (1.0 - ta) + ta;
+
+    // 圆角覆盖率 + 纵向渐隐：coverage 同时乘到 rgb / alpha（预乘输出）。
+    vec2 half_size = u_size * 0.5;
+    float d = sd_round_box(px - (u_origin + half_size), half_size, u_radius);
+    float cov = 1.0 - smoothstep(-0.5, 0.5, d);
+    float fade = mix(u_cov_bottom, u_cov_top, clamp(t.y, 0.0, 1.0));
+    float a = cov * fade;
+    frag = vec4(clamp(linear_to_srgb(rgb), 0.0, 1.0) * a, a);
+}
+
+  /summarize 最近的消息  
+  新标题  
+  问题  
+ mixed 中英 text 
+ 乙 
+ 因为乙 
+ 工作 
+ 正文 
+ 清单 
+ 牛奶 
+ 甲 
+ 续
+ 采购 
+ 问题 
+# 一级\n### 三级
+## **标题** 内容
+#2611里番
+' | '\'' | '(' | '[' | '{' | '<' | '“' | '‘' | '「' | '『' | '《' | '（' | '【'
+        ) {
+            lead = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    // 尾部标点（句号 / 逗号 / 右括号等）：保留合法 URL 结尾字符。
+    let mut trail = token.len();
+    for (idx, ch) in token.char_indices().rev() {
+        if matches!(
+            ch,
+            '
+(function () {
+  try {
+    if (window.top !== window) return;
+    // 阻断指针锁定等强权限 API（Mini App 权限由宿主控制）
+    Element.prototype.requestPointerLock = undefined;
+    // WebView2 没有 external.notify：补一个走原生 web message 的通道
+    window.external = {
+      invoke: function (s) {
+        var bridge = window.chrome && window.chrome.webview;
+        if (bridge) {
+          try { bridge.postMessage(s); } catch (e) {}
+        }
+      }
+    };
+    // SDK 首选 TelegramWebviewProxy；线格式与 Unigram 一致：[
+(当前)
+**坏标记
+**粗** _斜_ __下__ ~~删~~ `码` [链](https://e.x) \\*星\\*
+*你好*
+*星*
+- `code` 项
+- 不做承诺、不转账、不透露隐私。
+- 不编造经历、不承诺见面/金额、不透露隐私。
+- 回复 1~2 句，尽量贴近本人平时的说话方式。
+- 回复 1~3 句，简短自然。
+- 完全以本人身份说话，不要提 AI、助手、模型。
+- 对方问起身份时如实说明你是 AI。
+- 甲\n* 乙\n+ 丙\n1. 一\n2) 二
+--app-dir 必须是绝对路径: {}
+--data-dir 必须是绝对路径: {}
+--epoch 不是合法 u32: {value}
+--input 必须是绝对路径: {}
+--ipc 不能为空
+--ipc-name 不能为空
+--parent-pid 不是合法 pid: {value}
+--parent-pid={expected} 与真实父进程 {actual} 不符，拒绝启动
+/member_user_ids（或该用户不在 users 表）
+/summarize 最近的消息
+/user_ids（或该用户不在 users 表）
+/weather 上海
+0 = 方形，100 = 圆形 (包括消息旁边的头像)
+0 不是合法 file id，不能覆盖
+0 表示不限制人数。
+0 订阅者
+0 项完成也要显示统计
+1 234 567 订阅者
+1 个月
+1 分钟
+1 分钟前
+1 周
+1 天
+1 天后
+1 小时
+1 小时后
+1 年
+1 次请求 · 上下文 Unknown · 几秒前
+1. [链接](https://x) 说明
+1. 甲\nA
+10 列
+10 秒
+10pt 内圆角在 224pt 短边上应换算为 9% 纹理圆角
+11 月 2 日
+11 点半应在 1.0 附近
+12 个月
+12 次请求 · 上下文 1.5M/2M · 1970-01-01
+12 点应为 0
+12s 波形宽度异常: {mid}
+15 分钟
+1pt 以内的抖动不写盘
+2 天前
+2 小时前
+2 年
+2 月 14 日
+2.5M 像素预算被第一张吃满
+2026 前端性能优化清单
+3 个月
+3 小时前
+3 次请求 · 上下文 12K/128K · 5 分钟前
+3 点应为 0.25
+30 分钟后
+30 秒
+32 位十六进制字符串
+4 204 订阅者
+4 角对称
+48 订阅者
+5 分钟
+5 分钟前
+5 分钟后
+5 条评论只拉到 2 条
+5 秒
+5 行才需要展开按钮
+6 个月
+6 天前
+6 月 18 日
+6 点应为 0.5
+7 日增长
+8 小时
+8×8 对局区应保持 1.54 比例：{board_cols} × {board_rows}
+9 位订阅者
+9 点应为 0.75
+@alice 后续
+@type = {name} 不在 td_api.tl 里
+@type = {name} 不在 td_api.tl 里（TDLib 与 assets/td_api.tl 版本不一致？）
+@{raw} 没有对应的公开对话：{why}
+@回复消息
+@图片
+ABI 版本不符: core={} ui={ABI_VERSION}
+ACCOUNT_OP 帧解出的不是 AccountOp
+ACCOUNT_OP 组帧失败: {error}
+ACCOUNT_OP 编码失败: {error}
+ACCOUNT_OP 解码失败: {error}
+AI 助手
+AI 宿主通道已断开
+AI 对话失败 (HTTP {status}): {snippet}
+AI 对话失败: {e}
+AI 对话失败: {msg}
+AI 对话失败: 响应不是合法 JSON: {e}
+AI 对话失败: 流式数据不是 JSON
+AI 对话失败: 流式数据不是 JSON: {e}
+AI 对话失败: 读取响应失败: {e}
+AI 对话失败: 长时间没有收到数据
+AI 工具
+AI 工具调用已达上限，本轮已停止
+AI 已完成这一轮
+AI 接管
+AI 摘要
+AI 翻译
+AI 翻译 (未配置)
+AI 请求序列化失败: {e}
+AI 跑的时候每次工具调用实时显示；回答完成后收成一行「工具调用 ×N」，点一下再展开看参数与结果。
+AI 输入框
+ANIM 的 loop count 0 表示无限循环
+API Hash 必须是 32 位十六进制字符串
+API ID 与 Hash 必须成对填写，且 Hash 为 32 位十六进制
+API ID 必须是正整数
+API ID 超出 TDLib 请求的 int32 范围
+API 凭据
+API 凭据无效：请在登录设置 → API 填写有效 ID/Hash
+API 参数值
+API 用量
+App Store 购买
+AwaitingEncryption 带名字：{outbound}
+AwaitingEncryption 要填对方名字：{notice}
+Bug 反馈
+Business 地址不能超过 96 个字符
+CI 又挂了，谁看下 runner 的磁盘？
+CI 缓存清掉之后快多了。
+CN 国旗连字应有 CBDT 位图
+Chrome 应转成 ChromeState: {other:?}
+Closed 要有底栏状态条
+DevOps 讨论组
+EGUI 社区
+EVENT 组帧失败: {error}
+EVENT 编码失败: {error}
+Emoji 状态已更新
+Emoji 状态更新失败
+Emoji 状态更新失败：{message}
+EncryptionProcessing 不带名字：{inbound}
+End 也要滚
+Esc 之后菜单宿主应该清空
+Esc 必须真正收起覆盖层
+FRAME_FORMAT {width}x{height}（{pixel_bytes} 字节）与段的 frame_pixel_bytes {} 不一致，需重建段（§8.1）
+FRAME_FORMAT 解出的不是 FrameFormat
+FRAME_FORMAT 解码失败: {error}
+FRAME_FORMAT 长边 {} 超过壁纸上限 {MAX_DIM}（03 §4.5 建议 1600 以内），按声明输出
+Figma 社区 · 设计系统
+ForwardToApp 应透传: {other:?}
+Fragment 充值
+Fragment 提现
+Friday 2027年1月15日
+GIF 列表加载失败：{message}
+GIF 列表加载超时，请稍后重试
+GIF 加载失败：{message}
+GIF 动态图
+GIF 发送失败：请求排队已满，请稍后重试
+GIF 将以动图方式发送
+GIF 搜索服务暂时不可用，请稍后重试
+GIF 搜索机器人不可用
+GIF 搜索机器人不可用：{message}
+GIF 数据已失效，请重新打开表情面板
+GIF 格只渲染缩略图已就绪的项
+General 话题：群组公告与综合讨论。
+Google Play 购买
+Gram 交易
+Gram 收入
+Gram 收益需要通过 Fragment 提取。
+Gram 转账
+HELLO 组帧失败: {error}
+HELLO 编码失败: {error}
+HELLO 解码失败（版本不匹配的典型表现）: {error}
+HELLO 载荷类型不符
+HELLO_ACK 组帧失败: {error}
+HELLO_ACK 编码失败: {error}
+HELLO_ACK 解出的不是 HelloAck
+HELLO_ACK 解码失败: {error}
+HTML 组件安全模式
+ID 行应存在
+ID: 6271483068\n昵称: fengyegf\n当前余额: 1.8540$\n\n\
+                ==金额动账通知==\n交易号: 20261207000326\n申请时间: 12-07 00:03\n\
+                类型: 奖励\n金额: 1.8000$\n审批结果: 审批通过✅
+IPC 写队列已关闭
+IPC 写队列已满
+IPC 控制帧入队失败: {error}
+IPC 监听 {ipc_name} 失败: {error}
+IPC 连接尚未建立，无法销毁账户
+IPC 连接已失效
+IPC 连接已失效，无法{label}账户 {account}
+IPC 连接已失效，无法打开账户
+IPC 连接已失效，无法重建账户
+IPC 连接已失效，无法销毁账户
+IPC 连接已失效，无法销毁账户 {account}
+IPC 连接正在重建，暂时无法销毁账户
+IPC 连接状态不可用，无法销毁账户
+JSON 解析失败：{e}
+MF reader 就绪：{} → RGB32 {width}x{height}
+MFCreateAttributes 返回空
+MarkdownV2 解析失败，消息没有发送：{reason}。请按 Telegram MarkdownV2 修正后重试（标记要成对；正文里的 _ * [ ] ( ) ~ > # + - = | {{ }} . ! 都要转义）。
+Media Foundation 初始化失败: {error}
+Media Foundation 已就绪（RGB32 → RGBA8，帧投递到三槽共享内存帧环）
+Media 不归本部件，必须返回 false
+Mini App 不允许使用 IP 地址
+Mini App 不允许访问本机 / 内网地址
+Mini App 内联查询尚未接入（未验证）
+Mini App 分享到动态尚未接入（未验证）
+Mini App 创建失败：{error}
+Mini App 只允许 https 地址
+Mini App 只允许 https 默认端口
+Mini App 启动 ID 无效
+Mini App 启动确认已过期
+Mini App 地址不允许携带账号凭证
+Mini App 地址为空
+Mini App 地址包含非法字符
+Mini App 地址缺少域名
+Mini App 地址过长
+Mini App 域名必须是 punycode（不允许非 ASCII 字符）
+Mini App 域名格式无效
+Mini App 子窗口已被销毁
+Mini App 宿主未就绪
+Mini App 宿主目前只接入 Windows WebView2（独立窗口）；Linux/macOS 的 WebKitGTK/WKWebView 后端尚未接入（未验证）
+Mini App 导航已被安全策略拦截：{}
+Mini App 打开失败（{code}）：{message}
+Mini App 打开失败：@{username} 不是机器人
+Mini App 打开失败：TDLib 没有返回可用 URL
+Mini App 打开失败：TDLib 返回了意外的回包类型 {other}
+Mini App 打开失败：找不到 @{username}（{message}）
+Mini App 打开请求已在进行中
+Mini App 扫码尚未接入（未验证）
+Mini App 支付尚未接入（未验证）
+Mini App 父窗口无效（egui viewport 还没就绪）
+Mini App 窗口创建失败：{error}
+Mini App 线程 COM 初始化失败：{com:?}
+Mini App 线程启动超时
+Mini App 线程尚未启动
+Mini App 线程已退出
+Mini App 要打开外部页面，将交给系统默认浏览器。
+Mini App 调试
+Mini App 页面加载失败
+M中
+Node.js 旧项目讨论
+OK，我拉一下最新代码。
+OWN_EN 缺少自有 key: own.downloads.file_deleted
+OWN_EN 缺少自有 key: {key}
+OpenExternal 应透传: {other:?}
+Option 状态
+PING 入队失败（写线程已停）
+PING 组帧失败: {error}
+PageEvent 应转成 Evaluate: {other:?}
+Pending 要有底栏状态条
+Premium 机器人
+Primary 应是不透明实心
+Primary 是实心
+PullQuote 应画出一张淡底卡片
+REQUEST account={account} request_id={request_id} 已转发
+REQUEST 帧解出的不是 Request
+REQUEST 指向未打开的账户，帧已丢弃
+REQUEST 指定视频: {}
+REQUEST 的 JSON 无法解析: {error}
+REQUEST 解出的不是 Request
+REQUEST 解码失败: {error}
+REQUEST 里没有可识别的视频路径（期望 path/file/input/video 字段）
+ReadSample 失败（{}）: {error}
+Ready 不应再有状态条
+Ready 状态保留 secret chat id
+Recent 是虚拟分类，目录搜索返回空
+Rust 2024 新特性解读（录播）
+Rust 2024 新特性解读（录播）已上线。
+Rust 中文社区
+Rust 异步编程指南
+Rust 桌面开发
+SHA-256 收尾后不应还有缓冲
+SHM_ANNEX 的 path 不是绝对路径: {}
+SHM_ANNEX 的 path 为空
+SHM_ANNEX 解出的不是 ShmAnnex
+SHM_ANNEX 解码失败: {error}
+SHM_READY 组帧失败: {error}
+SHM_READY 编码失败: {error}
+Secret · 阿哲
+Secret（可选）
+Stars 充值成功
+Stories 查看器未验证
+TDEEEG 官方群组
+TDLib JSON 无法解析，帧已丢弃: {error}
+TDLib proxyTypeWeb：域名 + 443；路径/secret 由代理提供。
+TDLib 参数（API / 设备信息）属应用配置，AI 不能碰
+TDLib 启动失败
+TDLib 已返回 {kind}
+TDLib 方法名，如 getChatMembers
+TDLib 方法已发送
+TDLib 方法必须是 JSON 对象
+TDLib 方法缺少 @type
+TDLib 没给出可下载文件时不落盘
+TDLib 流式
+TDLib 请求 JSON 无效：{error}
+TDLib 请求失败
+TDLib 请求必须是 JSON 对象
+TDLib 请求缺少 @type 方法名
+TDLib 请求超时
+TDLib 返回空译文（target={target}，原文 {source_len} 字）
+TD_MINIAPP 只接受 https URL（policy 同款校验）
+TD_MINIAPP 调试打开 Mini App
+TD_MINIAPP_BOT 的 @用户名 为空
+TD_MINIAPP_BOT 调试打开 Mini App
+TD_MINIAPP_BOT 需要 @用户名 或机器人 user id
+TON 区块链上的转账无法撤销。
+TON 地址
+TON 收入
+TON 缎带 SVG 解析失败
+TON 缎带贴图分配失败
+Tdlib 应原样透传: {other:?}
+Telegram 中文频道
+Telegram 内部链接不能作为 Mini App 页面加载
+Telegram 内部链接由客户端处理
+Telegram 图标贴图分配失败
+Telegram 官方应用可用于 iPhone、iPad、Android、macOS、Windows 和 Linux。
+Telegram 未返回可用的 Stars 支付表单
+Telegram 桌面端内测
+Telegram 桌面端更新说明
+Telegram 用户名
+Text 变体应命中（无实体回退路径）
+Toast 预览 · 悬停暂停，下滑关闭
+Toast（预览）
+UI 10s 未回 PONG（控制面可能变慢，继续观察，不主动退出）
+UI 拒绝连接: {}
+UI 进程与 core 进程之间的 IPC 连接状态，只读展示；每帧重算，不做轮询。
+USDT 空投中心
+Unix 上的激活端点必须是域 socket
+VP8X 没设动画位就不是动画
+Void Bot 已上线：点下面的按钮开始
+WEBP 文档必须自己一条: {out:?}
+Web 代理 secret
+WebView2 渲染进程异常：{kind}
+WebView2 环境就绪
+WebView2 环境未就绪
+WebView2 运行时已安装（v{version}），但 WebView2Loader 未随包分发，无法创建 Mini App 窗口
+Windows 上的激活端点必须是命名管道
+Windows 强制锁期间读不到锁内容（预期行为，不是 bug）
+[accounts] active client ready id={} account={account}（core 恢复）
+[accounts] core 删除账户 {id} 目录失败（{error}），按 Local 路径兜底
+[accounts] {id} 启动失败: {error}
+[accounts] {path:?} 解析失败: {error}，已备份并回退默认注册表
+[accounts] 丢弃后台启动任务（账户 {}，未完成）
+[accounts] 丢弃过期的客户端启动结果（账户 {} ≠ 当前 {active}）
+[accounts] 保存头像文件名失败: {error}
+[accounts] 保存登录状态失败: {error}
+[accounts] 保存账户 {account_id} 头像失败: {error}
+[accounts] 保存账户注册表失败: {error}
+[accounts] 创建账户目录失败: {error}
+[accounts] 备份损坏文件失败: {error}
+[accounts] 复用待登录账户 {candidate}
+[accounts] 已清理残留未登录账户 {id}
+[accounts] 待登录账户 {id} 的 client 已关闭，将按新参数重建
+[accounts] 新建待登录账户 {id}
+[accounts] 更新账户资料失败: {error}
+[accounts] 活动账户 {previous} -> {id}（投影缓存 + 加载过渡）
+[accounts] 清理残留未登录账户 {id} 失败: {error}
+[accounts] 清除头像缓存失败: {error}
+[accounts] 缓存头像失败: {error}
+[accounts] 读取 {path:?} 失败: {error}，本次使用默认注册表
+[accounts] 账户 {id} 的目录已交给 core 删除
+[accounts] 账户目录 {old_id} -> {new_id} 改名失败: {error}
+[accounts] 迁移旧数据到 {new_id} 失败: {error}
+[accounts] 迁移根目录数据到 {target} 失败: {error}
+[accounts] 非活动账户下载发送失败: {error}
+[accounts] 非活动账户请求发送失败: {error}
+[acrylic] DwmExtendFrameIntoClientArea 失败: {e}
+[acrylic] DwmSetWindowAttribute 失败: {e}
+[acrylic] TD_ACRYLIC=0：关闭系统材质（截图对比用，保留无边框窗口结构）
+[acrylic] Win10 build {build}: ACCENT_ENABLE_ACRYLICBLURBEHIND 已应用（标题栏按钮自绘）
+[acrylic] Win11 build {build}: DWMWA_SYSTEMBACKDROP_TYPE 已应用（标题栏按钮用系统原生）
+[acrylic] build {build} 不支持亚克力，使用纯白背景
+[acrylic] 已接管 WM_NCHITTEST：原生标题栏按钮、拖动与四边缩放生效
+[acrylic] 未取到 HWND，使用纯白背景
+[app] --in-process：强制同进程 TDLib，不启动 tdeeeg-core
+[app] 双进程模式：core 在首次打开账户时由 ipc 惰性拉起
+[attach] 剧透只支持图片 / 视频：下标 {index}
+[attach] 拒绝 {name}：{reason:?}
+[attach] 没有打开会话，P0 发送弹窗不打开
+[attach] 清除封面失败：下标 {index} 越界
+[attach] 移除附件 {index}（剩余 {} 个）
+[attach] 移除附件失败：下标 {index} 越界（共 {} 项）
+[attach] 粘贴图片保存失败：{error}
+[attach] 粘贴图片：本帧没有 PasteImage 像素，按不支持处理
+[attach] 设置封面失败：下标 {index} 越界
+[attach] 设置描述失败：下标 {index} 越界
+[attach] 该附件不支持封面：{}
+[attach] 跳过重复文件：{}
+[attach] 追加 {added} 个附件（force_document={force_document}，共 {} 个）
+[bench] media_bake {width}x{height} bucket=50: {per_image:.2} ms/张（{} 像素）
+[boot] TDLib 启动失败: {error}
+[community-demo] 保存头像
+[community-demo] 打开会话 {chat_id}
+[community-demo] 设置页打开会话 {chat_id}
+[community-demo] 请求选头像（demo 不弹文件框）
+[community] 请求失败 {extra}: {message}
+[community] 读取头像文件失败 {error}
+[composer-attach] 调试导入 {} 个附件
+[composer] 编辑消息只能替换 1 个附件，保留未处理的 {} 个附件
+[core] --role 必须是 core，实际是 {:?}
+[core] argv 解析失败: {error}
+[core] 忽略未知参数: {other}
+[demo] 示例数据构建：已载入 {n} 条样例会话（真实数据请直接 cargo run）
+[diamond] 3D 渲染器初始化失败（{e}），回退静态贴图
+[diamond] 渲染目标创建失败: {e}
+[dice] final_state 载入失败: {error}
+[dice] initial_state 载入失败: {error}
+[dice] 渲染失败: {error}
+[emoji_media] getStickerSet {set_id} 回包不是 stickerSet
+[emoji_media] 推荐 emoji 合集含会员贴纸（{} 个集合）
+[emoji_media] 远端贴纸包搜索失败：{message}
+[emoji_media] 非会员点了会员专属内容（premium={}）
+[folders] {} 个聊天文件夹 {:?} main_pos={}
+[frost] 合成失败: {e}
+[frost] 快照不可用（{e}）
+[frost] 毛玻璃不可用（{e}），退回半透明近似
+[group_edit] 拒绝打开编辑页 chat_id={chat_id}（无改信息权限）
+[gst] GPU 视频链路不可用（{error}），退回 CPU 转换
+[gst] video sink = d3d11convert (GPU 转换 + 缩放)
+[i18n] getLocalizationTargetInfo 失败: {message}
+[i18n] {extra} 失败: {message}
+[i18n] {pack_id}: getLanguagePackStrings 返回空
+[i18n] 保存语言包 {pack_id} 失败: {e}
+[i18n] 保存语言包列表失败: {e}
+[i18n] 合并语言包 {pack_id} 失败: {e}
+[i18n] 预填英文语言包失败: {error}
+[instance] egui 上下文尚未就绪，本次激活只记日志
+[instance] 写实例锁内容失败（不影响互斥）：{error}
+[instance] 单实例保护不可用，继续启动（可能已有实例在运行）
+[instance] 单实例初始化失败: {error}（继续启动，单实例保护不可用）
+[instance] 启动激活转发线程失败: {error}
+[instance] 已有实例在运行（pid={:?}），命令行已转交，本进程退出
+[instance] 已有实例在运行，但命令行转交失败: {error}（本进程退出）
+[instance] 收到第二次启动的激活请求（{} 个参数，cwd={}）
+[instance] 激活监听退出：{error}
+[instance] 激活管道连接失败：{error}
+[ipc] PONG 入队失败（写队列关闭或已满）
+[ipc] core reinit 失败: {error}
+[ipc] core 在 {CORE_RECOVER_WINDOW:?} 内已恢复 {} 次，进入 degraded（停止自动重连）
+[ipc] core 已恢复（{elapsed} ms）
+[ipc] core 已恢复（{elapsed} ms，重连 {} 次）: {line}
+[ipc] core 恢复失败（连续第 {} 次，{elapsed} ms）: {error}
+[ipc] core 重连成功（第 {count} 次），{}
+[ipc] {error}；已回退为同进程模式
+[ipc] 下一次 core 恢复在 {} ms 后
+[ipc] 丢弃无法解码的 kind={} 帧: {error}
+[ipc] 关闭账户 {} 失败: {error}
+[ipc] 关闭账户失败: {error}
+[ipc] 删除孤儿段 {} 失败（留给下次启动清理，§4.4）: {error}
+[ipc] 已关闭账户 {}
+[ipc] 已销毁账户 {}（目录由 core 删除）
+[ipc] 忽略本版本不处理的 kind={} 帧
+[ipc] 扫描共享内存目录 {} 失败: {error}
+[ipc] 收到未知账户 {account} 的 kind={} 帧（关闭与迟到 update 的竞态）
+[ipc] 旧连接已判死（{}），开始重建进程级连接
+[ipc] 查询 core 退出状态失败: {error}
+[ipc] 检测到 core 连接断开（无连接诊断行），已排入自动恢复
+[ipc] 检测到 core 连接断开（旧连接: {line}），已排入自动恢复
+[ipc] 读取共享内存目录条目失败: {error}
+[ipc] 读取段文件 {} 的 mtime 失败: {error}
+[ipc] 读取段文件 {} 的元数据失败: {error}
+[ipc] 账户 {account} 的 open 未在 {OPEN_REPLY_TIMEOUT:?} 内确认，按已打开处理
+[ipc] 账户 {account} 的消息 JSON 解析失败: {error}
+[ipc] 账户 {account} 的通道已关闭，丢弃迟到消息
+[ipc] 账户已由 core 重建（reinit），换用新的 update 通道
+[ipc] 连接已判死: {reason}
+[ipc] 退出收尾：IPC 连接正在重建，跳过优雅关闭
+[ipc] 退出收尾：发送 SHUTDOWN 并等待 core 退出
+[ipc] 销毁账户 {} 失败: {error}
+[links] 暂不支持 {other}
+[login_password] 密码猴渲染失败: {err}
+[miniapp] evaluate {name} 失败：{error}
+[miniapp] evaluate 失败：{error}
+[miniapp] 未处理事件 {name}
+[miniapp] 调试探针失败：{error}
+[music-cover] iTunes 封面命中：{artist} - {title}
+[music-cover] iTunes 无结果：{artist} - {title}
+[music-cover] iTunes 请求失败：{artist} - {title}
+[p0] 位置已发送，说明发送失败：{error}
+[poll] 跳过不支持的媒体组合：{:?}（简介={for_description}）
+[profile] 忽略 createPrivateChat 回复（当前资料页不需要普通私聊）: {extra}
+[reading-position] 保存 {} 失败: {error}
+[reading-position] 序列化 {} 失败: {error}
+[reading-position] 忽略无效位置 {}
+[reading-position] 拒绝保存无效位置 {}
+[reading-position] 清理 {} 失败: {cleanup}
+[reading-position] 解析 {} 失败: {error}
+[reading-position] 读取 {} 失败: {error}
+[send] 权限复核跳过：chat {chat_id} 不在 store 里
+[send] 权限复核跳过：chat {chat_id} 不在 store 里（{}）
+[send] 权限复核跳过：chat {chat_id} 的成员身份还没拿到
+[send] 权限复核跳过：chat {chat_id} 的成员身份还没拿到（{}）
+[send] 权限拒绝：chat {chat_id} 不允许发送{}（缺少 {capability:?}）
+[send] 权限拒绝：chat {chat_id} 缺少 {capability:?}（附件 {} 个）
+[send] 请求未能入队（key={key}）：队列已满或同一请求仍在飞行中
+[service] {} (message {}) 官方无文案：{}
+[service] 渲染失败 kind={} message={} sender={} : {}
+[settings] 保存全局配置失败: {error}
+[settings] 保存账户设置 {id} 失败: {error}
+[settings] 检测到 TD_THEME / TD_ACCENT / TD_WALLPAPER 调试覆盖，本次会话不写配置
+[settings] 自动保存失败：{e}
+[settings] 请求失败 key={key} code={code}: {message}
+[settings] 账户配置 {:?} 解析失败: {error}，已备份并回退默认值
+[settings] 迁移账户设置 {} 失败: {error}
+[settings] 退出时保存失败：{e}
+[smtc] TD_SMTC_TEST 结束：会话已被真实播放覆盖，跳过清理
+[smtc] TD_SMTC_TEST 结束：测试会话已清理
+[smtc] TD_SMTC_TEST：已发布虚构曲目「{TEST_TITLE}」，约 {}s 后自动清理
+[smtc] TimelineProperties::new 失败：{error}
+[smtc] {api} 失败：{error}
+[smtc] 发布曲目：{} — {}（{}s，{}，{}）
+[smtc] 媒体会话已关闭
+[smtc] 媒体键已应用：{command:?}
+[smtc] 封面跳过（{}）：{error}
+[smtc] 已初始化 COM STA 套间，重试绑定
+[smtc] 已初始化 WinRT MTA 套间，重试绑定
+[smtc] 已绑定主窗口（hwnd=0x{hwnd:X}），系统媒体控件就绪
+[smtc] 推送失败（{}）：{error}
+[smtc] 播放状态 → {}
+[smtc] 无曲目，系统媒体会话已清空
+[smtc] 注册 ButtonPressed 失败：{error}
+[smtc] 注册 PlaybackPositionChangeRequested 失败：{error}
+[smtc] 状态锁中毒，跳过初始化
+[smtc] 系统媒体控件不可用：{error}
+[smtc] 退出清理失败：{error}
+[smtc] 首次绑定失败：{first}
+[star3d] GL 初始化失败（{error}），回退静态贴图
+[sticker] {} 渲染失败: {err}
+[sticker] {} 载入失败: {err}
+[sticker] 动画 WebP 解帧失败: {err}
+[summary] 摘要失败（{message}）：{chat_id}/{message_id}
+[tdlib-trace] 创建诊断目录失败: {error}
+[tdlib-trace] 打开诊断文件失败: {error}
+[tdlib] auth_qr 失败（{}）: {message}
+[tdlib] getSecretChat 失败 {code} ({extra}): {message}
+[tdlib] getStory 失败 {code} ({extra}): {message}
+[tdlib] secretChat id 超出 i32（{secret_chat_id}），底栏加密状态未更新
+[tdlib] secretChat 缺少 id，底栏加密状态未更新
+[tdlib] {kind} {name} 与 td_api.tl 不符：{problem}
+[tdlib] {kind} {name} 与 td_api.tl 不符：{problem}（同类 {count} 处）
+[tdlib] 共同群组请求失败 ({extra}): {message}
+[tdlib] 共同群组请求失败 / 超时，已给出重试入口
+[tdlib] 切换发送身份失败: {message}
+[tdlib] 动态列表加载失败 {code} ({extra}): {message}
+[tdlib] 发送 setTdlibParameters
+[tdlib] 发送身份列表请求失败 {chat_id}: {extra}
+[tdlib] 已清空本地数据库（第 {} 次尝试）: {}
+[tdlib] 序列化请求 {name} 失败：{error}
+[tdlib] 形状诊断已超过 {MAX_LINES} 条，后续省略
+[tdlib] 成员信息请求失败 {code} ({extra}): {message}
+[tdlib] 本地数据库未能清空，新建客户端可能恢复出原授权态
+[tdlib] 构造 setTdlibParameters 失败: {e}
+[tdlib] 清空本地数据库失败（第 {} 次）: {e}
+[tdlib] 编辑页关联讨论组打开历史失败 ({extra}): {message}
+[tdlib] 编辑页请求失败 ({extra}): {message}
+[tdlib] 解析 {kind} 失败: {error}
+[tdlib] 请求 {name} 已按 td_api.tl 纠正：{fix}
+[tdlib] 资料页礼物请求失败 ({extra}): {message}
+[tdlib] 资料页请求失败 {code} ({extra}): {message}
+[tray] CreatePopupMenu 失败，右键菜单不可用
+[tray] Explorer 重启后重新添加托盘图标失败
+[tray] Explorer 重启（TaskbarCreated）：托盘图标已重新添加
+[tray] RegisterWindowMessageW(TaskbarCreated) 失败，Explorer 重启后图标不会自动恢复
+[tray] Shell_NotifyIconW(NIM_ADD) 失败: {:?}
+[tray] TD_TRAY_TEST=hide：主窗口已隐藏（模拟关闭到托盘）
+[tray] TD_TRAY_TEST={mode} 无效，支持：show | hide | menu-show | menu-quit
+[tray] TD_TRAY_TEST={mode}：3 秒后自动执行 {hook:?}（timer={timer:#x}）
+[tray] 关闭按钮 → 隐藏到托盘（托盘菜单「退出」才真正退出）
+[tray] 创建托盘消息窗口失败: {:?}
+[tray] 托盘点击 → 显示主窗口
+[tray] 托盘点击：egui 上下文缺失，无法显示主窗口
+[tray] 托盘菜单「退出」→ 请求关闭主窗口
+[tray] 托盘菜单「退出」：egui 上下文缺失，无法请求关闭
+[tray] 消息窗口 hwnd=0x{:x} class=TdeeegTrayWindow uID={ICON_UID} callback=0x{CALLBACK_MESSAGE:x}
+[tray] 系统托盘不可用（关闭按钮保持普通退出）
+[tray] 系统托盘已安装
+[video] --role 必须是 video，实际是 {:?}
+[video] argv 解析失败: {error}
+[video] tdeeeg-video 目前只有 Windows 实现（Media Foundation），当前平台不支持，退出码 2
+[video] 忽略未知参数: {other}
+[wallpaper] FFmpeg 软解失败 {thread_path:?}: {e}
+[wallpaper] Media Foundation 解码失败 {thread_path:?}: {e}
+[wallpaper] 硬件解码未产出帧（{}），改用软解
+[wallpaper] 解码图片失败 {path:?}: {e}
+[window] {error}（本次不恢复窗口几何，用默认尺寸）
+[window] 保存窗口几何失败：{error}
+[window] 已保存窗口几何：位置=({:.1}, {:.1}) 内框=({:.1}x{:.1}) 最大化={}
+[window] 恢复窗口几何：位置=({:.1}, {:.1}) 内框=({:.1}x{:.1}) 最大化={}
+[window] 拿不到窗口 / 屏幕尺寸，放弃屏幕外位置校正
+[window] 窗口几何状态锁已损坏，本次不记忆窗口位置 / 尺寸
+[window] 窗口在屏幕内，无需位置校正
+[window] 窗口在所有屏幕之外，已移回屏幕中心：({:.1}, {:.1})
+[位置]
+[动图]
+[动态]
+[图片]
+[媒体]
+[富文本]
+[投票]
+[文件]
+[消息]
+[清单]
+[清单] 发布前检查项
+[照片]
+[番剧名称]：真面目なキミにハマるカラダ THE ANIMATION\n\
+                     [番剧别名]：\n\
+                     [字幕翻译]：#生肉\n\
+                     [系列番剧]：#\n\
+                     [发行品牌]：#ピンクパイナップル\n\
+                     [发售时间]：2026/11/27
+[示例数据] GIF
+[示例数据] 贴纸 {}
+[网页]
+[联系人]
+[视频]
+[语音]
+[语音] 0:12
+[贴纸]
+[转账]
+[通话]
+[链接]
+[音频]
+\n\n正文第一行\n第二行
+\u{60}\u{60}\u{60}\n简短口语\n\u{60}\u{60}\u{60}
+```\n你好\n```
+a-z、0-9 和下划线，至少 5 个字符。
+accept 线程意外退出
+account 不合法: {account:?}
+account 不合法: {id:?}
+account_extra 属于账户级设置，全局文件里应回到默认值
+acquire 拿到的主实例必须已在监听
+alpha 应明显变低：{a1}
+app_dir 不符: core={} ui={app_text}
+apple.ttf 可解析
+apple.ttf 里应有 CN 国旗连字
+apple.ttf 里应有 😀 的彩色位图
+arguments 不是 JSON 对象: {other}
+arguments 不是合法 JSON：{e}
+arguments 不是对象
+arguments 解析后不是 JSON 对象
+attach 共享内存段 {} 失败: {error}
+attach 段
+attach 段失败（epoch={}）: {reason}
+attach 生产者
+ban_member 只封禁、不删除消息：不要声称封禁时删除了该成员的消息；删除某人的全部消息只能由用户自己在消息菜单里操作。
+block_list 非空 = 已屏蔽
+block_list: null = 未屏蔽
+blur_pt={blur_pt} 在 100%~200% 之间观感半径差太多：{apparent:?}
+bold 标题
+bot 区块应存在
+bot 区块应补出来
+bucket 0 必须同步出贴图
+bucket={bucket} 必须与旧逐像素循环完全一致
+buffered=0 不能有缓存段
+can_send_basic_messages 为真时名片可用
+chat 解析失败
+chat 里放 message 必须报出来：{problems:?}
+chat:chat 不该误报：{problems:?}
+chatList 序列化失败
+chatPermissions 可序列化
+chat_id 必须是秘密会话自己的 id
+chats 表空时留空
+chip 宽度 {} 超出可用 80
+close 未知账户（不是失败）
+code 项
+colors[12].@type 不对
+completion_date != 0 是已完成
+completion_date = 0 是未完成
+core 不可用，已回退为同进程模式
+core 恢复失败: {error}
+core 拒绝打开账户 {account}: {reason}
+core 未启动（惰性启动）
+core 进程反复退出，已停止自动重连，请重启客户端
+core 退出，code={code}
+core 通过 SHUTDOWN 帧关闭连接
+correct=true 的选项必须是正确答案，而不是票数最高的那个
+correct_option_ids 命中的选项应标记为正确
+count 未知时不能先显示 Loading 条
+covers 第一张必须是封面
+create 之后段文件必须在盘上
+dark={dark}：三种引用块都应画出 theme::quote_fill() 底色
+dark={dark}：引用块不能再出现旧的 brand 淡底
+dark={dark}：折叠引用底部应有渐隐条带（半透明矩形层）
+data: {\"choices\":[{\"delta\":{\"content\":\"你\"}}]}\n\n
+data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\n
+data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"思考\"}}]}\n\n
+data: {\"t\":\"思考\"}\n\n
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"想\"}}\n\n
+data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"好\"}}\n\n
+data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs1\",\"encrypted_content\":\"enc-1\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"先想一下\"}]}}\n\n
+data: {\"type\":\"response.output_text.delta\",\"delta\":\"好的\"}\n\n
+data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs1\",\"content_index\":0,\"delta\":\"一下\"}\n\n
+data: {\"type\":\"response.reasoning_text.delta\",\"item_id\":\"rs1\",\"content_index\":0,\"delta\":\"先想\"}\n\n
+data_dir 不符: core={} ui={data_text}
+demo 媒体夹具素材必须存在
+demo 消息流里应有 id=258 的清单
+demo 消息流里应有 id=272 的完整投票
+demo 示例数据不应替用户打开左栏话题面板
+diamond {name}: 长度 {} 不是 float32 对齐
+dir 不允许包含 .. : {dir}
+dir 不在数据目录之下: {} （data_dir={}）
+dir 必须是绝对路径: {dir}
+dir 无法规范化: {}: {error}
+dir 末级目录名 {name} 与 account {account} 不一致，拒绝操作
+dir 末级目录名不是合法账户 id: {name}
+dir 末级路径不是合法账户目录: {}
+dir 规范化后不在数据目录之下: {} （data_dir={}）
+dir 规范化后的末级目录名与 account 不一致: {}
+dismiss 后旧响应不能复活置顶栏
+emoji 占 2 unit，重点各 1 unit
+emoji 只算 1 个 char
+ffmpeg 没有 stdout
+ffmpeg 读不出视频分辨率
+file 对象应能归一
+file_id 可作缓存键
+for_chat 应带上 chat.has_protected_content
+format_mismatch: 声明 {}x{}x4 = {declared}，段 frame_pixel_bytes = {frame_pixel_bytes}
+frame_seq 从 1 起（§6.6）
+getMe 未回填时收藏夹仍要能发投票
+getSecretChat 必须发出（加密密钥卡）
+getSecretChat 需要它
+glyph 含空白
+grinning 笑哭
+iTunes 应返回封面
+id=272 必须是投票消息
+id={id} 必须是服务消息
+int64 不是数字：{text}
+int64 的数字字符串不该误报：{problems:?}
+int64 超出 i64 范围
+is_manual=true 应标成引用
+is_manual=true 必须标成引用
+join 状态应有底栏
+limit 应截断结果
+livehouse 拼车？
+loadChats 应该在表里
+loop=0 时一轮播完要回到片头
+loop=1 播完一轮必须停住，不能无限循环
+messagePhoto.has_spoiler 必须映射到 media.spoiler
+mock 失败
+mock 失败（code 400）
+mock 里应有 id=202
+mock: 未配置 {kind} 的回包
+ms（0 = 不自动关闭）
+mtime 早于本进程启动时刻的孤儿段必须清掉（§4.4）
+nonce 不符: core={} ui={nonce}（疑似残留 core）
+note_error 之后应判为失败
+open 出来的生产者 Drop 不得删段
+open 出来的通道只是 attach，Drop 不得删段
+open 段 {} 失败: {error}
+overlay 的静态圆点必须存在
+paint_at 首次调用必须懒加载 TGS 并渲染出纹理
+panel {panel_height} 小于测得行高之和 {measured}
+panel {panel_height} 明显高于测得行高之和 {measured}
+phoneNumberInfo 应能解析
+pixel_format={} 不受支持（本 worker 只支持 1=RGBA8）
+publish 失败（段已废旧？）: {error}
+query 不能为空
+quote_not_found:引用的片段不在原消息里，已按整条回复发送
+quote：引用的片段不在消息 {message_id} 的正文里 —— 去掉 quote 后重试，或改成原消息里连续的一段原文
+ratio=0 不能有已播放段
+ratio=1 时已播放段铺满轨道
+raw_result:未做裁剪，注意上下文体积
+registry 条目数应与 web registry.ts 一致
+relay 的基础路径，可留空
+remove 未知账户（目录已清理，按已删除处理）
+reset 后应清空失败记录
+restriction_info 非空必须拒绝
+scale 应在 1..3
+schema 里应该有 getChatHistory
+schema 里应该有 getStarTransactions
+schema 里应该有 loadChats
+sender_ignored:只支持数字用户 id
+sentinel 可见必须预取
+setTimeout(function(){post('web_app_setup_main_button',{is_visible:true,text:'确认',is_active:true,is_progress_visible:false});},300);
+shader 编译失败
+shutdown_all 完成
+size={size}: emoji 必须走彩色光栅器
+size={size}: galley 基线 {baseline} != row_ascent {ascent}
+size={size}: 位图宽必须等于推进宽度
+size={size}: 位图顶缘 {top} != 基线 - 边长 × top_ratio = {expected}
+size={size}: 位图高
+size={size}: 位图高 {bitmap_h} != 推进宽度 {side}
+size={size}: 底缘 {} 掉出行底 {}
+size={size}: 底缘探出基线 {below}，应为位图高 × (1 - top_ratio)
+size={size}: 视觉中心 {center} 应在行内
+size={size}: 视觉重心 {center} 应为基线之上 (top_ratio - 0.5) × 边长
+size={size}: 顶缘 {} 顶出行顶 {row_top}
+size={size}: 顶缘要明显高于基线
+star.binobj 含非有限浮点数
+star.binobj 提前结束
+star.binobj 数组长度非法
+star.binobj 索引数量非法
+star.binobj 索引越界
+star.binobj 顶点布局非法
+state 锁
+status 未拉到时 fail-closed
+stickerSet 必须能解析
+sticker_effect_ids[*] 应该是整数（int64）
+sticker_effect_ids[0] 应该是整数（int64）
+sticker_effect_ids[1] 应该是整数（int64）
+stop_listener 后不应还在监听
+supergroup.status 要投影成权限位
+supergroupFullInfo 样例 JSON
+t={t} direction={direction} piece={piece:?} 不是凸多边形
+tags:\n\
+                     #AV淫乱 #AV幼なじみ #AVアニメ #AV巨乳 #AV痴女 #アニメ巨乳\n\
+                     #AV巨乳痴女 #AV幼馴染 #AVセックス #AVハード系
+td_api.tl 解析异常：{}
+td_json_client_create 返回空指针
+td_json_client_send 失败: {error}
+tdeeeg 0.9.0 更新内容一览
+tdeeeg SMTC 测试
+tdeeeg 官方机器人：Mini App、命令菜单与资料区块演示
+tdeeeg 更新日志
+tdeeeg 社区
+tdjson 三档预检未命中（自身目录 / 自身目录/bin / app-dir/bin），交给 TdLib::start 继续找
+tdjson 预检命中: {}
+tgs 动画贴纸不支持：只支持静态图片（gif / webp 动图也只取首帧）
+thread_id 不适用于本次调用
+thread_id 不适用于本次调用：只有处于论坛话题、频道私信、评论线程时才需要 thread_id，当前上下文不满足 —— 去掉 thread_id 后重试（不要改其他参数）。
+toast 不能为空
+true = 对所有人撤回（默认）
+true = 返回 TDLib 原始完整对象（字段多、很长）；默认 false = 精简摘要
+typed 内核应读到 title：{text}
+un1 向清单中添加了 {0} 个任务
+un1 向清单中添加了新任务「{0}」
+un1 将 {0} 个任务标记为完成
+un1 将 {0} 个任务标记为未完成
+un1 把消息设置为 {0} 后自动删除
+unix 0 是允许的下限
+updateAccentColors 应该在表里
+updateAvailableMessageEffects 应该在表里
+updateChatPosition 应有 chat_id
+updateNewChat 应该在表里
+use_test_dc 未写死的旧记录按不一致处理
+user 应能解析
+user 解析失败
+users 表空时留空
+video worker 不接受 ACCOUNT_OP
+video worker 退出，code={code}
+video_or_image_probe_failed:无法探测的图片 / 视频已按普通文件发送（未验证播放尺寸）
+window.json 版本 {} 高于当前支持的 {SCHEMA}，忽略
+window.json 解析失败：{error}
+window.json 里的窗口几何不合法（position={:?} inner_size={:?}），忽略
+worker 就绪 tid={thread_id}
+x 出界: {slot:?}
+y 出界: {slot:?}
+{0} 个月
+{0} 修改了群组头像
+{0} 关闭了内容保护
+{0} 关闭了自动删除
+{0} 分钟
+{0} 分钟后营业
+{0} 创建了群组
+{0} 创建了话题 {1}
+{0} 加入了 Telegram
+{0} 取消了聊天主题
+{0} 后解锁免费搜索
+{0} 周
+{0} 天
+{0} 小时
+{0} 小时后营业
+{0} 年
+{0} 开启了内容保护
+{0} 开始了视频通话
+{0} 张表情
+{0} 截屏了
+{0} 把 {1} 加入群组
+{0} 把 {1} 移出群组
+{0} 把群组名称改为「{1}」
+{0} 把聊天主题改为 {1}
+{0} 把话题改名为 {1}
+{0} 秒
+{0} 移除了群组头像
+{0} 置顶了一条消息
+{0} 通过邀请链接加入群组
+{1} 已助推群组 {0} 次
+{HANDSHAKE_TIMEOUT:?} 内未收到 HELLO
+{PONG_TIMEOUT:?} 未收到 PONG
+{\"columns\":[{\"id\":\"joins\",\"name\":\"加入\"},{\"id\":\"leaves\",\"name\":\"退出\"}],\"data\":[{\"x\":100,\"values\":{\"joins\":3,\"leaves\":1}},{\"x\":200,\"values\":{\"joins\":5,\"leaves\":2}}]}
+{\"error\":{\"code\":\"internal\",\"message\":\"序列化失败\"}}
+{active} 个下载中
+{actor} 在游戏中获得 {score} 分
+{asset} 不是 gzip 压缩的 TGS
+{at} 应该是 bool
+{at} 应该是字符串（{ty}）
+{at} 应该是带 @type 的 {class} 对象
+{at} 应该是数组（{ty}）
+{at} 应该是整数（int64）
+{at} 应该是整数（{ty}）
+{at} 应该是浮点数（double）
+{at}.@type = {name} 不在 td_api.tl 里{hint}
+{at}.@type = {name} 不是 {class} 的构造器{hint}（它属于 {}）
+{block:?} 应铺满内容列：行宽 {width}，内容列 {W}
+{b} 应大于 {a}
+{caption} 已复制
+{chat_id} 缺少展示形态
+{chat_id} 缺少话题列表
+{cjk_name} / {mono_name} 都应能解析
+{cjk_name} vs {mono_name} 的基线补偿应约 0.24em，实际 {shift:.3}
+{code} 不是两位代码
+{code} 不是大写
+{code} 缺名称
+{content:?} 应该被允许
+{content:?} 被禁言时应该拒绝
+{count} 个聊天
+{count} 人
+{count} 位订阅者
+{count} 分钟前保存
+{count} 天
+{count} 小时前保存
+{count} 次助推
+{count} 秒前保存
+{entry:?} 应该是危险操作
+{family}（共 {} 个字体面）
+{flag} 缺少取值
+{hex} (默认)
+{host} 不应视为私有地址
+{host} 应视为私有/保留地址
+{icon:?}: 渲染结果为空（{inked}）
+{key} 必须是字符串
+{key} 必须是整数
+{key}=0x{v:06x} 超出 0xRRGGBB
+{key}={value} 必须以 # 开头
+{key}={value} 必须是 #rrggbb
+{kind:?} 不属于秘密聊天，应走 Auto 档位
+{kind:?} 不应允许在线绿点
+{kind:?} 不应显示在线绿点
+{kind:?} 不该画秘密聊天锁
+{kind:?} 不该被改写
+{kind:?} 地图被压得过窄：{}
+{kind:?} 应允许发图片
+{kind:?} 应复制原文
+{kind:?} 应由本部件认领
+{kind:?} 有条目没有文案
+{kind:?} 横向溢出容器：{}
+{kind:?} 的空会话应画普通空态
+{kind} 必须置 quote 样式
+{kind} 必须被识别成引用区间
+{kind} 是官方空文案
+{label}: PNG 解码失败: {error}
+{label}: 尺寸非法 {width}x{height}
+{label}（待 App 接线）
+{message}，停止写数据面
+{month} 月 {day} 日
+{name} 不是 gzip 压缩的 TGS
+{name} 太小，可能不是真实素材
+{name} 左边缘 {edge} 应对齐到 {left}
+{name} 无法按调用方使用的路径找到
+{name} 是类型构造器，不能当函数调用（它属于 {}）
+{name} 的 desc 里应内嵌 MARKDOWN_V2_GUIDE
+{name} 的描述
+{name}（待实现）
+{name}（读不到文件）
+{name}（超过 2GB，需要 Premium）
+{name}（超过 4GB）
+{n} 天
+{op} 完成
+{other} 天
+{path} 未编入二进制
+{path}{key} 不是 {} 的字段{}
+{platform:?} 不是位图平台图标
+{platform:?}: 渲染结果为空（{inked}）
+{probe} 应由中文字体渲染，实际是 {name}
+{raw} 应通过: {}
+{reason} 应拒绝投票
+{reason} 应有文案
+{rows} 行引用折叠后没有任何变化，不该显示折叠标
+{rows} 行引用（open={open}）不该折叠、也不该有折叠标
+{rows} 行引用（open={open}）不该被裁剪
+{seconds} 秒没有文案
+{seconds} 秒漏了占位符: {text}
+{secs} 秒
+{state} 映射错误
+{status:?} 不该被判成缺失
+{style} 应是实心
+{style} 应是白字
+{style} 应该是半透明淡底，实际 alpha {}
+{style} 文字应是语义色
+{template}前
+{template}后
+{title} · 频道
+{title} 画到音乐条上了：行文字可见上沿 {top}，卡片下沿 {}
+{title}的频道
+{title}（失败）
+{total_count} 个文件
+{uploading} 个上传中
+{uploading} 个上传中 · {active} 个下载中
+{url} 不应识别为内部链接
+{url} 应识别为内部链接
+{w}x{h} 宽高比必须保持（原 {} → 盒子 {}），否则 Cover 会裁切画面
+{w}x{h} 应铺满卡片宽度 {width}，实际 {}
+{w}x{h} 未铺满宽度时应由高度上限决定，实际高 {}
+{w}x{h} 高度不能超过上限，实际 {}
+{year} 年 {month} 月 {day} 日
+{year}年{month}月{day}日
+{} KB · schema v{} · 自动保存
+{} 个会话 · {} 次请求
+{} 个停用
+{} 个国家
+{} 个月前
+{} 个本地资源
+{} 个模型
+{} 个模型 · 点击测试连接
+{} 个模型 · 连接失败，点此重试
+{} 个模型 · 连接成功
+{} 个活跃
+{} 个视频 · 点开即播
+{} 份奖品未领取
+{} 位中奖者
+{} 位成员
+{} 位订阅者
+{} 分钟
+{} 分钟前
+{} 天
+{} 天前
+{} 小时
+{} 小时前
+{} 应当与 {} 算出同一个实例号
+{} 既不存在也不在内置资源里
+{} 是写工具但没标 needs_approval
+{} 未登记限额
+{} 次失败
+{} 次工具调用
+{} 次请求
+{} 次请求 · {}
+{} 次请求 · 上下文 {} · {}
+{} 的开始和结束时间不能相同
+{} 的开始时间格式应为 HH:MM
+{} 的结束时间格式应为 HH:MM
+{} 缺少 risk
+{} 缺少必填 reason
+{} 里没有解析出任何 TL 定义
+{} 页面尚未迁移
+{} 项付费媒体
+{} 颗星星
+{} 首音频 · 点开即播
+{}.{} 万
+{}: 渲染结果为空（{}）
+{}s 内没有收到 HELLO_ACK
+{}{:02} 月 {:02} 日
+{}年{}月{}日
+{}月{}日
+{}（可选）
+✅ 打开
+「全部翻译」栏不是设置项：当 chat.is_translatable 为 true 时自动显示在置顶栏底部 / 音乐下方；开启后仅翻译视口内可见消息。
+「开心」应命中
+「笑脸」应命中 😀
+「译文示例 {}」这是一条本地演示译文，用来验收三种翻译展示方式。
+一
+一个非常非常长的按钮标签
+一个非常非常非常长的按钮标签
+一句话摘要
+一句话说明为什么需要这个操作（审核卡片上展示给用户）
+一帧最多上传预算张数
+一级
+一项都不允许时菜单应为空
+三
+三个附件都要发出去
+三叶
+三行
+三行都应判为引用段落
+三角圆
+上一个 AI 任务还没结束
+上一个身份切换还没完成，请稍候
+上一个连接测试还没结束
+上一条
+上一条 AI 翻译还在进行
+上下文 62% 79K/128K · 输入 117K（最近 79K） · 输出 2K（最近 107） · 缓存 8K（命中 7%） · 5 次请求
+上下文 {pct}% {}/{}
+上下文摘要已更新
+上下文窗口未知
+上下文窗口未知 · 输入 117K
+上下文长度
+上传
+上次保存失败：{err}
+上次回复 11-20 14:02
+上次失败：10 分钟内回复过多，已暂停自动回复
+上次失败：AI 供应商 / 模型未配置（设置 → AI）
+上次失败：{error}
+上次失败：{message}
+上次失败：模型返回了空消息
+上次失败：这段对话里本人还没说过话
+上次说的那本书我看完了，回头给你讲讲。
+上海 · 中国
+上海：多云，21°C，东南风 3 级。
+上移
+上线时发送
+上边中点应不透明
+上限合法
+上限本身允许
+上面的设置项将决定这些用户是否能呼叫您。
+上面的设置项将决定这些用户是否能添加您到群组或频道。
+下
+下一步
+下一级
+下划线
+下划线装饰色应与文字同源（dark={dark}）
+下方为输入框样式预览，不可点击。
+下标 {index} 在翻译栏与设置页的语言码不一致
+下次内测安排在什么时候？
+下移
+下载
+下载中
+下载中…
+下载失败
+下载没推进不能恢复
+下载的文件会显示在这里
+下载管理器
+下载语言包 {pack_id} 失败：{message}
+下边中点应不透明
+不允许调用 {method}：{reason}；这类操作需要用户自己在应用里完成
+不再弹确认卡片，AI 会直接执行
+不发送置顶通知
+不可渲染 glyph：{}
+不可见时不该标脏
+不同尺寸仍要有不同图案
+不同条目的关键词不应被 OR 组合
+不同相册组不能合并成一批
+不含时间
+不存在
+不应报错
+不应被拒绝: {reason:?}
+不才
+不支持的图片格式：{}（支持 jpg / jpeg / png / webp / gif / bmp）
+不支持的壁纸格式（png/jpg/webp/bmp/mp4/mov/mkv/webm）
+不支持的消息
+不支持该图片格式
+不是 JSON 对象
+不是 tdeeeg 配置文件（缺少 settings 字段）
+不是合法 JSON
+不是对象
+不显示投票者身份
+不活跃 1 个月后自动终止
+不活跃 12 个月后自动终止
+不活跃 3 个月后自动终止
+不活跃 6 个月后自动终止
+不翻译的语言
+不能为空
+不能删除他人的消息（delete_message 未提供；删自己的消息请让用户自己在消息菜单里操作）；
+不能封禁 / 限制成员（ban_member 未提供）。
+不能按 data 的 @type 生成标题文案：{text}
+不要出现
+不要预览
+不该有问题：{problems:?}
+不透明度必须在 0..1: {slot:?}
+不隐藏包含仅适合成人观看的媒体
+与 core 握手失败: {reason}
+丙
+东城区
+丝带主体应有像素
+丝带右上角应在路径外
+丝带右下角应在路径外
+丝带贴图
+两个 ANMF 块 = 两帧
+两列
+两句官方文案不能相同
+两帧动画必须解得出来
+两批都是相册
+两条媒体应走 sendMessageAlbum
+两条音乐仍是一批（一条 sendMessageAlbum）
+两步验证
+两步验证密码
+两者都不允许时入口必须隐藏
+个人
+个人主页频道已更新
+个人信息
+个人简介
+个人账号
+个人频道
+中
+中国
+中国台湾
+中国澳门
+中国香港
+中文
+中文关键词搜索应有结果
+中途位置必须落在起点与终点之间
+临时文件应该已经被 rename 掉
+丹麦
+为不同聊天分组创建文件夹，并在它们之间快速切换。
+为您的密码创建一个提示，忘记密码时可以回想起来。
+为所有成员删除
+为此文件夹的标签选择颜色。
+为聊天列表、图片/视频加载等选择你喜欢的加载进度条样式。
+主列表只留最后一条，归档那条必须留着
+主实例应当收到转发请求
+主实例持锁期间必须返回 true
+主实例退出后应当能重新成为主实例
+主实例退出后应当返回 false
+主机
+主用户名
+主要按钮
+主题
+主题色
+主题色与语义色预览
+主题色同时应用到界面高亮与自定义控件的品牌色（按钮、选中态、链接等）。
+举报
+举报功能未验证
+举报消息
+举报聊天（待 App 接线）
+乌克兰
+乌兹别克斯坦
+乌干达
+乌拉圭
+乙
+买牛奶
+买面包
+了解更多请前往 telegram.org
+二
+互为联系人
+五
+亚美尼亚
+交互更新里应有评论信息
+交互稿-终版.fig
+交换加密密钥中…
+交易历史
+交易号: 20261207000326
+交易详情
+交错时按顺序各成一组
+产品
+产品讨论
+产品设计群
+产品评审材料.pdf
+产品话题组
+产品需求群
+人数上限
+仅 App 在后台时
+仅 minithumbnail 时也要有封面
+仅作用于客户端。机器人消息里的 HTML 组件不再自动加载，需你确认；下方可选项还会在打开 Mini App、风险文件和陌生会话前询问。不会改变账号隐私设置，也不影响任何存在 Telegram 服务端的数据。
+仅允许打开 http/https 链接
+仅剩 3 个名额，速来。
+仅单独列出占用最大的 50 个会话，其余归入「其他会话」。
+仅支持打开 http/https 链接
+仅管理员
+仅订阅者
+今天
+今天下午三点开会，记得把需求文档带上，顺便同步一下上周的进度。
+今天天气不错，出去走走？
+今天天气很好，我们一起去公园散步吧。
+今天的光线很好，随手记录了一下。
+今天的消息主要围绕三件事：\n\n- **桌面端 12.1** 已发布\n- 前端组确认了新的图标规范\n- 产品组在等暗色模式对比度反馈\n\n需要我展开哪一条？
+今天还剩下 {0} 次免费搜索。
+今日免手续费剩余 {gasless_left} 笔
+今晚开黑？
+今晚有语音房
+介绍（可选）
+仍然开启
+从 2 月换到闰年 2 月不该凭空变成 29
+从「Work」移出
+从「{}」移出
+从下方代理列表中选择一个使用
+从不允许
+从不共享给
+从左侧选择一个会话
+从左侧选择一项设置
+从我的资料移除
+从播放列表移除
+从收藏中删除
+从最近使用列表中删除
+从本地选择图片（png/jpg/webp/bmp）或视频（mp4/mov/mkv/webm）作为壁纸
+从本机选择，发给 AI 识别
+从第几个成员开始（分页用）
+从缓存重新加载
+从这个消息 id 往前翻（分页用）
+付费媒体
+付费消息
+代替本人回复
+代理分享链接已复制
+代理尚未同步，无法删除
+代理尚未同步，无法启用
+代理已关闭
+代理已启用
+代理延迟 {} ms
+代理模式
+代理的十六进制 secret
+代理类型
+代理设置
+代理连接
+代码
+代码段应注册成可点击片段
+以 AI 助手身份直接和对方聊，不冒充你
+以下服务消息类型没有适配：{missing:?}
+以其它身份发言需要订阅 Telegram Premium
+以哪个身份发送消息…
+以我的身份回复时保持简短、口语化；不承诺见面、不透露隐私。
+以色列
+价值
+任何人都可以通过链接或搜索加入该群组。
+任何人都可以通过链接或搜索找到该频道。
+任何拥有该链接的人都可以加入该群组。
+任务
+任务一
+任务二
+任务存在
+伊拉克
+伊朗
+休息
+会员
+会议录音.mp3
+会议纪要：下周三 10:00 产品评审，材料见附件。
+会话
+会话 {chat_id}
+会话 {sender_id}
+会话 {}
+会话 {} 条 · {}
+会话不支持切换身份时不画
+会话已关闭
+会话快照里的发件箱已读边界要收进状态
+会话管理
+会话行徽标超过 {ROW_BADGES_MAX} 个
+会话跟随当前聊天
+会话跟随当前聊天 · {}
+会话还没进 store
+但没有活跃动态，不能画环
+位成员
+位置
+位置已发送，但说明发送失败：{error}
+位置弹窗应该带着绑定会话
+作废旧路径后必须重新排队 downloadFile
+作者
+作者名
+作者：{0}
+你
+你允许此机器人在你登录 {0} 时给你发消息
+你允许此机器人在其 Web App 中给你发消息
+你可以将部分用户或群组设为上述设置的例外。
+你可以设置多个用户名
+你向清单中添加了 {0} 个任务
+你向清单中添加了新任务「{0}」
+你在用「{self_name}」本人的 Telegram 账号，代替本人回复和「{partner}」的私聊。
+你在维护一段私聊的记忆摘要。合并已有摘要与新聊天记录，输出更新后的完整摘要：关系、在聊什么、已确认的事实与约定、对方关注点与情绪、称呼与语气、未解决问题。条目式一行一条，最多 1600 字，不要前言、不要代码围栏。
+你好
+你好 
+你好 @ali
+你好 @ali rest
+你好 @图片
+你好 https://example.com 世界\n第二行 email: a@b.com
+你好 ÄBC
+你好\nab cd
+你好world
+你好呀
+你好，世界
+你好😀
+你将 {0} 个任务标记为完成
+你将 {0} 个任务标记为未完成
+你将接到一通闪信电话，号码中包含验证码。
+你将接到电话，听取验证码。
+你已加入的聊天
+你是 tdeeeg 客户端里的 AI，正在代替「{self_name}」接管和「{partner}」的私聊。
+你是 tdeeeg（Telegram 客户端）里的 AI 助手。当前聊天 chat_id = -100123。
+你是 tdeeeg（Telegram 客户端）里的 AI 助手。当前聊天 chat_id = {}。
+你是搜索助手：先用 web_search 检索，再用简洁的中文要点回答，并带上来源链接；不要反问、不要编造没搜到的内容。
+你是说话风格分析师。阅读下面这段 Telegram 私聊记录里「我」的发言，总结本人的说话风格：称呼方式、句子长度、口头禅、语气词、表情使用、回复节奏。用中文条目式输出，最多 1200 字；不要分析对方，不要编造没出现过的习惯。
+你有一条新消息
+你有联网搜索能力
+你有联网搜索能力：需要较新的信息、外部资料或你无法确定的事实时，用 web_search 工具检索后再回答；不要说「我没有联网搜索功能」。
+你的简介
+你😀呀
+你😀好
+使用
+使用中
+使用代理列表中的代理
+使用内置默认凭据
+使用本地图片作为消息气泡皮肤
+使用测试数据中心
+使用移动设备上的 Telegram 客户端扫码登录
+使用系统代理设置
+使用自定义 API 凭据连接 Telegram
+使用默认
+使用默认值
+例外
+例如 127.0.0.1 或 proxy.example.com
+例如 GPT-4o
+例如 OpenAI
+例如 gpt-4o
+例如：别答应见面；说话简短、别用表情；叫我「姐姐」…
+供应商
+供应商不存在
+供应商与模型
+供应商与模型在「AI 设置」中配置，修改后立即生效。
+供应商名称
+供应商图标贴图分配失败
+供应商返回错误
+侧边栏
+侧边栏导航
+侵犯版权
+俄罗斯
+保加利亚
+保存
+保存 {} 失败: {error}
+保存到我的资料
+保存失败
+保存失败：{message}
+保存失败：文件夹名称需为 1–12 个字符
+保存失败：请至少选择一个对话或一类对话
+保存的消息
+保存的音乐
+保存的音乐卡没有消息 id
+保护内容项
+保留已上屏头像
+保留已解析引用
+修改了公开链接
+修改了关联群组
+修改了历史可见性
+修改了外观
+修改了慢速模式
+修改了简介
+修改了群头像
+修改了群组名称
+修改了默认权限
+修改后需要重启应用生效；不会自动迁移旧数据。留空并点「恢复默认」可回到便携目录。
+修改数据目录只写 exe 同级引导文件，不移动旧数据；重启后新目录生效。
+修改数据目录后需要重启应用；不会自动迁移旧数据。
+倍速必须整体在画质左侧：speed={:?} quality={:?}
+候选语言
+停止解码：{reason}
+停用
+停用代理
+停用密码
+儿童虐待
+允许
+允许 photo + video 时应显示图片和视频
+允许其他人标记完成
+允许其他人添加任务
+允许其他参与者补充选项
+允许分享
+允许分享 = has_protected_content(false)
+允许分享文件夹
+允许在投票结束前更改选择
+允许多选
+允许成员将他们的聊天添加到社群中。
+允许所有表情回应。
+允许添加选项
+允许用户直接向频道管理员发送消息，并可设置每条消息的收费。
+允许的国家
+允许重新投票
+充值
+充值 Stars
+充值档位无效
+充值请求已失效，请重试
+先想
+先想一下
+先把版本发了再上线，别在高峰期动数据库。\n压测基线是周四那版。
+先把评审材料发你们，第 3 页是排期
+先看看最近几条消息，再决定要不要再翻历史……
+先选中要设置格式的文字
+先选要分析的消息条数（最多 500 条），再点「总结」：模型提炼你在这段对话里的说话风格，同一批消息里你常发的贴纸和自定义表情也一起记下来，之后的回复优先照它。
+克罗地亚
+免收费用
+免费次数已用完
+免费（免手续费转账）
+全局搜索
+全屏显示壁纸
+全站的 toast.success / error / warning / info 都走 SwipeToast 组件；这里控制它的显示位置和自动关闭时长，改动立即全局生效。
+全角冒号不在粗体范围内
+全选
+全部
+全部 AI 会话
+全部交易
+全部回应
+全部对话
+全部工具清单、开关、跳过审核，以及搜索的接口与 Key
+全部礼物
+全部群组的 AI 会话：重命名、打开、删除
+全部翻译提供方
+公告
+公告频道
+公开帖子
+公开帖子搜索需要 Telegram Premium
+公开投票
+公开投票 · 测验 · 已结束
+公开用户名数量已达上限
+公开用户名，如 telegram 或 @telegram
+公开群组
+公开链接
+公开链接需要填写用户名
+公开频道
+六
+六路计数都要记进在飞数量
+共 {count} 票
+共享内存目录
+共享媒体
+共同群
+共同群组
+关于
+关掉的工具不会发给模型。写类工具默认每次调用都要你确认。
+关联后，频道消息会在讨论组中自动转发。
+关闭
+关闭 Mini App？
+关闭 TDLib 是应用生命周期的事，AI 不能碰
+关闭 {} 个 client（{reason}）
+关闭后不会弹出系统通知
+关闭后不应画任何标记
+关闭后仅在窗口失焦或最小化时弹出
+关闭后将不会自动下载任何媒体文件
+关闭字幕
+关闭时朝向头像的一侧使用小圆角,开启后四个角统一使用「消息圆角」
+关闭表情回应。
+关闭话题列表
+关闭资料页时返回栈要一起清掉
+关闭赞助消息
+其他
+其他会话
+其他参与者可以勾选任务完成
+其他参与者可以在清单里追加任务
+其余字段仍按新值更新
+兼容缺省字段
+内容
+内容内边距
+内容应占至少一行高度
+内容总高应覆盖全部消息
+内容暂未适配
+内层 path 必须以 M 开头
+内层 path 必须闭合
+内置 API 账户已达上限（{BUILTIN_API_LIMIT} 个），请使用自定义 API ID / Hash
+内置 Lucide 图标 SVG 解析失败
+内置 TGS 数量变了，同步检查调用方路径
+内置 Telegram 图标 SVG 解析失败
+内置供应商 SVG 解析失败
+内置平台图标 SVG 解析失败
+内置星星 SVG 解析失败
+内置星星正面贴图解码
+内置默认
+再点一次收起
+写 IPC 失败: {error}
+写 td_api.d.rs 失败
+写 {} 失败：{e}
+写临时头像
+写入
+写入 window.json
+写入 {} 失败: {error}
+写入 {} 失败：{error}
+写入 {} 失败：{e}
+写入图片失败: {error}
+写入头像失败: {error}
+写入引导文件 {} 失败：{e}
+写动画 WebP
+写孤儿段
+写控制面失败: {error}
+写控制面失败（kind={kind}）: {error}
+写测试图片
+写点什么…
+写点关于自己...
+写类工具必须填写 reason（一句话说明原因）。
+写类工具（发送、编辑、删除、封禁、直接调用 TDLib）会先请用户审核；被拒绝后不要换参数、换工具或换路径重试同一操作，直接告诉用户。
+写阻塞文件
+写静态 WebP
+写非段文件
+冰岛
+冲绳的民宿我订好了，行程表在群文件里。
+几何不符要拒绝（§8.1）
+几何没变化时不该进入待写状态
+几秒前
+凭据
+出售礼物
+出处
+出生日期
+出血块说明文字应左缩进 {CAPTION_INSET}，实际 {left}
+出账
+函数太少：{}
+分享您的地址或此二维码以接收 GRAM。
+分享故事
+分享文件夹
+分享此链接，让其他人加入私密聊天。
+分类 {id} 不应为空
+分组信息加载中，请稍后重试
+分组信息解析失败
+分组文件夹样式
+分钟
+切到联系人不能重开淡入
+切换
+切换了话题模式
+切换到「{target_name}」
+切换发送身份失败：{message}
+切换后立即生效：本地已缓存的包直接读取；未缓存的官方语言包会从 Telegram 下载并缓存到本地，离线时回退到已缓存语言与英文兜底。
+切换后重新加载对应的已安装壁纸
+切换账户失败: {error}
+切片显示尺寸比例：越大气泡留白、圆角与角标角色越大（web 默认 60%）
+列表里还没有可添加的私聊：先在聊天列表里加载出来（或换个关键词）。
+列表顶部卡片没有画出来
+刚出余量区就不该预取
+刚刚
+刚刚已保存
+刚刚自动回复
+刚到家，你们先玩
+刚打开时不要滚
+创建
+创建 Mini App 内容子窗口失败：{error}
+创建 UDS 目录 {} 失败: {error}
+创建 WebView2 控制器失败：COM 未返回控制器对象
+创建 WebView2 控制器失败：{error}
+创建 WebView2 环境失败：COM 未返回环境对象
+创建 WebView2 环境失败：{error}
+创建 WebView2 页面失败：{error}
+创建 src/tdlib/api 失败
+创建 {} 失败：{e}
+创建临时目录失败：{e}
+创建了邀请链接
+创建共享内存目录 {} 失败: {error}
+创建图片目录失败: {error}
+创建引导文件目录失败：{e}
+创建投票
+创建控制器 launch={launch_id}
+创建控制器 launch={}
+创建控制器失败 attempt={} {error}
+创建数据目录 {} 失败: {error}
+创建数据目录 {} 失败: {e}
+创建数据目录 {} 失败：{error}
+创建文件目录失败: {e}
+创建新文件夹
+创建测试目录
+创建清单
+创建激活 socket 目录 {} 失败：{error}
+创建激活命名管道 {name} 失败（可能已有实例在监听）：{error}
+创建目录失败：{e}
+创建者
+创建者 Drop：先 unmap 再删段文件（§4.4）
+创建账户失败: {error}
+创建账户目录失败: {error}
+创建邀请链接
+创建邀请链接并管理已有链接。
+初值：折叠
+删前面的项时选中项顺延
+删已保存的支付信息要用户自己操作
+删已保存的登录凭据要用户自己操作
+删除
+删除了一条消息
+删除会话
+删除会话「{title}」？它的用量记录会一起删掉。
+删除会话「{}」？删除后这条会话的历史会一起删掉。
+删除会话？
+删除动态
+删除后继续递增，不复用旧目录名
+删除后该会话将从列表移除。
+删除定时消息请求未能入队
+删除实例
+删除并退出
+删除并退出群组
+删除引导文件 {} 失败：{e}
+删除我的账号
+删除消息
+删除目录失败（{DELETE_ATTEMPTS} 次重试后放弃）{}: {last_error}
+删除社区失败：{message}
+删除社区请求发送失败，请稍后重试
+删除社群
+删除线
+删除群组
+删除群组会同时删除所有消息，确定继续？
+删除聊天
+删除聊天 #5 的消息 9（只删自己这边）
+删除聊天 #5 的消息 9（对所有人撤回）
+删除聊天 / 解散频道要用户自己操作
+删除聊天 {} 的消息 {}{}
+删除联系人
+删除频道
+删除频道会同时删除所有消息，确定继续？
+利比亚
+别人
+别人点的回应不算自己选中
+别人的频道
+别的 key 不受影响
+别的图的结果不能贴
+别的消息不受影响
+别的消息不能拿到这条会话
+别答应见面；叫我「小雨」。
+刷新
+刷新状态
+刷新话题
+刷新页面
+前一个实例释放后应能重新拿到锁
+前后两次输入的密码不一致
+前往 AI 设置
+前文 引用的片段 后文
+前端交流群
+前端性能优化清单.pdf
+前端技术群
+前端摸鱼群
+前端评审材料-v3.pdf
+前端话题组
+剧本杀
+剧透
+剧透照片
+剧透：新头像
+剪贴板中的助记词已自动清空
+剪贴板命令里没有手机号：{commands}
+加入
+加入 **{0}** 的请求被拒绝
+加入与退出
+加入了群组
+加入分组
+加入失败：{message}
+加入申请被拒绝
+加入群组
+加入请求已发送
+加入请求需要管理员批准后才能加入。
+加密备份
+加密密钥
+加拿大
+加纳
+加载 TDLib
+加载 {} 失败: {e}
+加载中…
+加载失败
+加载失败，请重试
+加载完整富消息失败：{message}
+加载态引用块
+加载指示器样式
+加载更多
+加载消息失败：{message}
+加载社区信息失败：{message}
+加载群信息失败
+加载设置失败
+加载评论失败
+加锁不应出错
+动作 key 前缀不对: {key}
+动作 {action:?} 没有生成 {expected}
+动图
+动图不能进相册
+动图保存失败：{message}
+动图保存请求排队已满，请稍后重试
+动图单独成批
+动图必须有自己的一次发送
+动图数据已失效，请重新打开表情面板
+动态
+动态 #{}
+动物与自然
+动画 WebP 不能进静态纹理表
+动画 WebP 必须被识别为动画
+动画 WebP 必须进动画表
+动画 WebP 第一帧必须画出来
+动画在播时要驱动动画帧（和 TGS 同一条通路）
+动画素材缺失
+助推
+助推群组 / 频道可以解锁额外功能。
+助推者 · {count}
+助推者不受限制
+助推该群组达到一定等级的成员不受发送限制。
+助推详情未接入 TDLib（概览数据已加载）
+助记词可以完全控制钱包：不要分享、不要截图。
+助记词可以完全控制钱包：不要分享、不要截图，泄露即等于丢失资金。
+助记词已复制，将在 {PHRASE_CLIPBOARD_SECONDS} 秒后清空剪贴板
+助记词已复制，将在 {seconds} 秒后清空剪贴板。
+助记词弹窗已关闭，剪贴板已清空
+勾选任务失败：{message}
+勾选消息要排在新增任务之后
+勾选请求未能入队
+包含的聊天
+匈牙利
+北京
+北京 · 中国
+北马其顿
+匿名
+匿名手机号
+匿名投票
+匿名用户
+升级礼物
+半径 1 应覆盖整张 3×3
+半程仍在动画中
+协议版本不符: core={} ui={PROTOCOL_VERSION}
+单个文件相册不能占 0 高度
+单张
+单条不该走群组发送
+单条媒体 / 相册都应命中并返回 true：{drawn:?}
+单条消息翻译结果的展示方式
+单次最多提现 {max} 个 Stars
+单次最多提现 {} 个 Stars
+单次至少提现 {min} 个 Stars
+单次至少提现 {} 个 Stars
+单行
+南非
+占位符没有被替换：{three}
+占位符要全部替换：{text}
+卡塔尔
+卡片宽度应随内容收缩，实际 {}（内容列 {W}）
+卡片应水平居中：{:?}
+卢森堡
+印度
+印度尼西亚
+危险色
+即将切换
+厄瓜多尔
+原位替换（官方样式）
+原文
+原文是别的句子
+原有实体保留 + 追加一条
+原画
+去设置
+去，我订位。
+参数 chat_id 期望 number，实际 string
+参数 files 不能为空
+参数 message_ids 不能为空
+参数 method 不能为空
+参数 path 不能为空
+参数 username 不能为空
+参数 {key} 必须是数字
+参数 {} 最多 {max} 项，实际 {} 项
+参数 {} 期望 {}，实际 {}
+参数不合法：x
+参数不合法：{}
+反向包含也算
+发到哪个话题 / 线程（仅论坛话题、频道私信、评论线程；其余会话不要传）
+发布会.mp4
+发布公告
+发布共享内存帧失败: {error}
+发布前检查项
+发布帧
+发行量
+发表评论…
+发起人
+发起秘密聊天
+发送
+发送 EVENT 失败: {error}
+发送 EVENT（code=0x{code:04X}）失败: {error}
+发送 HELLO 失败: {error}
+发送 HELLO_ACK 失败: {error}
+发送 PING 失败: {error}
+发送 SHM_READY 失败: {error}
+发送 TDLib 方法
+发送 TDLib 方法, 更新日志, 开发者工具
+发送 TDLib 输出失败: {error}
+发送 {0} 表情试试运气。
+发送 {name} 失败: {error}
+发送 🎯 表情试试运气。
+发送 🎲 表情即可掷骰子。
+发送位置
+发送失败
+发送失败：{message}
+发送媒体
+发送带格式的文本时
+发送带格式的文本时（send_message / send_media / edit_message 的正文与描述统一按 MarkdownV2 解析，没有纯文本模式）：{MARKDOWN_V2_GUIDE}
+发送文本消息
+发送文本消息（正文按 
+发送时不发出通知
+发送本地媒体文件（图片 / 视频 / GIF / 音乐 / 任意文件，可带描述、可回复 / 引用某条消息；描述按 
+发送消息
+发送清单需要 Telegram Premium
+发送直播消息
+发送私信
+发送给…
+发送者名不能跟用户主题色（dark={dark}）
+发送者名应为固定链接蓝（dark={dark}）
+发送者名必须是实体段
+发送者筛选（数字用户 id）
+发送表情回应
+发送请求失败
+发送请求未能入队
+发送超过 2GB 的文件需要 Telegram Premium
+取 Windows 会话 id 失败（ProcessIdToSessionId）
+取主程序模块句柄失败：{error}
+取材最近 {} 条
+取消
+取消下载
+取消全流选择失败: {error}
+取消全部下载
+取消关联
+取消后松手也不能切换
+取消屏蔽用户
+取消归档
+取消置顶
+取消配置
+取消静音
+取走后本帧不再有可见登记
+受限
+受限成员
+受限成员应按自己的 permissions 判定
+叙利亚
+另一个群
+另一首
+另存为
+另存为失败：{error}
+只丢被裁掉的那 60 条，其余不能重新解析
+只允许 https 链接
+只允许照片时仍应显示图片和视频入口
+只允许视频时仍应显示图片和视频入口
+只允许选中的表情。
+只回锚点不应判定到顶
+只在这个会话里用它：读历史带 thread_id（get_recent_messages），发送带同一个 thread_id（send_message / send_media）—— 不带会落到别的话题或 General；操作其他会话时不要传 thread_id。
+只对静音消息生效
+只引这两句
+只接管你自己加进来的私聊。群聊、频道、机器人、收藏夹、秘密聊天一律不接管；对方发来的旧消息（超过 5 分钟）不会补回复。
+只有 Ready 的格子能交给渲染器
+只有 chat id 也不出「在聊天中查看」
+只有一个身份不画
+只有分组位置的不算主列表
+只有创建者 Drop 才删段文件
+只有加入 24 小时以上的订阅者可以投票
+只有加入超过 24 小时的成员可以投票
+只有可视区的格子才该被排下载
+只有号码也要能解析
+只有成员可以发送消息
+只有指定国家/地区的用户可以投票
+只有机器人资料页有 Mini App 入口
+只有标签角标（total_count）不能当作还有下一页
+只有窗口不在前台（切到别的应用 / 最小化）时才回；你正在用这个 App 时，对方的消息会先留着，切走后再回。
+只有管理员可以查看该群组 / 频道的统计。
+只有群组管理员可以编辑群信息
+只有通过邀请链接才能加入该群组。
+只有通过邀请链接才能加入该频道。
+只有频道可以创建讨论组
+只读
+只读文件头也要能判定动画
+只读频道应有静音栏
+只跳日期，不动时分
+叫我姐姐
+可以再收起
+可以删除他人的消息；
+可以啊，六点半？
+可以封禁 / 限制成员。
+可以调用工具读取聊天内容；需要代用户操作时调用写类工具。
+可同时登录多个账户，并在账户之间快速切换。
+可在登录设置里填写自定义 API ID / Hash，或设置环境变量 TG_API_ID / TG_API_HASH。
+可在登录设置里检查 API 参数，或点「重试」重新加载 TDLib。
+可接入大语言模型进行翻译
+可提现 {} 个 Stars
+可查看的聊天
+可用于礼物、表情回应与订阅
+可用余额：{balance} GRAM；今日剩余 {gasless_left} 笔免手续费转账。
+可见贴纸在播时要驱动动画帧
+可选备注
+右
+右上
+右上角应透明
+右下
+右下角应透明
+右键按下的一帧不应该弹菜单
+右键翻译在独立弹窗中展示；「全部翻译」时结果原位替换
+右键翻译提供方
+右键请求应该在宿主里打开菜单
+各回各家
+合法时间
+吉尔吉斯斯坦
+同 id 的合集不能重复追加
+同一 (key, bucket) 只能投递一次
+同一份快照指纹稳定
+同一份高清贴图应被复用
+同一会话同一秒的两条发送 key 不能相同
+同一块不应每帧重复请求：{second:?}
+同一帧内重复绘制不能重复推进时钟
+同一帧重复绘制不能让播放倒退或跳帧
+同一张头像不能重复写盘（getMe/updateUser 会反复下发）
+同一数据目录的第二个实例必须拿不到锁
+同一消息要拿到快照
+同一路径必须稳定
+同一路径的 updateFile 不应清掉 pending
+同号码的已登录账户必须被找到
+同帧多次 pump 不重复吃预算
+同描述应合并：{summary:?}
+同时为 {0} 删除
+同时打开的 Mini App 过多
+同步解码不经过后台线程
+同进程模式（未启用 dual-process 构建）
+同问，原帖里的图是在哪看的？
+名
+名字
+名字不能为空
+名字无效
+名字（必填）
+名片
+名片 {contact} 过宽
+名称
+名称不能为空
+名称色
+名称色只在群组 / 频道的部分位置显示。
+名称颜色 {count} 种
+后台启动线程意外退出（没有汇报结果）
+后台运行
+后台运行时启用效率模式
+后天 10:00
+向不同参与者展示不同选项顺序
+含文本的消息右键菜单里会显示「翻译」按钮。
+听到了，我这边有外套。
+启动 Mini App 线程失败：{error}
+启动 TDLib 线程失败: {error}
+启动 accept 线程失败: {error}
+启动 core 失败（{}）: {error}
+启动 custom emoji 校验 worker
+启动 ffmpeg 失败: {e}
+启动写线程失败: {error}
+启动参数指定视频: {}
+启动心跳线程失败: {error}
+启动监听
+启动读线程失败: {error}
+启动：pid={} parent_pid={:?} epoch={} data_dir={} app_dir={} ipc={} build_id={}
+启用
+启用私聊 AI 接管
+启用视频处理失败: {error}
+启用话题
+周{}
+周一
+周三
+周二
+周五
+周五 10:00
+周五 2027年1月15日
+周五团建去哪？
+周五晚上
+周五晚上有人去听 livehouse 吗
+周六
+周六下午
+周六晚上
+周四
+周四评审几点开始？
+周报模板换成新的了。
+周日
+周明远
+周末去山里走了很久。
+周末扫街，随手拍
+周末拍照计划
+周末采购
+周杰伦
+周杰伦 - 晴天
+呼叫
+命中列表中的语言不会被自动翻译
+和你常发的贴纸、自定义表情一起，来自同一次「总结」；用不用由模型自己判断
+咖啡、键盘、以及还没写完的 TODO。
+哈萨克斯坦
+哥伦比亚
+商家地址
+商家地址不能超过 96 个字符
+啊
+喀麦隆
+喜欢把复杂的东西做简单。
+喵 喵
+喵喵
+嗯
+四
+回到视口后应继续播放，而不是停在离屏前的帧
+回包要收敛加载态
+回复
+回复 PONG 失败: {error}
+回复:
+回复: 「在呢」
+回复哪条消息
+回复延迟
+回复故事
+回复故事未接入
+回复时只引用的原文片段（必须是原消息里连续的一段原文；不传 = 整条回复）
+回复被整条丢弃后不许按普通私聊 id 补发计数
+回复高度 {reply:.1} 应接近 44
+回复：
+回应列表整体按新值替换
+回应形态验收
+回应要当场出现
+回归
+回归用例必须真的改变内容总高：{content_before:.1} → {:.1}
+回拨 mtime
+回拨时间不得下溢
+回调
+因为乙
+图标
+图标上传未接入（未验证）
+图标会压出药丸圆角：pad={ICON_PAD_X} inset={corner_inset:.2}
+图标贴图分配失败
+图案
+图片
+图片不弹信息气泡
+图片加载失败
+图片和视频
+图片尺寸为空，文件可能已损坏
+图片数据为空
+图片查看器同样是整窗覆盖层
+图片模糊度
+图片编码失败: {e}
+图片落盘失败：{message}
+图片落盘失败：宿主没有返回路径
+图片解码失败：文件可能损坏，或该图片格式不受支持（{error}）
+图片，@MAO...
+圆形视频
+圆心必须点穿到播放键
+圆点
+圆点列表与有序列表的标记列宽被压平成同一个值（{bullet_width}）
+圆点连白环都不能糊出画布
+圆点（{bullet_width}）应比方框（{checkbox_width}）窄
+圆环
+圆环 (默认)
+圆视频
+圆视频 {note} 过宽
+圆视频占位尺寸异常：{:?}
+圆视频文件信息不完整
+圆角档的角落必须透明
+圆角遮罩不该退化回大 Mesh：{} 顶点
+圆面中部不该命中
+土库曼斯坦
+土耳其
+在原消息中显示
+在吗
+在吗？晚上一起吃饭？
+在呢
+在弹窗里填写链接名称和人数上限
+在文件夹中显示
+在普通输入框里显示「普通 / AI」按钮，一次点击即可切换；关闭后只能在本页切换。
+在本会话中禁用截屏与录屏。
+在浏览器中打开
+在浏览器中打开链接？
+在线
+在线时发送
+在聊天 #5 发送 2 个媒体文件（描述：「看图」）
+在聊天 #5 发送消息：「hi」
+在聊天 #5 封禁用户 42（永久）（不删除其消息）
+在聊天 #5 封禁用户 42（至 2026-01-01T00:00:00.000Z）（不删除其消息）
+在聊天 {} 发送 {n} 个媒体文件
+在聊天 {} 发送消息：「{}」
+在聊天 {} 封禁用户 {member}{when}（不删除其消息）
+在聊天 「测试群」 发送消息：「收到」（回复 88，引用「原文」）
+在聊天「设计组」发送消息：「好的，我看一下」
+在聊天中查看
+在聊天里搜索消息
+在话题里
+在资料页可以查看加密密钥，并设置阅后即焚计时器。
+在资料页展示商家地址
+在资料页展示商家营业时间
+在路上 · 记录一切好看的光。
+地图块应由媒体模块认领
+地图收到，12 点老地方见
+地址
+地址已复制
+地址未知
+块 {index} 横向溢出内容列：右边界 {right_edge} > {limit}：{block:?}
+块 {index} 的分派不匹配：{}
+坦桑尼亚
+垃圾信息或诈骗
+型号
+埃及
+埃塞俄比亚
+城市夜航
+域名
+基础行为
+塔吉克斯坦
+塞内加尔
+塞尔维亚
+墨西哥
+壁纸
+壁纸已更新
+壁纸缓存锁中毒
+壁纸铺满对话列表与聊天区；关闭后仅铺聊天区
+备份助记词
+备份快照
+备注
+备注（可选）
+备注：常联系的设计搭子
+复制
+复制 JSON 项
+复制 chat JSON
+复制 user JSON
+复制 userFullInfo JSON
+复制会话 JSON
+复制原始 JSON 失败：{message}
+复制后助记词会在剪贴板中保留最多 {} 秒，随后自动清空。任何能读取剪贴板的应用都可能获取它。
+复制地址
+复制头像失败: {error}
+复制控制面写句柄失败: {error}
+复制故事链接未接入
+复制文本
+复制文案
+复制消息 JSON
+复制译文
+复制路径
+复制链接
+复用决策不能新建账户
+复选框
+复选框（{}pt 宽）会越出 {}pt 的标记列
+复选项
+外层 path 必须以 M 开头
+外层 path 必须闭合
+外观
+多个待登录账户时取注册表尾部最近的一条
+多进程 IPC
+夜航
+夜航星
+夜航星.flac
+夜航星.mp3
+大家好，这是一条群消息预览
+大小写结果应一致
+大小未知
+大评论数把气泡撑到 {many_width:.1}，接近上限
+天
+天后过期
+天安门
+天气小助手
+太空火箭
+失败
+失败必须带原因
+失败消息必须替换临时消息并留在列表里
+失败状态
+失败要收起加载行
+失败要显示错误行，而不是假装没有共同群组
+失败要有提示
+头像
+头像与胶囊圆角之间要留出可见边界
+头像圆角与发送者迷你头像效果预览。
+头像圆角角度
+头像在侧边导航栏
+头像在窗口标题栏
+头像已更新
+头像底色
+头像落盘
+头像行会溢出：pill={width:.1} needed={needed:.1}
+夹取后仍保持比例
+夹取后保持比例
+奖励 {} 个月 Premium
+奥地利
+她
+好
+好的
+好，不急。
+好，我先去占座。
+如实说明你是 AI
+如果 {} 不登录，账号将被删除
+如果启用，您发起的聊天中的所有新消息将在发送后的某个时间点自动删除。
+如果您在此期间内未曾上线，您的帐号连同所有消息和联系人都会被删除。
+如果我不上线
+妈妈
+始终接管
+姓
+姓氏
+姓氏无效
+姓氏（可选）
+委内瑞拉
+媒体
+媒体 / 相册都应产生绘制图元
+媒体与文件必须分两组: {grouped_batches:?}
+媒体占位不能画渐变问号，实际 shape 数 {}
+媒体发送失败（部分或全部），详见应用日志
+媒体块应由本模块认领
+媒体尺寸比例
+媒体描述（相册时挂在最后一条上；按 MarkdownV2 解析）
+媒体播放验收
+媒体文件信息不完整
+媒体气泡总宽应保持 {BUBBLE_MAX:.1}，实际 {width:.1}
+媒体组与文件组必须分开
+子窗口已创建 launch={} hwnd=0x{:X} parent=0x{:X}
+字体大小
+字体过滤后的目录不应过小或超过原始数据：{}
+字幕 {}
+字幕按钮
+字段缺失：{raw}
+存储使用情况
+存储占用
+孟加拉国
+季度汇报-final-v3.pptx
+学你在这个聊天里的说话方式，以你的身份回复
+安全
+安全模式已开启：每次打开 Mini App 都需要确认。\n{}
+安哥拉
+安装说明
+完全越界应丢弃
+完成
+完成 ({})
+完整内容
+官方客户端引用块不改字色（dark={dark}）
+定时发送
+定时发送：{} {}
+定时发送：—
+定时消息
+定时消息发送后才能投票
+定时消息请求未能入队
+实体到位后要补出名字
+实体正文必须有可见高度
+实体段与正文段不能有颜色差异
+实体路径应命中
+实例号必须是 8 个 hex 字符
+实时
+实时位置
+实时位置 · 共享中
+实时位置 · 剩余
+实时位置 · 剩余 {minutes} 分钟
+实时位置 · 剩余 {} 小时
+实时位置已结束
+实时预览系统通知弹窗的外观，下方开关会立即反映在预览中。
+实际 {text}
+实际 {width}
+实际 {}
+实际文案：{none_done}
+实际文案：{text}
+实际：{name}
+实际：{}
+审核未通过：用户拒绝。不要换参数、换工具或用别的路径再试同一个操作；等用户明确同意后再来。
+审核通道出错：{message}
+客户端未就绪，丢弃 {name}
+家庭群
+家庭群 · 5 人
+宽 120 应换行成多行，实际高 {narrow_h}
+宽 540 应排成一行，实际高 {wide_h}
+宽 {}
+宽按钮单行
+宽高应取 sizes 里最大那一档
+密码
+密码123
+密码已设置！
+密码提示
+密码错误
+密聊不能发清单
+密语
+密钥
+富文本
+富文本消息
+富消息
+对了，键盘链接发我下
+对于将您的号码加入联系人列表的用户，只有当您将其添加为联系人后，对方才会看到您的号码。
+对方
+对方: {text}
+对方发起的 Pending 要有状态条
+对方在问周末球局，已约周六下午。
+对方是机器人时允许投票
+对方看不到你已经读过消息。
+对端 10s 未回 PONG（控制面可能变慢，继续观察）
+对端 role={:?} 不是 Core
+对话
+对话不存在
+对话列表
+对话列表滚到顶继续向上、或滚到底继续向下时，先弹出滚动阈值提示，达到后切换到上一个/下一个分组。
+对话壁纸
+对话壁纸预览
+对话结束后收起工具调用
+导入失败：{e}
+导入配置
+导入配置文件…
+导出失败：{e}
+导出配置
+导出配置文件…
+导航栏
+导航栏头像位置
+导航点击不该要求会员
+封禁成员（只封禁，不会删除该成员的历史消息；要删消息请让用户自己在消息菜单里操作）
+封禁时连带删除该成员的全部消息要用户自己操作；请改用 ban_member（只封禁、不删消息）
+封面
+封面不是会员贴纸时 set 不算会员包
+封面用 thumbnail 的文件，不是整份视频
+封面色会用作资料页顶部的渐变色。
+将清理「{}」的本地缓存 {}，之后需要时会重新下载。
+小图也应铺满卡片宽度，实际 {}
+小图必须同步出贴图
+小姨
+小报表
+小时
+小满
+小米 MiMo
+小节一
+小节六
+小部件已锁定，确认后才会加载
+少填国家码
+少见
+尚未 SHM_ANNEX 就收到 FRAME_FORMAT，已忽略
+尚未 attach 段
+尚未保存
+尚未选择代理，请在下方列表中选择一个代理启用。
+尚未选择成员
+尚未配置 AI 供应商。请先在「AI 设置」里添加供应商与 API Key，再回来选择供应商与模型。
+尝试过于频繁，请稍后再试
+尤其不该出现 theme::hover_bg() 的悬浮底：{fills:?}
+尺寸必须为正: {slot:?}
+尺寸校验排在建目录之前，坏参数不得留下 ipc/ 目录
+尼日利亚
+尼泊尔
+屏幕正中
+屏蔽
+屏蔽用户
+屏蔽项
+展开
+展开态不裁剪，但折叠标必须留着（否则收不回去）
+展开态不该再叠渐隐条带
+展开态仍需折叠标才能收起
+嵌套折叠
+工作
+工具
+工具定义缺少 function
+工具定义缺少 name
+工具清单
+工具清单未初始化：打开一次 AI 设置页后会从运行时注册表填充。
+工具调用不是对象
+工具调用缺少 name
+左上
+左上角应透明
+左下角应透明
+左下（默认）
+已上传
+已上传 · {size}
+已下载
+已下载。
+已从我的资料移除
+已从最近使用中移除
+已从本地设置删除供应商
+已使用系统代理
+已保存
+已保存「{name}」的跳过审核偏好：写操作将不再弹审核卡片
+已保存到我的资料
+已保存壁纸
+已保存搜索 API Key（demo）
+已保存（留空再保存 = 清除）
+已停用用户名
+已允许分享
+已关联讨论组
+已关联频道
+已关闭
+已关闭：该模型不显示思考等级
+已切换为手机号登录…
+已切换到 {name}
+已删除
+已删除会话「{title}」
+已删除联系人
+已加入会话
+已加入分组
+已加入已保存动图
+已加入接管配置「{name}」{}
+已加入收藏
+已加载的贴纸必须继续用缓存纹理显示
+已发布 {} 帧（最新 frame_seq={sequence}）
+已取消
+已取消 {count} 个下载
+已取消下载
+已取消关联
+已取消接管「{title}」{}
+已取消的视频通话
+已另存为
+已启用
+已启用代理
+已启用自定义凭据
+已启用自定义气泡：按 web 规则消息圆角与缩放被锁定（预览仍按默认气泡绘制）。
+已在文件管理器中打开配置目录
+已填写（仅本次会话有效）
+已复制
+已复制 {} 原始 JSON
+已复制文本到剪贴板
+已复制配置文件路径
+已完成
+已导入配置：{}
+已导出配置到 {}
+已将您的手机号码保存到联系人的用户也将在 Telegram 上看到它。
+已屏蔽的用户
+已屏蔽该用户
+已应用，正在重新连接…
+已开启
+已归档
+已归档的聊天
+已思考
+已恢复 AI 演示预设
+已恢复默认便携目录，重启应用后生效
+已把「{title}」设为当前会话（demo）
+已把较早记录压进摘要
+已把较早记录压进摘要（demo）
+已拒接
+已拒接视频通话
+已按最近 {} 条对话总结（demo）
+已按最近对话总结（贴纸 0 种、自定义表情 0 种）
+已接管（{count}）
+已接通 · 通话时长 1:23
+已接通 · 通话时长 {}
+已提交加入申请
+已提交屏蔽请求
+已撤销邀请链接
+已播放段必须在轨道内
+已暂停
+已暂停 · {downloaded} / {size}
+已暂停下载
+已更新联系人
+已更新自动删除消息时长
+已更新，体验不错。
+已有 chat id 不允许被覆盖
+已有摘要：{}\n\n新增聊天记录（时间升序）：\n{}\n\n输出更新后的完整摘要。
+已注销账户
+已添加到联系人
+已添加日期
+已清除 {removed} 条已完成记录
+已清除搜索 API Key（demo）
+已清，重新跑了。
+已生成 {}：TDLib {}，{} 字节
+已登录
+已登录其他账户？点击切换
+已禁止分享
+已禁用
+已移出分组
+已移出已保存动图
+已移出收藏
+已移除
+已移除用户
+已经不在播就不重复暂停
+已经暂停过了
+已结束
+已继续下载
+已缓存
+已编辑
+已翻译
+已自定义
+已解析过的消息也要重算清单引用
+已解码像素不该丢
+已解除屏蔽
+已读
+已载入磁盘配置
+已达到最高等级
+已过期
+已连接
+已退出登录
+已退出群组
+已选 {}/{}
+已选择 {} 位成员
+已选择 {} 条消息
+已重命名（仅本地记录）
+已重新加入下载队列
+已重新发送验证码
+已重新连接 core 进程
+已隐藏翻译栏，可在设置 → 翻译里恢复
+已静音
+巴基斯坦
+巴拉圭
+巴林
+巴西
+希望能支持快捷键自定义。
+希望评论线程里也能直接看到原帖。
+希腊
+帖子
+帖子搜索
+帖子正文
+帖子没有可用的评论区
+带 initData fragment 的 URL 应通过
+带 空格 与中文
+带前置 emoji 应更宽：{} vs {}
+带图 😀 的任务
+带图的投票
+带插图的方案
+带说明的视频
+带链接的说明
+帧尺寸 {width}x{height} 的像素字节数溢出 u32
+帧尺寸 {width}x{height} 超过长边上限 MAX_DIM = {MAX_DIM}（§4.5、§11.1）
+帧尺寸非法: {width}x{height}（宽高都必须大于 0，§4.5）
+帧时长必须来自文件里的 ANMF duration
+帮我总结一下今天的消息
+常用
+常联系
+平台图标 PNG 解码失败
+平台图标 PNG 读取失败
+平台图标 PNG 颜色类型不支持：{other:?}
+平台图标贴图分配失败
+年
+广告中心
+广告提现
+序列化账户注册表失败: {error}
+序列化账户配置失败：{error}
+应为圆视频消息
+应为媒体消息
+应为投票内容
+应为文件消息
+应为文本消息
+应为贴纸消息
+应为骰子
+应因后端不可用被拒绝: {other:?}
+应复用同一张照片的高清缓存键
+应夹到 char 边界
+应当换行变高
+应当是主实例
+应当生成文案
+应当能重建主实例
+应把 JPEG 交给宿主落盘
+应按 kind 生成发言者文案：{text}
+应提交
+应有 ActionAddUserSelfMega
+应有 ChannelMegaJoined
+应有 warning
+应有内嵌封面
+应有实体段
+应有标签片段
+应有缩略图
+应有链接预览
+应用
+应用图标 PNG 解码失败
+应用图标 PNG 读取失败
+应用图标必须是 RGBA PNG
+应用并重启
+应用程序
+应用自定义目录
+应立刻画已下载的备用尺寸
+应翻译
+应能解回
+应能解析
+应补上兄弟清单
+应要求确认: {other:?}
+应解析专辑封面
+应解析出清单视图
+应该出现阈值浮窗
+应该报出 chat_id 类型不对：{problems:?}
+应该报出写错的字段名：{problems:?}
+应该报告两处纠正：{fixes:?}
+应该提示正确的构造器：{problems:?}
+应该有加入分组子菜单
+应该给出最接近的字段名：{problems:?}
+应铺满 460
+应铺满内容列宽度
+底部居中
+底部应该出现阈值浮窗
+建 ipc 目录
+建临时目录
+建共享内存段 {} 失败: {error}
+建同名目录
+建段
+开会时间：2027-01-15 16:00
+开会时间：明天
+开发者
+开发者选项
+开启
+开启「全部翻译」后，仅会翻译当前视口内可见的消息，滚动时对新进入视口的消息按需翻译。
+开启后「{name}」被调用时不再弹确认卡片，AI 会在没有你确认的情况下直接执行。只在完全信任当前模型和供应商时开启。
+开启后在控制台打印，并在下方列表展示最近的 tdlib-update
+开启后未读数超过 99 收敛显示为 99+；关闭则显示真实未读数（默认）。
+开启后话题模式群组头像使用上方圆角角度；关闭则按正方形小圆角显示
+开启后贴纸右下角的时间小胶囊不再显示
+开启后，成员无法转发或保存群组内容。
+开启后，成员无法转发或保存频道内容。
+开启调试标记后应画出下划线
+开启通知
+开始
+开始使用
+开始建子窗口
+开始聊天
+开心
+开箱视频，声音有点小
+引文已拿到，不能停在加载中
+引用
+引用 {quote:.1} 应明显高于回复 {reply:.1}
+引用内容
+引用块底色应更接近卡片底而不是实心链接蓝（dark={dark}）
+引用块把气泡撑宽了：{width:.1}
+引用块淡底不能等于卡片底色，否则看不出容器
+引用正文
+引用段落
+引用的片段
+引用预览
+引用预览应已补全
+引用高度 {quote:.1} 应有 5 行上限
+引言
+张三
+弹一条真实 Toast
+弹窗显示
+强调色 {count} 种
+归档
+归档会话不在 chatListMain 里
+归档位置
+归档位置不能被主列表的清空事件覆盖
+归档位置的置顶不能被主列表的清空事件清掉
+归档动态
+归档离开事件不能覆盖主列表的排序值
+当前
+当前下载不存在或无法重试
+当前不在线程里
+当前不在线程里（不是论坛话题、频道私信，也不是评论线程）：读历史、发送都不要传 thread_id，直接针对整个会话。
+当前不能在此投票
+当前主题色
+当前会话标题
+当前会话标题：「{}」。
+当前会话标题：「」。
+当前会话标题：「购物群」。
+当前使用：
+当前供应商协议不支持联网搜索：请在设置「AI 工具」里给搜索配置接口地址
+当前只支持把用户加入隐私例外
+当前可以提现
+当前地区没有可用的支付渠道
+当前头像缺少可删除的照片 ID
+当前审核策略为 never：需要审核的调用一律拒绝
+当前数据目录
+当前数据目录：{}
+当前模型不支持图片（可在 AI 设置里给它勾上 image）
+当前没有可删除的头像
+当前没有可用的搜索接口地址：请在设置「AI 工具」里配置搜索接口
+当前没有已连接的 Business Bot
+当前环境不支持直接粘贴图片，请拖入文件或从附件菜单选择
+当前生效的连接参数（只读）。如需更改，请在添加新账户时通过登录页面右上角的设置按钮配置。
+当前系统代理：{p}
+当前系统代理：{}
+当前缺 mini 时补上新的 minithumbnail 作为稳定占位
+当前背景色
+当前账号不能加入公开群组
+当前账号暂不支持修改该设置
+当前账户
+当前页面没有未命中的文案
+录音也一起放这了
+彩色光栅器画过的字形不能再贴一张
+待处理请求
+很久没上线
+很长的一段话，用来验证换行位置在气泡上限处。
+得分 {}
+德国
+徽章没有画出任何内容
+快搜机器人
+快照应在
+思考
+思考中
+思考等级
+总开关。关掉后所有聊天暂停接管，配置保留。
+总收益 {total} Gram
+总收益 {total} Gram · ≈ {usd}
+总是允许
+总是分享给
+总结
+总结目前的对话
+总计
+恢复 AI 预设
+恢复全部
+恢复所有聊天翻译栏
+恢复码已过期，请重新获取
+恢复码无效，请检查后重试
+恢复邮箱
+恢复邮箱已更新
+恢复默认
+恢复默认便携目录
+您
+您只能使用手机版 Telegram 应用更改手机号码。请在手机上的官方 Telegram 应用里更新您的号码。
+您可以将个别用户或整个群组新增为例外，以覆盖上面的设定。
+您可以将个别用户或群组添加为例外，以覆盖上面的设定。
+您可以将用户或整个群组设为例外，不受以上设置的限制。
+您可以将用户或群组添加为例外，以覆盖上面的设定。
+您可以添加例外用户或群组以覆盖上述设置。
+您可以设置一个密码，登录新设备时除短信验证码外还需要输入这个密码。
+您可以设置一个恢复邮箱，以便在忘记密码时重设密码并找回帐号。
+您可以选择不会看到您的已保存的音乐的用户或整个群组。
+您可以选择哪些用户或群组不能查看您的个人简介。
+您将通过电子邮箱而非短信收取 Telegram 登录码。请输入您可以访问的电子邮箱地址。
+您已启用两步验证。登录 Telegram 帐号时，除短信验证码外还需要输入您设置的密码。
+您已启用了两步验证，因此您的帐号已受到额外密码的保护。
+您每天只可以进行 {0} 次搜索
+您的余额
+您的姓名
+您的密码
+您的帐号受两步验证保护。请输入当前密码以继续。
+您的手机号码
+您的电子邮箱
+您的邮箱
+您确定要停用密码吗？
+您确定要删除这些消息吗？
+您确定要删除这条消息吗？
+您确定要终止所有其它设备上的会话吗？
+您输入的密码不正确。
+您还没有任何公开频道
+悬浮圆角控制卡，与 web 版一致
+想
+想一想
+意外的变体 {other:?}
+意大利
+慢速模式
+成功色
+成员
+成员 id；不传 = 当前登录账户
+成员加入后即可发送消息，否则需要管理员批准。
+成员发送消息的间隔限制。
+成员必须先加入群组，才能发送消息。
+成员数
+成员需经管理员批准后才能加入。
+成员需要支付 Stars 才能发送消息。
+我
+我们已向您其它设备上的 Telegram 应用发送了一条验证码消息。
+我们已将验证码发送到您的其他设备。
+我先去开会，回来聊
+我先撤了，明天对下需求
+我晚点到，先把版本发了
+我来开车
+我来看，可能是缓存没清。
+我的 Stars
+我的二维码
+我的位置
+我的位置写入后应能直接发送，实际 {other:?}
+我的回复
+我的收藏
+我的文件夹
+我的星星
+我的简介
+我的联系人
+我的联系人与高级版订阅用户
+我的资料
+我的钱包
+我的频道
+我记一下，明天改。
+我：
+截图.PNG
+戴维
+所有交易
+所有人
+所有成员
+所有新聊天中的消息将在 {} 后自动删除。
+所有消息
+所有者
+所有聊天
+所有聊天 2 条有未读、频道 1 条
+手动填写 SOCKS5 / HTTP / Web 代理
+手机号不能按原始数字上屏，必须走格式化
+手机号应格式化成国际写法，实际 {}
+手机号无效
+手机号码
+手机号行应存在
+手机号验证要用户自己来
+手机验证
+手续费
+才能使用此设置
+打乱选项
+打开
+打开 Mini App
+打开 Mini App？
+打开与不在联系人中的人的私聊前先询问。
+打开实例锁 {} 失败：{error}
+打开应用
+打开待回拨 mtime 的文件
+打开您手机上的 Telegram
+打开所在文件夹
+打开控制面板
+打开文件
+打开本地数据库
+打开群组
+打开聊天
+打开设置
+打开账户 {account} 时 IPC 连接断开
+打开链接
+打开频道
+打开风险文件前警告；可执行文件只能在文件夹中定位。
+打标签
+扫描二维码以登录
+扫码登录要用户自己来
+找不到兄弟消息要置 None
+找不到的片段
+找不到该联系人的资料
+把当前配置导出为分享链接并发送到收藏夹
+把想法变成界面
+把想法变成界面 · 设计 / 代码 / 桌面端
+把想法变成界面 · 设计 / 代码 / 桌面端\n@tdeeeg · https://t.me/telegram
+把成员设为已离开（退出群组 / 取消订阅）要用户自己操作
+把聊天 #5 的消息 9 改成：「新正文」
+把聊天 {} 的消息 {} 改成：「{}」
+把这一周的碎片拼在一起。
+把这周的讨论总结一下
+抓取纹理创建失败: {e}
+投票
+投票截止到周日，欢迎补充选项
+投票描述过长
+投票时长
+投票时长不能为负数
+投票结束前不显示结果
+投票说明
+投票请求未能入队
+投票选项
+投票选项不支持这种媒体
+投票选项不能重复
+投票需要 2 到 10 个选项
+投票需要 2–10 个选项
+折叠内容
+折叠头
+折叠态应有底部渐隐条带
+折叠标悬停只能画箭头，不该有任何矩形填充：{fills:?}
+抽奖奖品
+抽奖活动
+拉取某个聊天（或话题）最近的上下文消息
+拉脱维亚
+拖动中不能落盘
+拖动到 {width} 宽时视口顶部那条消息跳了：基线 {baseline:.1}，现在 {top:?}
+拨出视频通话
+拨出通话
+拿锁不应出错
+按会话
+按发送者批量删消息要用户自己操作
+按名字 / 用户名搜索私聊…
+按日期批量删消息要用户自己操作
+按本地路径读取一张图片并附到下一轮
+按本地路径读取一张图片：长边超过 720 压缩到 720、质量 80%，转换后的图片会作为一条独立的图片消息直接附上（工具结果只回路径与尺寸，不含 base64），下一轮就能看到画面。支持 jpg / jpeg / png / webp / gif / bmp / webm / mp4 / m4v / mov；动图（webm / mp4 / gif / webp 等）一律只取首帧；tgs 动画贴纸不支持。路径一般来自 get_message 的 image_paths
+按注册表顺序列出除 keep 外的待登录账户；已登录账户不算残留
+按话题组织群组消息。
+按钮
+挪威
+换个关键词再试试
+换了头像（file_id 变了）要覆盖
+换了落盘路径必须重解
+换会话后右栏必须是聊天，不是资料页
+捷克
+排队中
+排队中 · {}
+排除的聊天
+排除语言：{}
+探针与正式绘制宽度不一致：{post_outgoing:.1} / {post_width:.1}
+接下来会显示 12 个助记词，请确认周围没有人能看到你的屏幕。
+接入后搜索默认走「接口地址/responses」的 web_search 工具；搜索 Key 保存在数据目录 ai/secrets.json（不进 settings.json、不随导出泄露）。
+接受 core 连接失败: {error}
+接口协议
+接口地址
+接口地址为空
+接管会复用同一段会话（保留最近 24 条），更早的自动压成摘要；也可以点「立即压缩」手动压一次
+接管时机
+接管模型
+控制何时弹出系统通知，不改变弹窗内容样式。
+控制台打印 Update
+控制字符 glyph
+控制消息内文字大小
+控制翻译按钮与默认目标语言
+控制聊天列表顶部分组栏中的未读计数、分组图标，以及滚到顶/底继续滚动时是否切换分组。
+控制面 30s 无入站帧（仅心跳维持）
+控制面不可读，按对端消失处理: {error}
+控制面已连接，开始握手
+推理等级
+推荐的聊天需要管理员批准。
+描
+描边必须不透明
+描述
+描述（可选）
+提交中…
+提交后退出编辑
+提及
+提现
+提现 Gram
+提现页面将在系统浏览器中打开。
+提示
+提示必须与密码不同
+插入日期
+握手失败: {reason}
+握手完成后又收到 HELLO / HELLO_ACK
+握手完成：ui_pid={} epoch={} ui_build_id={}
+握手完成：ui_pid={} ui_epoch={} ui_build_id={}
+握手首帧不是 HELLO_ACK（kind={}）
+搜索
+搜索 Key 已保存
+搜索 Key 已清空
+搜索会话…
+搜索对话
+搜索工具
+搜索接口没有返回 results
+搜索接口没有返回内容：请检查搜索模型与接口地址
+搜索接口请求失败 (HTTP {status}): {snippet}
+搜索接口读取失败: {e}
+搜索接口返回不合法 JSON: {e}
+搜索模型
+搜索模型…
+搜索模型为空：请在设置「AI 工具」里填写搜索模型
+搜索没有结果
+搜索消息
+搜索消息、文件和链接
+搜索用户
+搜索结果里已保存的动图仍要标星
+搜索联系人
+搜索表情
+搜索词
+搜索请求序列化失败: {e}
+搜索频道和公开群组里的帖子
+摄影爱好者
+摘要 {} 字
+摘要:
+摘要出现必须改变指纹
+摘要带链接
+摘要结果
+摘要：
+摩尔多瓦
+摩洛哥
+撤销
+撤销了邀请链接
+撤销后该链接将立即失效，确定继续？
+撤销邀请链接
+播放列表
+播放器还没有打开媒体
+操作失败：{message}
+操作过于频繁，请 5 秒后再试
+操作过于频繁，请 966 秒后再试
+操作过于频繁，请 {seconds} 秒后再试
+操作过于频繁，请稍后再试
+支付 Stars
+支付未完成
+支出
+支出 Stars
+收入
+收到
+收到 Create 命令 launch={launch_id}
+收到 FRAME_FORMAT：{}x{} RGBA8（段容量 {frame_pixel_bytes} 字节）
+收到 Gram
+收到 SHUTDOWN（graceful={graceful}），准备退出
+收到 SHUTDOWN（graceful={graceful}），开始收尾
+收到 Stars
+收到 shutdown_all：关闭全部 client 后退出
+收到对方消息就自动回（你在用这个 App 时也会回）。
+收到数据面帧但数据面未启用，回 EVENT Unsupported
+收到新消息
+收到新消息时显示系统通知弹窗
+收到方向错误的 HELLO（core 才是发起方），已忽略
+收到方向错误的 HELLO（worker 才是发起方），已忽略
+收到方向错误的数据面消息 kind={kind}
+收到方向错误的消息 kind={kind} request_id={request_id}，已忽略
+收到来自 {user} 的礼物
+收到，今天下班前给。
+收到，准时到。
+收到，我周四上午先把方案发群里。
+收到，我按这个顺序改
+收到，晚上一起过一遍。
+收到，稍等我看下。
+收发消息、附件、表情
+收款
+收款人
+收款地址 {}
+收款地址已复制
+收紧共享内存目录 {} 权限失败: {error}
+收藏
+收藏 / 最近贴纸加载失败：{message}
+收藏了，周末看。
+收藏品
+收藏夹
+收藏夹不该出现危险操作：{:?}
+收藏夹必须能发投票
+收藏操作失败：{message}
+收藏请求排队已满，请稍后重试
+收藏：Rust 异步编程指南（待读）
+收费消息
+收起
+收起其他档位
+收起覆盖层不能清空 Web 式播放队列
+收起覆盖层后音乐继续播放
+改到周五
+改成纵向滚动后不再跟手切分组
+改期
+改签机票的退票规则
+改过了
+改过名的频道
+放大也要保持 4:3
+故事
+故事反应
+敏感内容
+数字不能被图标槽压住
+数字没有从形状里挖掉（只少了 {removed} 个像素）
+数据
+数据中心
+数据和存储
+数据存放位置
+数据目录不可写：{}
+数据目录已设置为 {}，重启应用后生效
+数据目录必须是绝对路径
+数据目录被文件占住时应当失败
+数据统计
+整份资料音乐列表都要进播放器
+整体缩放消息气泡大小（含间距与文字）
+整理我收藏的链接
+整组
+文件
+文件不存在
+文件大小限制
+文件太大无法添加
+文件夹
+文件夹名称
+文件尚未下载
+文件尚未创建 · schema v{} · 首次改动后自动创建
+文件相册必须命中并返回 true
+文件相册气泡宽度 {bubble_w}，应为卡片 {card_w} + 左右各 {BUBBLE_TEXT_PAD_X}
+文件组里的音乐按文档身份发送
+文件缓存
+文件超过 4GB 上限，无法发送
+文件过大（{} KB），配置文件不应超过 {} KB
+文字
+文字与气泡边缘之间的额外间距（web 默认 6px）
+文字宽度应为 560 - 2×{CAPTION_INSET}，实际 {width}
+文字宽度有下限：{width}
+文本
+文本为空
+文本剧透的粒子密度是媒体的 4 倍
+文本样式
+文案
+文档与音乐应同属一个相册
+文档与音乐应同组: {file_batches:?}
+文档卡气泡宽度 {file}，应约 300
+文章一
+斜体
+斯洛伐克
+斯洛文尼亚
+斯里兰卡
+新供应商
+新到的机械键盘，手感不错
+新加坡
+新增任务消息要在清单之后
+新对话
+新建会话
+新建会话（待实现）
+新建分组
+新建群组
+新建讨论组
+新建邀请链接
+新建链接
+新建频道
+新成员可见历史
+新标题
+新正文
+新消息
+新版图标已经上传到设计稿。
+新版客户端 12.1 已发布：话题分组、AI 摘要。
+新版客户端 12.1 已发布：话题分组、AI 摘要。桌面端现在支持多账号同时在线。
+新版本更新了什么
+新的原型稿已上传，大家看下。
+新的图标包和字体规范已上传
+新简介
+新补进来的消息仍要补元信息
+新西兰
+方圆
+方框
+方框 {checkbox_width} / 编号 {ordered_width}
+方法参数对象（除 _ 之外的字段）
+旅行与地点
+旅行规划群 · 6 人
+旗帜
+无人
+无声发送
+无序项
+无效的颜色值 {}（应为 #rrggbb）
+无法启动 AI 线程
+无法启动 TDLib 转发线程
+无法启动 tdlib 接收线程
+无法打开文件管理器：{error}
+无法打开文件管理器：{e}
+无法打开文件：{error}
+无法打开该链接
+无法获取加密密钥：{message}
+无法读取所选图片
+无法连接 Telegram，请检查网络或代理设置
+无评论文案残留占位符：{none}
+无说明媒体的气泡四角应与外气泡同心
+无输入时不该有动作: {actions:?}
+无限
+无限制
+日
+日志
+日志文件: {}
+日期
+日期实体不该丢
+日本
+日本語
+日程提醒机器人
+旧
+旧 epoch 要拒绝（§8.3）
+旧代次的结果不能贴
+旧任务
+旧城摄影频道
+旧摘要
+旧数据
+旧标题
+旧标题 续
+旧根目录必须搬空
+旧清单
+旧版打包放最后，方便回滚
+旧版素材归档.zip
+旧版频道
+旧生成长 id 不再合法
+旧简介
+旧解析
+旧路径的在飞解码要放弃
+旧配置要能解析
+时区
+时间
+时间必须大于 0
+时间必须晚于现在 30 秒，且在 367 天内
+时间未知
+明天
+明天 09:00 提醒：提交周报（/done 可关闭）。
+明天 10:00
+明天 10:00 开会
+明日推送：Rust 生态周报。
+明晚 8 点老地方，阅后即焚。
+明暗模式
+明暗模式、主题色与背景色
+星夜玫瑰
+星星
+星星 SVG 贴图分配失败
+昨天
+昨晚那个键盘链接发我下
+是否忘记密码？
+是否登出此次会话？
+显示 18+ 内容
+显示互切按钮
+显示会话
+显示位置
+显示全部档位
+显示内容
+显示分组图标
+显示原文
+显示发送者名称
+显示在您个人主页顶部的频道
+显示密语
+显示效果
+显示文件夹标签
+显示方式
+显示更多
+显示未读消息数量
+显示未读消息计数器
+显示消息预览
+显示窗口
+显示翻译按钮
+显示聊天列表中每个聊天文件夹名称。
+显示营业时间
+晚上试着做了新的排版。
+普通
+普通会话档位数照 ChatTtlType.Auto
+普通成员不应看到编辑入口
+普通私聊不能发投票
+普通私聊的计数不能写进秘密聊天资料页
+普通群
+普通群简介
+普通群管理员应看到编辑入口
+普通输入框
+晴天
+晴天.mp3
+智利
+智谱 GLM
+暂不可提现
+暂不可用
+暂停下载
+暂无 AI 活动
+暂无{}
+暂无下载任务
+暂无交易
+暂无交易记录
+暂无例外
+暂无受限成员
+暂无可用语言包
+暂无定时消息
+暂无已保存壁纸
+暂无已添加的代理
+暂无已缓存的 Option（与 Telegram 交互后会陆续出现）
+暂无成员
+暂无投票
+暂无排除语言
+暂无数据
+暂无浏览
+暂无消息…
+暂无留言
+暂无结果
+暂无话题
+暂无账户
+暂无近期操作
+暂无选项
+暂无邀请链接
+暂无钱包地址
+暂时无法获取加密密钥
+暂未适配的消息类型：{}
+暴力
+更多
+更快
+更换图片
+更换钱包密钥
+更改后需重建 TDLib 客户端才会生效，可能需重新登录。
+更改密码
+更改恢复邮箱
+更改手机号请在官方客户端进行
+更新于 {updated}
+更新后的完整摘要：
+更新文档
+更新日志
+更新账户参数失败: {error}
+更聪明
+更长的正文
+替换 {} 失败：{error}
+替换 {} 失败：{e}
+最后一个头像的圆心没和药丸右端圆角对齐：last_center={last_center:.1}
+最后上线时间和在线状态
+最后消息前显示发送者迷你头像
+最多 10 个选项
+最多 10 项，实际 11 项
+最多选择 50 个国家
+最多选择 {} 个国家（已选 {}）
+最大化不能覆盖普通位置
+最大化不能覆盖普通尺寸
+最大化后仍要有普通几何
+最大输出
+最小化 10 秒后由系统按低功耗方式调度本应用，隐藏到托盘 60 秒后挂起界面渲染进程，回到前台立即恢复。收发消息与通知照常，后台传输速度可能略降；播放音视频期间自动暂停。
+最接近
+最早的一条应被挤掉
+最深一层
+最近
+最近 {0} 分钟前上线
+最近 {0} 小时前上线
+最近 {n} 条
+最近 {} 条（最多保留 200 条，最新在上）
+最近一个月内曾上线
+最近一周内曾上线
+最近使用
+最近使用请求排队已满，请稍后重试
+最近刚上线过
+最近在线 1 小时前
+最近在线 2 小时前
+最近在线 3 天前
+最近在线 30 分钟前
+最近在线 5 分钟前
+最近在线 昨天
+最近曾上线
+最高
+月
+有 / 无评论必须用不同文案
+有主 Mini App 才画打开按钮
+有余额就要有钱包卡
+有序号
+有序项
+有效期
+有活跃动态才画环
+有活跃动态要画环
+有聊天在消息页隐藏了「全部翻译」栏，可在这里统一恢复。
+服务器
+服务消息
+服务消息不画粗体：{out}
+服务消息回应区高度不对：before={before} after={after}
+服务消息应走服务分支
+服务消息必须引用 id=258 的清单
+服务消息类型未适配：{kind}
+服务消息缺字段 {pointer}（{kind}）
+服务消息缺语言包 key「{key}」（{kind}）
+服务端又改了
+服务端简介
+服务端计数 > 0 时共享媒体标签必须出现
+期望 Error，实际 {other:?}
+期望 Result
+期望 Result，实际 {other:?}
+期望 Result，实际 {reply:?}
+期望 array，实际 array
+期望创建投票动作，实际 {other:?}
+期望发送位置动作，实际 {other:?}
+期望按钮行
+期望段落，实际 {:?}
+期望表格
+期望表格块
+期望表格，实际 {:?}
+未下载完成的新头像不能替换已上屏头像
+未保存 API Key
+未保存 API Key：联网搜索需要可用的密钥
+未保存 API Key：请在设置 → AI 供应商里填写
+未允许 audios 时应隐藏音乐入口
+未允许 documents 时应隐藏文件入口
+未允许 polls 时应隐藏投票入口
+未切换分组
+未单独设置时跟随当前语言包。当前生效：{} ({})
+未命名会话
+未命名地点
+未声明的参数 oops
+未声明的参数 {key}
+未开启
+未开启时不登记
+未找到
+未找到 GIF
+未找到 core 可执行文件
+未找到 core 可执行文件 {CORE_EXE}：已查找 {}；请用 --features dual-process 构建，或加 --in-process 以同进程模式启动
+未找到 core 进程，已回退为同进程模式
+未找到 {name}：请放到可执行文件同级或 bin/，或设置 TDJSON_DIR
+未找到含中文的字体
+未找到表情
+未找到该用户
+未接
+未接入
+未接翻译键：{} 条（TD_I18N_DEBUG）
+未接视频来电
+未接通
+未提现余额
+未播放
+未检测到 Microsoft Edge WebView2 Runtime，无法创建 Mini App 窗口
+未检测到系统代理
+未检测到系统代理，将直连
+未检测到系统代理，已直连
+未登录账户
+未登录账户不落头像
+未知
+未知 @type 必须报出来：{problems:?}
+未知 ACCOUNT_OP op={other}
+未知大小
+未知工具：{other}
+未知工具：{}
+未知扩展名
+未知来源
+未知消息 kind
+未知艺术家
+未知计数不能清掉已知评论数
+未知计数也是一条合法更新
+未知错误
+未缓存的自定义 emoji 应登记下载，实际 {missing:?}
+未能定位到消息
+未设置
+未读
+未读数显示为 99+
+未读消息
+未读消息图标显示在左边
+未读结果应从开头播放，实际帧 {}
+未连接 Telegram，暂时无法下载 {native_name} 语言包
+未适配内容
+未选模型
+未配置
+未配置 AI 供应商 / 模型：请先在 AI 设置里添加供应商和模型
+未配置 AI 供应商：请先在设置 → AI 里添加供应商和模型
+未配置 AI 翻译供应商：请先在设置 → AI 里添加供应商和 API Key
+末位抖动应命中同一张缩略图
+本人: 
+本人: {text}
+本人: 在吗
+本人发起的 Pending 要有状态条
+本人最近的原话（对照画像的例句）：
+本人最近的原话：\n{lines}\n\n输出风格画像：
+本人补充的设定（优先级高于上面的风格要求，但不要违反硬性要求）：\n{}
+本人风格画像（从最近对话总结出来，优先照它说话）：\n{}
+本周主题：雨后的街道（已投稿 45 张）
+本周六晚 8 点直播答疑。
+本地
+本地图片应在第一帧同步解码并返回纹理
+本地图片文件的绝对路径（聊天里已下载的图片 / 动图 / 贴纸文件路径）
+本地数据库加密密钥属应用配置，AI 不能碰
+本地文件不因卡顿暂停
+本地文件不存在
+本地文件的绝对路径，最多 10 个（同类型的多个会自动组成相册）
+本地文件被清理后必须作废头像快照路径
+本地样例
+本地模型
+本地没有副本时必须落盘
+本地缓存
+本地视频
+本地配置文件
+本地音乐
+本平台读不到自身 ppid，--parent-pid={expected} 只用于日志与存活探测
+本版本未启用共享内存数据面（DATA_REF/SHM_ANNEX/SHM_READY/FRAME_FORMAT）
+本轮已结束
+本进程主动关闭连接
+本进程新建的段不得被当成孤儿删掉
+本进程新建的段不是孤儿
+本页仅展示收益统计，实际提现请在 Fragment 完成。
+机器人
+机器人下发的 HTML 在确认前不会加载。
+机器人下发的 HTML 组件不再自动加载，点击并确认后才载入。
+机器人下发的网页小部件
+机器人用户名
+权限
+权限（当前聊天）
+权限（当前聊天）：{}{}
+权限（当前聊天）：不能删除他人的消息（delete_message 未提供
+权限（当前聊天）：可以删除他人的消息；可以封禁 / 限制成员。
+条目保留
+条目存在
+来源频道
+来电
+来自
+来自 TDLib 缓存的 Option。updateOption 推送会自动合并进列表并高亮变更项，无需手动刷新。
+杭州
+杭州 · 中国
+杭州 · 西湖区
+杭州：晴，18°C，空气质量良。
+松开以添加附件
+松开切换
+构建期注入的 TG_API_ID 不是数字
+构建标识不一致：core={} ui={}（02 §3.4 要求同源构建）
+构建标识不一致：video={} ui={}（02 §3.4 要求同源构建）
+构建标识不符: core={} ui={expected_build}（疑似旧 core 残留或更新装了一半）
+构建标识：core={} argv={}
+构建标识：video={} argv={}
+构造器名当字段类型不该误报：{problems:?}
+林
+林小
+林小雨
+林晚
+某人
+某位成员
+某地
+某条路 1 号
+柔和
+查一下
+查看
+查看个人资料
+查看您的电子邮箱
+查看端到端加密密钥的可视化图片
+查看群组
+查看讨论
+查看详情
+查看频道
+柬埔寨
+标为已读
+标签
+标签不应超出按钮宽度
+标签形态验收
+标签文字色应为链接蓝（dark={dark}）
+标签样式
+标签页
+标记一个选项为正确答案
+标记未接翻译键的文案
+标题
+标题 内容
+标题不能为空
+标题栏
+标题栏模式
+标题的 bold 实体要保留
+标题：不超过 12 个字的短语，不要引号、句号、换行
+栗子
+样本 Lock 失败: {error}
+样本 Unlock 失败: {error}
+样本字节数 {length} 与声明几何 {width}x{height}（pitch={pitch}）不符
+格子要比正方形更高
+格鲁吉亚
+桌游吧
+桌面端 12.1 的话题分组确实好用。
+桌面端 12.1 讨论帖：你最期待哪个功能？
+桌面端现在支持多账号同时在线了。
+桌面端资料页：徽章、卡片与弹层按 web 版还原。
+桌面通知
+档位
+检查
+检查登录状态
+棋盘应能铺格
+棋盘应铺满内容列而不是横向滚动：{}
+棋盘行高应为列宽 / 1.54 ≈ {expected}：列宽 {board_col}，行高 {:?}
+模仿我
+模型
+模型 ID 为空
+模型 {} 不在供应商 {} 的模型列表里
+模型列表
+模型想向当前会话发一条确认消息
+模型没有给出结果
+模态
+横向滑动应该带动列表页
+次浏览
+次要按钮
+正中心必须不透明
+正在上传
+正在下载 {native_name} 语言包…
+正在下载视频，请稍候
+正在从我的资料移除
+正在保存到我的资料
+正在停用代理…
+正在关闭会话
+正在创建 Telegram 支付…
+正在创建加密对话…
+正在删除代理…
+正在刷新 Gram 收益…
+正在刷新 Stars…
+正在刷新 TDLib Options…
+正在刷新…
+正在刷新代理列表…
+正在刷新语言包列表…
+正在刷新钱包…
+正在加载交易记录…
+正在加载充值档位…
+正在加载可选频道…
+正在加载用户资料
+正在发送 TDLib 方法…
+正在启用代理…
+正在应用系统代理设置…
+正在思考…
+正在打开 Mini App…
+正在检测代理延迟…
+正在添加代理…
+正在生成…
+正在缓冲…
+正在翻译…
+正在获取二维码…
+正在获取助记词…
+正在获取提现链接…
+正在获取设备信息…
+正在获取语言包列表…
+正在解码…
+正在读取最近对话…
+正在跟随系统代理…
+正在输入…
+正在连接 Telegram…
+正在连接代理…
+正在退出登录
+正在退出登录…
+正好 4 行不折叠
+正式 (Main DC)
+正文
+正文不该有点击目标
+正文已比评论条宽，气泡宽度不该变：{long_post_width:.1} / {long_width:.1}
+正文必须有可见高度
+正文第一行
+正文（按 
+此对话已端到端加密，只有您和对方可以阅读。
+此故事内容暂未支持
+此群组不允许发送媒体。
+此群组不允许发送消息。
+此群组的管理员已限制您发送消息。
+此设备
+此邮箱不允许用于登录
+此频道没有关联的讨论组
+段 ABI 版本 {} 不受支持（本 worker 只认 {SHM_ABI_VERSION}）
+段 epoch {epoch} 与 SHM_ANNEX 声明的 {} 不一致（旧段？）
+段 header 不足 128 字节，读不到 producer_pid
+段 producer_pid 已是 {bound}（本进程 {}），拒绝 attach
+段 {} 的 epoch {} 与当前 epoch {epoch} 不一致，按旧段丢弃（§8.3）
+段已 attach：epoch={epoch} path={}（等待 FRAME_FORMAT）
+段文件应已落盘
+段落\n换行
+段落顺序错：{key}
+每个块都应被排到一次
+每个附件都必须落在某个批次里
+每列不小于 96：{:?}
+每天可发布 3 条动态
+每天可发布 {count} 条动态
+每条消息可以选择多个选项
+每条消息收费
+每次启动 Mini App 前都询问。
+比利时
+气泡内媒体顶部应与外气泡同心，底部交给 caption 区域
+水晶球
+永不
+永不过期
+永久
+沈舟
+沉浸
+沙特阿拉伯
+没人
+没卡住不暂停
+没打开过面板就不该留下 panel_last（关闭动画仍会画它）
+没新增时锚点不应移动
+没暂停过就无需恢复
+没有 id / url 时不能弹空菜单
+没有 is_manual 的回复不能当成引用
+没有 video 对象时不能算视频
+没有主列表位置就没有主列表排序值
+没有任何实例时应当返回 false
+没有位置时用 date*2^32 的同尺度兜底值
+没有位置的会话不能被兜底值塞回列表
+没有例句：按简短、口语化的方式回复。
+没有修改权限
+没有修改该权限的权限
+没有其它活跃会话
+没有剧透时排版文本与原文一致
+没有匹配「{}」的结果
+没有匹配的会话
+没有匹配的国家/地区
+没有匹配的私聊
+没有匹配的话题
+没有单独设置聊天背景时，新对话会使用这里的壁纸。
+没有发言权限
+没有变化就不写
+没有可发送的媒体：{}
+没有可复制的文案
+没有可添加的对话
+没有可用联系人
+没有可翻译的文本
+没有可转发的会话
+没有失败记录时不该报失败
+没有已屏蔽的用户
+没有归档的会话
+没有打开浮层时不该冻结背景
+没有打开的会话，无法翻译
+没有扩展名
+没有找到帖子
+没有找到消息
+没有有效几何时不能把文件清空
+没有查看统计的权限
+没有照片的行走渐变占位（avatars::paint 兜底）
+没有目标会话
+没有符合条件的下载
+没有符合条件的交易
+没有符合条件的贴纸包
+没有结果
+没有背景礼物必须是官方蓝卡
+没有被屏蔽的用户
+没有链接，只有标点。
+没有需要保存的改动
+没权限时动作层必须拒绝
+法国
+波兰
+波黑
+注入 Mini App SDK 桥失败：{error}
+注册表里 phone 为空的账户不能被空串模糊匹配
+注册账号要用户自己来
+注销所有其它设备上的会话
+注销账号不可逆，要用户自己去 Telegram 设置里操作
+泰国
+泰迪熊
+津巴布韦
+活动
+活动账户本身待登录时不必切换
+活动账户要映射到新数字 id
+活跃会话
+活跃动态清空后环要消失
+活跃用户名
+浅色
+浅色 / 深色各有一套主题色；切换明暗后可分别配置。
+浅色 / 深色描边不能相同
+浅色 / 深色立即生效；跟随系统时随系统外观自动切换。
+浅色 hover 是 black/5
+测试
+测试 (Test DC)
+测试 DC 账户只在测试 DC 登录时参与判定
+测试 JSON 应合法
+测试事件应能解析
+测试会话
+测试后端
+测试用户
+测试群
+测试频道
+测验
+测验模式
+测验模式不能追加选项
+测验模式只能选择一个答案
+测验模式需要答案解析
+浏览数
+浏览数要跟着交互更新走
+消息
+消息 id
+消息…
+消息互动
+消息仅保存在您和对方的设备上，不经过云端。
+消息发送后才能投票
+消息发送失败：请求排队已满或重复，请稍后重试
+消息右键「翻译」使用的接口
+消息圆角
+消息已不存在
+消息已转发到 **{0}**。
+消息已转发到 **我的收藏**。
+消息已转发至 **{0} 组聊天**。
+消息数
+消息整体比例缩放
+消息气泡
+消息气泡圆角半径
+消息类型
+消息编码失败: {error}
+消息里的 sender 是发送者名称，sender_id 是 user:<id> / chat:<id>；只有用户自己发的消息才带 outgoing=true（字段不存在 = 别人发的）；outgoing=true 但 sender_id 和 get_me 的 user_id 对不上 = 用户用马甲身份发的。不确定「我」是谁时调 get_me。
+消息预览
+淡底与竖条要拉开足够的色差，否则引用块边界看不见（dark={dark}）
+深海
+深色
+深色 hover 是 white/10
+深色封面要抬成可读的淡灰
+深色模式下使用深色壁纸
+混合相册应有可见内容
+添加
+添加 AI 供应商及其模型列表，用于 AI 翻译。
+添加 Bot 到群组未验证
+添加为管理员
+添加代理
+添加任务
+添加例外
+添加供应商
+添加到 GIF
+添加到收藏
+添加到群组或频道
+添加到联系人
+添加后立即启用
+添加壁纸
+添加封面
+添加成员
+添加无需付费即可向您发送消息的用户或整个群组。
+添加日期
+添加本地壁纸
+添加档位
+添加模型「{}」
+添加用户名
+添加聊天
+添加联系人
+添加评论…
+添加语言
+添加账户
+添加选项
+添加链接
+清单
+清单必须是 Raw(messageChecklist)
+清单标题
+清单消息
+清单消息不在当前窗口，无法勾选任务
+清理
+清理 · {}
+清理选中
+清理选中 · {}
+清理选中的本地缓存 {}？
+清空
+清空「被删除的预设」名单，让 AI 设置中被删除的预设（DeepSeek / OpenAI / Claude 等）重新显示。
+清空历史记录
+清空标记
+清空聊天记录要用户自己操作
+清空话题历史要用户自己操作
+清空选择
+清除封面
+清除已完成
+清除摘要
+清除格式
+清除画像
+渐变 {i} 的顶色和底色相同
+渐变下标应取模
+渐变壁纸
+渲染后弹层应保持打开（enable = {enable}）
+游戏
+滚一次就清掉，不会每帧重设滚动动画
+滚动到顶/底切换分组
+滚动途中不渲染贴纸 / 不播放动画
+滚动途中不登记可见格子
+滚动途中不走 live 渲染（不推进动画）
+滚动（top 变化）不能改变粒子种子
+满阈值应显示「松开切换」
+演示会话里应保留一条圆视频消息
+演示机器人
+演示模式：登录页为预览，不会真的登录
+澳大利亚
+激活 socket 已有监听者：{}
+点 {pos:?} 不应关闭弹窗
+点「总结」后一起记录
+点击 /start 等命令时添加到输入框最前面（空格分隔），而非直接发送
+点击使用
+点击卡片内容不应关闭弹窗
+点击右上角「添加代理」手动添加，或直接点击 proxy.t.me 链接添加。
+点击合集胶囊应触发滚动定位
+点击显示二维码
+点击机器人命令添加到输入框
+点击查看原文
+点击查看详细占用
+点击登录
+点开话题后返回按钮没反应。
+点遮罩应关闭弹窗
+照片
+爱尔兰
+爱心猫
+爱沙尼亚
+爱用语气词
+父进程 {pid} 已消失，按对端消失处理
+版本 12.1 已发布，桌面端支持话题分组了。
+版本 v1.2 已发布，共 3 条
+版本过新
+牛奶
+物品
+物理像素 {} 超过上限
+物理像素不能超过 1024：{}
+状态
+玫瑰
+环上应命中
+环外半个命中带仍算命中
+环外更远不命中
+玻利维亚
+瑞典
+瑞士
+生产构建不内置 AI 预设；已配置的本地供应商会保留。
+生产者也拒绝旧 epoch（§8.3）
+生成器与 build.rs 共用 td_api 解析器，本 bin 只用到其中一部分 API
+生日
+生日快乐
+生日或常用密码
+用 @用户名 查出它对应的对话（用户 / 群 / 频道）并返回详细信息：对话 id、标题、类型、是否频道、动态头像、简介、成员 / 管理员数、邀请链接、关联群、历史可见性；私聊额外给该用户的用户名、简介、是否机器人 / premium。用户名可以带或不带 @
+用于标识该代理
+用户
+用户 
+用户 id
+用户 {id}
+用户 {sender_id}
+用户 {user_id}
+用户 {}
+用户42
+用户{arg}
+用户允许
+用户名
+用户名已被占用
+用户名收款人解析尚未接入，请使用 TON 地址转账
+用户名格式无效
+用户名检查失败
+用户名行应存在
+用户在当前聊天没有发言权限：不要向本聊天发送任何消息。
+用户在当前聊天没有发言权限：不要向本聊天发送任何消息。用户要的是读取 / 总结这里的内容；需要产出消息时发到别的聊天（send_message 传目标 chat_id），例如该频道的关联讨论组；要在某条帖子的评论里发，得让用户先进那条评论线程。
+用户已停止
+用户已停止，未执行
+用户拒绝
+用户更多菜单是页面内 UI，不交给 App
+用户正在输入
+用户点了
+用户点了 /summarize
+用户点了 /summarize：先调 get_recent_messages 读本聊天最近的对话
+用户点了 /summarize：先调 get_recent_messages 读本聊天最近的对话（limit 50 左右，不够再往前翻一页），然后用要点总结：在聊什么、已有结论、还没定的事。没读到的内容不要编。
+用户现在在{}里：thread_id = {}。
+用户现在在群组论坛话题里
+用户现在在群组论坛话题里：thread_id = 77。
+用户现在在频道帖子的评论线程里：thread_id = 5。
+用户现在在频道直通消息（与某人的私信话题）里：thread_id = 3。
+由 tdeeeg 官方认证
+甲
+界面走查录屏.mp4
+留空 = 关闭思考
+留空 = 用当前 AI 供应商的 Key
+留空 = 用当前 AI 供应商的接口和 Key
+留空 = 用当前会话的模型
+登出除此设备外的所有设备。
+登录 / 二次验证要用户自己来
+登录态但没有身份信息时退回账户槽位
+登录设置
+登录邮箱验证要用户自己来
+白俄罗斯
+白天写代码，晚上看设计稿。
+皮肤边距
+目前无法处理,您似乎需要须购买 Telegram Premium 才能登录
+目录不存在时应当报错
+目录不得删除
+目录里应有 👍
+目录里应有 😀
+目标语言、提供方接口、消息翻译
+目标语言下标 {} 的语言码错了
+目标语言：{} ({})
+直接调用 TDLib 方法 getChatMembers：{\"chat_id\":5}
+直接调用 TDLib 方法 {}：{}
+直接调用任意 TDLib 方法
+直接调用任意 TDLib 方法（没封装到的能力走这里；返回原样结果）
+直接连接 Telegram 服务器，不使用任何代理
+直接连接 Telegram，不使用代理
+直播
+直播暂未支持
+相似频道
+相关文章
+相册 1
+相册分批不能漏掉夹在中间的动图
+相册批次 key 同样必须唯一
+相册文件卡 {album}，应约 300
+相册视频
+相邻块不受影响
+相邻工具调用应成组
+相邻频道帖应各自成组
+省略号没加上：{text:?}
+看 https://example.com 谢谢
+看图
+看完了，交互上有个小问题。
+看完了，没问题。
+看起来不错
+看这个
+看这个 https://example.com/a?b=1 谢谢
+真实 TDLib 的根级 has_spoiler 必须生效
+真实位置不能被页内序号覆盖
+真实形状应能解析
+短文本气泡仍被撑宽
+短消息气泡不能被限宽 Ui 撑到 460，实际 {}
+短消息气泡应≈文本宽+内边距：实测 {}，期望 {}（自然宽 {}）
+短说明宽度应跟文字走，实际 {}
+短说明要有卡片
+短说明高度应跟文字走，实际 {}
+短页后应继续补下一页
+硬性要求：
+确定
+确定删除「{name}」吗？对话不会被删除，但分享链接会失效。
+确定要删除此社群吗？这将解除所有关联聊天。
+确定要清空这个会话的历史记录吗？此操作不可撤销。
+确定跳过审核？
+确认
+确认 HTML 组件
+确认 Mini App
+确认复制
+确认执行
+确认结论
+确认转账
+确认非联系人会话
+磁盘占用总览
+磨砂后中心仍然是纯色 {}，说明没有真正模糊
+磨砂解码
+示例-{}
+示例供应商
+示例图案
+示例型号
+示例描述
+示例数据 · 正在准备样例会话
+示例数据不支持翻译
+示例数据构建不会连接代理
+示例数据构建不会重建 TDLib（设置未写入）
+示例数据构建不支持清空历史
+示例数据构建没有可重试的 TDLib 客户端
+示例数据没有 TDLib 原始 JSON
+示例机器人
+示例标题
+示例模型 {n}
+示例消息
+示例用户
+示例群组
+示例联系人
+示例背景
+礼物
+礼物卡必须有点阵
+礼物已退款
+礼物贴纸
+社区
+社区 · {count} 个聊天
+社区已删除
+社区规则 2.0 生效
+社区设置保存失败
+社区设置已保存
+社群名称
+禁止保存
+禁止分享
+禁止回应
+禁止回应应映射成空的 some 列表
+禁止复制文本、保存照片和视频。
+禁止将消息转发到其它会话。
+禁止截屏
+禁止转发
+禁用分享
+禁用分享 = has_protected_content(true)
+离屏分组不能算进可见集合
+离屏动画不能驱动动画帧
+离屏时时钟不能推进
+离屏格子不该交给渲染器
+离屏贴纸不能驱动动画帧
+离开主列表后不能再算进「全部对话」
+离开了群组
+离开归档不能把主列表的置顶清掉
+离开归档列表后不能还挂着归档标记
+离线
+离线笔记
+离顶部一整屏不能预取（旧阈值 1.2 屏会在这里放行）
+私信
+私密
+私密群组
+私密聊天
+私密频道
+私聊
+私聊 AI 接管
+私聊不应占头像列
+私聊分支先不带 bot 区块
+私聊接管
+私聊消息
+科威特
+科技园路 1 号
+科特迪瓦
+秒（对方连发会合并成一次回复）
+秘密聊天
+秘密聊天 chat id 不许被普通私聊改写
+秘密聊天不许再 createPrivateChat
+秘密聊天已取消
+秘密聊天档位数照 ChatTtlType.Secret
+秘密聊天页已有自己的 chat id，不许 createPrivateChat（会把共享媒体串到普通私聊）
+秘鲁
+移出列表
+移除
+移除最近使用失败：{message}
+移除生日
+稀有
+空 glyph
+空 url 不加入口
+空关键词：{}
+空名称：{}
+空引用不需要按钮
+空数据目录应当是主实例
+空文本仍是 Text 变体，需要占位
+空白查询等价于全部
+空相册不得占空间
+空相册必须返回 false
+空行应与有内容的行同高：{:?}
+空行至少要有一行文字高：{:?}
+空转上限没有生效
+空配置要能解析
+空闲
+突尼斯
+窄列不该被 96pt 下限抬起：{:?}
+窄屏主体必须可滚动，不能只分配右栏高度
+窄父 Ui 下未收缩：{narrow}
+窗口上限 240
+窗口几何序列化失败：{error}
+窗口在中间时新评论只能由分页带回来
+窗口在前台时也通知
+窗口还在中间，不能把最后一条已加载评论当成最新一条
+窗口隐藏到托盘或最小化时，应用仍保持收发消息与通知。
+立即压缩
+立即发送
+立即购买
+立陶宛
+竖向裁切不该动横向 UV
+竖条 / 引号用链接蓝
+站会改到十点半，别迟到
+端口
+端口需为 1-65535 的数字
+端点必须稳定
+笑脸
+符号
+第 1 个应为普通礼物
+第 2 个应为升级礼物
+第 {frame} 帧视口被推出绘制窗口：offset={:.1} 允许 [0, {max_scroll:.1}]
+第 {index} 行引用内容，用来把引用块撑到多行
+第 {} 次尝试失败
+第一个实例应当是主实例
+第一帧要上传成纹理
+第一张的描述
+第一次应当拿到锁
+第一段\n第二段引用
+第一段引文
+第一段引文\n第二段加粗
+第一行\nhttps://a.example.com\n第二行
+第一行\n第二行
+第一行\n第二行\n第三行\n第四行\n第五行
+第一行简介\n第二行简介
+第一项应为文内按钮，实际 {other:?}
+第三帧落槽 2（§6.6 的 (last + 1) % 3）
+第三条是服务消息
+第三首
+第二个文件及其 caption 没有参与布局：{bare_h} -> {with_caption_h}
+第二个段
+第二实例不应报错
+第二帧
+第二张的描述
+第二张的描述\n正文
+第二条是服务消息
+第二次打开应复用缓存贴图
+第二段加粗
+第二段应命中
+第二首
+等宽
+等待 HELLO_ACK 时控制面断开: {error}
+等待 HELLO_ACK 时连接断开: {error}
+等待 Premium 购买
+等待 core 连入超时（上限 {ACCEPT_TIMEOUT:?}）
+等待 update 事件…（与 Telegram 交互后会陆续出现）
+等待 {0} 上线…
+等待两步验证
+等待手机号登录
+等待扫码确认
+等待注册
+等待解码条件：segment={} format={} input={}
+等待连接网络…
+等待邮箱地址
+等待邮箱验证码
+等待重试 {} 秒
+等待验证码
+等级
+等级 {count}
+等级 {level} 解锁
+等级 {} 的形状解析失败
+等级徽章贴图分配失败
+答案
+答案解析
+简介
+简介不支持这种媒体
+简介（可选）
+简体中文
+简短、爱用语气词
+简短口语
+管理
+管理全部会话
+管理分组
+管理员
+管理员不受普通成员默认权限限制
+管理员只认自己的 rights
+管理员批准后你就能加入群组。
+管理员批准后你就能加入频道。
+管理员频道
+管理本地存储
+管理社群
+管道名必须只由数据目录派生
+类型
+类型太少：{}
+类型构造器
+类型构造器不能当函数发：{problems:?}
+粗体
+粗体和😀链接\n第二段引用\ncode段
+粗体实体不该丢
+粘贴 JSON 请求（如 {\"_\":\"getMe\"}），或直接输入方法名（如 getMe），结果会打印到控制台。调试时请谨慎操作。
+粘贴图片失败：{error}
+粘贴图片尺寸不匹配
+粘贴或输入要检查的文本…
+系统
+系统代理开启时自动使用，关闭时直连
+系统兜底目录：{}（exe 目录不可写时自动使用）
+系统单色 emoji 才需要覆盖
+繁體中文
+纠正后应该在 schema 里
+约旦
+纪念日
+纬度
+纯色、图案和已安装的图片壁纸
+纯色壁纸
+纯音乐批次不能被改写成文档
+纵向手势不能抢成横向滑动
+纵向滚动时列表页不能平移
+线程
+线程还在
+组帧失败: {error}
+组帧失败（kind={kind}）: {error}
+组空帧失败（kind={kind}）: {error}
+终止会话
+经典
+经典（默认）
+经度
+绑定激活 socket {} 失败：{error}
+结束
+结束其它会话要用户自己在设置里操作
+结果已就绪时也要等掷出动走到循环边界
+结果必须命中所搜关键词
+给当前 AI 会话起一个标题
+给当前 AI 会话起一个简短标题（概括这次会话在聊什么）。新会话的第一条消息里先调一次；标题已经合适就别再改
+给没走到 Unigram / web / 自有语言包的文案画橙色下划线，右下角列出汇总（也可用 TD_I18N_DEBUG=1 启动）
+绝不存在的文案片段
+统一缩放图片、视频、GIF、音乐卡片与相册的尺寸，不影响文字大小
+统计
+统计图表渲染未接入 TDLib（概览数据已加载）
+继续
+继续下载
+继续向上滚动
+继续向下滚动
+续页条目不能被 truncate 丢掉
+缅甸
+缓冲 {}%
+缓存 {}（命中 {hit}%）
+缓存段必须在轨道内
+编码 2x2 无损 WebP
+编码 PNG
+编码 PNG 失败：{e}
+编码 demo minithumbnail
+编码静态 WebP
+编辑
+编辑了一条消息
+编辑了邀请链接
+编辑封面
+编辑文件夹
+编辑消息只能替换 1 个附件，其余 {} 个附件仍保留在输入区
+编辑消息文本
+编辑消息文本（正文按 
+编辑群组
+编辑联系人
+编辑资料
+编辑邀请链接
+编辑频道
+缩略卡也要有点阵
+缩略卡格子必须等比缩小：{mini_max} vs {big_max}
+缩略卡的点阵不能跑出卡外
+缩略图
+缩略图与本体一一对应
+缩略图句柄应存在
+缩进不能为负：{left}
+缺 id={id} 的示例消息
+缺 key {name}
+缺少 --app-dir
+缺少 --data-dir
+缺少 --ipc
+缺少 --ipc-name
+缺少 --role
+缺少 API 凭据：请在登录设置里填写自定义 API ID / Hash，\n或把 TG_API_ID / TG_API_HASH 写进项目根目录的 .env 后重新构建
+缺少 Unigram key: {key}
+缺少 WebView2 运行时
+缺少 face：{}
+缺少 file id {expected}
+缺少 final_state
+缺少 initial_state
+缺少 name
+缺少 td_json_client_create: {e}
+缺少 td_json_client_destroy: {e}
+缺少 td_json_client_receive: {e}
+缺少 td_json_client_send: {e}
+缺少 tears：{}
+缺少工具 {n}
+缺少必填参数 message_id
+缺少必填参数 y
+缺少必填参数 {}
+缺少按秘密聊天 id 发的计数请求 count:{secret_chat_id}:{filter}
+缺少段落 {key}
+缺少结尾换行
+缺少老虎机状态
+缺币种必须报错
+缺快照的 id 先跳过
+缺文件不是错误
+网格线 {grid:?} 与表头底 {header_fill:?} 对比不足，会看不见
+网格线不该等于普通分隔线（这正是原 bug）
+网格里有历史动态
+网络和代理
+网络已恢复
+网络已断开，正在等待连接
+网络请求失败
+网络错误
+网页
+网页小部件
+罗马尼亚
+置信度
+置顶
+置顶了一条消息
+置顶会话 {} 排在未置顶会话之后：示例夹具的 order 破了 TDLib 的不变式
+置顶后会在会话顶部显示这条消息。
+置顶消息
+置顶状态与 order 都不该被页序号改写
+署名
+美
+美国
+群
+群 {id}
+群信息还没加载完，请稍后再试
+群消息
+群简介
+群组
+群组信息
+群组名称
+群组已创建
+群组已升级为超级群组
+群组应保留头像列
+群组简介
+群组类型
+群组表情包
+群组论坛话题
+群组贴纸包加载失败：{message}
+群组频道机器人
+群里谁提过 vite 配置
+翻译
+翻译为
+翻译失败，请稍后重试
+翻译提供方
+翻译门控测试
+老地方烧烤
+老张
+老挝
+老王
+聊天
+聊天 id（群 / 频道 / 私聊）
+聊天「全部翻译」栏使用的接口
+聊天主题背景 {count} 种
+聊天列表
+聊天列表中的文件夹颜色
+聊天和联系人
+聊天壁纸
+聊天文件夹
+聊天机器人
+聊天翻译栏
+聊天设置
+聊天输入框
+聊天页面
+聊聊动效与性能的平衡
+联系 foo.bar+baz@mail.example.com。
+联系人
+联系人备注
+联系人详情页后续实现
+联网搜索公开网页。接口地址留空 = 用当前 AI 供应商的接口和 Key（由供应商自己搜）；填了 = 搜索交给这套接口执行。
+联网搜索公开网页（DeepSeek 走自己的搜索接口；其他供应商要么在设置「AI 工具」里配搜索接口，要么支持服务端 web_search）
+联网搜索失败: {error}
+联网搜索失败: {message}
+肯尼亚
+背景
+背景礼物有 backdrop 就要取配色
+背景色
+背景贴图
+胶囊
+胶囊样式
+膨胀取邻域最大值，不累加
+自动
+自动下载媒体文件
+自动下载小于指定体积的文档文件
+自动下载小于指定体积的视频
+自动下载已关闭，需要手动点击下载按钮来获取媒体文件。
+自动关闭
+自动删除时长来自 chat 对象
+自动删除消息
+自动引文不算手动引用
+自动接待消息的机器人
+自动摘的一句
+自动显示礼物的来源
+自动终止旧会话
+自动翻译消息
+自定义
+自定义 API ID / Hash
+自定义 API ID 与 Hash 必须成对填写，且 Hash 为 32 位十六进制
+自定义…
+自定义代理
+自定义图片
+自定义成功 / 警告 / 危险色；留空则使用默认语义色。
+自定义数据目录
+自定义气泡
+自定义聊天背景
+自定义表情仍在加载，请稍后再试
+自定义表情合集加载失败：{message}
+自定义表情回应 1 个
+自定义表情回应 {count} 个
+自定义表情贴纸集
+自定义视频
+自己的资料还没加载完
+自己的资料页不应出现 {:?}
+自己选的错误项要打叉
+自有文案
+自有文案不在语言包里
+自毁定时器
+自资料页不应出现共享媒体标签: {:?}
+自资料页必须有归档动态
+自资料页第一项必须是动态
+色情内容
+色相不应改变：{a} vs {b}
+芬兰
+花费 ⭐️{0} 搜索
+苏丹
+若长时间未显示，请关闭后重试。
+英国
+英文名搜索应有结果
+范围应有效
+草稿
+荷兰
+莫桑比克
+获取对话信息（标题、类型、未读数、我的权限、是否受保护等）；full=true 返回 TDLib 原始完整对话对象
+获取对话信息（标题、类型、未读数、我的权限）
+获取当前登录账户的信息，用来区分「我」和「他人」
+获取当前登录账户（我自己）的信息：用户 id、昵称、用户名、账户类型、是否 premium。**用来区分「我」和「他人」**：消息只有自己发的才带 outgoing=true（含马甲身份），拿这里的 my_sender_id（user:<id>）和消息的 sender_id 比就知道是不是本人发的。full=true 返回 TDLib 原始完整用户对象与 FullInfo
+获取成员列表
+获取某个成员在该聊天里的身份与权限（不传 member_id = 我自己）
+获取用户信息（昵称、用户名、简介、是否机器人）
+获取用户信息（昵称、用户名、简介性字段、是否联系人、是否机器人、是否 premium）；full=true 返回 TDLib 原始完整用户对象与 FullInfo
+获取用户当前屏幕上可见的消息 id（正在看的那个聊天、那个滚动位置；按时间升序，相册只给首条 id）。用户说「这条 / 屏幕上这个 / 我正在看的」时用它定位；只给 id，内容再用 get_message 取
+获取群聊信息（简介、成员数、管理员、邀请链接、历史可见性）；full=true 返回 TDLib 原始完整群对象与 FullInfo
+菜单锚点必须是鼠标松开的位置
+菜单锚点是点击处（web openContextMenu clientX/clientY），不是磁贴中心
+菜单锚点退回了行中心
+菲律宾
+营业中
+营业信息
+营业时间
+营业时间时区不能为空，且最多 28 个时间段
+葡萄牙
+蒙古
+蓝卡不画点阵
+虚假
+虚拟化没有生效：画了 {} 行
+行内代码不画下划线（dark={dark}）
+行内代码不能带底色
+行内代码不能混用户主题色（dark={dark}）
+行内代码应混链接蓝而不是主题色（dark={dark}）
+行内代码必须是等宽面（拿不到系统 Bold 等宽面时退回 Monospace），实际 {:?}
+行，老地方见。
+补一条
+补充设定
+补充说明
+补充说明（可选）
+补页后第 {frame} 帧视口顶部消息漂移了：基线 {baseline:.1} → 现在 {top:.1}
+补页后第 {frame} 帧锚点消息 {anchor_id} 掉出绘制窗口
+补页当帧视口顶部消息跳了：基线 {baseline:.1} → 现在 {top:.1}
+补页当帧锚点消息 {anchor_id} 没被画出来（视口跑到别处去了）
+补齐队列不能重启后端
+表单
+表单应能铺格
+表头格
+表情
+表情与人物
+表情回应
+表格标题
+被引用消息的完整正文，远比引文长
+被引用的原文
+被忽略
+被抢占的旧读不应重复抢窗口
+被拦下的方法不该发出请求
+被移除用户
+裁切预览要比原比例矮
+西湖区文三路 100 号
+西班牙
+要删除的消息 id
+要完成两步验证设置，请查看您的邮箱（别忘了垃圾邮件文件夹）并输入我们刚刚发送给您的验证码。
+要封禁的用户 id
+要给结论
+要编辑的消息 id
+要能解析
+要解析出封面
+要读的消息 id，最多 10 条
+见 github.com/tdeeeg 仓库
+观看数没有内联进末行：无观看 {} / 有观看 {}
+规则：
+视口内至少应画出一行
+视口里至少画出一条消息
+视图切换仍应淡入
+视觉规范
+视频
+视频到达 EOF，重新打开 reader 循环播放
+视频容器
+视频容器（.{ext}）暂不支持：原生版没有视频解码器，无法取首帧。请让用户自己看，或用 get_message 取图片类附件
+视频封面
+视频封面、图片、贴纸、音频封面等
+视频播放仅支持 Windows
+视频播放器样式
+视频文件不存在: {}
+视频未加载封面时不应画渐变底
+视频来电
+视频查看器同样是整窗覆盖层
+视频没有帧尺寸
+视频消息
+视频演示
+视频目录里没有找到可播放的视频。
+视频说明卡保持 w-full，实际 {}
+视频说明要有卡片
+视频通话已安排在 {0}
+视频通话已结束（{0}）
+解封时间（Unix 秒）；不传 = 永久
+解散社群要用户自己操作
+解析 chatFolder
+解析 window.json
+解析失败时不该发消息
+解析结果为空（正文只有未展开的标记）
+解码 PNG
+解码失败，进程退出: {message}
+解码线程退出
+解除屏蔽
+触屏满阈值不能自动切换
+触屏过冲应该出现浮窗
+警告色
+订阅
+订阅 Telegram 高级版 以启用此选项。
+订阅 Telegram 高级版 以显示聊天列表中每个聊天文件夹名称。
+订阅 {} 才能使用此设置。
+订阅者
+认证频道
+讨论开始
+讨论清单
+讨论组
+讨论组已创建并关联
+讨论群
+记得同步给设计组。
+记得添衣服，降温了。
+设备
+设置
+设置 {} 权限 0700 失败: {error}
+设置主类型失败: {error}
+设置二级页同样硬切
+设置价格后，成员需要支付 Stars 才能发消息。
+设置会话标题失败：{message}
+设置保存在本机 JSON 文件里：修改后约 1 秒自动保存，重启自动恢复。导出可做备份 / 换机迁移；导入会整体覆盖当前设置。API Key、验证密码等敏感项不写入文件。
+设置后，您与「{name}」的新消息将在发送后自动删除。
+设置子类型（RGB32）失败: {error}
+设置密码
+设置已同步
+设置应用主背景色；浅色 / 深色各有一套，切换明暗后可分别配置。
+设置操作失败
+设置正确答案与解析
+设置自定义时间
+设置输出帧尺寸失败: {error}
+设计 / Rust · @tdeeeg · https://t.me/telegram
+设计技术周刊
+设计技术周刊 · 第 42 期
+设计稿尺寸下点阵格数必须足够铺满卡面
+设计稿尺寸必须铺出点阵
+设计系统 / 动效 / 一点点 Rust。
+设计组
+设计组 · 3 人
+设计组内部群：界面走查 / 组件库 / 桌面端迁移。
+设计群
+设计话题组
+设计资源
+评审录音.m4a
+评审改到 
+评审改到 {text}，会议室同步更新
+评审材料.pdf
+评论
+评论数不应缩窄气泡
+评论数必须从内层 reply_info 读取
+评论数没有填进模板：{three}
+评论条不应缩窄气泡
+评论条把短帖气泡撑到 {post_width:.1}（BUBBLE_MAX = {BUBBLE_MAX}）
+评论条撑宽超过自身最小宽度：有评论条 {post_width:.1} / 无 {bare_width:.1}
+识别器未初始化
+识别失败
+识别语言
+诈骗
+译文已复制
+译文直接显示在消息气泡内，可随时移除
+译文直接顶替原文，翻译时原文扫光提示，可随时显示原文
+试试上方的类型筛选
+话题
+话题 / 线程 id；仅论坛话题、频道私信、评论线程有效，不在这三种场景就别传（不传 = 整个聊天）
+话题布局
+话题布局对所有群成员生效。
+话题模式头像跟随圆角
+该下载已不在进行中
+该会话暂无动态
+该媒体暂不可打开
+该帐号已在此应用中登录。
+该成员的资料加载中，请稍后再试
+该手机号已被封禁
+该投票已结束
+该文件已被删除
+该服务消息类型官方无文案：{kind}
+该消息已经是目标语言，无需翻译
+该用户名已存在
+该用户还没有会话，先发一条消息（待 App 接线）
+该群组的管理员限制了您在 {0} 之前发送消息。
+该联系人没有可分享的手机号
+该资料暂无动态
+该链接类型暂未支持
+该频道需要通过机器人审批，暂未接入
+语义色
+语言
+语言切换失败
+语言包应有 ActionAddUserSelf
+语言包应有 ActionAddUserSelfYou
+语言包应有 ChannelMegaJoined
+语音
+语音条 {voice} 过宽
+语音消息
+语音消息 · 会议摘要
+语音转文字
+说明
+说明 说明 🐱
+说明 🐱
+说明\n```\n第一行\n第二行
+说明\n正文
+说明文字
+说明（可选）
+说话简短、爱用「哈哈」收尾；习惯先反问一句再给结论。
+请从登录页扫描二维码 / 输入验证码
+请先切换到其它账户
+请先在供应商下添加一个模型
+请先打开一个会话
+请先打开机器人的资料页再打开 Mini App
+请先输入用户名
+请先选择一个会话
+请先选择会话
+请再次输入您的密码
+请在浏览器完成支付验证
+请填写代理主机地址
+请填写供应商名称和 URL
+请填写投票问题
+请填写数据目录
+请填写数据目录，或点「恢复默认」
+请填写清单标题
+请完整填写每个投票选项
+请总结一下
+请按顺序抄写这些词，并离线保存。
+请查阅您电子邮箱中的邮件，并输入我们发送的六位数验证码，以停用云端密码。
+请求
+请求不是 JSON 对象
+请求中断，正在重试（{}/{}）：{}
+请求中状态
+请求加入
+请求已提交，等待 TDLib 响应…
+请求序列化失败: {e}
+请求超时，请重试
+请求队列繁忙，请稍后重试
+请确认您的国际电话区号并输入您的手机号码。
+请至少添加一个任务
+请转到“设置” > “设备” > “关联桌面设备”
+请输入 API Key（可留空）
+请输入 TON 收款地址
+请输入 Telegram 两步验证密码以导出助记词。
+请输入不超过当前余额的有效提现数量
+请输入密码
+请输入密码以完成提现
+请输入当前密码
+请输入待检测文本
+请输入恢复邮箱
+请输入您的姓名
+请输入我们向您的邮箱 {0} 发送的验证码。
+请输入投票问题
+请输入有效的端口
+请输入有效的转账金额
+请输入服务器地址
+请输入要发送的 TDLib 方法
+请输入邮箱
+请输入验证码
+请选择一个话题
+请选择举报原因
+请选择充值档位
+请选择投票选项
+请选择有效的 Bot 用户名
+请选择正确答案
+请选择测验正确答案
+请选择绝对路径
+请重试
+读 IPC 失败: {error}
+读 window.json
+读不到 td_api.tl
+读不到 {}：{error}
+读不到图片文件：{error}
+读不到的快照路径必须作废
+读到最新帧
+读到的必须是最后一帧的像素
+读取 HELLO 失败: {error}
+读取 {} 失败：{error}
+读取 {} 失败：{e}
+读取单条消息；消息里的照片 / 贴纸 / 动图 / 图片文档若已下载到本地，会在 image_paths 里给出本地文件路径，可直接交给 read_image 看内容（tgs 贴纸与未下载的文件不会出现在里面）
+读取历史失败
+读取某条消息的回复链 / 评论串
+读取若干条消息里已抓好的链接预览（TDLib 的 link_preview）：标题、简介、站点名、作者、原始 / 展示 URL，以及预览媒体的类型与动画信息（GIF / 视频的时长与宽高、贴纸格式、视频消息…）。正文里只有 URL、看不到预览内容时用它；没有预览的消息 id 列在 no_preview 里
+读取配置文件失败（{e}），本次使用默认设置
+读线程退出
+谁可以发送消息？
+谁可以呼叫我？
+谁可以添加聊天
+谁可以看到我个人资料页中保存的音乐？
+谁可以看到我的个人简介？
+谁可以看到我的最后上线时间
+谁可以看到我的最后上线的时间？
+谁可以看见我的手机号码？
+谁可以给我发消息
+谁可以给我发消息？
+谁可以给我发送语音或视频消息？
+谁可以给我打电话
+谁可以通过手机号码找到我？
+谁可以邀请我加入群组和频道
+谁可以邀请我？
+谁能看到我的生日？
+谁能看见我的头像？
+调整了管理员
+调试覆盖中，本次不写盘
+谢谢
+谢谢你的支持！
+负 chat id 不能取反后再请求，实际请求：{keys:?}
+贡献者
+账单
+账号
+账号找回要用户自己来
+账号自动删除
+账号自动销毁时间属账号安全，要用户自己来
+账号设置
+账户
+账户 id 非法: {account}
+账户 {account} 的 TDLib 输出无法序列化: {error}
+账户 {account} 的转发线程因写失败退出
+账户 {id} client 就绪 id={} dir={}
+账户 {} client 已销毁
+账户 {} 发送 close 失败: {error}
+账户 {} 等 authorizationStateClosed 超时（{}s），继续销毁
+账户 {} 转发线程未在预算内退出，已脱离
+账户不存在
+账户不存在: {id}
+账户已打开（幂等成功）
+账户已用另一个目录打开: {}
+账户已移除，但数据目录删除失败: {error}
+账户登录成功
+账户目录 {} 不在数据目录 {} 之下
+账户目录不允许包含 ..: {}
+账户目录必须是绝对路径: {}
+账户目录末级目录 {leaf} 与账户 id {account} 不一致
+购买
+购买更多星星
+购买礼物
+购物群
+贴底整条控制栏，支持音轨 / 字幕 / 画质
+贴纸
+贴纸 {sticker} 过宽
+贴纸发送失败：请求排队已满，请稍后重试
+贴纸大小
+贴纸搜索失败：{message}
+贴纸搜索请求排队已满，请稍后重试
+贴纸数据已失效，请重新打开表情面板
+贴纸缓存锁已失效
+贴纸集加载失败：{message}
+贴纸集：{set_name}
+贴纸面板加载失败：{message}
+贴顶必须预取
+资料封面色
+资料封面色 {count} 种
+资料相册回复未下载完成时不能顶掉已上屏头像
+资料页展示的是对端 user
+资料页已打开
+资料页没有可播放的音乐
+资源整理 @ppx114514
+赵一鸣
+超出上限年份应被拒绝
+超级群带上 chat.permissions 后普通成员仍不该能编辑
+超过 4 行：折叠态应裁剪并显示折叠标
+超过 4 行：折叠态需要折叠标
+超过高度上限后应在卡内滚动
+超长文件名卡 {long} 过宽
+超长范围应夹到文本结尾
+越南
+越界下标返回 false，不 panic
+跑通单测
+距离下一级还需 {count} 次助推
+跟随 Telegram 默认壁纸
+跟随系统
+跟随系统代理
+跟随语言包
+跨两列
+跨两列表头
+路径（Path）
+路径（可选）
+路过的街角，颜色刚好对上了。
+跳末尾期间先暂存
+跳转消息
+跳过
+跳过 live iTunes 冒烟测试：设置 TD_LIVE_ITUNES=1 才跑真网络
+跳过审核
+跳过翻译
+跳过：本机没有 Bold 等宽面
+跳过：本机没有中文字体
+蹭车 +1
+轨道不能越出画布
+轨道不能越界
+转义后字段不能把行拆开：{encoded:?}
+转出 Gram
+转发
+转发失败：{:?}
+转发我的消息时，谁可以链接至我的账号？
+转发来源
+转发的消息
+转发自
+转移收藏品
+转移礼物
+转让群主 / 频道要用户自己操作
+转账 Gram
+转账已广播，等待确认
+转账请求已提交
+输入
+输入 @ 机器人用户名
+输入 @ 用户名
+输入 {}（最近 {}）
+输入关键词
+输入名字
+输入国家名称或代码
+输入姓氏
+输入密码
+输入描述（可选）
+输入提现金额
+输入文本，返回语言识别与「是否应翻译」检查结果（本地模型，不发起网络请求）。
+输入新的 @ 用户名
+输入有效经纬度
+输入用户名或群组名称后添加
+输入答案解析
+输入要在资料页展示的地址
+输入选项
+输入问题
+输出
+输出 {}（最近 {}）
+输出规则：\n- 只输出要发送的正文，不要解释、不要加引号或前缀。\n- 不要用 Markdown 语法。\n- 不编造没发生过的事实、金额、承诺。
+辛苦，清完 @ 我。
+边缘不透明应判定为自带描边
+边缘全透明应判定为没有描边
+边距与内边距
+过年拍的照片我传到相册了，自己挑。
+过期
+近期操作
+返回
+返回原账户失败: {error}
+返回条数上限（默认值与硬顶见 limits.ts）
+返回群组
+还有一轮 AI 在进行，请等它结束
+还没回复过
+还没总结：点「总结」让模型学你在这段对话里怎么说话。
+还没有 AI 会话：在聊天输入框发送第一条消息会自动建一个。
+还没有会话，点「+ 新建会话」开始
+还没有供应商：点上方「添加供应商」新建一个。
+还没有已配置模型的供应商，请先在下方添加
+还没有帧时读到 None（§6.6）
+还没有接管任何聊天：在下方「添加聊天」里选一个。
+还没有摘要
+还没有文件夹
+还没有最近使用
+还没有添加对话
+还没有礼物
+还没有私聊会话，无法复制 chat JSON
+这不是 tdeeeg 的配置文件（app = {}）
+这个 Mini App 请求关闭前确认。
+这个分组还没有会话
+这个收藏夹里还没有礼物
+这个改动 +1，等正式版。
+这个机器人没有 Mini App
+这个机器人没有主 Mini App
+这个猫太灵性了
+这个私聊不在当前会话列表里
+这个视频需要 FFmpeg 解码：把 ffmpeg 放到 bin/，或安装系统 FFmpeg 后重试
+这个需求能排进下个迭代吗？
+这些设置仅影响当前正在登录的新账户，已有账户不受影响。
+这周的主题挺有意思
+这家店的环境不错，周末去？
+这是 Telegram Bot API MarkdownV2（不是普通 Markdown）：粗体 *文字*、斜体 _文字_、下划线 __文字__、删除线 ~文字~、剧透 ||文字||、行内代码 `文字`、预格式 ```文字```、链接 [文字](https://…)、引用 > 文字。正文里 _ * [ ] ( ) ~ ` > # + - = | { } . ! 这些字符必须转义（写法：\. \- \( \! 等）。解析失败会直接报错、消息不会发出，所以发出前先确认标记成对、特殊字符已转义。
+这是一个用于界面样式截图的示例群组。
+这是一句中文。
+这是一条消息预览
+这是一段很长的可展开引用，用来触发三行截断与展开按钮的排版路径，后面继续补一些字。
+这是他人发来的一条消息预览
+这是你发送的一条消息预览
+这是匿名手机号。更改手机号请在官方客户端进行
+这是您与“**{0}**”私密对话加密密钥的可视化图片。\n\n如果这张图片看起来和 **{1}** 设备上的图片完全一致，端到端加密则是安全的。\n\n了解更多请前往 telegram.org
+这是插件化 IM 机器人框架自动生成的回复
+这是本会话的第一条消息
+这是本会话的第一条消息：先调用 set_conversation_title
+这是本会话的第一条消息：先调用 set_conversation_title 起一个简短标题（不超过 12 个字，概括这次要做什么；现在的标题是直接把用户的话截断来的，太长就换掉），再回答用户。
+这条消息 30 秒后销毁。
+这条消息剧透：周六上新
+这条消息没有可翻译的文字
+这条线程的消息实际在 chat_id = -100999（讨论组），读写都用这个 chat_id。
+这条线程的消息实际在 chat_id = {}（讨论组），读写都用这个 chat_id。
+这次上新你最想要哪个？
+这歌单曲循环一晚上了
+这段代码输出什么？
+这段确实要注意
+这版社区弹窗的间距已经对齐了，大家看看
+这篇性能总结值得看
+这里会显示群组管理相关的操作记录。
+进余量区要预取
+进入消息泵
+进账
+连 ID 都没有时退回手机号
+连接中…
+连接到 Telegram 测试服务器
+连接失败：{error}
+连接成功
+连接控制面 {} 失败: {error}
+连接测试
+连接激活 socket {} 失败：{error}
+连接激活管道 {name} 失败
+连接设置
+连续 {} 分钟没有鼠标 / 键盘操作才回；你一回来操作就先不回，消息留着等你再次闲置。
+退出
+退出后将不再接收该会话的消息。
+退出后当前账户的本地会话将关闭，需要重新登录。此操作不会删除 Telegram 账户。
+退出后，该群组将从你的聊天列表中移除。
+退出后，该频道将从你的聊天列表中移除。
+退出收尾
+退出登录
+退出登录要用户自己在设置里操作
+退出群组
+退出群组 / 取消订阅要用户自己操作
+退出频道
+退避重试
+选个大家都能到的时间，投票后可以重新投。
+选中的字体: {choice}
+选中的字体: {family}；字形归属: {resolved:?}
+选中项会以 55% 进度显示；下载时进度会随 updateFile 实时更新。
+选择
+选择一个归档会话查看消息
+选择不在此文件夹出现的聊天或聊天类型。
+选择允许成员使用的表情回应。
+选择充值档位后点击购买，支付由 Telegram 处理。
+选择后立即切换；未缓存的语言包会从 Telegram 下载并缓存到本地。
+选择国家/地区
+选择图标
+选择图片
+选择图片或视频
+选择壁纸
+选择对话中头像和名称的显示位置。
+选择封面图片
+选择将出现在此文件夹的聊天和聊天类型。
+选择您的频道
+选择文件
+选择登录邮箱
+选择目录…
+选择联系人
+选择自定义气泡图片
+选择要在个人主页顶部展示的频道
+选择视频播放器的控制条样式。沉浸样式在文件含多条音轨 / 字幕轨时提供切换入口。
+选择视频流失败: {error}
+选择音乐
+选模型提问；AI 能读聊天、代你发消息
+选项
+选项一
+选项媒体应解析出来
+选项说明来自官方 TDLib options 文档，仅展示、不提供修改。
+逐个选择要接管的私聊：模仿你说话，或以 AI 身份直接聊
+通知
+通知和声音
+通知已关闭
+通知设置
+通话
+通话功能未验证（VoIP 未接入）
+通话已取消
+通话页面暂未接入
+通过 Fragment 提现
+通过 PremiumBot 充值
+通过 TDLib translateText / translateMessageText 翻译（默认提供方）
+遮挡块不应带装饰线
+遮罩
+遮罩没有画出任何顶点
+遮罩顶点 {:?} 在气泡外圆角之外（{nearest:.2} > {outer:.2}）
+邀请
+邀请了新成员
+邀请用户
+邀请赚钱
+邀请链接
+邀请链接名称不能超过 32 个字符
+邀请链接已复制
+那就好，早点睡。
+那说定了 😄
+邮箱
+邮箱地址无效
+邮箱登录
+邮箱验证码已过期
+部分回应
+部分回应应映射成 some 列表
+部分文件未发送：{}
+都早点睡，明天十点站会
+配置字段格式不正确：{e}
+配置已导入并应用
+配置已导出
+配置序列化失败：{e}
+配置文件
+配置文件必须是 JSON 对象
+配置文件损坏（{e}），已回退默认设置
+配置文件损坏（{e}），已备份为 {} 并回退默认设置
+配置文件版本过新（v{version}），当前版本只支持到 v{SCHEMA_VERSION}
+配置覆盖整套翻译；默认官方 Telegram。可分别覆盖右键翻译与全部翻译。
+采购
+重命名
+重复 glyph：{}
+重复加载不能再次改名
+重复回包要覆盖成最新一份
+重复文案
+重复的 HELLO_ACK 已忽略
+重复路径不重复追加
+重建本地数据失败: {error}
+重新发送验证码
+重新启动监听
+重新定时
+重新总结
+重新投票
+重点
+重点：周四 14:00 评审，详见 t.me/tdesign
+重置
+重置筛选
+重试
+重试 GetForWindow：{error}
+重试下载
+金色王冠
+金额
+钱包
+钱包卡
+铺满可用宽度，不留白边
+链接
+链接 / 标签文字色应为固定链接蓝（dark={dark}）
+链接 说明
+链接不允许携带账号凭证
+链接不存在
+链接名称
+链接名称（可选）
+链接域名无效
+链接已创建
+链接已复制
+链接必须能看全文
+链接指向本机 / 内网地址
+链接文字
+链接格式无效
+链接色不能跟用户主题色（dark={dark}）
+链接范围应有效
+销毁
+销毁 TDLib 客户端是应用生命周期的事，AI 不能碰
+锁定实例锁 {} 失败：{error}
+锁文件内容必须是单行
+锁被占着时不能再成为主实例
+错误信息要指出目录问题: {error}
+锚点要跟到新的最旧一条
+键盘下移要滚到可见区
+镜像频道
+长
+长图要从顶部开始露
+长度 {len} 的摘要不符
+长截图必须从顶部开始露
+长文本应在气泡上限处换行，实际 {}
+长说明应铺到宽度上限，实际 {}
+长说明要有卡片
+问点什么…
+问题
+闲置 {n} 分钟
+闲置一段时间后
+闲聊
+闲聊群
+间距我调到 8 了，你在 Figma 里看下。
+阅后即焚计时器
+阿哲
+阿塞拜疆
+阿富汗
+阿尔及利亚
+阿尔巴尼亚
+阿曼
+阿根廷
+阿泽
+阿联酋
+附件
+附加媒体
+附近体验店
+附：评审材料.pdf
+陈屿
+陈思远
+陈晨
+陌生推销号
+降低壁纸对消息和界面的干扰
+限制了成员
+限制保存内容
+限时福利：点击领取 1000 USDT。
+除非您是高级版订阅用户，对于您不愿意分享最后上线时间的对象，他们最后的上线时间您将也无法看到。取而代之的是大致的上线时间（如：最近、一周内、一个月内）。
+随便
+隐私
+隐私例外已提交
+隐私和安全
+隐藏
+隐藏发送者名称
+隐藏已读时间
+隐藏年份
+隐藏时不应有关闭动作：{actions:?}
+隐藏的聊天
+隐藏结果
+隐藏翻译栏
+隐藏说明
+隐藏贴纸右下角发送时间
+隐藏频道
+隐身模式
+需批准
+需求收集
+需求文档我更新到最新版本了。
+需管理员批准
+需要 Telegram Premium
+需要管理员批准
+静态 JSON 不含 NUL
+静态 TDLib 请求可序列化
+静态 WebP 不能被当成动画
+静态 WebP 不能进动画表
+静态 WebP 必须能画出来
+静态 WebP 必须进静态纹理表
+静态 WebP 里没有 VP8L 块
+静态位置
+静态图没有视频文件
+静置满防抖时长后应该写盘
+静音
+静默发送
+静默置顶
+非 .shm 文件不得删除
+非 Composer host 不画贴纸格
+非媒体类型必须返回 false
+非本部件不得占空间
+非气泡路径的相册卡片应让出 6pt（调用方另有 shell 留白）
+非法的输出几何: {width}x{height}
+非空清单要有统计文案
+非空表格应能铺格
+非联系人
+韩国
+音乐
+音乐播放器
+音乐播放器面板是整窗覆盖层
+音乐播放失败：{error}
+音乐目录里没有找到可播放的音频。
+音轨 {}
+音轨下标无效
+音轨按钮
+音频
+音频卡 {audio} 过宽
+音频行应存在
+音频设备不可用：{error}
+页内成员要拿到兜底排序值
+页内成员要进主列表
+页外会话不属于主列表
+页外成员的真实位置不能被页序号改写
+页脚
+顶点 #{index} 跑到圆外：{distance} > {radius}
+顶点 {point:?} 没有落在任何一块里
+顶部媒体应解析出来
+顶部居中
+项目负责人
+顺手把暗色模式对比度也调了吧。
+预取余量必须小于一屏：{margin}
+预算用尽的结果要在后续帧补齐，不能丢
+预置滚动后首屏应能看到会话行
+预览
+频道
+频道 
+频道 {id}
+频道不能发投票
+频道不能发清单
+频道信息
+频道名称
+频道帖
+频道帖子
+频道帖子应解析出评论信息
+频道帖子的评论线程
+频道应有用户名
+频道消息
+频道直通消息（与某人的私信话题）
+频道私信
+频道简介
+频道类型
+频道身份应有展示信息
+频道身份要补出标题
+风格已总结
+风格画像
+风格画像已更新
+风格画像（模仿我）
+风格画像：
+风格画像：爱用语气词
+风险文件警告
+食物与饮品
+首个账户目录名必须是 0
+首屏 1.2s 到 480ms 的完整复盘
+首屏停在顶部，不贴底
+首屏至少要有一个分组进可视区
+首帧 kind={} 不是 HELLO({})，拒绝连接
+首帧同步解码后应有像素
+首帧应同步解码本地已完整下载的文件
+首帧应登记一条地图请求
+首帧应记录面板矩形
+首帧没有缩略图
+首帧稳定后应该是全不透明
+首次生成的 id 必须落盘
+首段不应命中
+首轮已解析
+首页骨架屏改好了，你看下间距。
+马来西亚
+验证码
+验证码已发送到 Fragment 短信服务。
+验证码已发送到你的 Telegram 应用。
+验证码已过期，请重新获取
+验证码已通过短信发送。
+验证码无效，请检查后重试
+骨架应覆盖整个 16:9 媒体格
+骰子
+骰子 {dice} 过宽
+骰子状态文件不完整
+高度应夹到 {MAX_H}，实际 {}
+高度按比例 {}
+高清已就绪时不得退回 minithumbnail
+高清贴图已烘焙
+高级
+黄浦区重庆南路 308 号
+黎巴嫩
+黑山
+默认
+默认不放大
+默认便携目录：{}
+默认便携目录：{}（exe 同级 {release_dir}/；开发构建为仓库 {dev_dir}/）
+默认回退：启动参数 --in-process，或缺失 core 二进制时，自动回退到同进程模式。
+默认壁纸
+默认成员权限
+默认按钮必须有底色
+默认按钮必须有描边
+默认时间合法
+默认权限没拿到时必须 fail-closed
+默认模式
+默认链接
+默认键盘按钮不应跟主题色
+（只删自己这边）
+（回复 {rid}
+（回复 {rid}）
+（对所有人撤回）
+（描述：「{}」）
+（无效链接）
+（无文本）
+（无）
+（最接近：{best}）
+（最接近：{member}）
+（本地演示摘要）对方在问周末球局，已约周六下午。
+（永久）
+（空消息）
+（至 {}）
+，引用「{}」
+；可回复 / 引用某条消息、可发到指定话题）
+🌐 语言包同步
+👍 🎉 好的
+📦 安装包体积
+📦 安装包签名与公证
+📱 移动端弱网回归
+📹 圆形视频支持
+🔐 两步验证文案
+🖼 说明 🖼 说明
+😀 消息内联 custom emoji 渲染验证
+😀重点
+🚀 灰度发布开关
+🥛买牛奶
+🥛买👍牛奶
+🥛买👍牛奶!
+🥛买👍牛奶!?
+🧪 回归清单

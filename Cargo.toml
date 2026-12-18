@@ -1,0 +1,340 @@
+[package]
+name = "tdeeeg"
+version = "0.1.0"
+edition = "2021"
+description = "用 Rust 与 egui 编写的第三方 Telegram 桌面客户端"
+license = "AGPL-3.0-only"
+default-run = "tdeeeg"
+
+# Android 的进程入口是 `#[no_mangle] android_main`（android-activity 约定），只能从
+# .so 导出 → lib 必须是 cdylib；rlib 保留给单测与二进制复用。crate-type 没有按平台
+# 区分的写法，三平台共用这一份（桌面多产出一个动态库，不影响发布布局）。
+#
+# lib 目标名与 [[bin]] 故意不同：cdylib 与 bin 同名时，Windows 上两边都产出同名
+# `<name>.pdb`，cargo 会报 output filename collision 警告（cargo#6313）。所以 lib 叫
+# `tdeeeg_lib`，Android 侧的 .so 因此是 `libtdeeeg_lib.so`（Manifest 的
+# `android.app.lib_name` 与 Kotlin 的 `System.loadLibrary` 同步）。
+[lib]
+name = "tdeeeg_lib"
+crate-type = ["cdylib", "rlib"]
+
+# egui 原生客户端入口：cargo run 直接进 egui 界面。
+[[bin]]
+name = "tdeeeg"
+path = "src/main.rs"
+
+# 双进程模式的核心进程（由 UI 进程拉起，不直接面向用户）：承载 TDLib / 网络 / IPC 服务端，
+# 不含 egui；仅在 --features dual-process 下参与构建。
+[[bin]]
+name = "tdeeeg-core"
+path = "src/bin/tdeeeg_core.rs"
+required-features = ["dual-process"]
+
+# 双进程模式的解码 worker（由 UI 进程拉起，P2 数据面的帧生产者）：只往共享内存帧环写帧，
+# 不画界面；与 tdeeeg-core 一样只在 --features dual-process 下参与构建。
+[[bin]]
+name = "tdeeeg-video"
+path = "src/bin/tdeeeg_video.rs"
+required-features = ["dual-process"]
+
+[features]
+# 默认构建只接 TDLib（真实数据）：`cargo run` 就是正式客户端。
+# 示例数据版本用 `cargo run --features demo`（或 `cargo demo`），只给 UI 测试 / 截图用；
+# 数据源在编译期决定。
+default = []
+demo = []
+# 双进程模式：UI 进程 + 核心进程（tdeeeg-core），IPC 协议 / 传输层走 crates/tdeeeg-ipc。
+# 只有打开该 feature 时才编译 tdeeeg-core 与 src 的 ipc 模块；默认构建零影响。
+dual-process = ["dep:tdeeeg-ipc", "dep:tdeeeg-shm"]
+# 开发期静默调试（MCP）：打开 eframe 官方 `inspection` 特性，编入 egui_inspection
+# 调试桥（AccessKit 组件树 + 合成输入 + 截图），配合 `egui-mcp` MCP server 后台驱动。
+# 只在 `cargo run --features inspection` 且 `EGUI_INSPECTION=1` 时启用；默认构建零影响。
+inspection = ["eframe/inspection"]
+# 跨平台 Mini App WebView 后端：用 wry 0.57 在 Windows/macOS/Linux 上挂子 WebView。
+# 默认构建零影响，只有显式 `--features wry-backend` 才引入依赖与后端代码。
+wry-backend = ["dep:wry"]
+
+[dependencies]
+# eframe 会重导出 egui，只依赖它可避免 egui/eframe 版本错配。
+# 必须显式打开 clipboard：默认特性关闭后 egui-winit 会退回「仅应用内」剪贴板，
+# 同理必须显式打开 links：默认特性关闭后 egui-winit 不带 webbrowser，
+serde_json = "1"
+# 本地配置持久化：Settings 全部结构派生 Serialize/Deserialize，落盘 settings.json 并支持
+# 开发者选项导出 / 导入。serde 是 serde_json 的上游同版本（1.0.229，已在 Cargo.lock），
+# 打开 derive 只引入 serde_derive 宏，不增加新的运行时依赖。
+serde = { version = "1", features = ["derive"] }
+libloading = "0.9"
+# AI 请求里的本机图片转 data URL：base64 0.22 是官方长期维护的纯 Rust 实现。
+base64 = "0.22"
+# 毛玻璃（真实背景模糊）：直接用 egui_glow 0.37 的 paint callback + glow 驱动 GL
+# （见 src/ui/frost.rs）。不依赖 backdrop-blur-core/-glow：它们的 dual-Kawase 半径只能取
+# 2^N 物理像素（不同 DPI 下模糊强度差近两倍），合成也没有纵向 coverage 渐隐（页头下沿硬边）；
+# 自建「分离式高斯 + 渐变合成」覆盖这两种情况，代码量与后端适配层相当。
+egui_glow = "0.38"
+glow = "0.17"
+# egui 0.37 官方系统字体 provider：当前字体链缺字时，按操作系统原生 fallback
+#（Windows DirectWrite / macOS CoreText / Linux fontconfig）按字符动态补字体。
+# 版本与 eframe/egui 锁定一致，避免两套 egui 类型不兼容。
+egui_system_font_provider = "=0.38.0"
+# 系统字体索引：跨平台枚举已安装字体（Windows 注册表 / macOS CoreText / Linux fontconfig），
+# 用于选择中文主字体，provider 只负责它仍然缺失的字符。
+fontdb = "0.24"
+# 检查字体是否真的含中文字形（fontdb 只给元数据，不给字符覆盖表）；
+# 同时用于读取 Apple Color Emoji 字体里的 CBDT/CBLC 彩色位图。
+# Apple Color Emoji 的国旗是两个字 regional indicator 的 GSUB 连字，需要 shaping
+rustybuzz = "0.20"
+ttf-parser = "0.25"
+# Android 系统字体按字符懒加载：只 mmap 候选字体文件并检查 cmap，
+# 不把整个系统字体目录读进堆。0.9.12 已在依赖图里（fontdb / fontique 同版本），
+# 不新增 crate；桌面只用于本模块的单测，运行时不会加载系统字体目录。
+memmap2 = "0.9"
+# 解码 Apple Color Emoji（CBDT/CBLC 里的 PNG 位图）：png 0.17 是 crates.io 上最常用、
+# 维护稳定的纯 Rust PNG 解码器，只用来解 emoji 小图。
+png = "0.17"
+# 图片壁纸（设置 → 外观 → 对话壁纸 → 添加壁纸）+ 待发送附件尺寸探测：Rust 生态的事实标准解码库，
+# 0.25 已长期稳定；只开实际用到的格式特性，避免拉进一堆用不到的编解码器。
+# tiff / ico 是附件分类里 IMAGE_EXTS 列的扩展名（store::attachment::classify 用 image_dimensions 读尺寸），
+# heic/heif 没有成熟的纯 Rust 解码器，探测失败时按文档发送（classify 的 probe_failed 分支）。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "ico"] }
+# 对话背景的 TGV 图案（`application/x-tgwallpattern`）：TDLib 下发的是 gzip 压缩的
+# SVG 子集，要先解压再交给 resvg 光栅化。flate2 已在依赖图里（lottie-player 解 .tgs
+# 用的同一版本 1.1.x），这里只是把这个既有依赖提升为直接依赖，不新增任何 crate。
+flate2 = "1"
+# 取原生窗口句柄（HWND）：eframe 内部已依赖 0.6，这里直接复用同一版本
+raw-window-handle = "0.6"
+# SVG 渲染：AI 供应商品牌图标直接渲染 assets/ai/*.svg。resvg（linebender 出品，
+# Apache-2.0/MIT，活跃维护）比手写 path 解析 + 扫描线填充稳定得多；关掉文本/图片解码特性。
+# 固定 0.45.x：该系列已稳定使用一年多（tiny-skia 后端），比刚发布的 0.50（vello 新渲染器）更稳妥。
+resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+# TGS / Lottie 贴纸动画：tlottie 纯 Rust 光栅化 + 帧缓存 + 自动分辨率（crates/lottie-player）
+lottie-player = { path = "crates/lottie-player" }
+# 本地语言识别（MediaPipe LangID TFLite 模型 +
+# edgefirst-tflite 运行时，Windows 用 vendor/tensorflowlite_c.dll，构建期由 build.rs 拷到 exe 旁）。
+langdetect = { path = "crates/langdetect" }
+# 双进程模式的 IPC 协议 / 传输层（UI 进程 ↔ tdeeeg-core 核心进程）：本仓库 crate，
+# optional 且由 dual-process feature 打开，默认构建不编译、不引入任何依赖。
+tdeeeg-ipc = { path = "crates/tdeeeg-ipc", optional = true }
+# 双进程模式的数据面：共享内存三槽帧环（Segment / Publisher / Consumer，字节契约见
+# docs/multiprocess/03-shared-memory.md §4-§8）。同样 optional 且由 dual-process 打开；
+# memmap2 只随它进入依赖图，默认构建既不编译也不链接。
+tdeeeg-shm = { path = "crates/tdeeeg-shm", optional = true }
+# 登录二维码样式：qr-code-styling 提供邻居感知 Rounded 圆角、ExtraRounded 定位角和
+# logo 嵌入。只开 png 输出，关闭默认的 jpeg/webp/pdf。
+qr-code-styling = { version = "0.2.4", default-features = false, features = ["png"] }
+# 登录页手机号格式化：按输入边补空格；Rust 生态里 whisperfish/rust-phonenumber 是
+# libphonenumber 的长期维护移植（Apache-2.0，随 9.0.x 元数据发布），只用它的
+# 号码元数据做分组与国家识别，不自己维护各国号码分组表。
+phonenumber = "0.3"
+# demo 媒体扫描需要系统目录；dirs 6 是长期稳定的跨平台目录抽象。
+dirs = "6"
+# 音乐外部封面兜底：iTunes Search 与封面图下载需要
+# 同步 HTTPS。ureq 2.x 是纯 Rust、无 async runtime、默认 rustls 的轻量 HTTP 客户端，
+# 维护活跃且 API 稳定；只在后台线程发起请求，不阻塞 UI。
+ureq = "2"
+# 纯音频播放：RustAudio 维护的 rodio 0.23（当前稳定版，Rust 1.87+，MIT/Apache-2.0）。
+# cpal 负责跨平台音频输出，Symphonia 负责 MP3/FLAC/AAC(MP4)/Ogg/WAV 解码；
+# 显式关闭 recording/dither 等默认特性。mp4 仅启用 AAC 音轨解码，不引入视频或 FFmpeg。
+rodio = { version = "0.23", default-features = false, features = [
+    "playback", "flac", "mp3", "mp4", "vorbis", "wav",
+] }
+
+# 基准例 `examples/ipc_bench.rs`（P3 media 判定的数据面证据）要用 tdeeeg-shm 的
+# Producer/Consumer 测 1600x900 RGBA 的 publish + latest 拷贝耗时。只在 dev 依赖里接入：
+# 不进 [dependencies]，默认构建与发布产物零影响（该 crate 是独立 [workspace]，见其 Cargo.toml）。
+
+# 视频与流媒体解码：ffmpeg-sys-next 9.1（zmwangx 维护的 rust-ffmpeg 的 FFI 绑定层；crate 主次版本必须等于 FFmpeg 主次版本）。
+# 选它而不是 gstreamer-rs：需要 MKV 多音轨/字幕轨切换 + 各平台原生硬解 + 流式传输，
+# 且三平台（Windows D3D11VA / Linux VAAPI / Android MediaCodec）共用一套 API。
+# 它是 FFI 绑定，构建需要 FFmpeg 9.1 的开发文件（头文件 + 库）；由 packaging 的脚本自动准备好并导出
+# FFMPEG_DIR：Windows 见 packaging/ffmpeg/fetch-windows.ps1，Android 见 packaging/ffmpeg/build-android.sh，
+# Linux / macOS 见 packaging/ffmpeg/build-host.sh。
+# 解码只需要 4 个库（avcodec / avformat / swscale / swresample）；Windows 的 avfilter 由
+# build.rs 显式链接 BtbN 开发包里的 avfilter DLL，Android 交叉构建关闭 avfilter（见
+# packaging/ffmpeg/build-android.sh）。Linux / macOS 在下面的 target 段额外启用 avfilter
+# feature：ASS 字幕与 Windows 使用同一套技术栈（FFmpeg avfilter 的 libass `ass` 滤镜）。
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"] }
+
+# ASS/SSA 字幕渲染：Windows / Linux / macOS 都走 FFmpeg avfilter 里的 libass（ass 滤镜，
+# 见 src/media/ass_render.rs；Linux / macOS 为理论接入，尚未在目标平台实际验证）。
+# 安卓直接链接独立 libass.so（见 src/media/ass_render.rs 与
+# packaging/android/fetch-libass.sh，用户已验证）。
+
+[dev-dependencies]
+
+tdeeeg-shm = { path = "crates/tdeeeg-shm" }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.build-dependencies]
+# Linux / macOS 构建脚本用 pkg-config 探测系统 libass（取正确的 -L/-l；macOS Homebrew
+# 前缀通常不在默认链接搜索路径）。其它平台不会调用；crate 已随 ffmpeg-sys-next 在依赖图中。
+pkg-config = "0.3"
+
+[target.'cfg(windows)'.build-dependencies]
+# Windows exe 图标：build.rs 用 winresource 把 assets/app/icon.ico 编进资源段
+# （资源管理器 / 固定到任务栏时显示应用图标）。winresource 是 winres 的维护分支，
+# 0.1.31 已缓存在本机 registry，可离线构建。
+winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+# 亚克力背景：DwmSetWindowAttribute / SetWindowCompositionAttribute
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+    # GetDpiForWindow / GetSystemMetricsForDpi 在 UI::HiDpi 下（缩放热区按 DPI 取系统度量）
+    "Win32_UI_HiDpi",
+    # Mini App 独立窗口的自绘 40pt 标题栏（填充 / 文字 / 线条）走 GDI
+    "Win32_Graphics_Gdi",
+    # DwmExtendFrameIntoClientArea / MARGINS 在 UI::Controls 下
+    "Win32_UI_Controls",
+    # Mini App 窗口的原生命中测试：SetWindowSubclass / DefSubclassProc（comctl32）
+    "Win32_UI_Shell",
+    # 标题栏原生拖动前释放鼠标捕获：ReleaseCapture（user32）
+    "Win32_UI_Input_KeyboardAndMouse",
+    # MP4 视频壁纸：Media Foundation 源读取器 + COM 初始化
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    # Mini App 的 web_app_read_text_from_clipboard：OpenClipboard / GetClipboardData + GlobalLock
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    # 调试模式 HUD 的进程常驻内存：GetProcessMemoryInfo（psapi）
+    "Win32_System_ProcessStatus",
+    # 系统媒体控件 SMTC（src/smtc.rs）。只补缺的 feature：
+    # - Foundation：TypedEventHandler（媒体键 / 拖动进度回调）、TimeSpan、IAsyncOperation::get
+    # - Media：SystemMediaTransportControls / DisplayUpdater / MusicProperties / 时间轴
+    # - Storage + Storage_Streams：本地专辑封面 → StorageFile → RandomAccessStreamReference
+    # - Win32_System_WinRT：ISystemMediaTransportControlsInterop::GetForWindow（按 HWND 绑会话）
+    # 全部只在 Windows 目标下启用（本段就是 target.'cfg(windows)'），其它平台零影响。
+    "Foundation",
+    "Media",
+    "Storage",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+    # SMTC 应用身份：Start Menu 快捷方式的 System.AppUserModel.ID 属性（媒体面板按
+    # AUMID 查快捷方式取应用名 / 图标）。IPropertyStore + PROPVARIANT。
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_System_Com_StructuredStorage",
+] }
+# Windows Mini App 宿主：WebView2 的 COM 绑定（wravery/webview2-rs，MIT，维护活跃）。
+# 选 0.38.x 而不是 0.39.x：0.38 依赖 windows 0.61，与本项目现有 windows 版本一致，
+# 不必同时编两套 windows crate；MSVC 下 webview2-com-sys 静态链接 WebView2LoaderStatic，
+# 运行期不需要 WebView2Loader.dll（GNU 工具链才需要，见 build.rs）。0.38.2 与 0.39.1
+# 都已在本机 cargo registry 缓存，可离线构建。
+webview2-com = "0.38"
+# 跨平台 WebView 后端（可选）：wry 0.57（Tauri 团队维护、Apache-2.0/MIT；
+# 0.57 是当前稳定系列，Windows 用 WebView2 / macOS 用 WKWebView / Linux 用
+# WebKitGTK，build_as_child 三平台均受支持）。只在 wry-backend feature 下编入，
+# 通过 platform::WebViewHost trait 接入，默认构建不拉 WebKit/objc2 依赖树。
+wry = { version = "0.57", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# Linux / macOS 的 ASS 字幕和 Windows 使用同一套 FFmpeg avfilter 内置 libass（ass 滤镜）：
+# 这里额外启用 ffmpeg-sys-next 的 avfilter feature，静态 libavfilter.a 由
+# packaging/ffmpeg/build-host.sh 用 --enable-avfilter --enable-libass 编出并装进
+# FFMPEG_DIR；libass 本体及其 FreeType/Fontconfig/FriBidi/HarfBuzz 依赖由系统提供。
+# 理论接入：目标平台构建与运行尚未验证。
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample", "avfilter", "static"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 调试模式 HUD 读进程 CPU 时间（getrusage）。libc 已在依赖图里（winit / fontdb
+# 等），这里只补一条直接依赖；Linux 走 /proc、Windows 走 kernel32，都不需要它。
+libc = "0.2"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# HDR 视频专用 wgpu 呈现层：只给 HDR 视频建独立原生窗口与 HDR 交换链，
+# 主 UI 仍是 eframe/glow，不把整窗渲染器切到 wgpu。wgpu 30.0.2 已在
+# eframe 0.38 的依赖解析里，复用同版本避免 wgpu-types 双版本冲突；
+# 只开原生后端 + WGSL（不编译 web/webgpu），四项都是 wgpu 自带特性。
+wgpu = { version = "30.0.2", default-features = false, features = [
+    "std",
+    "parking_lot",
+    "dx12",
+    "metal",
+    "vulkan",
+    "gles",
+    "wgsl",
+] }
+# 阻塞等待 wgpu 的 adapter/device 请求（初始化只在首次 HDR 播放时发生一次）；
+# pollster 0.4 已在 Cargo.lock，是 wgpu 生态最小的 block_on 实现。
+pollster = "0.4"
+# eframe 会重导出 egui，只依赖它可避免 egui/eframe 版本错配。
+# 必须显式打开 clipboard：默认特性关闭后 egui-winit 会退回「仅应用内」剪贴板；
+# 同理必须显式打开 links：默认特性关闭后 egui-winit 不带 webbrowser。
+# 桌面开 wayland/x11；这两个特性在 Android 上会拖进 X11 相关的链接需求（-lX11），
+# 所以 Android 的 eframe 单独列在下面的 android 段里，不带它们。
+eframe = { version = "0.38", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "clipboard",
+    "links",
+    "wayland",
+    "x11",
+] }
+# 文件选择对话框：rfd 没有 Android 后端（要接 SAF），Android 侧由 src/filedlg.rs
+# 提供同名 builder + 全 None 的桩，所以只在桌面目标编译。
+rfd = "0.16"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android 的 eframe：glow 走 EGL + GLES；入口是 android-activity 的 NativeActivity
+# （`#[no_mangle] android_main`，见 src/main.rs），不需要 GameActivity 的 Java 胶水层。
+# 注意不能带 wayland / x11 —— 它们会把 X11 链接需求带进 Android 的最终链接。
+eframe = { version = "0.38", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "links",
+    "android-native-activity",
+] }
+# APK 里的 assets/ 没有文件路径，只能经 AAssetManager 读取（src/assets.rs 的 Android 分支）。
+# ndk 0.9 与 android-activity 0.6.1（winit 0.30 的 Android 后端）用的是同一版本，直接复用，
+# 不额外增加依赖树；用它的 AssetManager / Asset 读取，不自己声明 FFI。
+ndk = "0.9"
+# 只为拿到 `winit::platform::android::activity::AndroidApp`：eframe 不重导出 winit，
+# 而 Android 入口必须接收系统给的 Activity 句柄（内部 / 外部数据目录都从它取）。
+# 版本与 eframe 0.38 依赖的 winit 0.30 同源；android 相关 features 由 eframe 的
+# `android-native-activity` 统一打开。
+winit = { version = "0.30", default-features = false }
+# 调试模式 HUD 的进程 CPU / 内存采样：clock_gettime(CLOCK_PROCESS_CPUTIME_ID) +
+# sysconf(_SC_PAGESIZE) + getrusage。libc 已在依赖图里（ndk / android-activity），
+# 这里只提升成直接依赖，不新增 crate。
+libc = "0.2"
+# 视频直出要用 JNI 建 android.graphics.SurfaceTexture / android.view.Surface（见
+# src/media/android_surface.rs）。jni-sys 0.3/0.4 本来就在依赖图里（android-activity → jni），
+# 这里只是提升为直接依赖、不新增 crate；用的是稳定的 JNI C 函数表，不跟 jni crate 的
+# 版本改动（0.21 → 0.22 改过一轮 API 形状）。
+jni-sys = "0.3"
+# Android HDR 视频同样使用独立原生 SurfaceView + wgpu 呈现层（主 UI 仍为 glow）；
+# 后端优先 Vulkan（Android 原生 HDR10 交换链色彩空间），不支持时 GLES 兜底 SDR。
+# 版本与桌面依赖一致（wgpu 30.0.2 / pollster 0.4，均已在 Cargo.lock）。
+wgpu = { version = "30.0.2", default-features = false, features = [
+    "std",
+    "parking_lot",
+    "vulkan",
+    "gles",
+    "wgsl",
+] }
+pollster = "0.4"
+
+[patch.crates-io]
+# wgpu-hal 30.0.2 的 DX12 后端用 windows 0.62 的 D3D12 类型，但它经 gpu-allocator 0.28
+# 传递的 windows 依赖是宽松范围（>=0.53, <=0.62）；本仓库 webview2-com 0.38 仍用 0.61，
+# Cargo 会把 gpu-allocator 解析到 0.61，导致 wgpu-hal 编译失败。这里只把该宽松范围
+# 收紧到 0.62（不改源码），让 gpu-allocator 与 wgpu-hal 用同一套 windows 类型；
+# 上游 wgpu 发版后可删掉此补丁。
+gpu-allocator = { path = "crates/vendor/gpu-allocator" }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true
+
+# 构建缓存瘦身：cargo 默认 dev 用 debug=2（完整 DWARF），本项目依赖图很大，
+# 一次增量编译就能把 target/debug/incremental 撑到 100GB+。日常开发行号表足够
+# 还原 backtrace；需要源码级断点时临时改回 debug = true 重新构建即可。
+[profile.dev]
+debug = "line-tables-only"
+
+# 第三方依赖不需要源码级调试，且占了缓存大头，彻底关掉它们的 debug info。
+[profile.dev.package."*"]
+debug = false

@@ -1,0 +1,55 @@
+//! components：可复用控件。
+
+pub mod ai_activity_strip;
+pub mod ai_context_info;
+pub mod ai_icons;
+pub mod ai_input;
+pub mod ai_markdown;
+pub mod ai_thought_line;
+pub mod auto_gate;
+pub mod avatars;
+pub mod chat_background;
+pub mod chat_translate_bar;
+pub mod community_avatar;
+pub mod connection_status;
+pub mod context_menu;
+pub mod date_picker;
+pub mod diamond;
+pub mod diamond_gl;
+pub mod diamond_view;
+pub mod emoji;
+pub mod folder_bar;
+pub mod folder_icons;
+pub mod gift;
+pub mod gram_receive;
+/// 未接翻译键的汇总面板：只在 debug 构建编译。
+#[cfg(debug_assertions)]
+pub mod i18n_debug;
+pub mod icons;
+pub mod loaders;
+pub mod mini_thumb;
+pub mod music_cover;
+pub mod page_swipe;
+pub mod platform_icons;
+pub mod qr;
+pub mod rating_badge;
+pub mod rich_text;
+pub mod rounded_image;
+pub mod search_bar;
+pub mod settings_kit;
+pub mod spoiler;
+pub mod star3d_gl;
+pub mod star3d_motion;
+pub mod star3d_view;
+pub mod sticker;
+pub mod sticker_grid;
+pub mod story_ring;
+pub mod tg_icons;
+pub mod tgico;
+pub mod toast;
+pub mod topic_row;
+pub mod touch;
+pub mod touch_scroll;
+pub mod wallet_card;
+pub mod wheel;
+pub mod widgets;

@@ -1,0 +1,14 @@
+# 示例数据版本（UI 测试 / 截图）：cargo demo
+# 普通 cargo run 始终接 TDLib 真实数据。
+[alias]
+demo = "run --features demo"
+
+# Windows 桌面开发的 FFmpeg 开发包（ffmpeg-sys-next 9.1 构建期只认 FFMPEG_DIR）。
+# target/ffmpeg-win/current 是 packaging/ffmpeg/fetch-windows.ps1 下载一次后维护的
+# 稳定入口（联接指向 target/ffmpeg-win/<package>，内含 include/ lib/ bin/）；
+# build.rs 会把其中的 avcodec / avformat / avutil / swresample / swscale 运行时
+# DLL 铺到 target/<profile>/，所以 cargo run 不用再手工设 FFMPEG_DIR 或改 PATH。
+# 进程环境里已经设置了 FFMPEG_DIR 时以环境为准（Cargo 的 [env] 默认不覆盖），
+# Linux / macOS / Android 打包脚本各自 export 自己的 FFMPEG_DIR。
+[env]
+FFMPEG_DIR = { value = "target/ffmpeg-win/current", relative = true }

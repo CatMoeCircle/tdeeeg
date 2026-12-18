@@ -1,0 +1,53 @@
+target/
+
+# 独立 target 目录（正式 TDLib 隔离构建，避免覆盖 demo 二进制）
+/target-real/
+# 截图用的 demo+inspection 隔离构建（运行中的 exe 会锁 target/debug）
+/target-shot/
+.DS_Store
+
+# TDLib API 凭据（TG_API_ID / TG_API_HASH）；构建期读取，不入库
+/.env
+
+# 运行时数据（TDLib 数据库 / 缓存）
+/run-data
+# 示例数据构建（cargo demo）的独立数据目录
+/run-data-demo
+
+# 打包产物（packaging/ 脚本输出）
+/dist/
+
+# 打包用的本机原生依赖（tdjson.dll 等，体积大且不随仓库分发）
+/packaging/bin/*
+!/packaging/bin/README.md
+
+
+# Android 调试签名库：package-android.sh 找不到就自动生成，不入库
+/packaging/android/debug.keystore
+
+# 日志与截图
+*.log
+
+# 内部文档与改动历史，不入库
+/docs/
+/AI-NOTES.md
+
+# README 配图源（本地 HTML，不入库；出图见 promo/promo.css / index.html）
+/promo/
+
+# 截图（AGENTS.md 约定：shots 不入库）
+/shots/
+
+# Serena MCP 的本地工程状态（cache / project.local.yml 由 .serena/.gitignore 排除，
+# project.yml 里是本机绝对路径，不要入库）
+/.serena/
+
+# 本机/外部依赖与实验目录（体积大或与本仓库无关，不入库）
+/third_party/
+/media-lab/
+
+# DSH 会话工具产物（job 日志/锁文件）
+/.dsh-ops/
+
+# 与仓库无关的临时说明文档
+/dsh-go-guide-phone-control.md

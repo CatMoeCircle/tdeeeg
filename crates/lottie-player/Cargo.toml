@@ -1,0 +1,16 @@
+[package]
+name = "lottie-player"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+description = "tlottie 运行时：单帧光栅化、渲染缓存、自动分辨率、定帧/倒放/停止帧/单帧 API"
+
+# 独立 workspace：供 tdeeeg（后续）与 tools/tgs-render 通过 path 依赖复用
+[workspace]
+
+[dependencies]
+tlottie = { git = "https://github.com/dkaraush/tlottie", rev = "92df98dc209bc39b1e567ec74a8c86a0af5239de" }
+flate2 = "1"
+# 老虎机 MergeReels 需要保留 Lottie JSON 的资源 id/refId 结构。
+serde_json = "1"

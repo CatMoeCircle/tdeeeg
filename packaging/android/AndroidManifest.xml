@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  tdeeeg Android 清单：NativeActivity（Kotlin 子类 TdeeegActivity）加载 Rust cdylib。
+
+  - Kotlin 侧有媒体会话 / 通知 / 返回键 Activity 子类，APK 带 classes.dex（hasCode=true）；
+    NativeActivity 按 meta-data 的 android.app.lib_name 加载 libtdeeeg_lib.so，
+    该库导出的 #[no_mangle] android_main 就是进程入口（见 src/main.rs）。
+    TdeeegApp.onCreate 会先用应用类加载器 System.loadLibrary 预加载同一份 .so，
+    否则应用类里的 native 方法（TdeeegActivity / TdeeegApp）解析不到符号。
+  - 主题 @style/TdeeegTheme（res/values/styles.xml）：不全屏，保留系统状态栏；
+    Android 15+ 强制 edge-to-edge 时由 TdeeegActivity 把系统栏 inset 报给 Rust，egui 顶部留白。
+  - 方向交给用户 / 设备：android:screenOrientation="user"。手机默认竖屏走窄窗单栏布局，
+    横屏平板（窗口宽度 ≥ 640pt）保持左右两栏。
+  - configChanges 把方向 / 键盘 / 字号等变化就地处理，避免旋转或弹键盘时重建 Activity
+    （重建会丢掉整个 egui 状态与 TDLib client）。
+  - 由 packaging/package-android.sh 用 aapt2 link 注入 versionCode / versionName，
+    所以这里不写这两个属性。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.catmoecircle.tdeeeg">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+
+    <!-- TDLib 要联网 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 长连接 / 大文件下载时别让系统睡死进程 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 音乐播放：MediaStyle 通知 + 媒体前台服务（后台继续播放，锁屏 / 通知栏可控） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- GLES 2.0 即可（eframe/glow 走 EGL + GLES） -->
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+    <!-- 桌面客户端形态：横屏用平板/手机均可，不声明 touchscreen 必需性以外的限制 -->
+    <supports-screens
+        android:smallScreens="false"
+        android:normalScreens="true"
+        android:largeScreens="true"
+        android:xlargeScreens="true" />
+
+    <application
+        android:name="com.catmoecircle.tdeeeg.TdeeegApp"
+        android:label="tdeeeg"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:enableOnBackInvokedCallback="true"
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:hardwareAccelerated="true"
+        android:theme="@style/TdeeegTheme">
+
+        <activity
+            android:name="com.catmoecircle.tdeeeg.TdeeegActivity"
+            android:label="tdeeeg"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="user"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+
+            <!-- 决定加载哪个 .so：libtdeeeg_lib.so（Cargo 的 cdylib 名） -->
+            <meta-data android:name="android.app.lib_name" android:value="tdeeeg_lib" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 音乐播放前台服务：MediaStyle 通知挂在它上面，保活后台音乐并把通知按钮动作转给 Rust。
+             实现在 packaging/android/kotlin/com/catmoecircle/tdeeeg/MediaPlaybackSession.kt。 -->
+        <service
+            android:name="com.catmoecircle.tdeeeg.MediaPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Mini App：底部可折叠的 WebView 抽屉（系统 WebView，无第三方内核）。
+             纯 Kotlin 实现见 packaging/android/kotlin/com/catmoecircle/tdeeeg/MiniAppSheet.kt，
+             由 package-android.sh 用 kotlinc + d8 打成 classes.dex（kotlin-stdlib 一并打进）。
+             exported=true 是为了能用 adb 直接起面板做真机验收；接入 TDLib 打开链路后
+             可以收紧成 false（届时只由本 App 自己 startActivity）。 -->
+        <activity
+            android:name="com.catmoecircle.tdeeeg.MiniAppSheet"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
+    </application>
+</manifest>

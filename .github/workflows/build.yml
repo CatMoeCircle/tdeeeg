@@ -1,0 +1,766 @@
+# =============================================================================
+# tdeeeg 全平台自动构建：用仓库自己的打包脚本出发布产物。
+#
+# 平台（用户指定口径）：
+#   Windows  x86_64     windows-2025    portable zip + NSIS 安装版
+#   Linux    x86_64     ubuntu-24.04    tar.gz + .deb
+#   Linux    aarch64    ubuntu-24.04-arm
+#   macOS    aarch64    macos-26        .dmg + tar.gz（arm64 runner，原生跑测试与打包）
+#   Android  arm64-v8a  ubuntu-24.04    APK
+# 不覆盖：macOS / Windows 的 x86_64、Linux 其它架构、Android 其它 ABIs。
+#
+# 依赖顺序：TDLib → FFmpeg → 构建。
+#   TDLib（输入 = 一个 commit）：
+#     1) git 里解析 commit：git 描述里的版本号、module.prop 与 td_api.tl 里的版本号，
+#        结果写进 job summary；
+#     2) 查 CatMoeCircle/Fuyu-Bot 有没有 `TDLib-v<版本号>` 的 release，且该 release 的 td_api.tl
+#        与本 commit 的一致 → 有就直接用它发好的预构建；
+#     3) 没有（或 td_api.tl 对不上）→ 在同一台 runner 上 clone 这个 commit，用 Fuyu-Bot 的
+#        build-tdlib-{linux,macos,android}.sh 自己构建，再用 package-tdlib.sh 打成同样的资产 →
+#        上传成 **本仓库** 的 `TDLib-v<版本>` release（自建的 release 标记 custom:true，
+#        下一次同版本就先命它这个缓存）。
+#     Windows tdjson.dll 没有 Linux 上的构建脚本，只能来自 Fuyu-Bot 预构建。
+#   FFmpeg：只有二进制、没有 exe（见 AGENTS §5.4）。Linux / macOS 用本仓库 build-host.sh 编
+#    静态库、Android 用 build-android.sh 编；Windows 用 BtbN 9.1 lgpl 共享包（DLL）里的头文件
+#    + 构建用导入库，再把 6 个运行时 DLL 保留上游原名收进发布用的 `ffmpeg-win-x64`
+#    （只缓存 / 分发 DLL，不缓存源码与开发包）。
+#
+# 缓存只存生成的二进制；换 TDLib 版本改 TDLIB_VERSION / TDLIB_TAG 与矩阵里的资产名。
+#
+# runner：显式写 GitHub 托管的 runner 版本（windows-2025 / ubuntu-24.04 / ubuntu-24.04-arm /
+# macos-26），内部不依赖 matrix 表达式；macos-26 是 arm64。
+# =============================================================================
+name: Build
+
+on:
+  # 推默认分支 / PR / 手动触发 → 构建。
+  push:
+    branches: [main]
+  # PR 也构建（GitHub 按 PR 自己的 workflow 文件决定是否触发，所以触发器必须写在本文件里）。
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - 'src/**'
+      - 'crates/**'
+      - 'assets/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'build_support/**'
+      - '.github/workflows/build*.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '把产物上传成本次运行的 artifact（默认只构建）'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+  CARGO_INCREMENTAL: '0'
+  TDLIB_VERSION: '1.8.70'
+  TDLIB_TAG: 'TDLib-v1.8.70'
+  FFMPEG_VERSION: '9.1'
+  TDLIB_BASE: 'https://github.com/CatMoeCircle/Fuyu-Bot/releases/download/TDLib-v1.8.70'
+  TDLIB_COMMIT: 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'
+  FUYU_REPO: CatMoeCircle/Fuyu-Bot
+  BTBN_BASE: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip'
+  BTBN_SHA256: 'd1211d236bf1f267ced1a57a3d900fa6b31ea266bef40d0123f7f8c353edc636'
+  KEY_WIN: ff-key-prefix-win
+  KEY_HOST: ff-key-prefix-host-include-v2
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. TDLib 二进制：先用 .env 里的 TD_TDLIB_VERSION / TD_TDLIB_COMMIT
+  #    （与构建机一致的已发布版本），未命中就在本 run 里下载并落位。
+  # ---------------------------------------------------------------------------
+  tdlib:
+    name: tdlib · ${{ matrix.pkg }}
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            pkg: windows-x64
+            asset: TDLib-windows-x86_64
+            files: tdjson.dll
+            python: python
+          - os: ubuntu-24.04
+            pkg: linux-x86_64
+            asset: TDLib-linux-x86_64
+            files: libtdjson.so libssl.so.3 libcrypto.so.3 libz.so.1
+            python: python3
+          - os: ubuntu-24.04-arm
+            pkg: linux-aarch64
+            asset: TDLib-linux-aarch64
+            files: libtdjson.so libssl.so.3 libcrypto.so.3 libz.so.1
+            python: python3
+          - os: macos-26
+            pkg: macos-arm64
+            asset: TDLib-macos-aarch64
+            files: libtdjson.dylib
+            python: python3
+          - os: ubuntu-24.04
+            pkg: android-arm64-v8a
+            asset: TDLib-android-aarch64
+            files: libtdjson.so libc++_shared.so libcrypto.so libssl.so
+            python: python3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Try restore TDLib binary
+        id: restore
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: packaging/bin/${{ matrix.pkg }}
+          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
+
+      - name: Fetch TDLib v${{ env.TDLIB_VERSION }}
+        if: steps.restore.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          DEST: packaging/bin/${{ matrix.pkg }}
+          ASSET: ${{ matrix.asset }}
+          FILES: ${{ matrix.files }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          # 先下 Fuyu-Bot 的 SHA256SUMS，再下资产并按它校验（与预构建同口径）。
+          # 用公开的 release 下载 URL，不依赖 GITHUB_TOKEN 访问另一个仓库的 API。
+          echo "TDLib fetch start: base=$TDLIB_BASE tag=$TDLIB_TAG asset=$ASSET"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/SHA256SUMS" "$TDLIB_BASE/SHA256SUMS"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/tdlib.tar.gz" "$TDLIB_BASE/$ASSET"
+          want="$(grep -E "  $ASSET$" "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
+          printf '%s  %s\n' "$want" "$RUNNER_TEMP/tdlib.tar.gz" | sha256sum -c -
+          magic="$(head -c2 "$RUNNER_TEMP/tdlib.tar.gz" | od -An -tx1 | tr -d ' \n')"
+          [ "$magic" = "1f8b" ] || { echo "::error::$ASSET 不是 gzip（magic=$magic）"; exit 1; }
+          # Git Bash 的 GNU tar 会把 D:\... 当成远程主机，Windows 上用 cygpath 转 POSIX 路径。
+          work="$RUNNER_TEMP"
+          if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -u "$RUNNER_TEMP")"; fi
+          mkdir -p "$DEST" "$work/tdlib"
+          tar -xzf "$work/tdlib.tar.gz" -C "$work/tdlib"
+          for f in $FILES; do
+            src="$(find "$work/tdlib" -type f -name "$f" | head -n1)"
+            [ -n "$src" ] || { echo "::error::$f 不在 $ASSET 里"; exit 1; }
+            cp -L "$src" "$DEST/$f"
+          done
+          "$PYTHON" - "$DEST" <<'PY'
+          import json, os, sys
+          dest = sys.argv[1]
+          names = sorted(n for n in os.listdir(dest) if n != 'VERSION.json')
+          library = next(n for n in names if n in ('tdjson.dll', 'libtdjson.dylib', 'libtdjson.so'))
+          meta = {
+              'tdlib_version': os.environ['TDLIB_VERSION'],
+              'tdlib_commit': os.environ.get('TDLIB_COMMIT', 'c8828d50f5eac2fc7089ce1089d7ce9095c61b5e'),
+              'asset_name': os.environ['ASSET'],
+              'source': os.environ['TDLIB_BASE'],
+              'library': library,
+              'runtime_deps': [n for n in names if n != library],
+          }
+          with open(os.path.join(dest, 'VERSION.json'), 'w') as f:
+              json.dump(meta, f, indent=2)
+              f.write('\n')
+          PY
+
+      - name: Verify TDLib binary
+        shell: bash
+        env:
+          DEST: packaging/bin/${{ matrix.pkg }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          case "$DEST" in
+            *windows*)
+              "$PYTHON" - "$DEST/tdjson.dll" <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], 'rb').read()
+          assert data[:2] == b'MZ', 'not PE'
+          pe = struct.unpack_from('<I', data, 0x3C)[0]
+          assert data[pe:pe + 4] == b'PE\0\0', 'PE signature missing'
+          machine = struct.unpack_from('<H', data, pe + 4)[0]
+          assert machine == 0x8664, f'PE machine=0x{machine:04X}, expected AMD64'
+          print('PE AMD64 OK')
+          PY
+              ;;
+            *macos*)
+              magic="$(head -c4 "$DEST/libtdjson.dylib" | od -An -tx1 | tr -d ' \n')"
+              [ "$magic" = "cffaedfe" ] || { echo "::error::libtdjson.dylib 不是 arm64 Mach-O"; exit 1; }
+              ;;
+            *)
+              lib="$DEST/libtdjson.so"
+              magic="$(head -c4 "$lib" | od -An -tx1 | tr -d ' \n')"
+              [ "$magic" = "7f454c46" ] || { echo "::error::不是 ELF"; exit 1; }
+              machine="$(od -An -tu2 -j18 -N2 "$lib" | tr -d ' \n')"
+              expect=183
+              case "$DEST" in *x86_64*) expect=62 ;; esac
+              [ "$machine" = "$expect" ] || { echo "::error::e_machine=$machine，期望 $expect"; exit 1; }
+              needed="$(readelf -d "$lib" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"
+              for dep in $needed; do
+                case "$dep" in
+                  libc.so*|libdl.so*|libm.so*|libz.so*|liblog.so*|libandroid.so*|ld-android.so*|ld-linux*|libgcc_s.so*|libstdc++.so*) continue ;;
+                esac
+                [ -f "$DEST/$dep" ] || { echo "::error::缺少运行时依赖 $dep"; ls -la "$DEST"; exit 1; }
+              done
+              echo "DT_NEEDED: $needed"
+              ;;
+          esac
+          ls -lR "$DEST"
+
+      - name: Save TDLib binary
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: packaging/bin/${{ matrix.pkg }}
+          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
+
+  # ---------------------------------------------------------------------------
+  # 5. FFmpeg：只有二进制（AGENTS §5.4 已取消外部 ffmpeg.exe）。
+  #    Linux / macOS：本仓库 build-host.sh 从 ffmpeg-9.1 源码现编静态库（含 libavfilter + libass）。
+  #    Android：build-android.sh（NDK r28c，含 libvpx / MediaCodec / 16KB 对齐）。
+  #    Windows：BtbN 9.1 lgpl 共享包现下（不缓存开发包），把 6 个运行时 DLL 保留上游原名收进
+  #      packaging/bin/windows-x64/ffmpeg-win-x64/（package.ps1 按前缀从这里收发布包里的 DLL）。
+  #    缓存只存产物：静态库目录、ffmpeg-win-x64 目录。
+  # ---------------------------------------------------------------------------
+  ffmpeg:
+    name: ffmpeg · ${{ matrix.host }}
+    needs: tdlib
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            name: windows-x64
+            host: windows-x64
+            kind: win
+          - os: ubuntu-24.04
+            host: linux-x86_64
+            kind: host
+            prefix: target/ffmpeg-host-91
+          - os: ubuntu-24.04-arm
+            host: linux-aarch64
+            kind: host
+            prefix: target/ffmpeg-host-91
+          - os: macos-26
+            host: macos-aarch64
+            kind: host
+            prefix: target/ffmpeg-host-91
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Try restore host FFmpeg artifact cache
+        id: hit_host
+        if: matrix.kind == 'host'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ matrix.prefix }}/lib
+            ${{ matrix.prefix }}/include
+            ${{ matrix.prefix }}/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Try restore Windows FFmpeg runtime DLL cache
+        id: hit_win
+        if: matrix.kind == 'win'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+
+      - name: Install build dependencies
+        if: matrix.kind == 'host' && steps.hit_host.outputs.cache-hit != 'true'
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          case "$HOST" in
+            linux-*)
+              # build-host.sh 的 configure 用 pkg-config 找系统 libass（avfilter 的 ass 滤镜）。
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libass-dev
+          sudo apt-get install -y --no-install-recommends nasm
+              ;;
+            macos-*)
+              brew install pkg-config libass openssl@3
+              ;;
+          esac
+
+      - name: Build FFmpeg static libraries (Linux / macOS)
+        if: matrix.kind == 'host' && steps.hit_host.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          PREFIX: ${{ github.workspace }}/${{ matrix.prefix }}
+        run: |
+          set -euo pipefail
+          # 源码不缓存：现取现编（ffmpeg-9.1.tar.xz，sha256 固定），编完只缓存产物。
+          bash packaging/ffmpeg/build-host.sh
+          test -f "$PREFIX/lib/libavfilter.a"
+          echo "${{ matrix.host }} ${{ env.FFMPEG_VERSION }}" > "$PREFIX/.ffmpeg-host"
+
+      - name: Prepare FFmpeg binaries (Windows)
+        if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          SHA256: ${{ env.BTBN_SHA256 }}
+          DEVURL: ${{ env.BTBN_BASE }}
+        run: |
+          # 开发包现下（不缓存）：头文件 + 构建用导入库；shared 构建的 .dll.a 也在包里。
+          # fetch-windows.ps1 会把 6 个运行库 DLL 按上游原名（avcodec-*.dll 等）发布到 packaging/bin/。
+          packaging/ffmpeg/fetch-windows.ps1 -Url $env:DEVURL -Sha256 $env:SHA256 -Force
+          $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
+          if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg 开发包不完整：$dev" }
+          $dest = "packaging/bin/windows-x64/ffmpeg-win-x64"
+          foreach ($prefix in @('avcodec', 'avformat', 'avfilter', 'avutil', 'swresample', 'swscale')) {
+            $dlls = @(Get-ChildItem -LiteralPath $dest -Filter "$prefix-*.dll" -File -ErrorAction SilentlyContinue)
+            if ($dlls.Count -ne 1) { throw "Expected exactly one $prefix-*.dll in $dest, found $($dlls.Count)" }
+          }
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Save host FFmpeg artifact cache
+        if: matrix.kind == 'host' && steps.hit_host.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ matrix.prefix }}/lib
+            ${{ matrix.prefix }}/include
+            ${{ matrix.prefix }}/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.host }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Save Windows FFmpeg runtime DLL cache
+        if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+
+  # ---------------------------------------------------------------------------
+  # 6. Android 的 FFmpeg 静态库（NDK 交叉编译，含 libvpx + MediaCodec 硬解 + 16KB 对齐）。
+  # ---------------------------------------------------------------------------
+  ffmpeg-android:
+    name: ffmpeg · android-arm64-v8a
+    needs: ffmpeg
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Try restore Android FFmpeg
+        id: restore
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/ffmpeg-android-arm64-91/lib
+            target/ffmpeg-android-arm64-91/include
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+      - name: Install Android NDK r28c
+        if: steps.restore.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Build Android FFmpeg static libs
+        if: steps.restore.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          PREFIX: ${{ github.workspace }}/target/ffmpeg-android-arm64-91
+        run: |
+          bash packaging/ffmpeg/build-android.sh
+          test -f "$PREFIX/lib/libavcodec.a"
+          test -f "$PREFIX/lib/libvpx.a"
+
+      - name: Save Android FFmpeg
+        if: steps.restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/ffmpeg-android-arm64-91/lib
+            target/ffmpeg-android-arm64-91/include
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+
+  build:
+    name: build · ${{ matrix.target }}
+    needs: [tdlib, ffmpeg, ffmpeg-android]
+    # 构建条件：推默认分支 / 手动触发，或收到与默认分支上完全相同的 push（由 build-trigger.yml 转发）。
+    if: >-
+      always() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      needs.ffmpeg.result == 'success' && needs.ffmpeg-android.result == 'success' &&
+      needs.tdlib.result == 'success'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x86_64
+            python: python
+            name: windows-x86_64
+            os: windows-2025
+            platform: windows
+            pkg: windows-x64
+            ffmpeg_kind: win
+            # package.ps1 读 CARGO_BUILD_TARGET 决定产物文件名里的架构。
+            cargo_target: x86_64-pc-windows-msvc
+          - target: linux-x86_64
+            python: python3
+            name: linux-x86_64
+            os: ubuntu-24.04
+            platform: linux
+            pkg: linux-x86_64
+            ffmpeg_kind: host
+            ffmpeg_prefix: target/ffmpeg-host-91
+          - target: linux-aarch64
+            python: python3
+            name: linux-aarch64
+            os: ubuntu-24.04-arm
+            platform: linux
+            pkg: linux-aarch64
+            ffmpeg_kind: host
+            ffmpeg_prefix: target/ffmpeg-host-91
+          - target: macos-aarch64
+            python: python3
+            name: macos-aarch64
+            os: macos-26
+            platform: macos
+            pkg: macos-arm64
+            ffmpeg_kind: host
+            ffmpeg_prefix: target/ffmpeg-host-91
+          - target: android-arm64-v8a
+            python: python3
+            name: android-arm64-v8a
+            os: ubuntu-24.04
+            platform: android
+            pkg: android-arm64-v8a
+            ffmpeg_kind: android
+            ffmpeg_prefix: target/ffmpeg-android-arm64-91
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore TDLib binary
+        uses: actions/cache/restore@v4
+        with:
+          path: packaging/bin/${{ matrix.pkg }}
+          key: tdlib-v${{ env.TDLIB_VERSION }}-${{ matrix.pkg }}
+          fail-on-cache-miss: true
+
+      # Windows：FFmpeg 只有二进制（运行库 DLL + 构建用头文件 / 导入库）。
+      #   dev   —— 头文件与 .lib / .dll.a 导入库（构建用，BtbN 现下，不缓存）
+      #   win   —— 6 个运行时 DLL（发布用，来自 ffmpeg job 的缓存，已在 exe 同级）
+      - name: Prepare FFmpeg binaries (Windows)
+        if: matrix.ffmpeg_kind == 'win'
+        shell: pwsh
+        env:
+          DEVURL: ${{ env.BTBN_BASE }}
+          SHA256: ${{ env.BTBN_SHA256 }}
+        run: |
+          packaging/ffmpeg/fetch-windows.ps1 -Url $env:DEVURL -Sha256 $env:SHA256 -Force
+          $dev = (Get-Content target/ffmpeg-win/.ffmpeg_dir.txt -Raw).Trim()
+          if (-not (Test-Path (Join-Path $dev 'include/libavcodec/avcodec.h'))) { throw "FFmpeg 开发包不完整：$dev" }
+          # 头文件与导入库用开发包本身；构建期运行库由 build.rs 从 $dev\bin 铺进 target\release。
+          # 发布用的 6 个运行库 DLL 由下面的 cache restore 提供（保留上游版本号，供 package.ps1 收集）。
+          $env:FFMPEG_DIR = $dev
+          "FFMPEG_DIR=$dev" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PATH=$dev\bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore FFmpeg runtime DLLs (Windows)
+        if: matrix.ffmpeg_kind == 'win'
+        uses: actions/cache/restore@v4
+        with:
+          path: packaging/bin/windows-x64/ffmpeg-win-x64
+          key: ${{ env.KEY_WIN }}-bin-${{ env.BTBN_SHA256 }}-${{ hashFiles('packaging/ffmpeg/fetch-windows.ps1') }}
+          fail-on-cache-miss: true
+
+      - name: Install VC++ runtime (TDLib needs MSVCP140 / VCRUNTIME140)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          # 发布包要求系统有 Microsoft Visual C++ Redistributable 2019+（TDLib 与 FFmpeg 都依赖
+          # MSVCP140 / VCRUNTIME140）。CI 上显式装一遍，让测试能否加载 tdjson.dll 不依赖镜像。
+          $dll = "$env:SystemRoot\System32\msvcp140.dll"
+          if (-not (Test-Path $dll)) {
+            $url = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$env:RUNNER_TEMP\vc_redist.x64.exe"
+            Start-Process -FilePath "$env:RUNNER_TEMP\vc_redist.x64.exe" -ArgumentList '/install', '/quiet', '/norestart' -Wait
+          }
+          if (-not (Test-Path $dll)) { throw 'MSVCP140.dll still missing; VC++ runtime install failed' }
+          (Get-Item $dll).VersionInfo.FileVersion
+
+      - name: Restore FFmpeg static library artifact cache (Linux / macOS)
+        id: ffmpeg-host
+        if: matrix.ffmpeg_kind == 'host'
+        uses: actions/cache/restore@v4
+        with:
+          # 只恢复产物（lib/*.a 与宿主标记），与 ffmpeg job 的缓存内容一致。
+          path: |
+            ${{ matrix.ffmpeg_prefix }}/lib
+            ${{ matrix.ffmpeg_prefix }}/include
+            ${{ matrix.ffmpeg_prefix }}/.ffmpeg-host
+          key: ${{ env.KEY_HOST }}-h-${{ matrix.target }}-${{ hashFiles('packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
+          fail-on-cache-miss: true
+
+      - name: Verify FFmpeg static libs belong to this host
+        if: matrix.ffmpeg_kind == 'host'
+        shell: bash
+        env:
+          PREFIX: ${{ matrix.ffmpeg_prefix }}
+        run: |
+          set -euo pipefail
+          [ -f "$PREFIX/lib/libavfilter.a" ] || { echo "::error::缺 libavfilter.a"; exit 1; }
+          if [ -f "$PREFIX/.ffmpeg-host" ]; then
+            # 新缓存写「<host> <版本>」，旧缓存可能只有 host；只比较第一个词。
+            got="$(head -n1 "$PREFIX/.ffmpeg-host" | awk '{print $1}')"
+            [ "$got" = "${{ matrix.target }}" ] || { echo "::error::FFmpeg 静态库属于 '$got'，不是 ${{ matrix.target }}"; exit 1; }
+          fi
+
+      - name: Restore FFmpeg static library artifact cache (Android)
+        if: matrix.ffmpeg_kind == 'android'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ matrix.ffmpeg_prefix }}/lib
+            ${{ matrix.ffmpeg_prefix }}/include
+          key: android-ffmpeg-${{ env.FFMPEG_VERSION }}-${{ hashFiles('packaging/ffmpeg/build-android.sh', 'packaging/ffmpeg/build-libvpx-android.sh', 'packaging/ffmpeg/fetch.sh') }}
+          fail-on-cache-miss: true
+
+      - name: Install Linux system deps
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          # 每一项都是构建 / 打包真的会找的：GL（glow）、EGL、xkbcommon、X11、Wayland、
+          # ALSA（rodio→cpal）、libass（avfilter 的 ass 滤镜，运行期动态链接）、中文字体（测试）。
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgl1-mesa-dev libegl1-mesa-dev \
+            libxkbcommon-dev libx11-dev libwayland-dev \
+            libasound2-dev libass-dev fonts-noto-cjk dpkg-dev
+
+      - name: Install macOS build deps
+        if: matrix.platform == 'macos'
+        run: brew install pkg-config libass openssl@3
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          cache-on-failure: true
+
+      - name: cargo check (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          # FFMPEG_DIR / PATH 已由「Prepare FFmpeg binaries」写进 GITHUB_ENV。
+          $env:PATH = "$(Split-Path -Parent $env:FFMPEG_DIR)\bin;$env:PATH"
+          cargo check --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'cargo check failed' }
+
+      - name: cargo check (Linux / macOS host)
+        if: matrix.platform == 'linux' || matrix.platform == 'macos'
+        shell: bash
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/${{ matrix.ffmpeg_prefix }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          set -euo pipefail
+          cargo check --all-targets
+        # 单测由 ci.yml 负责；打包工作流只做编译检查与 release 打包（发布构建的 cfg 与测试不同）。
+        # Android 不跑宿主 cargo check：它用 Android 静态库交叉编译，APK 在下面的打包步骤里编。
+
+      - name: Package (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/${{ matrix.ffmpeg_prefix }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: bash packaging/build-linux.sh --skip-ffmpeg
+
+      - name: Package (macOS)
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/${{ matrix.ffmpeg_prefix }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: bash packaging/build-macos.sh --skip-ffmpeg
+
+      - name: Package (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          # 发布用的 FFmpeg 运行库在 packaging/bin/windows-x64/ffmpeg-win-x64（保留上游版本后缀），
+          # package.ps1 从那里收进 exe 同级；不再有外部 ffmpeg.exe。
+          $dlls = @(Get-ChildItem packaging/bin/windows-x64/ffmpeg-win-x64 -Filter 'avcodec-*.dll' -File -ErrorAction SilentlyContinue)
+          if ($dlls.Count -ne 1) { throw 'FFmpeg 运行库未就绪（需要 avcodec-*.dll）' }
+          # 不传 -SkipBuild：前面的 cargo check/test 没有产出发布 exe，这里由 package.ps1 编 cargo build --release。
+          & packaging/package.ps1 -Profile release -TdjsonDir "$PWD/packaging/bin/windows-x64"
+
+      - name: Install Android toolchain (NDK / SDK / Kotlin)
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # NDK r28c（与 ffmpeg-android job 同一版）、platform 35 + build-tools 35（打包脚本要求）、
+          # Kotlin 2.2.21（Mini App 面板的 classes.dex：package-android.sh 要 bin/kotlinc 与 lib/kotlin-stdlib.jar）。
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;28.2.13676358" "platforms;android-35" "build-tools;35.0.0" \
+            "platform-tools" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          curl -LsSf https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/cargo-binstall" cargo-ndk --no-confirm --locked
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kotlin.zip" \
+            "https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip"
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/kotlin"
+          echo "KOTLIN_HOME=$RUNNER_TEMP/kotlin/kotlinc" >> "$GITHUB_ENV"
+
+      - name: Package (Android)
+        if: matrix.platform == 'android'
+        shell: bash
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/${{ matrix.ffmpeg_prefix }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          # fetch-libass.sh 由打包脚本自动调用（Maven Central 固定 sha256）。
+          bash packaging/build-android.sh --skip-ffmpeg --abi arm64-v8a --ffmpeg-dir "$FFMPEG_DIR"
+
+      - name: Verify packaged layout
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          "$PYTHON" - <<'PY'
+          # 发布布局契约：可执行文件 + assets/ + bin/（原生依赖）；每个平台都查一遍 tdjson 真的进了包。
+          # 用 Python 标准库读 zip / tar，Windows 与 Linux / macOS 行为一致（不依赖 unzip）。
+          import glob
+          import os
+          import re
+          import tarfile
+          import zipfile
+
+          platform = os.environ["PLATFORM"]
+
+          def one(pattern):
+              hits = sorted(glob.glob("dist/" + pattern))
+              if len(hits) != 1:
+                  raise SystemExit(f"expected exactly one dist/{pattern}, got {hits}")
+              return hits[0]
+
+          def zip_names(path):
+              with zipfile.ZipFile(path) as archive:
+                  return [name.replace("\\", "/") for name in archive.namelist()]
+
+          def tar_names(path):
+              with tarfile.open(path) as archive:
+                  return archive.getnames()
+
+          print("dist:", sorted(os.listdir("dist")) if os.path.isdir("dist") else "missing")
+          if platform == "windows":
+              names = zip_names(one("tdeeeg-*-windows-x64-portable.zip"))
+              bases = [os.path.basename(name) for name in names]
+              assert any(name.endswith("/bin/tdjson.dll") for name in names), "tdjson.dll missing from bin/"
+              for prefix in ("avcodec", "avformat", "avfilter", "avutil", "swresample", "swscale"):
+                  assert any(re.fullmatch(prefix + r"-\d+\.dll", base) for base in bases), f"{prefix}-*.dll missing next to exe"
+              assert not any(base.lower() == "ffmpeg.exe" for base in bases), "ffmpeg.exe must not be shipped"
+              one("tdeeeg-*-windows-x64-setup.exe")
+          elif platform == "linux":
+              names = tar_names(one("tdeeeg-*-linux-*-portable.tar.gz"))
+              assert any(name.endswith("/bin/libtdjson.so") for name in names), "libtdjson.so missing from bin/"
+              one("tdeeeg_*.deb")
+          elif platform == "macos":
+              names = tar_names(one("tdeeeg-*-macos-*-portable.tar.gz"))
+              assert any(name.endswith("Contents/MacOS/bin/libtdjson.dylib") for name in names), "libtdjson.dylib missing from Contents/MacOS/bin/"
+              one("tdeeeg-*-macos-*.dmg")
+          elif platform == "android":
+              names = zip_names(one("tdeeeg-*-android-arm64-v8a.apk"))
+              assert "lib/arm64-v8a/libtdjson.so" in names, "libtdjson.so missing from APK"
+              assert "lib/arm64-v8a/libtdeeeg_lib.so" in names, "libtdeeeg_lib.so missing from APK"
+          else:
+              raise SystemExit(f"unknown platform {platform}")
+          print("packaged layout OK")
+          PY
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdeeeg-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.dmg
+            dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 6. 发布：推 tag → 产物挂到该 tag 的 Release；手动触发勾 publish 时只留 artifact。
+  #    发布是独立 job：构建全绿才会走到这里。
+  # ---------------------------------------------------------------------------
+  publish:
+    name: publish
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: List files
+        run: ls -lR release
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          # 预发布 tag（-rc / -beta / -alpha）标成 prerelease。
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
+          generate_release_notes: true
+          files: |
+            release/*.zip
+            release/*.exe
+            release/*.tar.gz
+            release/*.deb
+            release/*.dmg
+            release/*.apk

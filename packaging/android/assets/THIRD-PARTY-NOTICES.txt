@@ -1,0 +1,43 @@
+tdeeeg Android 包内附带的第三方原生组件
+=====================================
+
+1) TDLib（libtdjson.so）
+   许可证：Boost Software License 1.0
+   版本：v1.8.70（commit 23383aef218a3123f02b744bfa91bde21056a814）
+   来源：https://github.com/tdlib/td
+   附带：libc++_shared.so（LLVM libc++，Apache-2.0 WITH LLVM-exception）
+
+2) OpenSSL（libssl.so / libcrypto.so）
+   许可证：Apache License 2.0
+   版本：3.5.4
+   来源：https://www.openssl.org/
+
+3) LiteRT / TensorFlow Lite C API（libLiteRt.so；可选，仅语言识别用）
+   许可证：Apache License 2.0
+   版本：2.4.2（com.google.ai.edge.litert:litert）
+   来源：https://github.com/google-ai-edge/LiteRT
+
+4) FFmpeg 9.1（libavcodec / libavformat / libavutil / libswscale / libswresample；
+   静态链接进 libtdeeeg_lib.so，仅音视频 / 贴纸解码用）
+   许可证：LGPL-2.1-or-later（构建时 --disable-gpl --disable-version3 --disable-nonfree）
+   版本：9.1（https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz）
+   来源：https://ffmpeg.org/
+   说明：未修改源码；用 NDK 交叉编译（--enable-mediacodec --enable-jni，见 packaging/ffmpeg/build-android.sh），
+   没有启用 GPL 组件。硬解走系统 MediaCodec（h264_mediacodec / hevc_mediacodec 等），软解为 FFmpeg 原生解码器。
+   LGPL 要求：随包保留本声明；FFmpeg 源码可从上述地址获取。
+
+5) libass（libass.so；安卓 ASS/SSA 字幕直接渲染）
+   许可证：libass ISC；随库静态链接 FreeType（FTL / GPLv2 双许可，按 FTL 分发）、
+           FriBidi（LGPL-2.1-or-later）、HarfBuzz（MIT）、Fontconfig（MIT）、Expat（MIT）、
+           libunibreak（zlib）
+   运行时 libass API 版本：0x1704000（0.17.x，commit bbb3c7f1570a4a021e52683f3fbdf74fe492ae84）
+   预构建包：io.github.peerless2012:ass:0.5.1（Maven Central；libass-android / libass-cmake）
+   来源：https://github.com/libass/libass 、 https://github.com/peerless2012/libass-android 、
+         https://github.com/peerless2012/libass-cmake
+   说明：预构建自包含共享库，NEEDED 只有系统 libz / libm / libdl / libc；未修改二进制。
+   许可证全文与依赖源码获取途径见仓库 THIRD_PARTY.md 及上述上游仓库。
+
+6) Rust 依赖（编进 libtdeeeg_lib.so）
+   完整清单见仓库 Cargo.lock，各 crate 许可证以 crates.io 元数据为准。
+
+除 FFmpeg 与 libass 的部分依赖为静态链接进各自库外，其余原生组件均以动态库形式随包分发，均未做修改。

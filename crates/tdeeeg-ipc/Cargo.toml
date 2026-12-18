@@ -1,0 +1,13 @@
+[package]
+name = "tdeeeg-ipc"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "tdeeeg UI 进程与 core 进程之间的 IPC 协议：12 字节定长帧 + 消息编解码 + Transport 抽象"
+
+[dependencies]
+# 控制帧里的结构体用 serde derive，postcard 做无自描述紧凑编码（见 docs/multiprocess/02-ipc-protocol.md）。
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1.2", features = ["alloc"] }
+# 本地 socket：Unix domain socket / Windows 命名管道（默认特性会拉 tokio，这里只要阻塞实现）。
+interprocess = { version = "2.4", default-features = false }
