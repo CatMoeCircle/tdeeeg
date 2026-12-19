@@ -294,6 +294,17 @@ impl App {
                 path,
                 suggested_name,
             } => {
+                #[cfg(target_os = "android")]
+                {
+                    // Android 没有 rfd 的保存对话框：直接复制到公共下载目录，复制完成后
+                    // 由 `poll_android_save_results` 提示实际路径。
+                    if let Err(error) =
+                        crate::app_lifecycle::save_to_android_downloads(&path, &suggested_name)
+                    {
+                        crate::ui::components::toast::error(format!("另存为失败：{error}"));
+                    }
+                }
+                #[cfg(not(target_os = "android"))]
                 if let Some(target) = crate::filedlg::FileDialog::new()
                     .set_file_name(&suggested_name)
                     .save_file()
@@ -341,6 +352,29 @@ impl App {
                 if let Some(player) = self.music_player.as_mut() {
                     player.remove_from_playlist(index);
                 }
+            }
+        }
+    }
+
+    /// Android：取走 Kotlin 后台另存为的结果并提示（成功提示实际保存到的完整路径）。
+    #[cfg(target_os = "android")]
+    pub(crate) fn poll_android_save_results(&mut self) {
+        while let Some(result) = crate::app_lifecycle::take_android_save_result() {
+            if result.error.is_empty() {
+                crate::ui::components::toast::success(crate::i18n::tr_fmt(
+                    "已保存到路径{}",
+                    &[result.path],
+                ));
+            } else {
+                let message = match result.error.as_str() {
+                    "permission_denied" => {
+                        crate::i18n::tr_text("没有存储权限，无法保存到下载")
+                    }
+                    "source_missing" => crate::i18n::tr_text("本地文件不存在"),
+                    "no_activity" => crate::i18n::tr_own("当前没有可用的窗口"),
+                    other => format!("另存为失败：{other}"),
+                };
+                crate::ui::components::toast::error(message);
             }
         }
     }

@@ -173,15 +173,19 @@ impl MusicPlayerState {
                 );
             }
             if let Some(path) = track.local_path.clone() {
-                let reveal_action = Rc::clone(&action);
-                let reveal_path = path.clone();
-                menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
-                        *reveal_action.borrow_mut() =
-                            Some(MusicContextAction::RevealFile { path: reveal_path });
-                    })
-                    .icon(icons::Icon::Folder),
-                );
+                if crate::ui::overlays::downloads::folder_reveal_supported(cfg!(
+                    target_os = "android"
+                )) {
+                    let reveal_action = Rc::clone(&action);
+                    let reveal_path = path.clone();
+                    menu = menu.item(
+                        MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
+                            *reveal_action.borrow_mut() =
+                                Some(MusicContextAction::RevealFile { path: reveal_path });
+                        })
+                        .icon(icons::Icon::Folder),
+                    );
+                }
                 let suggested = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())

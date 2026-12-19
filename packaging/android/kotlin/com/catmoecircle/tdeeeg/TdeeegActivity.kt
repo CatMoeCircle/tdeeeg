@@ -2,6 +2,7 @@ package com.catmoecircle.tdeeeg
 
 import android.Manifest
 import android.app.NativeActivity
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -11,7 +12,9 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -23,13 +26,21 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.webkit.MimeTypeMap
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+
+/** 旧系统（API 26–28）等运行时存储权限期间暂存的另存为请求。 */
+private data class PendingSave(val sourcePath: String, val displayName: String)
+
+/** 另存为失败码（经 nativeOnSaveToDownloadsResult 回传 Rust，由 Rust 映射文案）。 */
+private class SaveFailed(val code: String) : Exception(code)
 
 /**
  * NativeActivity 子类：
@@ -384,6 +395,19 @@ class TdeeegActivity : NativeActivity() {
             // 授权框关闭后立即按最新权限重发媒体通知（不必等下一次进度更新）。
             MediaPlaybackSession.refreshNotification()
         }
+        if (requestCode == REQUEST_SAVE_DOWNLOADS) {
+            val pending = pendingSave
+            pendingSave = null
+            if (pending != null) {
+                val granted = grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    startSaveToDownloads(this, pending.sourcePath, pending.displayName)
+                } else {
+                    notifySaveResult(saveErrorJson("permission_denied"))
+                }
+            }
+        }
     }
 
     /**
@@ -427,10 +451,27 @@ class TdeeegActivity : NativeActivity() {
 
     private external fun nativeOnSkillFilesPicked(paths: String, skipped: Int, error: String?)
 
+    /** 另存为结果（JSON）：成功 {"path":"..."}，失败 {"error":"..."}。 */
+    private external fun nativeOnSaveToDownloadsResult(resultJson: String)
+
+    /** 把另存为结果交给 Rust：后台复制线程 / 权限回调都会调用。 */
+    private fun notifySaveResult(resultJson: String) {
+        try {
+            nativeOnSaveToDownloadsResult(resultJson)
+        } catch (t: Throwable) {
+            android.util.Log.w("TdeeegActivity", "notify save result failed", t)
+        }
+    }
+
     companion object {
         private const val REQUEST_POST_NOTIFICATIONS = 0x4e4f
         private const val REQUEST_PICK_SKILLS = 0x534b
+        private const val REQUEST_SAVE_DOWNLOADS = 0x5344
         private const val MAX_SKILL_FILE_BYTES = 1024 * 1024
+
+        /** 旧系统等存储权限期间挂起的另存为请求；授权结果回来后继续复制。 */
+        @Volatile
+        private var pendingSave: PendingSave? = null
 
         /**
          * 当前存活的 TdeeegActivity。`internal` 仅供同 APK 的 MiniAppSheet.launch 取
@@ -659,6 +700,198 @@ class TdeeegActivity : NativeActivity() {
                 }
             }
             return true
+        }
+
+        /**
+         * 另存为：把应用内已下载的文件复制到公共下载目录，结果经
+         * nativeOnSaveToDownloadsResult 回传 Rust。返回 true 表示已启动（或正在申请旧系统
+         * 所需的存储权限）；false 表示当前没有可用窗口。复制在后台线程完成，不阻塞 UI。
+         */
+        @JvmStatic
+        fun saveToDownloads(sourcePath: String, displayName: String): Boolean {
+            val activity = current?.get() ?: return false
+            if (Build.VERSION.SDK_INT < 29 &&
+                activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                pendingSave = PendingSave(sourcePath, displayName)
+                activity.runOnUiThread {
+                    try {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            pendingSave = null
+                            activity.notifySaveResult(saveErrorJson("no_activity"))
+                        } else {
+                            activity.requestPermissions(
+                                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                                REQUEST_SAVE_DOWNLOADS,
+                            )
+                        }
+                    } catch (t: Throwable) {
+                        pendingSave = null
+                        android.util.Log.w("TdeeegActivity", "request save permission failed", t)
+                        activity.notifySaveResult(saveErrorJson("permission_denied"))
+                    }
+                }
+                return true
+            }
+            startSaveToDownloads(activity, sourcePath, displayName)
+            return true
+        }
+
+        /** 后台线程执行实际复制；完成后回传 Rust（成功带真实路径，失败带错误码）。 */
+        private fun startSaveToDownloads(
+            activity: TdeeegActivity,
+            sourcePath: String,
+            displayName: String,
+        ) {
+            val context = activity.applicationContext
+            Thread {
+                val result = try {
+                    saveSuccessJson(copyToDownloads(context, File(sourcePath), displayName))
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "save to downloads failed", t)
+                    saveErrorJson(if (t is SaveFailed) t.code else "write_failed")
+                }
+                activity.notifySaveResult(result)
+            }.start()
+        }
+
+        private fun saveSuccessJson(path: String): String =
+            JSONObject().put("path", path).toString()
+
+        private fun saveErrorJson(code: String): String =
+            JSONObject().put("error", code).toString()
+
+        /**
+         * 复制到公共下载目录：API 29+ 走 MediaStore（不需要存储权限，也不受分区存储限制）；
+         * API 26–28 需要 WRITE_EXTERNAL_STORAGE，直接写公共 Downloads 目录并避开重名。
+         */
+        private fun copyToDownloads(context: Context, source: File, requestedName: String): String {
+            if (!source.isFile) throw SaveFailed("source_missing")
+            val displayName = sanitizeDisplayName(requestedName)
+            if (Build.VERSION.SDK_INT >= 29) {
+                return copyToMediaStore(context, source, displayName)
+            }
+            return copyToLegacyDownloads(source, displayName)
+        }
+
+        /** 公共下载目录里可用的文件名：去掉路径分隔符 / 非法字符，避免目录穿越。 */
+        private fun sanitizeDisplayName(raw: String): String {
+            val base = raw.substringAfterLast('/').substringAfterLast('\\')
+            val builder = StringBuilder()
+            for (ch in base) {
+                val invalid = ch == '\u0000' || ch.code < 0x20 || ch in "\\/:*?\"<>|"
+                builder.append(if (invalid) '_' else ch)
+            }
+            val cleaned = builder.toString().trim().trim('.')
+            return if (cleaned.isEmpty()) "file" else cleaned.take(200)
+        }
+
+        private fun mimeTypeOf(displayName: String): String {
+            val extension = displayName.substringAfterLast('.', "").lowercase()
+            if (extension.isEmpty()) return "application/octet-stream"
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                ?: "application/octet-stream"
+        }
+
+        @Suppress("DEPRECATION")
+        private fun copyToMediaStore(context: Context, source: File, displayName: String): String {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeTypeOf(displayName))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw SaveFailed("insert_failed")
+            try {
+                val output = resolver.openOutputStream(uri) ?: throw SaveFailed("open_output_failed")
+                output.use { out ->
+                    source.inputStream().use { input -> input.copyTo(out) }
+                }
+                val done = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+                return querySavedPath(context, uri, displayName)
+            } catch (t: Throwable) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                    // 清理失败的半成品不覆盖原始错误。
+                }
+                throw t
+            }
+        }
+
+        /** 读回 MediaStore 实际落盘路径（重名时系统可能改名）；查询失败按下载目录拼回去。 */
+        @Suppress("DEPRECATION")
+        private fun querySavedPath(context: Context, uri: Uri, fallbackName: String): String {
+            var dataPath: String? = null
+            var actualName = fallbackName
+            try {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val dataIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                        if (dataIndex >= 0) {
+                            val value = cursor.getString(dataIndex)
+                            if (!value.isNullOrEmpty()) dataPath = value
+                        }
+                        val nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) {
+                            val value = cursor.getString(nameIndex)
+                            if (!value.isNullOrEmpty()) actualName = value
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "query saved download path failed", t)
+            }
+            val found = dataPath
+            if (found != null && found.isNotEmpty()) return found
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            return File(dir, actualName).absolutePath
+        }
+
+        @Suppress("DEPRECATION")
+        private fun copyToLegacyDownloads(source: File, displayName: String): String {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists() && !dir.mkdirs()) throw SaveFailed("mkdir_failed")
+            val target = uniqueDownloadFile(dir, displayName)
+            try {
+                source.inputStream().use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+            } catch (t: Throwable) {
+                try {
+                    target.delete()
+                } catch (_: Throwable) {
+                    // 清理失败的半成品不覆盖原始错误。
+                }
+                throw t
+            }
+            return target.absolutePath
+        }
+
+        private fun uniqueDownloadFile(dir: File, displayName: String): File {
+            var candidate = File(dir, displayName)
+            if (!candidate.exists()) return candidate
+            val dot = displayName.lastIndexOf('.')
+            val stem = if (dot > 0) displayName.substring(0, dot) else displayName
+            val extension = if (dot > 0) displayName.substring(dot) else ""
+            var index = 1
+            while (candidate.exists()) {
+                candidate = File(dir, "$stem ($index)$extension")
+                index++
+            }
+            return candidate
         }
 
         /**

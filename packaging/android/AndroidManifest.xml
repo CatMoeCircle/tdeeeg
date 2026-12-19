@@ -26,6 +26,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 长连接 / 大文件下载时别让系统睡死进程 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 另存为到公共下载目录：Android 10+ 走 MediaStore 不需要权限，旧系统才需要 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- 音乐播放：MediaStyle 通知 + 媒体前台服务（后台继续播放，锁屏 / 通知栏可控） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

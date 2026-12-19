@@ -837,6 +837,97 @@ pub fn take_android_skill_pick_result() -> Option<AndroidSkillPickResult> {
     None
 }
 
+/// Android 另存为结果（Kotlin 后台线程复制完成后经 JNI 回传，UI 线程每帧取走）。
+#[cfg(any(target_os = "android", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AndroidSaveResult {
+    /// 实际写入公共下载目录后的绝对路径（显示给用户）。
+    pub path: String,
+    /// 非空 = 失败码（permission_denied / source_missing / insert_failed / write_failed / no_activity / bad_result）。
+    pub error: String,
+}
+
+#[cfg(target_os = "android")]
+static SAVE_RESULTS: Mutex<Vec<AndroidSaveResult>> = Mutex::new(Vec::new());
+
+/// 解析 Kotlin 回传的 `{"path":...}` / `{"error":...}` JSON。缺字段按失败处理。
+#[cfg(any(target_os = "android", test))]
+fn parse_android_save_result(text: &str) -> AndroidSaveResult {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return AndroidSaveResult {
+            path: String::new(),
+            error: "bad_result".to_string(),
+        };
+    };
+    let path = value
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let error = value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if path.is_empty() {
+        AndroidSaveResult {
+            path,
+            error: if error.is_empty() {
+                "bad_result".to_string()
+            } else {
+                error
+            },
+        }
+    } else {
+        AndroidSaveResult { path, error }
+    }
+}
+
+/// 调 Kotlin `TdeeegActivity.saveToDownloads(source, name)` 开始另存为。
+///
+/// 真正复制在 Kotlin 后台线程完成（API 26–28 首次还要等存储权限），结果经
+/// `nativeOnSaveToDownloadsResult` 回来，UI 线程用 `take_android_save_result()` 取。
+/// 返回 Err 表示连任务都没启动（没有窗口 / JNI 失败）。
+#[cfg(target_os = "android")]
+pub fn save_to_android_downloads(
+    source: &std::path::Path,
+    suggested_name: &str,
+) -> Result<(), String> {
+    let source = source.to_string_lossy();
+    let started = android_bar::save_to_downloads(&source, suggested_name)?;
+    if started {
+        Ok(())
+    } else {
+        Err("no_activity".to_string())
+    }
+}
+
+/// 取走一条 Android 另存为结果（一次性）。
+#[cfg(target_os = "android")]
+pub fn take_android_save_result() -> Option<AndroidSaveResult> {
+    let mut results = SAVE_RESULTS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    results.pop()
+}
+
+/// Kotlin `TdeeegActivity.nativeOnSaveToDownloadsResult`：另存为完成 / 失败回传。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeOnSaveToDownloadsResult(
+    env: *mut core::ffi::c_void,
+    _this: *mut core::ffi::c_void,
+    result_json: jni_sys::jstring,
+) {
+    let text = unsafe { android_jni_string(env, result_json) }.unwrap_or_default();
+    let result = parse_android_save_result(&text);
+    SAVE_RESULTS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .push(result);
+    wake_ui();
+}
+
 /// 把 Java `jstring` 读成 Rust `String`：走 UTF-16（`GetStringChars`）而不是 modified
 /// UTF-8，中文之外的 emoji / 代理对也能无损还原。
 #[cfg(target_os = "android")]
@@ -1042,65 +1133,81 @@ mod android_bar {
     }
 
     pub(super) fn set_dark(dark: bool) -> Result<(), String> {
-        let args = [jni_sys::jvalue {
-            z: jni_sys::jboolean::from(dark),
-        }];
-        call_static_void(c"setDarkSystemBars", c"(Z)V", &args)
+        call_static(
+            c"setDarkSystemBars",
+            c"(Z)V",
+            &[JniArg::Bool(dark)],
+            JniReturn::Void,
+        )
+        .map(|_| ())
     }
 
     /// 顶部状态栏显示 / 隐藏（视频查看器控制 UI 显隐联动）。
     pub(super) fn set_status_bar_visible(visible: bool) -> Result<(), String> {
-        let args = [jni_sys::jvalue {
-            z: jni_sys::jboolean::from(visible),
-        }];
-        call_static_void(c"setStatusBarVisible", c"(Z)V", &args)
+        call_static(
+            c"setStatusBarVisible",
+            c"(Z)V",
+            &[JniArg::Bool(visible)],
+            JniReturn::Void,
+        )
+        .map(|_| ())
     }
 
     pub(super) fn toggle_orientation() -> Result<(), String> {
-        call_static_void(c"toggleOrientation", c"()V", &[])
+        call_static(c"toggleOrientation", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
     pub(super) fn restore_orientation() -> Result<(), String> {
-        call_static_void(c"restoreOrientation", c"()V", &[])
+        call_static(c"restoreOrientation", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
     pub(super) fn show_soft_keyboard() -> Result<(), String> {
-        call_static_void(c"showSoftKeyboard", c"()V", &[])
+        call_static(c"showSoftKeyboard", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
     pub(super) fn hide_soft_keyboard() -> Result<(), String> {
-        call_static_void(c"hideSoftKeyboard", c"()V", &[])
+        call_static(c"hideSoftKeyboard", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
     /// Android 老版本输入路径（winit `BrowserBack`）：根页面无事可做时结束 Activity。
     pub(super) fn finish_from_back() -> Result<(), String> {
-        call_static_void(c"finishFromBack", c"()V", &[])
+        call_static(c"finishFromBack", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
     /// 拉起 Android 系统文件选择器（SAF）选择技能 Markdown。
     pub(super) fn pick_skill_files() -> Result<bool, String> {
-        call_static_bool(c"pickSkillFiles", c"()Z")
+        call_static(c"pickSkillFiles", c"()Z", &[], JniReturn::Bool)
     }
 
-    /// 调 `TdeeegActivity` 的无参 / 单值静态方法。优先用缓存的 Class 派生局部引用，
-    /// 未缓存时退回 `FindClass`（UI 线程已经 attached，可以拿到应用类）。
-    fn call_static_void(
+    /// 另存为：把应用内的本地文件复制到公共下载目录。
+    pub(super) fn save_to_downloads(source: &str, display_name: &str) -> Result<bool, String> {
+        call_static(
+            c"saveToDownloads",
+            c"(Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JniArg::Str(source), JniArg::Str(display_name)],
+            JniReturn::Bool,
+        )
+    }
+
+    enum JniArg<'a> {
+        Bool(bool),
+        Str(&'a str),
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum JniReturn {
+        Void,
+        Bool,
+    }
+
+    /// 调 `TdeeegActivity` 的静态方法。优先用缓存的 Class 派生局部引用，未缓存时退回
+    /// `FindClass`（UI 线程已经 attached，可以拿到应用类）。字符串参数按 UTF-16 创建
+    /// （`NewString`），中文文件名 / 路径不会像 modified UTF-8 那样失真。
+    fn call_static(
         method: &CStr,
         signature: &CStr,
-        args: &[jni_sys::jvalue],
-    ) -> Result<(), String> {
-        call_static_common(method, signature, args, false).map(|_| ())
-    }
-
-    fn call_static_bool(method: &CStr, signature: &CStr) -> Result<bool, String> {
-        call_static_common(method, signature, &[], true)
-    }
-
-    fn call_static_common(
-        method: &CStr,
-        signature: &CStr,
-        args: &[jni_sys::jvalue],
-        returns_bool: bool,
+        args: &[JniArg<'_>],
+        ret: JniReturn,
     ) -> Result<bool, String> {
         let vm_raw = JAVA_VM.load(Ordering::Acquire);
         if vm_raw.is_null() {
@@ -1131,7 +1238,7 @@ mod android_bar {
             let get_static = functions
                 .GetStaticMethodID
                 .ok_or_else(|| "缺少 GetStaticMethodID".to_string())?;
-            let call_bool = if returns_bool {
+            let call_bool = if ret == JniReturn::Bool {
                 Some(
                     functions
                         .CallStaticBooleanMethodA
@@ -1140,7 +1247,7 @@ mod android_bar {
             } else {
                 None
             };
-            let call_void = if returns_bool {
+            let call_void = if ret == JniReturn::Bool {
                 None
             } else {
                 Some(
@@ -1158,6 +1265,15 @@ mod android_bar {
             let delete_local = functions
                 .DeleteLocalRef
                 .ok_or_else(|| "缺少 DeleteLocalRef".to_string())?;
+            let new_string = if args.iter().any(|arg| matches!(arg, JniArg::Str(_))) {
+                Some(
+                    functions
+                        .NewString
+                        .ok_or_else(|| "缺少 NewString".to_string())?,
+                )
+            } else {
+                None
+            };
 
             // 优先使用应用类加载器交来的 Class 缓存；否则退回 FindClass。
             let cached = ACTIVITY_CLASS.load(Ordering::Acquire) as jni_sys::jobject;
@@ -1177,24 +1293,61 @@ mod android_bar {
                 return Err("找不到 TdeeegActivity".to_string());
             }
             let id = get_static(env, class, method.as_ptr(), signature.as_ptr());
-            let mut result = Ok(());
-            let mut bool_value = false;
             if id.is_null() || exception_check(env) != 0 {
                 exception_clear(env);
-                result = Err(format!("找不到 TdeeegActivity.{method_name}"));
-            } else {
-                if let Some(call) = call_bool {
-                    bool_value = call(env, class, id, args.as_ptr()) != 0;
-                } else if let Some(call) = call_void {
-                    call(env, class, id, args.as_ptr());
-                }
-                if exception_check(env) != 0 {
-                    exception_clear(env);
-                    result = Err(format!("{method_name} 抛 Java 异常（已清除）"));
+                delete_local(env, class);
+                return Err(format!("找不到 TdeeegActivity.{method_name}"));
+            }
+            // 字符串参数先创建成局部引用，调用结束后统一释放；失败时也释放已创建的。
+            let mut jstrings: Vec<jni_sys::jstring> = Vec::new();
+            let mut values: Vec<jni_sys::jvalue> = Vec::with_capacity(args.len());
+            for arg in args {
+                match arg {
+                    JniArg::Bool(value) => values.push(jni_sys::jvalue {
+                        z: jni_sys::jboolean::from(*value),
+                    }),
+                    JniArg::Str(text) => {
+                        let Some(new_string) = new_string else {
+                            for item in &jstrings {
+                                delete_local(env, *item);
+                            }
+                            delete_local(env, class);
+                            return Err(format!("缺少 NewString（{method_name}）"));
+                        };
+                        let utf16: Vec<u16> = text.encode_utf16().collect();
+                        let created =
+                            new_string(env, utf16.as_ptr(), utf16.len() as jni_sys::jsize);
+                        if created.is_null() {
+                            for item in &jstrings {
+                                delete_local(env, *item);
+                            }
+                            delete_local(env, class);
+                            if exception_check(env) != 0 {
+                                exception_clear(env);
+                            }
+                            return Err(format!("创建 {method_name} 的字符串参数失败"));
+                        }
+                        jstrings.push(created);
+                        values.push(jni_sys::jvalue { l: created });
+                    }
                 }
             }
+            let mut bool_value = false;
+            if let Some(call) = call_bool {
+                bool_value = call(env, class, id, values.as_ptr()) != 0;
+            } else if let Some(call) = call_void {
+                call(env, class, id, values.as_ptr());
+            }
+            let mut result = Ok(bool_value);
+            if exception_check(env) != 0 {
+                exception_clear(env);
+                result = Err(format!("{method_name} 抛 Java 异常（已清除）"));
+            }
+            for item in &jstrings {
+                delete_local(env, *item);
+            }
             delete_local(env, class);
-            result.map(|_| bool_value)
+            result
         }
     }
 }
@@ -1672,4 +1825,30 @@ mod tests {
         reset_for_test();
     }
 
+    #[test]
+    fn android_save_result_parses_path_and_error_codes() {
+        let ok = parse_android_save_result(r#"{"path":"/storage/emulated/0/Download/歌曲.mp3"}"#);
+        assert_eq!(ok.path, "/storage/emulated/0/Download/歌曲.mp3");
+        assert!(ok.error.is_empty(), "成功结果不能带错误");
+
+        let denied = parse_android_save_result(r#"{"error":"permission_denied"}"#);
+        assert!(denied.path.is_empty());
+        assert_eq!(denied.error, "permission_denied");
+
+        let missing_error = parse_android_save_result(r#"{"path":"/x/y"}"#);
+        assert_eq!(missing_error.path, "/x/y");
+        assert!(missing_error.error.is_empty());
+
+        for broken in ["not json", "{}", r#"{"error":""}"#] {
+            let result = parse_android_save_result(broken);
+            assert!(
+                result.path.is_empty(),
+                "无效结果不能伪造成保存路径: {broken}"
+            );
+            assert_eq!(result.error, "bad_result", "{broken}");
+        }
+        let empty_path = parse_android_save_result(r#"{"path":"","error":"insert_failed"}"#);
+        assert!(empty_path.path.is_empty());
+        assert_eq!(empty_path.error, "insert_failed");
+    }
 }

@@ -1321,14 +1321,16 @@ impl DownloadMenu {
                     })
                     .icon(Icon::ExternalLink),
                 );
-                let path = item.path.clone().unwrap_or_default();
-                let target = pending.clone();
-                menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
-                        *target.borrow_mut() = Some(DownloadAction::Reveal(path.clone()));
-                    })
-                    .icon(Icon::Folder),
-                );
+                if folder_reveal_supported(cfg!(target_os = "android")) {
+                    let path = item.path.clone().unwrap_or_default();
+                    let target = pending.clone();
+                    menu = menu.item(
+                        MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
+                            *target.borrow_mut() = Some(DownloadAction::Reveal(path.clone()));
+                        })
+                        .icon(Icon::Folder),
+                    );
+                }
             }
             let file_id = item.file_id;
             let target = pending.clone();
@@ -1830,6 +1832,11 @@ pub fn panel(
     PanelOutcome { actions, close }
 }
 
+/// 是否提供「在文件夹中显示」入口：Android 没有可用的桌面文件管理器定位命令，菜单里不显示该项。
+pub(crate) fn folder_reveal_supported(android: bool) -> bool {
+    !android
+}
+
 /// 在系统文件管理器里定位文件。
 pub fn reveal_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
@@ -1935,6 +1942,15 @@ mod tests {
         assert_eq!(FileKind::of("song.flac"), FileKind::Audio);
         assert_eq!(FileKind::of("doc.pdf"), FileKind::File);
         assert_eq!(FileKind::of("noext"), FileKind::File);
+    }
+
+    #[test]
+    fn folder_reveal_is_desktop_only() {
+        assert!(
+            !folder_reveal_supported(true),
+            "Android 不显示「在文件夹中显示」"
+        );
+        assert!(folder_reveal_supported(false), "桌面保留「在文件夹中显示」");
     }
 
     /// 缺失判定要覆盖四种情况：文件还在 / 文件不见了 / 上传没有本地 path /

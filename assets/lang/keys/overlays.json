@@ -97,5 +97,8 @@
   "管理社群": "own:Manage community",
   "群组信息": "own:Group info",
   "已移除用户": "own:Removed users",
-  "上传": "own:Upload"
+  "上传": "own:Upload",
+  "已保存到路径{}": "own:Saved to {}",
+  "没有存储权限，无法保存到下载": "own:Storage permission is required to save to Downloads",
+  "本地文件不存在": "own:The local file no longer exists"
 }
