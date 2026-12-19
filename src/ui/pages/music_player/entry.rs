@@ -1,7 +1,9 @@
 //! 紧凑播放入口：会话顶部 bare / 列表顶部 merged / 独立 compact 卡，以及入口内的封面与按钮。
 
 use super::cover::{cache_cover_texture, cover_cache_key, decode_cover, COVER_TEXTURES};
-use super::slider::{load_scrub_preview, paint_slider, ratio_at_x, store_scrub_preview};
+use super::slider::{
+    load_scrub_preview, paint_flush_slider, paint_slider, ratio_at_x, store_scrub_preview,
+};
 use super::state::MusicPlayerState;
 use super::types::MusicPlayerEvent;
 use super::with_alpha;
@@ -40,6 +42,52 @@ impl MusicEntryStyle {
 
 pub fn entry_height(style: MusicEntryStyle) -> f32 {
     style.height()
+}
+
+/// 独立卡左右外边距：与联系人卡 / 设置菜单卡的 10pt 边线对齐（联系人卡见 contacts.rs）。
+pub(crate) const STANDALONE_INSET: f32 = 10.0;
+/// 独立卡圆角。
+pub(crate) const STANDALONE_RADIUS: f32 = 8.0;
+/// 独立卡底部进度条静息高度；hover / 拖动时只向上加高。
+pub(crate) const STANDALONE_TRACK_H: f32 = 2.4;
+
+/// 入口进度条的轨道矩形（纯几何）。`card` 是卡片自身矩形（已含左右外边距）。
+///
+/// - Standalone：左右贴齐卡片左右、底边贴齐卡片底边（静息高度 2.4pt，不再有水平内缩）。
+/// - Bare / Merged：保持原有内缩（左右各 12pt），仍用卡片底部 3pt 的定位条。
+pub(crate) fn entry_track_rect(card: Rect, style: MusicEntryStyle) -> Rect {
+    match style {
+        MusicEntryStyle::Standalone => Rect::from_min_max(
+            Pos2::new(card.left(), card.bottom() - STANDALONE_TRACK_H),
+            Pos2::new(card.right(), card.bottom()),
+        ),
+        MusicEntryStyle::Bare | MusicEntryStyle::Merged => {
+            let pad = if style.dense() { 12.0 } else { 8.0 };
+            let lift = if style.dense() { 3.0 } else { 2.0 };
+            Rect::from_min_max(
+                Pos2::new(card.left() + pad, card.bottom() - lift),
+                Pos2::new(card.right() - pad, card.bottom()),
+            )
+        }
+    }
+}
+
+/// 进度条可点击 / 拖动的热区（纯几何）：向上探出 6pt 便于细轨道命中。
+///
+/// Standalone 的热区与轨道同宽（卡片左右），并且不越出卡片底边；Bare / Merged 保持
+/// 原有「轨道上方探 6pt、总高 9pt」的定位盒。
+pub(crate) fn entry_hit_rect(card: Rect, style: MusicEntryStyle) -> Rect {
+    let track = entry_track_rect(card, style);
+    match style {
+        MusicEntryStyle::Standalone => Rect::from_min_max(
+            Pos2::new(card.left(), (track.top() - 6.0).max(card.top())),
+            Pos2::new(card.right(), card.bottom()),
+        ),
+        MusicEntryStyle::Bare | MusicEntryStyle::Merged => Rect::from_min_size(
+            Pos2::new(track.left(), track.top() - 6.0),
+            Vec2::new(track.width(), 9.0),
+        ),
+    }
 }
 
 /// 封面优先走项目统一的媒体贴图管线；未下载/解码失败时立即回退，不阻塞播放器。
@@ -264,10 +312,11 @@ pub fn show_entry(
     if matches!(style, MusicEntryStyle::Standalone) {
         ui.add_space(4.0);
     }
-    // 独立入口左右各缩进 8pt（mx-2）；列表顶部卡里的合并入口由卡片自身提供水平
-    // 内边距，这里不额外缩进。分配行与绘制卡片取同样宽度，后续内容的起点才一致。
+    // 独立入口左右各缩进 10pt（与联系人卡 / 设置菜单卡同一条边线）；列表顶部卡里的
+    // 合并入口由卡片自身提供水平内边距，这里不额外缩进。分配行与绘制卡片取同样宽度，
+    // 后续内容的起点才一致。
     let horizontal_inset = match style {
-        MusicEntryStyle::Standalone => 8.0,
+        MusicEntryStyle::Standalone => STANDALONE_INSET,
         MusicEntryStyle::Merged => 0.0,
         MusicEntryStyle::Bare => 0.0,
     };
@@ -288,13 +337,14 @@ pub fn show_entry(
     let row_h = height - top_pad - if dense { 7.0 } else { 6.0 };
 
     if matches!(style, MusicEntryStyle::Standalone) {
-        let radius = 8;
+        // 底部进度条贴底满宽，底角跟卡片同圆角（见 paint_flush_slider）。
+        let radius = STANDALONE_RADIUS;
         crate::ui::components::widgets::glass_shadow(ui, rect, radius);
         ui.painter()
             .rect_filled(rect, radius, theme::glass_surface());
         ui.painter().rect_stroke(
             rect,
-            8,
+            radius,
             egui::Stroke::new(1.0, theme::divider()),
             egui::StrokeKind::Inside,
         );
@@ -438,18 +488,9 @@ pub fn show_entry(
         return events;
     }
 
-    let track_pad = if dense { 12.0 } else { 8.0 };
-    let track_rect = Rect::from_min_max(
-        Pos2::new(
-            rect.left() + track_pad,
-            rect.bottom() - if dense { 3.0 } else { 2.0 },
-        ),
-        Pos2::new(rect.right() - track_pad, rect.bottom()),
-    );
-    let hit_rect = Rect::from_min_size(
-        Pos2::new(track_rect.left(), track_rect.top() - 6.0),
-        Vec2::new(track_rect.width(), 9.0),
-    );
+    // 轨道 / 热区的定位统一由纯几何函数给出：Standalone 满宽贴底，Bare / Merged 保持原位。
+    let track_rect = entry_track_rect(rect, style);
+    let hit_rect = entry_hit_rect(rect, style);
     let progress_id = ui.scope_id().with("music-entry-progress");
     let progress = ui.interact(hit_rect, progress_id, Sense::click_and_drag());
     let mut preview: Option<f32> = load_scrub_preview(ui, progress_id);
@@ -473,22 +514,34 @@ pub fn show_entry(
         progress.hovered() || progress.dragged(),
         0.12,
     );
-    paint_slider(
-        ui,
-        // 画布给 14pt 高：细进度条（2~3pt）上的圆点放大后也不会糊到相邻行。
-        Rect::from_center_size(track_rect.center(), Vec2::new(track_rect.width(), 14.0)),
-        ratio,
-        buffered,
-        // dense 进度 bg-blue-500，独立卡 bg-blue-500/90。
-        if dense {
-            theme::brand()
-        } else {
-            with_alpha(theme::brand(), 0.90)
-        },
-        if dense { 3.0 } else { 2.4 },
-        hover,
-        if dense { 3.8 } else { 3.4 } * hover,
-    );
+    if matches!(style, MusicEntryStyle::Standalone) {
+        // 独立卡底部满宽进度条：轨道左右 = 卡片左右，底边贴卡片底边，底部两角按卡片
+        // 圆角裁切；不再传 canvas 居中（那会把轨道上下悬空）。
+        paint_flush_slider(
+            ui,
+            track_rect,
+            ratio,
+            buffered,
+            with_alpha(theme::brand(), 0.90),
+            STANDALONE_TRACK_H,
+            hover,
+            3.4 * hover,
+            STANDALONE_RADIUS,
+        );
+    } else {
+        paint_slider(
+            ui,
+            // 画布给 14pt 高：细进度条（2~3pt）上的圆点放大后也不会糊到相邻行。
+            Rect::from_center_size(track_rect.center(), Vec2::new(track_rect.width(), 14.0)),
+            ratio,
+            buffered,
+            // dense 进度 bg-blue-500，独立卡 bg-blue-500/90。
+            theme::brand(),
+            3.0,
+            hover,
+            3.8 * hover,
+        );
+    }
     events.extend(state.drain_events());
     events
 }

@@ -1,7 +1,7 @@
 //! 联系人列表。
 //!
-//! 顶部是「联系人 + 数量」页头，页头下方是音乐播放入口；
-//! 正文是一张全部联系人卡：72pt 行高 / 52pt 圆头像 / 轻分隔线。
+//! 顶部是「联系人 + 数量」页头；正文是一张全部联系人卡：72pt 行高 / 52pt 圆头像 /
+//! 轻分隔线；音乐播放入口固定在列表下方的页脚（可见页底、底导航与渐隐带之上）。
 //! 不包含搜索、字母分组、特殊入口。
 
 use eframe::egui::{self, Align, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
@@ -26,10 +26,16 @@ const ROW_H: f32 = 72.0;
 const ROW_AVATAR: f32 = 52.0;
 /// 卡片上下内边距。
 const CARD_PAD_Y: f32 = 6.0;
+/// 音乐入口与联系人列表滚动区之间的间隔。
+const MUSIC_LIST_GAP: f32 = 4.0;
+/// 音乐入口卡片底边到可见页底（底导航 / 手势条上方）的留白。
+const MUSIC_FOOTER_GAP: f32 = 8.0;
+/// 独立入口自己会在卡片上方留出的外边距（`show_entry` 的 mt-1）。
+const MUSIC_ENTRY_TOP_SPACE: f32 = 4.0;
 
 /// 联系人列表的一帧结果。
 ///
-/// 音乐入口画在页头下方，所以入口产生的事件
+/// 音乐入口画在联系人列表下方，入口产生的事件
 /// 也随列表一起回传，App 只负责分发。
 #[derive(Default)]
 pub struct ContactsOutcome {
@@ -39,7 +45,63 @@ pub struct ContactsOutcome {
     pub music_events: Vec<MusicPlayerEvent>,
 }
 
-/// 左栏联系人列表：页头 → 音乐入口 → 全部联系人卡。返回本帧结果。
+/// 页头之后正文的分区几何（纯函数，单测用它守住顺序与底部避让）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ContactsBodyLayout {
+    /// 联系人列表滚动区。
+    list: Rect,
+    /// 音乐入口宿主矩形；None = 没有当前曲目，不占位。
+    music: Option<Rect>,
+}
+
+/// 把页头之后的剩余区域分成「联系人列表滚动区（上）→ 音乐入口（下）」。
+///
+/// `bottom_pad` 是页底需要让出的高度（悬浮底导航 / 系统手势条 / 底部渐隐带）。
+/// 音乐入口的宿主矩形连 `show_entry(Standalone)` 自己的 4pt 顶距一起包住；入口卡片
+/// 底边距可见页底 [`MUSIC_FOOTER_GAP`]。没有音乐时列表照旧占满整个正文区域。
+fn contacts_body_layout(body: Rect, bottom_pad: f32, has_music: bool) -> ContactsBodyLayout {
+    if !has_music {
+        return ContactsBodyLayout {
+            list: body,
+            music: None,
+        };
+    }
+    let bottom_pad = if bottom_pad.is_finite() {
+        bottom_pad.max(0.0)
+    } else {
+        0.0
+    };
+    let footer_height =
+        music_player::entry_height(MusicEntryStyle::Standalone) + MUSIC_ENTRY_TOP_SPACE;
+    let music_bottom =
+        (body.bottom() - bottom_pad - MUSIC_FOOTER_GAP).max(body.top() + footer_height);
+    let music = Rect::from_min_max(
+        Pos2::new(body.left(), music_bottom - footer_height),
+        Pos2::new(body.right(), music_bottom),
+    );
+    let list_bottom = (music.top() - MUSIC_LIST_GAP).max(body.top());
+    let list = Rect::from_min_max(body.min, Pos2::new(body.right(), list_bottom));
+    ContactsBodyLayout {
+        list,
+        music: Some(music),
+    }
+}
+
+/// 音乐入口页脚的底部预留：悬浮底导航（`bottom_scroll_pad` 的 overlay 部分）可见时，
+/// 页底还有一层「底导航高度 + FADE_EXTRA」的渐隐带，入口若落在带里会把进度条洗淡；
+/// 因此把这层渐隐带也多让出来。桌面宽屏没有底导航时只让系统手势条。
+fn music_footer_reserve(ui: &Ui) -> f32 {
+    let pad = crate::ui::bottom_scroll_pad(ui);
+    let safe = crate::ui::bottom_safe_inset(ui.ctx(), ui.clip_rect().bottom());
+    let overlay = (pad - safe).max(0.0);
+    if overlay > 0.5 {
+        pad + crate::ui::layout::bottom_nav::FADE_EXTRA
+    } else {
+        pad
+    }
+}
+
+/// 左栏联系人列表：页头 → 全部联系人卡（滚动区）→ 页脚音乐入口。返回本帧结果。
 pub fn contacts_list(
     ui: &mut Ui,
     contacts: &[ContactItem],
@@ -56,18 +118,28 @@ pub fn contacts_list(
         ui.allocate_exact_size(Vec2::new(ui.available_width(), header_h), Sense::hover());
     ui.add_space(2.0);
 
-    // 音乐播放入口：放在页头之下、列表滚动区之上，跟着页面滚动固定。
+    // 正文：联系人列表滚动区在上，音乐入口固定在列表下方（可见页底）的页脚。
+    // 无当前曲目时入口不占位、列表照旧占满整页高度。
+    let body = ui.available_rect_before_wrap();
+    let has_current_track = music
+        .as_ref()
+        .is_some_and(|player| player.current().is_some());
+    let bottom_pad = if has_current_track {
+        music_footer_reserve(ui)
+    } else {
+        0.0
+    };
+    let layout = contacts_body_layout(body, bottom_pad, has_current_track);
     let mut music_events = Vec::new();
-    if let Some(player) = music {
-        if player.current().is_some() {
-            music_events = music_player::show_entry(ui, player, MusicEntryStyle::Standalone);
-            // 入口与列表之间的间隔（`pb-1`）。
-            ui.add_space(4.0);
-        }
-    }
 
-    // 滚动条贴到分栏线（滚动区跨过面板 4pt 内边距，行宽不变）
-    let mut list_ui = crate::ui::scroll_ui_to_split(ui);
+    // 滚动条贴到分栏线（滚动区跨过面板 4pt 内边距，行宽不变）；视口只到页脚上方。
+    let mut list_host = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("contacts_list_region")
+            .max_rect(layout.list)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let mut list_ui = crate::ui::scroll_ui_to_split(&mut list_host);
     let scroll_salt = "contacts_scroll";
     crate::ui::components::touch_scroll::prepare(&list_ui, scroll_salt);
     crate::ui::components::touch_scroll::vertical(scroll_salt)
@@ -88,6 +160,17 @@ pub fn contacts_list(
             ui.add_space(8.0);
             ui.add_space(crate::ui::bottom_scroll_pad(ui));
         });
+
+    // 音乐入口页脚：在列表滚动区之后绘制 / 交互（压在列表之上），不随列表滚走。
+    if let (Some(player), Some(footer_rect)) = (music, layout.music) {
+        let mut footer = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("contacts_music_footer")
+                .max_rect(footer_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        music_events = music_player::show_entry(&mut footer, player, MusicEntryStyle::Standalone);
+    }
 
     if top_safe > 0.5 {
         // 页头（含状态栏留白）是一整块毛玻璃：一次 pass，从屏幕顶边连续模糊到页头下沿。
@@ -449,4 +532,84 @@ fn layout_line(
 fn paint_galley(ui: &Ui, pos: Pos2, galley: &std::sync::Arc<egui::Galley>, color: Color32) {
     ui.painter().galley(pos, galley.clone(), color);
     emoji::overlay_galley(ui, galley.as_ref(), pos);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body() -> Rect {
+        Rect::from_min_max(Pos2::new(12.0, 66.0), Pos2::new(372.0, 800.0))
+    }
+
+    #[test]
+    fn music_entry_sits_after_contacts_list_at_the_visible_bottom() {
+        let body = body();
+        let layout = contacts_body_layout(body, 0.0, true);
+        let music = layout.music.expect("有当前曲目时必须预留音乐入口");
+        // 滚动列表在上、音乐入口在下：入口整个矩形都在列表滚动区底边之后。
+        assert!(
+            layout.list.bottom() <= music.top(),
+            "音乐入口必须在联系人列表滚动区之后: list={:?} music={:?}",
+            layout.list,
+            music
+        );
+        assert!((music.top() - layout.list.bottom() - MUSIC_LIST_GAP).abs() < 0.01);
+        // 入口宿主铺满正文宽度；卡片左右再收 STANDALONE_INSET，与联系人卡同一条边线。
+        assert_eq!(music.left(), body.left());
+        assert_eq!(music.right(), body.right());
+        let card_left = music.left() + music_player::STANDALONE_INSET;
+        let card_right = music.right() - music_player::STANDALONE_INSET;
+        assert!(
+            (card_left - (body.left() + SIDE_MARGIN)).abs() < 0.01,
+            "卡片左边与联系人卡对齐"
+        );
+        assert!(
+            (card_right - (body.right() - SIDE_MARGIN)).abs() < 0.01,
+            "卡片右边与联系人卡对齐"
+        );
+        // show_entry 自己会在卡片上方留 4pt（mt-1）；卡片底边距可见页底 MUSIC_FOOTER_GAP。
+        let card_top = music.top() + MUSIC_ENTRY_TOP_SPACE;
+        let card_bottom = music.bottom();
+        assert!(
+            (card_bottom - card_top - music_player::entry_height(MusicEntryStyle::Standalone))
+                .abs()
+                < 0.01
+        );
+        assert!((card_bottom - (body.bottom() - MUSIC_FOOTER_GAP)).abs() < 0.01);
+        assert!(card_top > layout.list.bottom());
+    }
+
+    #[test]
+    fn music_entry_clears_bottom_navigation_and_fade_band() {
+        let body = body();
+        // 悬浮底导航 71 + 渐隐带 28 + 系统手势条 12（见 ui::bottom_scroll_pad / bottom_nav）。
+        let bottom_pad = 71.0 + 28.0 + 12.0;
+        let layout = contacts_body_layout(body, bottom_pad, true);
+        let music = layout.music.expect("有曲目时必须预留音乐入口");
+        assert!(
+            music.bottom() <= body.bottom() - bottom_pad - MUSIC_FOOTER_GAP + 0.01,
+            "音乐卡片底边必须让出底导航 / 手势条 / 渐隐带并保留页脚留白"
+        );
+        assert!(
+            layout.list.bottom() < music.top(),
+            "列表滚动区也要在页脚上方结束，内容不能钻到入口下面"
+        );
+        // 极端窗口高度：页脚仍留在正文顶部以下，列表被压成 0 高而不是反过来盖住入口。
+        let tiny = Rect::from_min_max(Pos2::new(12.0, 66.0), Pos2::new(372.0, 80.0));
+        let cramped = contacts_body_layout(tiny, bottom_pad, true);
+        let cramped_music = cramped.music.expect("有曲目时必须绘制入口");
+        assert!(cramped_music.top() >= tiny.top());
+        assert!(cramped.list.bottom() <= cramped_music.top());
+    }
+
+    #[test]
+    fn contacts_list_keeps_full_height_without_current_track() {
+        let body = body();
+        for pad in [0.0, 71.0 + 28.0, f32::NAN, -10.0] {
+            let layout = contacts_body_layout(body, pad, false);
+            assert!(layout.music.is_none(), "没有当前曲目时音乐入口不占位");
+            assert_eq!(layout.list, body, "无曲目时列表滚动区保持原本的整页高度");
+        }
+    }
 }

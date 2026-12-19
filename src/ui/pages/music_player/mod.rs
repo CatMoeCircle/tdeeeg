@@ -28,6 +28,11 @@ pub(crate) use entry::paint_music_cover;
 pub use entry::{
     entry, entry_height, show_entry, MusicEntryData, MusicEntryOutcome, MusicEntryStyle,
 };
+// 几何 helper / 常量只给单测用（生产代码走 `entry::` 内部的同一实现），按 H2 用 cfg 隔离。
+#[cfg(test)]
+pub(crate) use entry::{
+    entry_hit_rect, entry_track_rect, STANDALONE_INSET, STANDALONE_RADIUS, STANDALONE_TRACK_H,
+};
 pub use overlay::show_overlay;
 pub use state::MusicPlayerState;
 // Android 后台音乐 worker / 系统媒体快照发布（桌面为空实现，见 background.rs）。

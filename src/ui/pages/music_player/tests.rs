@@ -10,7 +10,8 @@ use super::overlay_controls::{
 };
 use super::overlay_playlist::playlist_row_index;
 use super::slider::{
-    load_scrub_preview, paint_slider, ratio_at_x, slider_geometry, store_scrub_preview,
+    flush_slider_geometry, load_scrub_preview, paint_flush_slider, paint_slider, ratio_at_x,
+    slider_geometry, store_scrub_preview,
 };
 use eframe::egui;
 use eframe::egui::{Pos2, Rect, Vec2};
@@ -1122,6 +1123,158 @@ fn paint_slider_handles_edge_values_without_panicking() {
     output.textures_delta.clear();
 }
 
+/// 独立卡（联系人页页脚用的 Standalone）的进度条轨道必须左右贴齐卡片左右、
+/// 底边贴卡片底边；Bare（消息顶部）/ Merged（会话列表顶部卡）保持原来的 12pt 内缩。
+#[test]
+fn standalone_entry_track_spans_card_edges_while_other_styles_keep_insets() {
+    let card = Rect::from_min_size(Pos2::new(40.0, 100.0), Vec2::new(320.0, 38.0));
+    let standalone = entry_track_rect(card, MusicEntryStyle::Standalone);
+    assert_eq!(standalone.left(), card.left(), "轨道起点必须 = 卡片左边");
+    assert_eq!(standalone.right(), card.right(), "轨道终点必须 = 卡片右边");
+    assert_eq!(standalone.bottom(), card.bottom(), "轨道底边贴卡片底边");
+    assert!((standalone.height() - STANDALONE_TRACK_H).abs() < 0.001);
+
+    // 满宽热区：与轨道同宽，仍在卡片内（不越出底边）。
+    let hit = entry_hit_rect(card, MusicEntryStyle::Standalone);
+    assert_eq!(hit.left(), card.left());
+    assert_eq!(hit.right(), card.right());
+    assert_eq!(hit.bottom(), card.bottom());
+    assert!(hit.top() >= card.top());
+    assert!(hit.height() >= 8.0, "细轨道仍要有足够高的命中区");
+
+    // Bare / Merged 不回归：轨道 x 仍是卡片左右各缩 12pt，命中区仍是原定位盒。
+    for style in [MusicEntryStyle::Bare, MusicEntryStyle::Merged] {
+        let track = entry_track_rect(card, style);
+        assert_eq!(track.left(), card.left() + 12.0);
+        assert_eq!(track.right(), card.right() - 12.0);
+        assert_eq!(track.bottom(), card.bottom());
+        let hit = entry_hit_rect(card, style);
+        assert_eq!(hit.left(), track.left());
+        assert_eq!(hit.width(), track.width());
+        assert_eq!(hit.height(), 9.0);
+    }
+}
+
+/// 贴底满宽进度条的几何：底边固定、左右满宽，hover 只向上加高；圆点（含白环与投影）
+/// 不越出卡片底边与左右；极端比例 / NaN 不产生负宽或越界。
+#[test]
+fn flush_slider_track_sticks_to_card_bottom_and_edges() {
+    let card = Rect::from_min_size(Pos2::new(40.0, 100.0), Vec2::new(320.0, 38.0));
+    let strip = Rect::from_min_max(
+        Pos2::new(card.left(), card.bottom() - STANDALONE_TRACK_H),
+        Pos2::new(card.right(), card.bottom()),
+    );
+    let rest = flush_slider_geometry(strip, 0.4, 0.7, STANDALONE_TRACK_H, 0.0, 0.0);
+    assert_eq!(rest.track.left(), card.left());
+    assert_eq!(rest.track.right(), card.right());
+    assert_eq!(rest.track.bottom(), card.bottom());
+    assert!(rest.knob_center.is_none(), "静息态不画圆点");
+    assert!((rest.played.width() - rest.track.width() * 0.4).abs() < 0.01);
+    assert!((rest.buffered.width() - rest.track.width() * 0.7).abs() < 0.01);
+    assert!(rest.buffered.width() >= rest.played.width());
+
+    let hovered = flush_slider_geometry(strip, 0.4, 1.0, STANDALONE_TRACK_H, 1.0, 3.4);
+    assert_eq!(hovered.track.left(), card.left());
+    assert_eq!(hovered.track.right(), card.right());
+    assert_eq!(
+        hovered.track.bottom(),
+        card.bottom(),
+        "hover 加高只能向上，底边保持贴卡片底边"
+    );
+    assert!(hovered.track.height() > rest.track.height());
+    assert_eq!(hovered.buffered, hovered.track, "缓冲铺满时与轨道重合");
+    let center = hovered.knob_center.expect("hover 必须显示圆点");
+    let outer = hovered.knob_radius + hovered.knob_ring + 0.5;
+    assert!(
+        center.x - outer >= card.left() - 0.01,
+        "圆点不能越出卡片左边"
+    );
+    assert!(
+        center.x + outer <= card.right() + 0.01,
+        "圆点不能越出卡片右边"
+    );
+    assert!(
+        center.y + outer <= card.bottom() + 0.01,
+        "圆点含白环与投影必须收在卡片底边以内"
+    );
+    assert!(center.y - outer >= card.top(), "圆点不能越出卡片顶边");
+
+    for ratio in [f32::NAN, f32::INFINITY, -1.0, 0.0, 0.001, 0.5, 1.0, 2.0] {
+        for buffered in [-3.0, f32::NAN, 0.0, 0.42, 1.0, 9.0] {
+            let g = flush_slider_geometry(strip, ratio, buffered, STANDALONE_TRACK_H, 0.5, 3.4);
+            assert!(g.track.left() >= card.left() - 0.01);
+            assert!(g.track.right() <= card.right() + 0.01);
+            assert!(g.track.bottom() <= card.bottom() + 0.01);
+            assert!(g.played.width() >= 0.0);
+            assert!(g.played.width() <= g.track.width() + 0.01);
+            assert!(g.buffered.width() >= g.played.width() - 0.01);
+            assert!(g.buffered.width() <= g.track.width() + 0.01);
+        }
+    }
+}
+
+/// 贴底满宽进度条的色带（轨道底 / 缓冲段 / 已播放段）必须整块收在卡片左右与底边之内：
+/// 底部圆角由绘制时裁切，不会出现越出卡片的方角色块。
+#[test]
+fn paint_flush_slider_stays_inside_card_edges() {
+    let ctx = egui::Context::default();
+    let card = Rect::from_min_max(Pos2::new(100.0, 200.0), Pos2::new(460.0, 238.0));
+    let strip = Rect::from_min_max(
+        Pos2::new(card.left(), card.bottom() - STANDALONE_TRACK_H),
+        Pos2::new(card.right(), card.bottom()),
+    );
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for (ratio, buffered, hover) in [
+                    (0.0, 0.0, 0.0),
+                    (0.5, 0.75, 0.0),
+                    (1.0, 1.0, 0.0),
+                    (0.42, f32::NAN, 0.5),
+                    (2.0, 3.0, 1.0),
+                    (-1.0, -1.0, 1.0),
+                ] {
+                    paint_flush_slider(
+                        ui,
+                        strip,
+                        ratio,
+                        buffered,
+                        theme::brand(),
+                        STANDALONE_TRACK_H,
+                        hover,
+                        3.4 * hover,
+                        STANDALONE_RADIUS,
+                    );
+                }
+            });
+        },
+    );
+    let mut meshes = 0;
+    for clipped in &output.shapes {
+        if let egui::Shape::Mesh(mesh) = &clipped.shape {
+            let bounds = mesh.calc_bounds();
+            assert!(
+                bounds.min.x >= card.left() - 0.01 && bounds.max.x <= card.right() + 0.01,
+                "进度色带越出卡片左右: {bounds:?} card={card:?}"
+            );
+            assert!(
+                bounds.min.y >= card.top() - 0.01 && bounds.max.y <= card.bottom() + 0.01,
+                "进度色带越出卡片上下: {bounds:?} card={card:?}"
+            );
+            meshes += 1;
+        }
+    }
+    assert!(
+        meshes >= 6,
+        "轨道底 / 缓冲段 / 已播放段都应绘制为裁切后的色带，实际 {meshes} 个 mesh"
+    );
+    output.textures_delta.clear();
+}
+
 #[test]
 fn volume_popup_sits_on_button_and_zone_bridges_gap() {
     let button = Rect::from_center_size(Pos2::new(120.0, 300.0), Vec2::splat(40.0));
@@ -1334,7 +1487,13 @@ fn switching_track_starts_a_second_stream() {
     }
     assert_eq!(fake.borrow().load_stream_calls, 2);
     assert_eq!(state.index, Some(1));
-    assert_eq!(created.lock().unwrap_or_else(|poison| poison.into_inner()).len(), 2);
+    assert_eq!(
+        created
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .len(),
+        2
+    );
 }
 
 fn run_entry_frame(
@@ -1474,6 +1633,135 @@ fn entry_drag_release_commits_seek() {
         "seek={:?}",
         seeks[0]
     );
+}
+
+/// Standalone 入口帧：固定入口矩形 8..368 宽。卡片左右 = 18..358（外框收缩 10pt 边距）、
+/// 卡片 y = 12..50（show_entry 自己 add_space(4) 后 38 高），轨道贴底满宽 x 18..358。
+fn run_standalone_entry_frame(
+    ctx: &egui::Context,
+    state: &mut MusicPlayerState,
+    events: Vec<egui::Event>,
+    time: f64,
+) {
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 120.0))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let host = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(360.0, 60.0));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(host));
+                let _ = show_entry(&mut child, state, MusicEntryStyle::Standalone);
+            });
+        },
+    );
+    output.textures_delta.clear();
+}
+
+/// Standalone 入口的进度拖动：热区与轨道满宽贴卡片左右（18..358），指针落点按新轨道
+/// 映射比例，松手提交 seek；旧的 8pt 内缩轨道会算成另一个值。
+#[test]
+fn standalone_entry_drag_uses_full_card_width() {
+    let ctx = egui::Context::default();
+    let (mut state, fake) = harness();
+    state.play(vec![track(1, 10, Some("one.mp3"))], 0);
+    assert!(state.playing);
+    drag_frames(
+        &ctx,
+        &mut state,
+        Pos2::new(350.0, 46.0),
+        Pos2::new(30.0, 46.0),
+        run_standalone_entry_frame,
+    );
+    let seeks = fake.borrow().seeks.clone();
+    assert_eq!(seeks.len(), 1, "松手后必须提交一次 seek: {seeks:?}");
+    let expected = (30.0 - 18.0) / 340.0 * 4.0;
+    assert!(
+        (seeks[0].as_secs_f32() - expected).abs() < 0.015,
+        "seek={:?} expected={expected}",
+        seeks[0]
+    );
+    // 旧轨道（x 24..352）会得到 (30-24)/328*4 ≈ 0.073，必须与新值明显区分。
+    let legacy = (30.0 - 24.0) / 328.0 * 4.0;
+    assert!((expected - legacy).abs() > 0.04);
+}
+
+/// 联系人页真实布局（headless egui）：联系人卡在上、音乐入口在下（可见页底），
+/// 入口在联系人卡之后绘制；音乐卡与联系人卡左右边线对齐，底边距页底 8pt。
+#[test]
+fn contacts_page_draws_music_entry_below_the_contacts_card() {
+    let ctx = egui::Context::default();
+    let (mut state, _) = harness();
+    state.play(vec![track(1, 10, Some("one.mp3"))], 0);
+    state.close_overlay();
+    let contacts = vec![crate::store::models::ContactItem {
+        id: 7,
+        name: "林晚".to_owned(),
+        status: "在线".to_owned(),
+        online: true,
+        ..Default::default()
+    }];
+    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 640.0));
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    let outcome =
+                        crate::ui::pages::contacts::contacts_list(ui, &contacts, Some(&mut state));
+                    assert!(outcome.music_events.is_empty());
+                    assert!(outcome.clicked.is_none());
+                });
+        },
+    );
+    let mut contacts_card: Option<(usize, Rect)> = None;
+    let mut music_card: Option<(usize, Rect)> = None;
+    for (index, clipped) in output.shapes.iter().enumerate() {
+        let egui::Shape::Rect(rect) = &clipped.shape else {
+            continue;
+        };
+        if rect.corner_radius == egui::CornerRadius::same(20) && rect.stroke.width > 0.0 {
+            contacts_card = Some((index, rect.rect));
+        }
+        if rect.corner_radius == egui::CornerRadius::same(STANDALONE_RADIUS as u8)
+            && rect.fill == theme::glass_surface()
+            && rect.stroke.width == 0.0
+            && rect.rect.width() > 100.0
+        {
+            music_card = Some((index, rect.rect));
+        }
+    }
+    let (contacts_index, contacts_rect) = contacts_card.expect("应画出联系人卡");
+    let (music_index, music_rect) = music_card.expect("应画出音乐入口卡");
+    assert!(
+        music_index > contacts_index,
+        "音乐入口必须在联系人卡之后绘制（列表下方），而不是页头与列表之间"
+    );
+    assert!(
+        music_rect.top() > contacts_rect.bottom() + 1.0,
+        "音乐入口应在联系人卡下方: contacts={contacts_rect:?} music={music_rect:?}"
+    );
+    assert!(
+        (music_rect.left() - contacts_rect.left()).abs() < 0.01
+            && (music_rect.right() - contacts_rect.right()).abs() < 0.01,
+        "音乐卡左右边线应与联系人卡对齐: contacts={contacts_rect:?} music={music_rect:?}"
+    );
+    assert!(
+        (music_rect.left() - 10.0).abs() < 0.01 && (music_rect.right() - 410.0).abs() < 0.01,
+        "音乐卡应按 STANDALONE_INSET 与联系人卡的 SIDE_MARGIN 同样内收 10pt: {music_rect:?}"
+    );
+    assert!(
+        (music_rect.bottom() - (screen.bottom() - 8.0)).abs() < 0.01,
+        "音乐卡应固定在可见页底（距页底 8pt）: {music_rect:?}"
+    );
+    output.textures_delta.clear();
 }
 
 #[test]
@@ -1670,10 +1958,7 @@ fn track_menu_stays_above_player_after_press_elsewhere() {
         }],
         &mut state,
     );
-    assert!(
-        state.track_menu_open(),
-        "按下还没松手，菜单不应关闭"
-    );
+    assert!(state.track_menu_open(), "按下还没松手，菜单不应关闭");
     let modal_layer = egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::unique("music-player-overlay-close"),
@@ -1685,5 +1970,3 @@ fn track_menu_stays_above_player_after_press_elsewhere() {
         "菜单必须仍在播放器浮层之上，实际最上层: {top:?}"
     );
 }
-
-

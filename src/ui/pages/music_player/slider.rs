@@ -217,29 +217,240 @@ pub(super) fn paint_slider(
     }
     // 圆点：hover/drag 时平滑放大，白环 + 下方轻投影 + 一圈极淡品牌柔光。
     if let Some(center) = geometry.knob_center {
-        let painter = ui.painter();
-        let radius = geometry.knob_radius;
-        let ring = geometry.knob_ring;
-        if hover > 0.01 {
-            painter.circle_filled(center, radius + ring + 3.0, with_alpha(color, 0.10 * hover));
-        }
-        let shadow_alpha = (if theme::is_dark() { 96.0 } else { 34.0 }) + 44.0 * hover;
-        painter.circle_filled(
-            center + Vec2::new(0.0, radius * 0.18 + 1.0),
-            radius + ring + 0.5,
-            Color32::from_black_alpha(shadow_alpha.min(140.0) as u8),
-        );
-        painter.circle_filled(
+        paint_slider_knob(
+            ui,
             center,
-            radius + ring,
-            with_alpha(
-                Color32::WHITE,
-                (if theme::is_dark() { 0.82 } else { 0.92 }) + 0.08 * hover,
-            ),
+            geometry.knob_radius,
+            geometry.knob_ring,
+            hover,
+            color,
         );
-        painter.circle_filled(center, radius, color);
     }
     geometry.track
+}
+
+/// 滑条圆点：极淡品牌柔光 + 轻投影 + 白环 + 实心。overlay / 贴底满宽进度条共用。
+fn paint_slider_knob(ui: &Ui, center: Pos2, radius: f32, ring: f32, hover: f32, color: Color32) {
+    let hover = clamp_unit(hover);
+    let painter = ui.painter();
+    if hover > 0.01 {
+        painter.circle_filled(center, radius + ring + 3.0, with_alpha(color, 0.10 * hover));
+    }
+    let shadow_alpha = (if theme::is_dark() { 96.0 } else { 34.0 }) + 44.0 * hover;
+    painter.circle_filled(
+        center + Vec2::new(0.0, radius * 0.18 + 1.0),
+        radius + ring + 0.5,
+        Color32::from_black_alpha(shadow_alpha.min(140.0) as u8),
+    );
+    painter.circle_filled(
+        center,
+        radius + ring,
+        with_alpha(
+            Color32::WHITE,
+            (if theme::is_dark() { 0.82 } else { 0.92 }) + 0.08 * hover,
+        ),
+    );
+    painter.circle_filled(center, radius, color);
+}
+
+/// 独立卡底部满宽进度条的几何（纯函数）。
+///
+/// 轨道左右贴齐传入的定位条 `strip` 的左右（即卡片左右），底边固定贴 `strip.bottom()`
+/// （卡片底边）；hover 时只向上加高。圆点含白环与投影都收在底边以内，不会挂到卡片外。
+pub(super) struct FlushSliderGeometry {
+    pub(super) track: Rect,
+    pub(super) played: Rect,
+    pub(super) buffered: Rect,
+    pub(super) knob_center: Option<Pos2>,
+    pub(super) knob_radius: f32,
+    pub(super) knob_ring: f32,
+}
+
+pub(super) fn flush_slider_geometry(
+    strip: Rect,
+    ratio: f32,
+    buffered: f32,
+    track_height: f32,
+    hover: f32,
+    knob_base: f32,
+) -> FlushSliderGeometry {
+    let ratio = clamp_unit(ratio);
+    let hover = clamp_unit(hover);
+    let buffered_ratio = clamp_unit(buffered).max(ratio);
+    // 轨道 hover 时从底边向上加高（底边固定），幅度与普通滑条一致。
+    let height = (track_height + hover * (track_height * 0.5).min(2.5)).max(1.0);
+    let width = strip.width().max(1.0);
+    let track = Rect::from_min_max(
+        Pos2::new(strip.left(), strip.bottom() - height),
+        Pos2::new(strip.left() + width, strip.bottom()),
+    );
+    let played = Rect::from_min_size(track.min, Vec2::new(width * ratio, height));
+    let buffered = Rect::from_min_size(track.min, Vec2::new(width * buffered_ratio, height));
+    let knob_ring = 1.0 + 0.6 * hover;
+    let knob_radius = knob_base * (1.0 + 0.45 * hover);
+    let knob_center = (knob_base > 0.5 && knob_radius > 0.5).then(|| {
+        // 整个圆点（含白环与投影）收在卡片底边以内，向上贴着底边。
+        let outer = knob_radius + knob_ring + 0.5;
+        let min_x = track.left() + outer;
+        let max_x = track.right() - outer;
+        let raw_x = track.left() + width * ratio;
+        let x = if max_x > min_x {
+            raw_x.clamp(min_x, max_x)
+        } else {
+            track.center().x
+        };
+        let y = track.center().y.min(track.bottom() - outer);
+        Pos2::new(x, y)
+    });
+    FlushSliderGeometry {
+        track,
+        played,
+        buffered,
+        knob_center,
+        knob_radius,
+        knob_ring,
+    }
+}
+
+/// 贴底圆角裁切色带：把 `[x0, x1]` 的色带限制在「底边贴卡片底边的圆角轮廓」以内。
+///
+/// 轮廓 = 卡片底部圆角与 `track.top()..track.bottom()` 的交集；每列从顶边铺到底边轮廓，
+/// 两端在圆角处自然收边，不会画出卡片外。`clip_left` / `clip_right` 表示该端贴在卡片
+/// 左 / 右边缘，需要跟随圆角裁切（没到边缘的一端是竖直切口）。
+fn paint_bottom_rounded_bar(
+    ui: &Ui,
+    track: Rect,
+    x0: f32,
+    x1: f32,
+    radius: f32,
+    clip_left: bool,
+    clip_right: bool,
+    color_at: impl Fn(f32) -> Color32,
+) {
+    let x0 = x0.max(track.left());
+    let x1 = x1.min(track.right());
+    if x1 - x0 <= 0.05 || track.height() <= 0.05 {
+        return;
+    }
+    let radius = if radius.is_finite() {
+        radius.max(0.0)
+    } else {
+        0.0
+    };
+    let bottom_at = |x: f32| -> f32 {
+        let mut inset = 0.0_f32;
+        if radius > 0.0 {
+            let arc_inset = |dx: f32| {
+                let dx = dx.clamp(0.0, radius);
+                let d = radius - dx;
+                radius - (radius * radius - d * d).max(0.0).sqrt()
+            };
+            if clip_left {
+                inset = inset.max(arc_inset(x - track.left()));
+            }
+            if clip_right {
+                inset = inset.max(arc_inset(track.right() - x));
+            }
+        }
+        (track.bottom() - inset).max(track.top())
+    };
+    let mut mesh = egui::epaint::Mesh::default();
+    let mut x = x0;
+    while x < x1 - 0.001 {
+        // 圆角弧上加密采样（0.5pt），平直段用 2pt 一列；最后一列一定收在 x1。
+        let in_corner = radius > 0.0
+            && ((clip_left && x - track.left() < radius)
+                || (clip_right && track.right() - x < radius));
+        let step = if in_corner { 0.5 } else { 2.0 };
+        let next = (x + step).min(x1);
+        let t0 = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+        let t1 = ((next - x0) / (x1 - x0)).clamp(0.0, 1.0);
+        let c0 = color_at(t0);
+        let c1 = color_at(t1);
+        let i = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(x, track.top()), c0);
+        mesh.colored_vertex(Pos2::new(x, bottom_at(x)), c0);
+        mesh.colored_vertex(Pos2::new(next, track.top()), c1);
+        mesh.colored_vertex(Pos2::new(next, bottom_at(next)), c1);
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 3, i + 2);
+        x = next;
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// 独立卡底部满宽进度条：左右贴卡片左右、底边贴卡片底边，底部两角跟随卡片圆角裁切。
+///
+/// 与 [`paint_slider`] 的区别：没有水平内缩，轨道底边固定（hover / 拖动只向上加高），
+/// 圆点收在卡片底边以内。`strip` 是静息轨道条（x = 卡片左右，bottom = 卡片底边）。
+pub(super) fn paint_flush_slider(
+    ui: &Ui,
+    strip: Rect,
+    ratio: f32,
+    buffered: f32,
+    color: Color32,
+    track_height: f32,
+    hover: f32,
+    knob_base: f32,
+    corner_radius: f32,
+) -> Rect {
+    let hover = clamp_unit(hover);
+    let geometry = flush_slider_geometry(strip, ratio, buffered, track_height, hover, knob_base);
+    let track = geometry.track;
+    let radius = corner_radius.max(0.0);
+    let reaches_right = |rect: Rect| rect.right() >= track.right() - 0.01;
+    // 轨道底色。
+    let base = with_alpha(slider_track_fill(), 0.70 + 0.30 * hover);
+    paint_bottom_rounded_bar(
+        ui,
+        track,
+        track.left(),
+        track.right(),
+        radius,
+        true,
+        true,
+        |_| base,
+    );
+    // 缓冲段：`bg-blue-500/30`，压到 30% 品牌色，明显但不抢已播放段。
+    if geometry.buffered.width() > 0.5 {
+        let fill = with_alpha(color, if theme::is_dark() { 0.34 } else { 0.30 });
+        paint_bottom_rounded_bar(
+            ui,
+            track,
+            geometry.buffered.left(),
+            geometry.buffered.right(),
+            radius,
+            true,
+            reaches_right(geometry.buffered),
+            |_| fill,
+        );
+    }
+    // 已播放段：品牌色横向渐变。
+    if geometry.played.width() > 0.5 {
+        let (from, to) = slider_gradient(color);
+        paint_bottom_rounded_bar(
+            ui,
+            track,
+            geometry.played.left(),
+            geometry.played.right(),
+            radius,
+            true,
+            reaches_right(geometry.played),
+            |t| tint_keep_alpha(from, to, t),
+        );
+    }
+    // 圆点：hover/drag 时平滑放大，白环 + 轻投影 + 极淡品牌柔光。
+    if let Some(center) = geometry.knob_center {
+        paint_slider_knob(
+            ui,
+            center,
+            geometry.knob_radius,
+            geometry.knob_ring,
+            hover,
+            color,
+        );
+    }
+    track
 }
 
 /// 指针横坐标 → 轨道比例（0..=1）。越界收敛到端点；NaN / 零宽轨道按 0，避免除零得到 inf。
