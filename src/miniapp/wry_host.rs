@@ -1,6 +1,6 @@
 //! WRY 跨平台 Mini App WebView 宿主（feature `wry-backend`）。
 //!
-//! 用 wry 0.57 的 `WebViewBuilder::build_as_child` 在 egui viewport 的原生窗口里
+//! 用 wry 0.58 的 `WebViewBuilder::build_as_child` 在 egui viewport 的原生窗口里
 //! 挂一个子 WebView：Windows = WebView2、macOS = WKWebView、Linux = WebKitGTK（X11）。
 //! 外壳（标题栏 / 底栏）仍由 egui 画，本模块只实现 platform::WebViewHost trait。
 //!

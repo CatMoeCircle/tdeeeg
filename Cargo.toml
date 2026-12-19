@@ -50,7 +50,7 @@ dual-process = ["dep:tdeeeg-ipc", "dep:tdeeeg-shm"]
 # 调试桥（AccessKit 组件树 + 合成输入 + 截图），配合 `egui-mcp` MCP server 后台驱动。
 # 只在 `cargo run --features inspection` 且 `EGUI_INSPECTION=1` 时启用；默认构建零影响。
 inspection = ["eframe/inspection"]
-# 跨平台 Mini App WebView 后端：用 wry 0.57 在 Windows/macOS/Linux 上挂子 WebView。
+# 跨平台 Mini App WebView 后端：用 wry 0.58 在 Windows/macOS/Linux 上挂子 WebView。
 # 默认构建零影响，只有显式 `--features wry-backend` 才引入依赖与后端代码。
 wry-backend = ["dep:wry"]
 
@@ -219,15 +219,17 @@ windows = { version = "0.61", features = [
 ] }
 # Windows Mini App 宿主：WebView2 的 COM 绑定（wravery/webview2-rs，MIT，维护活跃）。
 # 选 0.38.x 而不是 0.39.x：0.38 依赖 windows 0.61，与本项目现有 windows 版本一致，
-# 不必同时编两套 windows crate；MSVC 下 webview2-com-sys 静态链接 WebView2LoaderStatic，
-# 运行期不需要 WebView2Loader.dll（GNU 工具链才需要，见 build.rs）。0.38.2 与 0.39.1
-# 都已在本机 cargo registry 缓存，可离线构建。
+# 不必在默认构建同时编两套 windows crate；启用 wry-backend 0.58 时还会编入其
+# webview2-com 0.39.1 / windows 0.62 依赖。MSVC 下 webview2-com-sys 静态链接
+# WebView2LoaderStatic，运行期不需要 WebView2Loader.dll（GNU 工具链才需要，见 build.rs）。
+# 0.38.2 与 0.39.1 都已在本机 cargo registry 缓存，可离线构建。
 webview2-com = "0.38"
-# 跨平台 WebView 后端（可选）：wry 0.57（Tauri 团队维护、Apache-2.0/MIT；
-# 0.57 是当前稳定系列，Windows 用 WebView2 / macOS 用 WKWebView / Linux 用
-# WebKitGTK，build_as_child 三平台均受支持）。只在 wry-backend feature 下编入，
-# 通过 platform::WebViewHost trait 接入，默认构建不拉 WebKit/objc2 依赖树。
-wry = { version = "0.57", optional = true }
+# 跨平台 WebView 后端（可选）：wry 0.58（Tauri 团队维护、Apache-2.0/MIT；
+# 0.58 的 Linux GTK 栈使用 glib 0.22，避开 glib 0.18 的安全告警；Windows 用
+# WebView2 / macOS 用 WKWebView / Linux 用 WebKitGTK，build_as_child 三平台均受支持；
+# 0.58.2 要求 Rust 1.92）。只在 wry-backend feature 下编入，通过
+# platform::WebViewHost trait 接入，默认构建不拉 WebKit/objc2 依赖树。
+wry = { version = "0.58", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Linux / macOS 的 ASS 字幕和 Windows 使用同一套 FFmpeg avfilter 内置 libass（ass 滤镜）：
