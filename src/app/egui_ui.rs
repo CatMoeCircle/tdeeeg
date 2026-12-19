@@ -960,10 +960,17 @@ impl eframe::App for App {
     /// 避免 egui-winit 对已显示的键盘执行 hideSoftInput + showSoftInput（重复打开）。
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
         #[cfg(target_os = "android")]
-        if crate::app_lifecycle::take_ime_press_interrupt(ctx) {
-            if let Some(ime) = output.platform_output.ime.as_mut() {
-                ime.should_interrupt_composition = false;
+        {
+            if crate::app_lifecycle::take_ime_press_interrupt(ctx) {
+                if let Some(ime) = output.platform_output.ime.as_mut() {
+                    ime.should_interrupt_composition = false;
+                }
             }
+            // 键盘已显示但聚焦输入框这一帧被滚出可视区（TextEdit 不再写 IMEOutput）时，
+            // 沿用上一帧的 IME 输出，避免 egui-winit 把刚弹出的键盘收起（闪一下就消失）。
+            // 页面里的 `keep_focused_input_above_keyboard` 已请求把它滚回键盘上方，
+            // 滚动生效、输入框重新可见后自动结束。
+            crate::app_lifecycle::keep_ime_output(ctx, output);
         }
         #[cfg(not(target_os = "android"))]
         let _ = (ctx, output);

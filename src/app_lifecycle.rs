@@ -528,6 +528,140 @@ pub fn sync_ime_bridge(ctx: &eframe::egui::Context) {
     let _ = ctx;
 }
 
+/// 上一帧的键盘高度 / 聚焦输入框：用来识别「键盘刚弹起 / 换高」与「键盘已显示时换了一个
+/// 输入框」，只在那一刻把被挡住的输入框滚回可视区，之后不再跟用户的手动滚动较劲。
+#[derive(Clone, Copy, Default)]
+struct ImeRevealState {
+    ime: f32,
+    focused: Option<eframe::egui::Id>,
+}
+
+fn ime_reveal_state_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("tdeeeg-ime-reveal-state")
+}
+
+fn ime_reveal_pending_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("tdeeeg-ime-reveal-pending")
+}
+
+/// 键盘弹起后，焦点输入框可能被键盘盖到滚动区可视区之外。
+///
+/// egui 的 `TextEdit` 只在自身矩形可见时才写出 `IMEOutput`（文字光标 / 输入法位置）。
+/// 被滚出可视区后它不再写，egui-winit 就会把「允许 IME」从 true 翻成 false、`hideSoftInput`
+/// 收起刚弹出的键盘；下一帧键盘收起、输入框又可见、再次弹出——表现为键盘闪一下就消失。
+///
+/// 在包含该输入框的 `ScrollArea` 内容闭包里调用：键盘刚弹起 / 换高，或键盘已显示时换到
+/// 另一个输入框，且该输入框落在可视区下沿（键盘上沿）之下时，把它滚回可视区（无动画）。
+/// 滚动生效前的一两帧（ScrollArea 的偏移更新与下一帧排版）输入框仍被裁掉，由
+/// `keep_ime_output` 沿用上一帧的 IME 输出兜住；输入框重新可见后请求自动结束。之后用户
+/// 手动滚走输入框不拉回（键盘按 egui-winit 的默认行为收起）。桌面恒为 no-op。
+pub fn keep_focused_input_above_keyboard(ui: &eframe::egui::Ui) {
+    let ctx = ui.ctx();
+    let ime = ime_inset_points(ctx.pixels_per_point());
+    let focused = if ctx.text_edit_focused() {
+        ctx.memory(|memory| memory.focused())
+    } else {
+        None
+    };
+    let previous = ctx.data_mut(|data| {
+        let previous = data
+            .get_temp::<ImeRevealState>(ime_reveal_state_id())
+            .unwrap_or_default();
+        data.insert_temp(ime_reveal_state_id(), ImeRevealState { ime, focused });
+        previous
+    });
+    let Some(focused) = focused else {
+        return;
+    };
+    if ime <= 0.5 {
+        return;
+    }
+    let keyboard_opened = ime > previous.ime + 0.5;
+    let focus_moved = previous.focused != Some(focused);
+    if !(keyboard_opened || focus_moved) {
+        return;
+    }
+    let Some(response) = ctx.read_response(focused) else {
+        return;
+    };
+    // 只处理落在本层滚动区里的输入框：弹窗 / 下拉的输入框在别的 Layer，不能滚背后页面。
+    if response.layer_id != ui.layer_id() {
+        return;
+    }
+    let rect = response.rect;
+    if !(rect.is_finite() && rect.is_positive()) {
+        return;
+    }
+    // 滚动区的可视区下沿：页面把上沿扩到了页头顶（内容可滚到遮罩后面），下沿仍是
+    // 键盘上沿（`App::ui` 先让出输入法面板，页面才拿到这块高度）。
+    if rect.bottom() > ui.clip_rect().bottom() + 0.5 {
+        ui.scroll_to_rect_animation(rect, None, eframe::egui::style::ScrollAnimation::none());
+        // 本帧输入框仍被裁掉（`TextEdit` 不会写 IMEOutput），由输出钩子沿用上一帧的
+        // IME 输出兜住，别让 egui-winit 在滚动生效前收起键盘。
+        ctx.data_mut(|data| data.insert_temp(ime_reveal_pending_id(), true));
+    }
+}
+
+/// `keep_focused_input_above_keyboard` 已请求把输入框滚回可视区、但输入框这一帧仍被裁掉：
+/// 沿用上一帧的 `IMEOutput`，避免「输入框被键盘挡住 → IME 输出消失 → egui-winit 收起
+/// 键盘 → 输入框又可见 → 键盘再次弹出」的闪烁。没有待兑现的滚动请求、或已失焦时返回
+/// `None`，不拦着 egui-winit 按常规收起键盘（例如用户自己把输入框滚走、或点了别处失焦）。
+#[cfg(any(target_os = "android", test))]
+fn keep_ime_output_for_reveal(
+    platform_ime: Option<eframe::egui::output::IMEOutput>,
+    text_edit_focused: bool,
+    reveal_pending: bool,
+    last: &mut Option<eframe::egui::output::IMEOutput>,
+) -> Option<eframe::egui::output::IMEOutput> {
+    if let Some(ime) = platform_ime {
+        *last = Some(ime);
+        return Some(ime);
+    }
+    if text_edit_focused && reveal_pending {
+        return *last;
+    }
+    if !text_edit_focused {
+        *last = None;
+    }
+    None
+}
+
+/// Android `App::output_hook`：兑现 `keep_focused_input_above_keyboard` 的滚动请求。
+/// 桌面 no-op。
+#[cfg(target_os = "android")]
+pub fn keep_ime_output(ctx: &eframe::egui::Context, output: &mut eframe::egui::FullOutput) {
+    static LAST_IME: Mutex<Option<eframe::egui::output::IMEOutput>> = Mutex::new(None);
+    let mut last = LAST_IME.lock().unwrap_or_else(|poison| poison.into_inner());
+    let focused = ctx.text_edit_focused();
+    if let Some(ime) = output.platform_output.ime {
+        // 输入框这一帧可见（自己写出了 IME 输出，带上了最新光标位置）：滚动已到位，
+        // 请求结束。
+        *last = Some(ime);
+        ctx.data_mut(|data| {
+            data.remove_temp::<bool>(ime_reveal_pending_id());
+        });
+        return;
+    }
+    // 滚动请求发出后、输入框回到可视区之前（ScrollArea 的偏移下一帧才反映到排版上）：
+    // 请求一直挂到输入框重新写出 IME 输出为止，期间沿用上一帧输出。
+    let reveal_pending = ctx.data_mut(|data| {
+        data.get_temp::<bool>(ime_reveal_pending_id())
+            .unwrap_or(false)
+    });
+    output.platform_output.ime = keep_ime_output_for_reveal(
+        output.platform_output.ime,
+        focused,
+        reveal_pending,
+        &mut last,
+    );
+    if !focused {
+        // 已失焦：放弃还没兑现的滚动请求，不拦着键盘收起。
+        ctx.data_mut(|data| {
+            data.remove_temp::<bool>(ime_reveal_pending_id());
+        });
+    }
+}
+
 /// 应用当前是否在后台（Android：所有 Activity 都已停止）。其它平台恒为 false。
 pub fn is_background() -> bool {
     BACKGROUND.load(Ordering::Acquire)
@@ -1371,4 +1505,151 @@ mod tests {
         drop(take_android_ime_events());
         reset_for_test();
     }
+
+    /// 只在「输入框被挡住、本帧要把它滚回来」时沿用上一帧的 IME 输出；失焦或用户自己
+    /// 把输入框滚走（没有待兑现的滚动请求）时不沿用。
+    #[test]
+    fn ime_output_is_kept_only_for_pending_keyboard_reveal() {
+        use eframe::egui::{self, Pos2, Rect};
+
+        let ime = egui::output::IMEOutput {
+            purpose: egui::IMEPurpose::Normal,
+            rect: Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(200.0, 20.0)),
+            cursor_rect: Rect::from_min_size(Pos2::new(120.0, 20.0), egui::vec2(1.0, 20.0)),
+            should_interrupt_composition: false,
+        };
+        let mut last = None;
+        assert_eq!(
+            keep_ime_output_for_reveal(Some(ime), true, false, &mut last),
+            Some(ime),
+            "输入框可见时正常输出并记住，没有滚动请求也不影响"
+        );
+        assert_eq!(
+            keep_ime_output_for_reveal(None, true, true, &mut last),
+            Some(ime),
+            "本帧要滚回被键盘挡住的输入框（这一帧没有 IME 输出）时沿用上一帧，不能收起键盘"
+        );
+        assert_eq!(
+            keep_ime_output_for_reveal(None, true, false, &mut last),
+            None,
+            "用户自己把输入框滚出可视区（没有滚动请求）时不硬撑，按 egui-winit 默认收起键盘"
+        );
+        assert_eq!(
+            keep_ime_output_for_reveal(None, false, true, &mut last),
+            None,
+            "失焦后不再沿用（egui-winit 才能正常收起键盘）"
+        );
+        assert_eq!(last, None);
+        assert_eq!(
+            keep_ime_output_for_reveal(None, true, true, &mut last),
+            None,
+            "没有上一帧输出时不凭空编一个"
+        );
+    }
+
+    /// 复现：AI 配置页里的输入框在键盘弹起后落到可视区下方（键盘盖住）。
+    /// 改前该帧 `platform_output.ime` 消失 → egui-winit 收起刚弹出的键盘（闪一下就消失）；
+    /// 改后：同一帧沿用 IME 输出兜住，输入框被滚回键盘上方，下一帧重新输出 IME 位置。
+    #[test]
+    fn text_edit_covered_by_keyboard_scrolls_above_it_and_keeps_ime_output() {
+        use eframe::egui::{self, Pos2, Rect};
+
+        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+        reset_for_test();
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        let mut last_ime = None;
+        let mut run =
+            |ime_bottom: i32, events: Vec<egui::Event>, rect_out: &mut Rect| -> (bool, bool) {
+                set_system_insets(0, 0, 0, 0, ime_bottom);
+                let ppp = ctx.pixels_per_point();
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(390.0, 780.0))),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    egui::Panel::bottom("ime_covered_test_reserve")
+                        .resizable(false)
+                        .exact_size(ime_inset_points(ppp))
+                        .show_separator_line(false)
+                        .frame(egui::Frame::new())
+                        .show(ui, |_| {});
+                    crate::ui::components::touch_scroll::vertical("ime_covered_test_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(560.0);
+                            let response = ui.add(egui::TextEdit::singleline(&mut text));
+                            *rect_out = response.rect;
+                            ui.add_space(120.0);
+                            keep_focused_input_above_keyboard(ui);
+                        });
+                });
+                let raw_ime = out.platform_output.ime.is_some();
+                let focused = ctx.text_edit_focused();
+                if raw_ime || !focused {
+                    ctx.data_mut(|data| {
+                        data.remove_temp::<bool>(ime_reveal_pending_id());
+                    });
+                }
+                let reveal_pending = ctx.data_mut(|data| {
+                    data.get_temp::<bool>(ime_reveal_pending_id())
+                        .unwrap_or(false)
+                });
+                let kept_ime = keep_ime_output_for_reveal(
+                    out.platform_output.ime,
+                    focused,
+                    reveal_pending,
+                    &mut last_ime,
+                )
+                .is_some();
+                out.textures_delta.clear();
+                (raw_ime, kept_ime)
+            };
+
+        let mut rect = Rect::NOTHING;
+        run(0, vec![], &mut rect);
+        run(0, vec![], &mut rect);
+        let press = vec![egui::Event::PointerButton {
+            pos: rect.center(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        let (raw_ime, _) = run(0, press, &mut rect);
+        assert!(ctx.text_edit_focused(), "点输入框后应获得焦点");
+        assert!(raw_ime, "键盘收起时输入框可见，正常输出 IME 位置");
+
+        // 键盘弹起：页面底部让出 300pt，输入框（约 y=560）落到可视区（高 480）下方。
+        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
+        assert!(
+            !raw_ime,
+            "被键盘盖住的那一帧 TextEdit 不再输出 IME 位置（问题现象的前提）"
+        );
+        assert!(
+            kept_ime,
+            "沿用上一帧的 IME 输出，egui-winit 不会把刚弹出的键盘收起"
+        );
+
+        // ScrollArea 的动画偏移在下一帧 begin 才结算、排版再从再下一帧起用新偏移：
+        // 这一帧输入框仍被裁掉，请求还没兑现，继续沿用上一帧的 IME 输出。
+        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
+        assert!(
+            !raw_ime,
+            "滚动偏移结算前的过渡帧 TextEdit 仍被裁掉（egui 的 ScrollArea 时序）"
+        );
+        assert!(kept_ime, "过渡帧也要撑住键盘，等输入框真正回到可视区");
+
+        // 再下一帧输入框已滚到键盘上方，重新自己输出 IME 位置，滚动请求结束。
+        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
+        assert!(
+            rect.bottom() <= 480.0 + 0.5,
+            "输入框应滚到键盘上方，实际底边 {}",
+            rect.bottom()
+        );
+        assert!(raw_ime, "输入框重新可见后自己输出 IME 位置");
+        assert!(kept_ime);
+        reset_for_test();
+    }
+
 }

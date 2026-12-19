@@ -250,6 +250,10 @@ pub fn page_scaffold(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) -> boo
             });
             // 内容铺到屏幕底边：末尾给系统手势条留出滚动余量。
             ui.add_space(crate::ui::bottom_scroll_pad(ui));
+            // Android：键盘弹起把可视区压低后，聚焦的输入框若落在键盘下面会被 egui 当成
+            // 「不可见」而不再输出 IME 位置，egui-winit 随即收起键盘（闪一下就没了）。
+            // 在同一个 ScrollArea 里把聚焦输入框滚回键盘上方（桌面 no-op）。
+            crate::app_lifecycle::keep_focused_input_above_keyboard(ui);
         });
     report_header_scroll(ui.ctx(), title, out.state.clamped_offset().y);
     paint_header_cover(ui, header);
@@ -358,6 +362,8 @@ pub fn page_body(
             content_column(ui, add);
             // 内容铺到屏幕底边：末尾给系统手势条留出滚动余量。
             ui.add_space(crate::ui::bottom_scroll_pad(ui));
+            // 同 page_scaffold：键盘弹起后把被键盘挡住的聚焦输入框滚回可视区。
+            crate::app_lifecycle::keep_focused_input_above_keyboard(ui);
         });
     if let Some(title) = ui.ctx().data(|d| d.get_temp::<String>(header_title_id())) {
         report_header_scroll(ui.ctx(), &title, out.state.clamped_offset().y);
