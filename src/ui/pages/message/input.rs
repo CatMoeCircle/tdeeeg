@@ -1203,7 +1203,8 @@ fn circle_button(
 }
 
 fn pill_fill() -> egui::Color32 {
-    theme::composer_surface()
+    // 输入胶囊与页头 / 置顶卡共用近白玻璃面：浅色不再被下方阴影透成灰色。
+    theme::message_glass_surface()
 }
 
 /// 托盘 UI 状态（选中项 / 描述草稿）在 egui 临时数据里的 key。

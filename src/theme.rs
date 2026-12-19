@@ -332,6 +332,39 @@ pub fn composer_surface() -> Color32 {
     }
 }
 
+/// 消息页顶部标题栏 / 置顶栏 / 底部输入条的玻璃面。
+///
+/// 浅色用近白的 92.5% 白（`rgba(255,255,255,236)`）：卡片下方有 `glass_shadow`，
+/// 旧的 70% 白会让阴影从半透明底里透出来，整条看起来发灰；提白后阴影只在边缘留下层次。
+/// 深色保持原来的 70% 深灰，不改变暗色观感。
+pub fn message_glass_surface() -> Color32 {
+    message_glass_surface_for(is_dark())
+}
+
+fn message_glass_surface_for(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgba_unmultiplied(0x2c, 0x2c, 0x2c, 178)
+    } else {
+        Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 236)
+    }
+}
+
+/// 消息页顶部磨砂玻璃带的白色雾化 tint（随纵向 coverage 一起淡出）。
+///
+/// 纯模糊叠在白色聊天底上几乎看不出来；浅色加一层半透明白，让顶部带和标题胶囊
+/// 呈现可见的「白磨砂」玻璃。深色保持透明 tint（纯模糊），不改暗色观感。
+pub fn message_top_glass_tint() -> Color32 {
+    message_top_glass_tint_for(is_dark())
+}
+
+fn message_top_glass_tint_for(dark: bool) -> Color32 {
+    if dark {
+        Color32::TRANSPARENT
+    } else {
+        Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 128)
+    }
+}
+
 // ── 自己消息气泡内的文字色覆盖 ────────────────────────────────
 //
 // 自己消息固定用 #E3FEE0 绿底 + text-gray-900 深色文字（
@@ -1900,6 +1933,23 @@ mod tests {
             assert!(c.a() > 0 && c.a() < 255, "dark={dark} 舞台底应为半透明压暗");
         }
         set_dark(previous);
+    }
+
+    /// 消息页玻璃面：浅色必须明显更白（近白 92.5%），深色保持原来的 70% 深灰；
+    /// 顶部磨砂白雾只加在浅色，深色仍是透明 tint 的纯模糊。
+    #[test]
+    fn message_surfaces_are_whiter_only_in_light_theme() {
+        let light = message_glass_surface_for(false).to_srgba_unmultiplied();
+        let dark = message_glass_surface_for(true).to_srgba_unmultiplied();
+        assert_eq!(light, [0xff, 0xff, 0xff, 236]);
+        assert_eq!(dark, [0x2c, 0x2c, 0x2c, 178]);
+        assert!(
+            light[3] > 178 + 40,
+            "浅色玻璃面必须比旧 70% 白明显更白，否则阴影透出仍发灰"
+        );
+        let light_tint = message_top_glass_tint_for(false).to_srgba_unmultiplied();
+        assert_eq!(light_tint, [0xff, 0xff, 0xff, 128]);
+        assert_eq!(message_top_glass_tint_for(true).a(), 0, "深色顶部不带白雾");
     }
 
     /// soft 选中胶囊取主题色浅底档：换主题色必须跟着变色（不再写死蓝色）。

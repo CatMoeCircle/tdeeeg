@@ -49,6 +49,7 @@ fn gradient_blur(
     coverage_top: f32,
     coverage_bottom: f32,
     corners: egui::CornerRadius,
+    tint: egui::Color32,
 ) -> bool {
     if rect.width() <= 1.0 || rect.height() <= 1.0 {
         return false;
@@ -56,6 +57,9 @@ fn gradient_blur(
     let mut pass = frost::BackdropPass::new(rect, 0.0, BAR_BLUR_RADIUS).with_corners(corners);
     pass.coverage_top = coverage_top;
     pass.coverage_bottom = coverage_bottom;
+    // tint 与 coverage 在同一个模糊 pass 里合成：浅色顶栏是「模糊 + 白雾」，
+    // 不再单独叠一层同色矩形，避免圆角处 AA 叠出双线（同设置页页头做法）。
+    pass.tint = tint;
     ui.ctx()
         .data(|d| d.get_temp::<frost::Frost>(frost::handle_id()))
         .is_some_and(|frost| frost.frost_passes(ui, &[pass]))
@@ -648,6 +652,7 @@ pub fn show(
         1.0,
         0.0,
         crate::ui::card_top_corners(ui.ctx()),
+        theme::message_top_glass_tint(),
     );
     ui.interact(
         header_band,
@@ -809,8 +814,8 @@ pub fn show(
     let top_card_measured = true;
     if data.pinned_count > 0 || data.music.is_some() || data.translate.is_some() {
         let mut frame = egui::Frame::new()
-            // 置顶卡 / 输入条同款 bg-white/70：卡片半透明，消息从背后滑过。
-            .fill(theme::composer_surface())
+            // 置顶卡 / 输入条同款近白玻璃面：浅色提白去掉阴影透出的灰，消息仍可从背后滑过。
+            .fill(theme::message_glass_surface())
             .corner_radius(egui::CornerRadius::same(12))
             .shadow(theme::glass_shadow())
             .inner_margin(0)
@@ -930,7 +935,14 @@ pub fn show(
             egui::pos2(pane.left(), (band.top() - BOTTOM_BLUR_FADE).max(pane.top())),
             egui::pos2(pane.right(), pane.bottom()),
         );
-        let _ = gradient_blur(ui, bottom_glass, 0.0, 1.0, egui::CornerRadius::ZERO);
+        let _ = gradient_blur(
+            ui,
+            bottom_glass,
+            0.0,
+            1.0,
+            egui::CornerRadius::ZERO,
+            egui::Color32::TRANSPARENT,
+        );
         let mut band_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(band)

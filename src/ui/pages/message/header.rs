@@ -116,20 +116,27 @@ pub fn header(ui: &mut Ui, info: &HeaderInfo<'_>) -> HeaderAction {
         egui::vec2((rect.width() - INSET_X * 2.0 - inset).max(160.0), PILL_H),
     );
 
-    // 真实背景模糊：消息层先画好，胶囊抓取它背后的像素做高斯
-    // 再叠自己的半透明底色。毛玻璃不可用（老显卡 / 无 GL3.3）时什么都不发生，退回纯半透明。
+    // 真实背景模糊：消息层先画好，胶囊抓取它背后的像素做高斯再叠白雾 tint。
+    // 浅色用白雾 + 近白底做出可见的磨砂玻璃；深色 tint 透明，保持原深色玻璃观感。
+    // 毛玻璃不可用（老显卡 / 无 GL3.3）时退回下面的近白半透明底。
     if let Some(frost) = ui.ctx().data(|data| {
         data.get_temp::<crate::ui::layout::frost::Frost>(crate::ui::layout::frost::handle_id())
     }) {
-        frost.frost(ui, pill, 26.0, 18.0, Color32::TRANSPARENT);
+        frost.frost(ui, pill, 26.0, 24.0, theme::message_top_glass_tint());
     }
 
-    // 胶囊底：（深色 `bg-gray-800/70`）+ `border-gray-200/50` + `shadow-lg`
+    // 胶囊底：浅色近白玻璃面（避免阴影透出后发灰），深色保持原来的 70% 深灰；
+    // 描边沿用 `border-gray-200/50` + `shadow-lg`。
+    let surface = if theme::is_dark() {
+        with_alpha(theme::card_bg(), 178)
+    } else {
+        theme::message_glass_surface()
+    };
     crate::ui::components::widgets::glass_shadow(ui, pill, egui::CornerRadius::same(26));
     ui.painter().rect(
         pill,
         egui::CornerRadius::same(26),
-        with_alpha(theme::card_bg(), 178),
+        surface,
         Stroke::new(1.0, with_alpha(theme::divider(), 140)),
         egui::StrokeKind::Inside,
     );
