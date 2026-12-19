@@ -462,14 +462,18 @@ fn pack_path(data_dir: &Path, pack_id: &str) -> PathBuf {
     data_dir.join("langpack").join(format!("{pack_id}.json"))
 }
 
-/// 语言页排序：已缓存（可离线用）的排前面，其余按本地名；避免默认语言被埋在几十项之后。
-fn sort_packs(packs: &mut [LangPackInfo]) {
+/// 语言页排序：已缓存（可离线用）的排前面，其余按本地名；保证当前语言与已下载的包
+/// 不会埋在几十项之后。登录设置与设置页共用这份顺序，下载完成后会重新排序。
+pub(crate) fn sort_packs(packs: &mut [LangPackInfo]) {
     packs.sort_by(|a, b| {
-        b.is_installed.cmp(&a.is_installed).then_with(|| {
-            a.display_name()
-                .to_lowercase()
-                .cmp(&b.display_name().to_lowercase())
-        })
+        b.is_installed
+            .cmp(&a.is_installed)
+            .then_with(|| {
+                a.display_name()
+                    .to_lowercase()
+                    .cmp(&b.display_name().to_lowercase())
+            })
+            .then_with(|| a.id.cmp(&b.id))
     });
 }
 
@@ -596,7 +600,7 @@ pub fn packs_from_tdlib(list: &[Value], data_dir: &Path) -> Vec<LangPackInfo> {
 /// 没有本地 `packs.json`、也还没拿到 TDLib 列表时的兜底：8 个内置语言。
 /// 没有完成度数据（0/0），语言页不显示百分比。
 pub fn builtin_packs(data_dir: &Path) -> Vec<LangPackInfo> {
-    crate::settings::LANGUAGES
+    let mut packs: Vec<LangPackInfo> = crate::settings::LANGUAGES
         .iter()
         .enumerate()
         .map(|(index, (native, _code))| {
@@ -610,7 +614,9 @@ pub fn builtin_packs(data_dir: &Path) -> Vec<LangPackInfo> {
                 ..LangPackInfo::default()
             }
         })
-        .collect()
+        .collect();
+    sort_packs(&mut packs);
+    packs
 }
 
 #[derive(Default)]
@@ -1467,7 +1473,50 @@ mod tests {
     fn builtin_packs_fall_back_when_no_files() {
         let packs = builtin_packs(&std::env::temp_dir().join("td-egui-i18n-missing"));
         assert_eq!(packs.len(), crate::settings::LANGUAGES.len());
-        assert_eq!(packs[0].id, "zh-hans");
+        let ids: Vec<&str> = packs.iter().map(|pack| pack.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["de", "en", "es", "fr", "ru", "ja", "zh-hans", "zh-hant"]
+        );
+    }
+
+    /// 已缓存的语言包排最前面，其余按本地名；下载完成后重新排序会把它提到顶部。
+    #[test]
+    fn sort_packs_puts_installed_first() {
+        let mut packs = vec![
+            LangPackInfo {
+                id: "zh-hans".to_owned(),
+                native_name: "简体中文".to_owned(),
+                is_installed: true,
+                ..LangPackInfo::default()
+            },
+            LangPackInfo {
+                id: "de".to_owned(),
+                native_name: "Deutsch".to_owned(),
+                ..LangPackInfo::default()
+            },
+            LangPackInfo {
+                id: "en".to_owned(),
+                native_name: "English".to_owned(),
+                is_installed: true,
+                ..LangPackInfo::default()
+            },
+            LangPackInfo {
+                id: "es".to_owned(),
+                native_name: "Español".to_owned(),
+                ..LangPackInfo::default()
+            },
+        ];
+        sort_packs(&mut packs);
+        let ids: Vec<&str> = packs.iter().map(|pack| pack.id.as_str()).collect();
+        // 已安装：en、zh-hans（按本地名排序）；未安装：de、es（按本地名排序）。
+        assert_eq!(ids, ["en", "zh-hans", "de", "es"]);
+        if let Some(pack) = packs.iter_mut().find(|pack| pack.id == "es") {
+            pack.is_installed = true;
+        }
+        sort_packs(&mut packs);
+        let ids: Vec<&str> = packs.iter().map(|pack| pack.id.as_str()).collect();
+        assert_eq!(ids, ["en", "es", "zh-hans", "de"]);
     }
 
     /// JSON 夹具直接走唯一实现：ordinary 取原文、pluralized 取第一个存在的复数形式、deleted 跳过。

@@ -195,6 +195,8 @@ impl App {
         if let Some(pack) = self.lang_packs.iter_mut().find(|pack| pack.id == pack_id) {
             pack.is_installed = true;
         }
+        // 已缓存（或刚下载）的语言包排到最前面；登录设置与设置页同步生效。
+        crate::i18n::sort_packs(&mut self.lang_packs);
         if self.settings.language.effective_pack_id() == pack_id {
             let name = self.settings.language.native_name.clone();
             self.i18n.set_pack_strings(flat);
