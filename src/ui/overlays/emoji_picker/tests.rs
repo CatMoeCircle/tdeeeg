@@ -13,7 +13,7 @@ use super::media_contract::{
     GifContract, MediaAction, MediaCache, MediaFormat, MediaPane, MediaPaneState,
     MediaTileRenderer, StickerContract,
 };
-use super::model::{build_rows, grid_pitch, RowKind, ScrollAnim, SCROLL_ANIM_DURATION};
+use super::model::{build_rows, grid_pitch, RowKind, ScrollAnim};
 use super::*;
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
@@ -597,10 +597,19 @@ fn sticker_grid_packs_five_taller_columns() {
 fn navigation_scroll_eases_instead_of_jumping() {
     let now = Instant::now();
     let anim = ScrollAnim::new(0.0, 120.0, now);
-    let (mid, active) = anim.offset(now + SCROLL_ANIM_DURATION / 2);
+    let total = anim.duration();
+    let (early, active) = anim.offset(now + total / 4);
+    assert!(active, "前四分之一仍在动画中");
+    assert!(
+        early < 30.0,
+        "前四分之一才刚起步，应该明显慢于匀速（got {early}）"
+    );
+    let (mid, active) = anim.offset(now + total / 2);
     assert!(active, "半程仍在动画中");
-    assert!(mid > 0.0 && mid < 120.0, "中途位置必须落在起点与终点之间");
-    let (end, active) = anim.offset(now + SCROLL_ANIM_DURATION);
+    assert!((mid - 60.0).abs() < 0.01, "缓入缓出的中点正好走一半");
+    let (late, _) = anim.offset(now + total.mul_f32(0.9));
+    assert!(late > 100.0, "最后一段必须减速收尾，不是匀速滑到底");
+    let (end, active) = anim.offset(now + total);
     assert!(!active);
     assert_eq!(end, 120.0);
 }

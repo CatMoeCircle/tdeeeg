@@ -888,6 +888,10 @@ impl App {
         let Some(chat_id) = self.selected_chat else {
             return;
         };
+        // 新的置底请求接管：上一段消息跳转 / 置底缓动立即作废，
+        // 这一轮重新从当前偏移按缓动滑到底部。
+        self.message_detail.jump_state.scroll_motion = None;
+        self.message_detail.jump_state.bottom_scroll_settled = false;
         // 已经在会话末尾：只负责把视口贴到底，不发历史请求。
         if !self.history.has_more_newer {
             if self.message_detail.jump_state.target.take().is_some()
@@ -929,6 +933,8 @@ impl App {
     fn start_slice_jump(&mut self, kind: SliceJumpKind, chat_id: i64, anchor_id: i64) {
         self.message_detail.jump_state.target = None;
         self.message_detail.jump_state.clear_unread();
+        self.message_detail.jump_state.scroll_motion = None;
+        self.message_detail.jump_state.bottom_scroll_settled = false;
         self.message_detail.initial_pending = false;
         self.message_detail.initial_position = None;
         self.message_detail.pending_unread = kind == SliceJumpKind::Unread;
@@ -1065,6 +1071,9 @@ impl App {
         anchor_id: i64,
         mut views: Vec<MessageView>,
     ) {
+        // 整窗换过：旧窗口的缓动偏移已无意义，交给新窗口重新起一段。
+        self.message_detail.jump_state.scroll_motion = None;
+        self.message_detail.jump_state.bottom_scroll_settled = false;
         views.sort_by_key(|message| message.id);
         views.dedup_by_key(|message| message.id);
         if views.is_empty() {
@@ -1106,6 +1115,8 @@ impl App {
         self.message_detail.initial_pending = false;
         self.message_detail.initial_position = None;
         self.message_detail.jump_state.target = None;
+        self.message_detail.jump_state.scroll_motion = None;
+        self.message_detail.jump_state.bottom_scroll_settled = false;
         match kind {
             SliceJumpKind::Latest => {
                 // from=0 拿到的就是最新一页；会话快照缺 last_message_id 时也不能
@@ -2078,6 +2089,8 @@ impl App {
         self.message_detail.pending_unread =
             saved.filter(|position| !position.bottom).is_none() && unread > 0;
         self.message_detail.jump_state.target = None;
+        self.message_detail.jump_state.scroll_motion = None;
+        self.message_detail.jump_state.bottom_scroll_settled = false;
         self.message_detail.jump_state.clear_unread();
         self.message_detail.jump_target_since = None;
         // 没有未读时打开即跟随末尾：首屏一次回来一整页时

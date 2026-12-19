@@ -2058,4 +2058,145 @@ mod route_fade_tests {
             "跳最新页不能顺手加载中间页：{pending:?}"
         );
     }
+
+    /// 同会话跳到已加载的消息：不能一帧瞬移，应跨多帧缓动，且速度先增后减。
+    #[test]
+    fn same_chat_message_jump_uses_eased_scroll() {
+        let mut app = App::new_headless();
+        let ctx = egui::Context::default();
+        let chat_id = -900000021;
+        app.open_chat(chat_id);
+        reading_fixture(&mut app, chat_id);
+        settle_reading(&mut app, &ctx);
+        for _ in 0..10 {
+            let _ = reading_frame(&mut app, &ctx);
+        }
+        let before = app.message_detail.scroll_offset;
+        assert!(before > 150.0, "夹具要先停在底部：{before}");
+
+        app.jump_to_message(5);
+        let mut offsets = Vec::new();
+        let mut saw_motion = false;
+        for _ in 0..120 {
+            let _ = reading_frame(&mut app, &ctx);
+            offsets.push(app.message_detail.scroll_offset);
+            let moving = app.message_detail.jump_state.scroll_motion.is_some();
+            if moving {
+                saw_motion = true;
+            }
+            if saw_motion && !moving {
+                break;
+            }
+        }
+        assert!(saw_motion, "跳转应该有缓动状态，不能直接瞬移");
+        assert!(offsets.len() >= 6, "缓动应跨多帧：{offsets:?}");
+        assert!(
+            (offsets[0] - before).abs() <= 1.0,
+            "第一帧不能已经落位：before={before} first={}",
+            offsets[0]
+        );
+        for pair in offsets.windows(2) {
+            assert!(
+                pair[1] <= pair[0] + 0.5,
+                "向上跳转的偏移不能回弹：{pair:?}"
+            );
+        }
+        let end = *offsets.last().expect("frames");
+        assert!(end < before - 100.0, "最终要滚到消息 5 附近：end={end}");
+        let steps: Vec<f32> = offsets
+            .windows(2)
+            .map(|pair| (pair[0] - pair[1]).abs())
+            .collect();
+        let first = steps[0];
+        let peak = steps.iter().copied().fold(0.0f32, f32::max);
+        let last = steps[steps.len() - 1];
+        assert!(
+            peak > first * 2.0,
+            "要加速起步而不是匀速：first={first} peak={peak}"
+        );
+        assert!(peak > last * 2.0, "收尾要减速：steps={steps:?}");
+        assert_eq!(
+            app.message_detail.jump_state.highlight_message,
+            Some(5),
+            "滚动途中不能把目标高亮提前耗完"
+        );
+        let landed = app.message_detail.scroll_offset;
+        for _ in 0..5 {
+            let _ = reading_frame(&mut app, &ctx);
+        }
+        assert!(
+            (app.message_detail.scroll_offset - landed).abs() < 2.0,
+            "落位后不能又被锚定补偿拽走：landed={landed} now={}",
+            app.message_detail.scroll_offset
+        );
+    }
+
+    /// 置底同样走缓动，并且最终仍要真正贴到底、清掉 force_bottom。
+    #[test]
+    fn jump_to_bottom_eases_and_still_settles_at_end() {
+        let mut app = App::new_headless();
+        let ctx = egui::Context::default();
+        let chat_id = -900000022;
+        app.open_chat(chat_id);
+        reading_fixture(&mut app, chat_id);
+        settle_reading(&mut app, &ctx);
+        for _ in 0..10 {
+            let _ = reading_frame(&mut app, &ctx);
+        }
+        app.jump_to_message(1);
+        for _ in 0..120 {
+            let _ = reading_frame(&mut app, &ctx);
+            if app.message_detail.jump_state.scroll_motion.is_none() {
+                break;
+            }
+        }
+        for _ in 0..5 {
+            let _ = reading_frame(&mut app, &ctx);
+        }
+        let before = app.message_detail.scroll_offset;
+        assert!(before < 100.0, "先到消息 1 附近：{before}");
+        assert!(app.message_detail.max_scroll > before + 100.0);
+
+        app.jump_to_bottom(Some(40));
+        let mut offsets = Vec::new();
+        let mut saw_motion = false;
+        for _ in 0..120 {
+            let _ = reading_frame(&mut app, &ctx);
+            offsets.push(app.message_detail.scroll_offset);
+            let moving = app.message_detail.jump_state.scroll_motion.is_some();
+            if moving {
+                saw_motion = true;
+            }
+            if saw_motion && !moving && !app.message_detail.force_bottom {
+                break;
+            }
+        }
+        assert!(saw_motion, "置底应该有缓动状态");
+        assert!(offsets.len() >= 6, "置底缓动应跨多帧：{offsets:?}");
+        for pair in offsets.windows(2) {
+            assert!(pair[1] >= pair[0] - 0.5, "向下置底不能回弹：{pair:?}");
+        }
+        let end = *offsets.last().expect("frames");
+        let max = app.message_detail.max_scroll;
+        assert!(
+            (max - end).abs() < 1.0,
+            "最后必须贴到底：end={end} max={max}"
+        );
+        assert!(app.message_detail.at_bottom);
+        assert!(!app.message_detail.force_bottom, "force_bottom 要收敛清掉");
+        let steps: Vec<f32> = offsets.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let first = steps[0];
+        let peak = steps.iter().copied().fold(0.0f32, f32::max);
+        let last = steps[steps.len() - 1];
+        assert!(peak > first * 2.0, "置底也要加速起步：first={first} peak={peak}");
+        assert!(peak > last * 2.0, "置底收尾要减速：steps={steps:?}");
+        for _ in 0..5 {
+            let _ = reading_frame(&mut app, &ctx);
+        }
+        assert!(app.message_detail.at_bottom, "静置几帧后仍应贴底");
+        assert!(
+            (app.message_detail.max_scroll - app.message_detail.scroll_offset).abs() < 1.0,
+            "静置后不能漂离底部"
+        );
+    }
 }

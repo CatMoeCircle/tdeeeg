@@ -723,9 +723,15 @@ fn draw_list(
     }
     if let Some(target) = state.pending_scroll.take() {
         let target = target.clamp(0.0, max_offset);
-        let from = state.scroll_offset;
+        // 上一段动画还在跑：从它此刻本该处在的位置接着走，不倒退一帧。
+        let from = state
+            .scroll_anim
+            .map(|anim| anim.offset(now).0)
+            .unwrap_or(state.scroll_offset);
         if (target - from).abs() > 0.5 {
             state.scroll_anim = Some(ScrollAnim::new(from, target, now));
+        } else {
+            state.scroll_anim = None;
         }
     }
     let mut forced_offset = None;
@@ -792,6 +798,15 @@ fn draw_list(
     });
 
     let offset = output.state.clamped_offset().y;
+    // 拖动 / 滚动条把偏移从缓动轨迹上拿走了：停掉动画，下一帧别再拉回来。
+    if state.scroll_anim.is_some() {
+        if let Some(forced) = forced_offset {
+            if (offset - forced).abs() > 0.5 {
+                state.scroll_anim = None;
+                state.scroll_settle_at = Some(now + SCROLL_SETTLE_DELAY);
+            }
+        }
+    }
     // 用户手动滚动（非动画帧）：静默期不断后推，停下 140ms 后才恢复加载。
     if state.scroll_anim.is_none() && (offset - state.scroll_offset).abs() > 0.5 {
         state.scroll_settle_at = Some(now + SCROLL_SETTLE_DELAY);

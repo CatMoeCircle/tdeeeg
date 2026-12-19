@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{Rect, Ui, Vec2};
 
 use crate::data::emoji::{self, EmojiCategory, EmojiRef};
+use crate::ui::components::scroll_anim::ScrollMove;
 
 use super::media_contract::{self, MediaAction};
 use super::metrics::{
@@ -72,38 +73,36 @@ pub(super) struct SkinPopover {
     pub(super) anchor: Rect,
 }
 
-/// 导航跳转的滚动时长：胶囊 / 分类点击后按缓动滚到目标，而不是瞬移。
-pub(super) const SCROLL_ANIM_DURATION: Duration = Duration::from_millis(260);
 /// 滚动停下后延迟这么久才给新区域排下载 / 补拉分组：滚过去的格子不触发。
 pub(super) const SCROLL_SETTLE_DELAY: Duration = Duration::from_millis(140);
 
-/// 一段从 from 到 to 的缓动滚动；每帧读取当前偏移，结束后报告完成。
+/// 一段从 from 到 to 的缓动滚动；时长 / 曲线走共享的 `ScrollMove`
+/// （距离自适应 + ease-in-out cubic，不再是固定速度）。
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ScrollAnim {
-    from: f32,
-    to: f32,
+    motion: ScrollMove,
     started: Instant,
 }
 
 impl ScrollAnim {
     pub(super) fn new(from: f32, to: f32, now: Instant) -> Self {
         Self {
-            from,
-            to,
+            motion: ScrollMove::new(from, to),
             started: now,
         }
     }
 
     /// 返回 (当前偏移, 是否还在动画中)。
     pub(super) fn offset(&self, now: Instant) -> (f32, bool) {
-        let total = SCROLL_ANIM_DURATION.as_secs_f32().max(0.001);
-        let t = ((now - self.started).as_secs_f32() / total).clamp(0.0, 1.0);
-        if t >= 1.0 {
-            return (self.to, false);
-        }
-        // ease-out cubic：起步快、收尾稳，符合 Telegram 的跳转手感。
-        let eased = 1.0 - (1.0 - t).powi(3);
-        (self.from + (self.to - self.from) * eased, true)
+        let elapsed = now.saturating_duration_since(self.started).as_secs_f32();
+        let (offset, done) = self.motion.sample(elapsed);
+        (offset, !done)
+    }
+
+    /// 本次缓动的实际时长（距离自适应）。
+    #[cfg(test)]
+    pub(super) fn duration(&self) -> Duration {
+        Duration::from_secs_f32(self.motion.duration())
     }
 }
 

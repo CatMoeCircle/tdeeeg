@@ -718,9 +718,15 @@ pub(super) fn draw_sticker_pane(
     }
     if let Some(target) = jump_to {
         let target = target.clamp(0.0, max_offset);
-        let from = state.media_scroll_offset;
+        // 上一段动画还在跑：从当前应到的位置接着走，避免倒退一帧。
+        let from = state
+            .media_scroll_anim
+            .map(|anim| anim.offset(now).0)
+            .unwrap_or(state.media_scroll_offset);
         if (target - from).abs() > 0.5 {
             state.media_scroll_anim = Some(ScrollAnim::new(from, target, now));
+        } else {
+            state.media_scroll_anim = None;
         }
     }
     let mut forced_offset = None;
@@ -795,6 +801,15 @@ pub(super) fn draw_sticker_pane(
         }
     });
     let offset = output.state.clamped_offset().y;
+    // 拖动 / 滚动条接管了滚动：立即停掉缓动，不和用户抢视口。
+    if state.media_scroll_anim.is_some() {
+        if let Some(forced) = forced_offset {
+            if (offset - forced).abs() > 0.5 {
+                state.media_scroll_anim = None;
+                state.media_scroll_settle_at = Some(now + SCROLL_SETTLE_DELAY);
+            }
+        }
+    }
     if state.media_scroll_anim.is_none() && (offset - state.media_scroll_offset).abs() > 0.5 {
         state.media_scroll_settle_at = Some(now + SCROLL_SETTLE_DELAY);
     }

@@ -1075,6 +1075,16 @@ impl App {
             self.message_detail.max_scroll = max_scroll;
             self.message_detail.viewport_height = scroll.viewport_height;
             self.message_detail.at_bottom = scroll.at_bottom;
+            if scroll.scroll_interrupted {
+                // 缓动途中被滚轮 / 拖动 / 滚动条接管：立刻放开「一键到底」，
+                // 否则下一帧又会把视口朝底部拉。
+                self.message_detail.force_bottom = false;
+                self.message_detail.force_bottom_at = None;
+                self.message_detail.force_bottom_settle = 0;
+                self.message_detail.bottom_content_height = 0.0;
+            }
+            // 跳转 / 置底的缓动还在跑：定位与收敛期间同样不补页、不报已读。
+            let scroll_motion_active = self.message_detail.jump_state.scroll_motion.is_some();
             if scroll.target_rect.is_some() {
                 self.message_detail.jump_target_since = None;
                 if unread_jump.is_some() {
@@ -1114,7 +1124,8 @@ impl App {
             let positioning = scroll.target_rect.is_some()
                 || force_bottom
                 || self.message_detail.jump_state.target.is_some()
-                || self.message_detail.pending_unread;
+                || self.message_detail.pending_unread
+                || scroll_motion_active;
             // 用户在中段正常上滚时，补页会在滚动途中换掉整段内容（配合行高从估计
             // 校正成实际），看起来就是列表在跳。顶部 sentinel 进视口这条精确信号
             // 保留；去重仍由 `request_older_messages` 的 pending / 冷却负责。
@@ -1142,7 +1153,8 @@ impl App {
                     // 跳转 / 未读定位期间视口里的行只是「瞬间路过」，不算读到了。
                     let settling = self.message_detail.jump_state.target.is_some()
                         || self.message_detail.pending_unread
-                        || self.history.slice_jump.is_some();
+                        || self.history.slice_jump.is_some()
+                        || scroll_motion_active;
                     if front && !settling {
                         // 只记最高可见 id：TDLib 的 last_read_inbox 只前进，视口里
                         // 露出的更旧消息不需要再报，也保证上报的 id 不倒退。
@@ -1180,7 +1192,8 @@ impl App {
             let at_loaded_bottom = max_scroll - offset <= 24.0;
             let waiting_jump = self.history.slice_jump.is_some()
                 || self.message_detail.jump_state.target.is_some()
-                || self.message_detail.pending_unread;
+                || self.message_detail.pending_unread
+                || scroll_motion_active;
             if !initial_pending
                 && !force_bottom
                 && !waiting_jump

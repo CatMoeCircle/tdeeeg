@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::scroll_anim::ScrollMove;
 
 // 离底超过 150 显示回到底部按钮，回到 150 内隐藏。
 const SCROLL_SHOW_DISTANCE: f32 = 150.0;
@@ -104,12 +105,50 @@ pub struct JumpState {
     pub highlight_frames: u32,
     pub unread: Option<UnreadMarker>,
     pub scroll_button: ScrollButtonState,
+    /// 目标已经画出（`target` 清掉）后接手的缓动滚动。
+    pub scroll_motion: Option<MessageScrollAnim>,
+    /// 本轮 force_bottom 的贴底缓动已落地，剩下只等内容高度稳定。
+    pub bottom_scroll_settled: bool,
+}
+
+/// 正在缓动到的位置：某条消息的居中位，或会话底部。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollGoal {
+    Message(i64),
+    Bottom,
+}
+
+/// 消息流的一段缓动滚动；时间使用 egui 的输入时钟（秒）。
+#[derive(Debug, Clone, Copy)]
+pub struct MessageScrollAnim {
+    pub goal: ScrollGoal,
+    pub motion: ScrollMove,
+    pub started: f64,
+}
+
+impl MessageScrollAnim {
+    /// 距离太近（小于 1pt）不值得播动画：返回 None，调用方直接视为已到位。
+    pub fn new(goal: ScrollGoal, from: f32, to: f32, now: f64) -> Option<Self> {
+        let motion = ScrollMove::new(from, to);
+        (motion.distance() > 0.5).then_some(Self {
+            goal,
+            motion,
+            started: now,
+        })
+    }
+
+    pub fn sample(&self, now: f64) -> (f32, bool) {
+        self.motion.sample((now - self.started).max(0.0) as f32)
+    }
 }
 
 impl JumpState {
     pub fn request_message(&mut self, message_id: i64) {
         if message_id != 0 {
             self.target = Some(message_id);
+            // 新的定位请求接管：上一段跳转 / 置底缓动立刻作废。
+            self.scroll_motion = None;
+            self.bottom_scroll_settled = false;
         }
     }
 
@@ -118,6 +157,7 @@ impl JumpState {
     /// 只清待跳转，不动高亮：已经定位成功的那一条继续按帧淡出。
     pub fn cancel(&mut self) {
         self.target = None;
+        self.scroll_motion = None;
     }
 
     /// 目标已经绘制到可见区域；清除待跳转并开始短暂高亮。
@@ -132,6 +172,10 @@ impl JumpState {
     }
 
     pub fn tick(&mut self) {
+        // 滚动途中的目标高亮先不倒数，等落位之后再淡出。
+        if self.scroll_motion.is_some() {
+            return;
+        }
         if self.highlight_frames == 0 {
             self.highlight_message = None;
         } else {

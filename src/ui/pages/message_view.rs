@@ -26,7 +26,9 @@ use crate::ui::layout::frost;
 use crate::ui::pages::message::header::{self, HeaderAction, HeaderInfo};
 use crate::ui::pages::message::header_menu::{self, ChatHeaderMenu};
 use crate::ui::pages::message::input::{self, InputContext, InputOutcome};
-use crate::ui::pages::message::jump::{self, JumpState, ScrollMetrics, UnreadMarker};
+use crate::ui::pages::message::jump::{
+    self, JumpState, MessageScrollAnim, ScrollGoal, ScrollMetrics, UnreadMarker,
+};
 use crate::ui::pages::message::membership_bar::{self, BarAction, BarData};
 use crate::ui::pages::message::pinned::{self, PinnedAction, PinnedBarData};
 use crate::ui::pages::message::search::{self, SearchAction, SearchUiState};
@@ -259,6 +261,8 @@ pub struct MessageScrollOutcome {
     /// 多画的行、`full_frames` 兜底时的整段历史——都被「画」了但用户没看到。
     pub visible_max_id: Option<i64>,
     pub scroll_to_bottom_clicked: bool,
+    /// 缓动途中用户用滚轮 / 拖动 / 滚动条接管了位置。
+    pub scroll_interrupted: bool,
 }
 
 impl Default for MessageScrollOutcome {
@@ -275,6 +279,7 @@ impl Default for MessageScrollOutcome {
             visible_anchor: None,
             visible_max_id: None,
             scroll_to_bottom_clicked: false,
+            scroll_interrupted: false,
         }
     }
 }
@@ -385,19 +390,55 @@ pub fn show(
     // 必须在构造 ScrollArea **之前**算：`vertical_scroll_offset` 在 `begin()` 里就
     // 写进 state，本帧布局直接按新偏移进行；`scroll_with_delta` 要等内容布局完才
     // 生效，上翻补页会先整段错位一帧、下一帧再跳回来（「整段列表跳动」）。
+    // 程序化滚动的缓动状态：目标消息画出后 `data.target` 已经被清掉，后续帧靠
+    // `scroll_motion` 继续驱动；目标失效 / 被置底接管 / 用户滚走时立即取消。
+    if let Some(motion) = state.jump.scroll_motion {
+        let stale = match motion.goal {
+            ScrollGoal::Message(id) => {
+                data.target.is_some_and(|target| target != id)
+                    || (data.force_bottom && data.target.is_none())
+            }
+            ScrollGoal::Bottom => !data.force_bottom || data.target.is_some(),
+        };
+        if stale {
+            state.jump.scroll_motion = None;
+        }
+    }
+    if !data.force_bottom {
+        state.jump.bottom_scroll_settled = false;
+    }
+    let now = ui.input(|input| input.time);
+    let motion_at_start = state.jump.scroll_motion;
+    let motion_active = motion_at_start.is_some();
+    let motion_focus = motion_at_start.and_then(|motion| match motion.goal {
+        ScrollGoal::Message(id) => Some(id),
+        ScrollGoal::Bottom => None,
+    });
+    // 缓动中的目标也要持续给出 focus：行高与绘制窗口要靠它画到目标行附近。
+    let focus = data.measure_focus.or(motion_focus);
+    // 「置底」在无目标时自己接管成缓动；落地过一次后不再重启（留给 force_bottom 收敛帧）。
+    let bottom_anim_frame = match motion_at_start.map(|motion| motion.goal) {
+        Some(ScrollGoal::Bottom) => true,
+        Some(ScrollGoal::Message(_)) => false,
+        None => {
+            data.force_bottom
+                && data.target.is_none()
+                && data.measure_focus.is_none()
+                && !data.initial_pending
+                && !state.jump.bottom_scroll_settled
+        }
+    };
     let focused = data.stick_to_bottom
         || data.force_bottom
         || data.initial_pending
-        || data.measure_focus.is_some()
+        || focus.is_some()
         // 跳转目标已经画出来（在上一帧的绘制结果里）就照常补偿；还没画出来（等补页）
         // 时先不补偿，等它进窗口再恢复正常锚定。
         || data.target.is_some_and(|id| rows.message_rect(id).is_none());
     // 首屏隐藏布局、一键到底、跳转定位期间不做出现 / 删除动效：这些帧列表会整窗
     // 换切片，逐条播放动画只会把「换窗」误当成消息被删 / 新到。
-    let animate_messages = !data.initial_pending
-        && !data.force_bottom
-        && data.measure_focus.is_none()
-        && data.target.is_none();
+    let animate_messages =
+        !data.initial_pending && !data.force_bottom && focus.is_none() && data.target.is_none();
     // 行前面的「内容前缀」：顶部浮层留白 + 历史 sentinel（34pt，翻到会话开头 /
     // 没有更多时整块消失，见 jump::history_sentinel）。它们和行位一样属于内容坐标：
     // 高度变化同样会让整段消息位移，`prepare` 会把变化量并进本帧偏移补偿。
@@ -436,18 +477,26 @@ pub fn show(
     // 避免上一帧的子控件拖拽层（尤其是文本选择）抢走按下帧。
     let scroll_salt = ("chat-messages", data.account_id, data.chat_id);
     let mut area = crate::ui::components::touch_scroll::vertical(scroll_salt)
-        // 跳转定位 / 「一键到底」期间不要动画：切片换窗后旧偏移可能停在上一窗口
-        // 的底部，逐帧插值期间 stick_to_bottom 会把视口又拽回底部；直接落到目标位置。
-        .animated(!data.initial_pending && !data.force_bottom && data.measure_focus.is_none())
+        // 跳转 / 置底的缓动由 `scroll_motion` 自己驱动（距离自适应 + ease-in-out），
+        // 这里关掉 egui 内置动画；缓动期间同时关掉 stick_to_bottom，免得贴底把视口拽走。
+        .animated(!data.initial_pending && !data.force_bottom && focus.is_none())
         .auto_shrink([false, false])
         .max_height(scroll_height)
-        .stick_to_bottom(data.stick_to_bottom);
+        .stick_to_bottom(data.stick_to_bottom && !motion_active);
     // 锚点补偿：本帧偏移 = 上一帧偏移 + shift。只在真的需要补、且不是贴底 / 跳转
     // 定位期间覆盖（那两种情况滚动位置由 egui 与 `scroll_to_rect` 决定）。
     if !focused && shift.abs() > 0.5 {
         if let Some(offset) = data.scroll_offset {
             area = area.vertical_scroll_offset((offset + shift).max(0.0));
         }
+    }
+    // 缓动帧自己决定本帧偏移（布局前生效，和上面的锚点补偿同一个入口）。
+    let mut eased_offset = None;
+    if let Some(motion) = motion_at_start {
+        let (offset, _) = motion.sample(now);
+        eased_offset = Some(offset);
+        area = area.vertical_scroll_offset(offset);
+        ui.ctx().request_repaint();
     }
     // 选区激活时，从选区正文 / 手柄 / 工具条起手的触摸归选区，不能让纵向滚动仲裁把拖动抢走。
     crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
@@ -504,7 +553,7 @@ pub fn show(
                     data.messages,
                     data.opts,
                     data.unread,
-                    data.measure_focus,
+                    focus,
                     // 首屏定位 / 一键到底 / 跳转等待期间滚动位置由 egui 决定：
                     // 这些帧的「视口顶部行」不是真实滚动位置，锚定校正必须跳过。
                     focused,
@@ -567,7 +616,9 @@ pub fn show(
                 rect
             };
             ui.scroll_to_rect(rect, Some(align));
-        } else if data.force_bottom || (data.initial_pending && !data.initial_position_present) {
+        } else if (data.force_bottom && !bottom_anim_frame)
+            || (data.initial_pending && !data.initial_position_present)
+        {
             ui.scroll_to_rect(ui.min_rect(), Some(egui::Align::BOTTOM));
         }
     });
@@ -586,20 +637,107 @@ pub fn show(
         }
     }
 
-    let offset = scroll.state.clamped_offset().y;
     let max_scroll = (scroll.content_size.y - scroll.inner_rect.height()).max(0.0);
+    let mut offset = scroll.state.clamped_offset().y;
+    let mut scroll_interrupted = false;
+    // 先处理进入本帧前就在跑的缓动（定位 / 置底）。
+    if let Some(motion) = motion_at_start {
+        // 内容总高缩小时，偏移被夹到 max_scroll 属于正常；不能误判成用户打断。
+        let expected = eased_offset.unwrap_or(offset).clamp(0.0, max_scroll);
+        if (offset - expected).abs() > 1.0 {
+            // 滚轮 / 触摸拖动 / 滚动条把偏移拿走了：立即停掉缓动，不和用户抢。
+            state.jump.scroll_motion = None;
+            scroll_interrupted = matches!(motion.goal, ScrollGoal::Bottom);
+        } else {
+            match motion.goal {
+                ScrollGoal::Message(id) => {
+                    if let Some(rect) = state.rows.message_rect(id) {
+                        // 内容 / 行高可能在滚动途中才量准：按目标行当前屏幕位置修订落点，
+                        // 保持它在视口中心，不改起点与进度。
+                        let desired = (offset + rect.center().y - scroll.inner_rect.center().y)
+                            .clamp(0.0, max_scroll);
+                        let (_, finished) = motion.sample(now);
+                        if finished {
+                            if (desired - offset).abs() > 0.5 {
+                                // 收尾帧才量准：再从当前偏移补一小段缓动，不能瞬移。
+                                state.jump.scroll_motion =
+                                    MessageScrollAnim::new(motion.goal, offset, desired, now);
+                            } else {
+                                state.jump.scroll_motion = None;
+                            }
+                        } else {
+                            let mut adjusted = motion;
+                            adjusted.motion.set_to(desired);
+                            state.jump.scroll_motion = Some(adjusted);
+                        }
+                    } else if data.messages.iter().all(|message| message.id != id) {
+                        // 目标已经不在窗口（被删 / 换了切片）：别追一个不存在的锚点。
+                        state.jump.scroll_motion = None;
+                    }
+                }
+                ScrollGoal::Bottom => {
+                    let (_, finished) = motion.sample(now);
+                    if finished {
+                        if (max_scroll - offset).abs() > 0.5 {
+                            // 内容总高在缓动中又变了：朝新底部再补一段缓动。
+                            state.jump.scroll_motion =
+                                MessageScrollAnim::new(motion.goal, offset, max_scroll, now);
+                        } else {
+                            state.jump.scroll_motion = None;
+                            state.jump.bottom_scroll_settled = true;
+                        }
+                    } else {
+                        let mut adjusted = motion;
+                        adjusted.motion.set_to(max_scroll);
+                        state.jump.scroll_motion = Some(adjusted);
+                    }
+                }
+            }
+        }
+    } else if bottom_anim_frame && data.force_bottom {
+        // 置底第一帧：先按当前偏移布局拿到真实 max_scroll，再决定是否起缓动。
+        if (max_scroll - offset).abs() > 0.5 {
+            state.jump.scroll_motion =
+                MessageScrollAnim::new(ScrollGoal::Bottom, offset, max_scroll, now);
+        } else {
+            state.jump.bottom_scroll_settled = true;
+        }
+    }
+    // 目标已经画出来：清掉待跳转，开始短暂高亮（未读分隔不触发高亮）；
+    // 显式跳转（非首屏恢复 / 非未读定位）改为缓动过去，不再一帧瞬移。
+    if target_rect.is_some() {
+        if data.target_unread {
+            // 未读定位要顶部对齐，保持瞬时落位（首屏不播长滚动）。
+        } else if let Some(id) = data.target {
+            state.jump.target_visible(id);
+            if !data.initial_pending && motion_at_start.is_none() {
+                let from = data.scroll_offset.unwrap_or(0.0).clamp(0.0, max_scroll);
+                if (offset - from).abs() > 0.5 {
+                    if let Some(anim) =
+                        MessageScrollAnim::new(ScrollGoal::Message(id), from, offset, now)
+                    {
+                        state.jump.scroll_motion = Some(anim);
+                        offset = from;
+                    }
+                }
+            }
+        }
+    }
     // 跟随末尾时关闭滚动锚定，交给 egui 的 stick_to_bottom（跳转 / 未读定位期间也不锚定）。
     let mut at_bottom = (offset >= max_scroll - 24.0
         && !data.has_more_newer
         && !(data.initial_pending && data.initial_position_present))
         || data.force_bottom;
-    // 目标已经画出来：清掉待跳转，开始短暂高亮（未读分隔不触发高亮）。
-    if target_rect.is_some() {
-        if data.target_unread {
-            at_bottom = false;
-        } else if let Some(id) = data.target {
-            state.jump.target_visible(id);
-        }
+    if target_rect.is_some() && data.target_unread {
+        at_bottom = false;
+    }
+    // 跳转中（含起步帧）不算贴底：避免贴底锚定把视口又拽回去。
+    if state
+        .jump
+        .scroll_motion
+        .is_some_and(|motion| matches!(motion.goal, ScrollGoal::Message(_)))
+    {
+        at_bottom = false;
     }
     let visible_anchor = state.rows.visible_anchor();
     // 可见区不含底部输入条：输入条是不透明浮层，压住的消息用户看不到，
@@ -624,6 +762,7 @@ pub fn show(
         visible_anchor,
         visible_max_id,
         scroll_to_bottom_clicked: false,
+        scroll_interrupted,
     };
     if data.initial_loading {
         ui.ctx()
