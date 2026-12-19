@@ -98,9 +98,6 @@ fn publish_starved() -> bool {
 /// 音频队列容量（秒）：队列满时解码线程停手，形成背压。
 const AUDIO_QUEUE_SECONDS: u32 = 2;
 /// 解码线程空闲时的轮询间隔（等帧到点 / 等音频队列腾空）。
-/// 等首帧的最长时间。超时就照常起播（音频 + 进度走起来），避免画面出不来时
-/// 整个播放器像冻住——真机实测过硬解取不到帧时就是这个表现。
-const PREROLL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// 松手后等目标帧的最长时间：超时也按原意图收尾（在播的续播、暂停的保持暂停），
 /// 不能让画面 / 时钟永远钉在目标位置等一个不会来的帧。
 const HELD_FRAME_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -426,16 +423,16 @@ struct Shared {
     read_ahead_ms: AtomicI64,
     /// 是否已经播到片尾。
     ended: AtomicBool,
-    /// 预滚中：已请求起播但首帧还没出来。
+    /// 预滚中：已请求起播但首帧还没上屏。
     ///
     /// 这段时间时钟**不前进**（位置钉在 0），但解码线程要保持工作，否则首帧永远
-    /// 解不出来、起播永远挂起。首帧发布后由 `poll` 清掉并真正起播。
+    /// 解不出来、起播永远挂起。首帧由 UI 取走并上传到画面后，经
+    /// `mark_frame_presented` 才清掉并真正起播。
     preroll: AtomicBool,
-    /// 首帧是否已经发布过。
+    /// 首帧是否已经解码并发布到帧槽。
     ///
-    /// 视频会话用它把「起播」推迟到画面就绪：否则 rodio 立刻出声、时钟开跑，
-    /// 而首帧还在解码，等它出来时 pts 已经落后于时钟被当成「太晚」丢掉，
-    /// 表现就是「先有声音，画面一出来已经跳过开头」。
+    /// 只表示解码线程有帧可给 UI，不表示画面已经显示；起播必须等 UI 的
+    /// `mark_frame_presented` 回执，否则时钟会跑在首帧上屏之前。
     first_frame: AtomicBool,
     /// 是否循环播放（解码线程在 EOS 分支读它）。
     looping: AtomicBool,
@@ -464,6 +461,9 @@ struct Shared {
     video_epoch: AtomicU32,
     /// 最近一次真正发布到帧槽（或 Surface）的帧代次；UI 据此判断目标帧到了没有。
     published_epoch: AtomicU32,
+    /// 最近一次由 UI 确认已经上传 / 提交、可以上屏的帧代次。
+    /// `u32::MAX` = 本次装载还没有任何画面呈现；松手等帧与起播都以它为准。
+    presented_epoch: AtomicU32,
     /// 已经上屏的 Surface 帧数：UI 按它触发重绘 / 判断画面是否在动。
     surface_serial: std::sync::atomic::AtomicU64,
     /// ASS 原样渲染的输入/输出（选中轨、事件表、字体、叠加层位图）。
@@ -501,6 +501,7 @@ impl Shared {
             abort: AtomicBool::new(false),
             video_epoch: AtomicU32::new(0),
             published_epoch: AtomicU32::new(0),
+            presented_epoch: AtomicU32::new(u32::MAX),
             surface_serial: std::sync::atomic::AtomicU64::new(0),
             ass: Mutex::new(AssRenderInput::new()),
             audio_player: Mutex::new(None),
@@ -3817,11 +3818,10 @@ pub struct FFmpegPlayer {
     subtitle_text_cache: Option<String>,
     shared: Arc<Shared>,
     audio_output: Option<AudioOutput>,
-    /// 已经调过 `play()` 但首帧还没就绪：等画面到了再真正起播（见 `play`）。
+    /// 已经调过 `play()` 但首帧还没上屏：等 `mark_frame_presented` 再真正起播。
     pending_start: bool,
-    /// 预滚开始的时刻：超过 `PREROLL_TIMEOUT` 还没首帧就照常起播，
-    /// 不能因为解不出画面把音频和进度一起冻住。
-    preroll_at: Option<Instant>,
+    /// 本次装载是否已经有一帧真正交给 UI 上屏（同一会话的后续播放不再等新首帧）。
+    has_presented_frame: bool,
     /// 松手后的跳转正在等目标帧发布；None = 没有在等。
     held_seek: Option<HeldSeek>,
     commands: Sender<WorkerCommand>,
@@ -3893,7 +3893,7 @@ impl FFmpegPlayer {
             shared,
             audio_output: None,
             pending_start: false,
-            preroll_at: None,
+            has_presented_frame: false,
             held_seek: None,
             commands: sender,
             worker: Some(worker),
@@ -3943,8 +3943,12 @@ impl FFmpegPlayer {
             clear_ass_overlay(&mut ass);
         }
         self.pending_start = false;
+        self.has_presented_frame = false;
         self.shared.preroll.store(false, Ordering::Relaxed);
         self.shared.first_frame.store(false, Ordering::Relaxed);
+        self.shared
+            .presented_epoch
+            .store(u32::MAX, Ordering::Release);
         self.shared.duration_ms.store(0, Ordering::Relaxed);
         self.shared.ended.store(false, Ordering::Relaxed);
         {
@@ -4103,25 +4107,25 @@ impl FFmpegPlayer {
         if self.state == PlayerState::Playing {
             return Ok(());
         }
-        // 视频会话必须等首帧就绪再起播：音频（rodio）是立刻出声的，而首帧要等
-        // 解封装 + 解码。先起播会让时钟跑在画面前面，首帧因为「太晚」被丢弃，
-        // 用户看到的就是「先有声音，画面出来时已经跳过开头」。
-        if self.kind == MediaKind::Video && !self.shared.first_frame.load(Ordering::Relaxed) {
-            // 时钟不动（位置钉在 0），但让解码线程先跑出首帧，见 Shared::preroll。
+        // 视频会话必须等首帧真正上屏再起播：解码出帧只代表帧槽里有数据，UI 还要
+        // 取走、缩放 / 上传纹理并提交绘制。提前走时钟会让「正在解码」期间进度先跑，
+        // 也会让首帧因为落后时钟被丢弃。首帧尚未解码时打开 preroll 让解码线程先跑。
+        if self.kind == MediaKind::Video && !self.has_presented_frame {
             self.pending_start = true;
-            self.preroll_at = Some(Instant::now());
-            self.shared.preroll.store(true, Ordering::Relaxed);
+            if !self.shared.first_frame.load(Ordering::Relaxed) {
+                self.shared.preroll.store(true, Ordering::Relaxed);
+            }
             return Ok(());
         }
         self.start_playback();
         Ok(())
     }
 
-    /// 真正开始走时钟 + 放音频（首帧就绪后由 `poll` 或 `play` 调用）。
+    /// 真正开始走时钟 + 放音频（首帧上屏回执后由 `mark_frame_presented` 调用，
+    /// 或已有在屏画面时由 `play` 调用）。
     fn start_playback(&mut self) {
         self.held_seek = None;
         self.pending_start = false;
-        self.preroll_at = None;
         self.shared.preroll.store(false, Ordering::Relaxed);
         lock_mutex(&self.shared.clock).play();
         if let Some(output) = &self.audio_output {
@@ -4142,7 +4146,6 @@ impl FFmpegPlayer {
         // 取消挂起的「等首帧再起播」：暂停之后 poll 不能再把它自动续播（后台暂停回来的
         // 会话也是走这里落到暂停态）。预滚也一起停掉，别让解码线程空转。
         self.pending_start = false;
-        self.preroll_at = None;
         self.shared.preroll.store(false, Ordering::Relaxed);
         lock_mutex(&self.shared.clock).pause();
         if let Some(output) = &self.audio_output {
@@ -4177,6 +4180,43 @@ impl FFmpegPlayer {
     /// 等目标帧出来之后会不会自动续播。
     pub fn resumes_after_held_frame(&self) -> bool {
         self.held_seek.is_some_and(|held| held.resume)
+    }
+
+    /// UI 确认当前视频帧已经取走并上传 / 提交到呈现层。
+    ///
+    /// 起播时钟只在这里推进：解码线程发布首帧只说明帧槽里有数据，不能代表
+    /// 用户已经能看到画面。各渲染入口在纹理上传 / Surface 提交 / HDR 帧提交后调用。
+    pub fn mark_frame_presented(&mut self) {
+        if self.kind != MediaKind::Video {
+            return;
+        }
+        let current = self.shared.video_epoch.load(Ordering::Acquire);
+        let published = self.shared.published_epoch.load(Ordering::Acquire);
+        if published != current {
+            return;
+        }
+        self.shared
+            .presented_epoch
+            .store(current, Ordering::Release);
+        self.has_presented_frame = true;
+        if let Some(held) = self.held_seek {
+            if held.epoch == current {
+                if held.resume {
+                    self.start_playback();
+                } else {
+                    self.held_seek = None;
+                    self.shared.preroll.store(false, Ordering::Relaxed);
+                }
+            }
+        }
+        if self.pending_start {
+            self.start_playback();
+        }
+    }
+
+    /// 是否正在等首帧上屏后起播（主循环据此保持轮询，不能降到空闲档）。
+    pub fn is_waiting_for_first_frame(&self) -> bool {
+        self.pending_start
     }
 
     /// 等目标帧期间用户按了暂停：取消自动续播，但目标帧仍会渲染出来（渲染完保持暂停）。
@@ -4278,7 +4318,6 @@ impl FFmpegPlayer {
         }
         self.state = PlayerState::Paused;
         self.pending_start = false;
-        self.preroll_at = None;
         self.shared.preroll.store(true, Ordering::Relaxed);
         self.shared.ended.store(false, Ordering::Relaxed);
         self.shared.read_ahead_ms.store(target, Ordering::Relaxed);
@@ -4349,25 +4388,9 @@ impl FFmpegPlayer {
 
         // 接手后台 `load` 打开的容器：轨道表就绪后填本地字段、建 rodio 输出。
         // （`load` 不能在 UI 线程等网络流，见那里的注释。）
-        // 首帧到手：把 `play()` 时挂起的起播补上（音画同时开始）。
-        // 首帧到手 → 起播；或预滚超时（硬解不可用 / 解码出错拿不到帧）→ 也照常起播。
-        // 后者很重要：不能因为解不出画面就把音频和进度一起冻住，那比「没画面」更糟。
-        if self.pending_start {
-            let ready = self.shared.first_frame.load(Ordering::Relaxed);
-            let timed_out = self
-                .preroll_at
-                .is_some_and(|at| at.elapsed() >= PREROLL_TIMEOUT);
-            if ready || timed_out {
-                self.pending_start = false;
-                self.preroll_at = None;
-                self.shared.preroll.store(false, Ordering::Relaxed);
-                self.start_playback();
-            }
-        }
-
-        // 松手后的跳转：目标代次的帧已经发布 → 开始播；超时也按原意图收尾。
+        // 松手后的跳转：目标代次的帧已经由 UI 确认上屏 → 开始播；超时也按原意图收尾。
         if let Some(held) = self.held_seek {
-            let frame_ready = self.shared.published_epoch.load(Ordering::Acquire) == held.epoch;
+            let frame_ready = self.shared.presented_epoch.load(Ordering::Acquire) == held.epoch;
             let timed_out = held.started.elapsed() >= HELD_FRAME_TIMEOUT;
             if frame_ready || timed_out {
                 if timed_out && !frame_ready && std::env::var_os("TD_TRACE").is_some() {
@@ -4436,7 +4459,12 @@ impl FFmpegPlayer {
             .any(|event| matches!(event, PlayerEvent::Error(_)))
         {
             // 解码失败之后不要继续把状态显示成「正在播放」（V3：错误必须有可见结果）。
+            // 正在等首帧 / 等目标帧时也取消起播，不能失败后还留着 preroll 空转。
             self.state = PlayerState::Paused;
+            self.pending_start = false;
+            self.held_seek = None;
+            self.shared.preroll.store(false, Ordering::Relaxed);
+            lock_mutex(&self.shared.clock).pause();
             if let Some(output) = &self.audio_output {
                 output.pause();
             }
@@ -4756,6 +4784,11 @@ impl FFmpegPlayer {
         }
         self.held_seek = None;
         self.shared.preroll.store(false, Ordering::Relaxed);
+        self.pending_start = false;
+        self.has_presented_frame = false;
+        self.shared
+            .presented_epoch
+            .store(u32::MAX, Ordering::Release);
         self.shared.audio.close();
         {
             let mut clock = lock_mutex(&self.shared.clock);
@@ -5840,5 +5873,154 @@ mod tests {
             Some((5_000, ass_events_at(&events, 5_000)))
         );
         assert_eq!(active_key(5_000), vec![(5_000, 6_000, "C".to_string())]);
+    }
+
+    /// 仅用于状态机单测：不起真实会话，只保留线程、共享状态与可控的 URI。
+    fn test_player(kind: MediaKind) -> FFmpegPlayer {
+        let mut player = FFmpegPlayer::new(kind, Path::new("")).expect("建播放器");
+        player.uri = Some("test://video".to_string());
+        player.state = PlayerState::Paused;
+        player.bump_video_epoch();
+        player
+    }
+
+    fn test_frame() -> Arc<ColorImage> {
+        Arc::new(ColorImage::new(
+            [2, 2],
+            vec![eframe::egui::Color32::from_rgb(24, 96, 180); 4],
+        ))
+    }
+
+    #[test]
+    fn video_clock_waits_for_presented_first_frame() {
+        let mut player = test_player(MediaKind::Video);
+        player.play().expect("请求起播");
+        assert!(player.is_waiting_for_first_frame());
+        assert!(player.shared.preroll.load(Ordering::Relaxed));
+        assert!(!player.is_playing());
+
+        // 旧实现的 1.5s 预滚超时会在这里强行起播；现在超时也必须保持时钟不动。
+        std::thread::sleep(Duration::from_millis(1600));
+        let _ = player.poll();
+        assert!(!player.is_playing());
+        assert_eq!(player.position_ms(), 0);
+
+        // 解码线程发布了首帧，但 UI 还没取走并上传到画面：仍不能起播。
+        let epoch = player.shared.video_epoch.load(Ordering::Relaxed);
+        assert!(player.shared.publish_frame(test_frame(), epoch));
+        let _ = player.poll();
+        assert!(!player.is_playing());
+        assert_eq!(player.position_ms(), 0);
+
+        // UI 确认帧已上屏后，时钟才前进。
+        player.mark_frame_presented();
+        assert!(player.is_playing());
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            player.position_ms() > 0,
+            "首帧上屏后时钟应开始推进，实际 {}",
+            player.position_ms()
+        );
+    }
+
+    #[test]
+    fn presented_frame_before_play_allows_immediate_start() {
+        let mut player = test_player(MediaKind::Video);
+        let epoch = player.shared.video_epoch.load(Ordering::Relaxed);
+        assert!(player.shared.publish_frame(test_frame(), epoch));
+        player.mark_frame_presented();
+        assert!(!player.is_playing(), "还没收到播放请求时不能自己起播");
+
+        player.play().expect("请求起播");
+        assert!(player.is_playing(), "已经有在屏画面时播放应立刻开始");
+    }
+
+    #[test]
+    fn audio_does_not_wait_for_a_video_frame() {
+        let mut player = test_player(MediaKind::Audio);
+        player.play().expect("请求起播");
+        assert!(player.is_playing());
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(player.position_ms() > 0);
+    }
+
+    #[test]
+    fn seek_holds_clock_until_target_frame_is_presented() {
+        let mut player = test_player(MediaKind::Video);
+        player.has_presented_frame = true;
+        player.state = PlayerState::Playing;
+        player
+            .seek_ms_holding_frame(5_000, true)
+            .expect("请求等目标帧续播");
+        let epoch = player.held_seek.expect("应进入等目标帧状态").epoch;
+        assert!(!player.is_playing());
+
+        // 目标帧已经解码发布但还没交给 UI 上屏：不能续播。
+        assert!(player.shared.publish_frame(test_frame(), epoch));
+        let _ = player.poll();
+        assert!(!player.is_playing());
+        assert_eq!(player.position_ms(), 5_000);
+
+        player.mark_frame_presented();
+        assert!(player.is_playing(), "目标帧上屏后应恢复播放");
+    }
+
+    #[test]
+    fn decode_error_cancels_pending_start_without_moving_clock() {
+        let mut player = test_player(MediaKind::Video);
+        player.play().expect("请求起播");
+        player
+            .shared
+            .push_event(PlayerEvent::Error("视频解码失败".to_string()));
+        let events = player.poll();
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, PlayerEvent::Error(_))));
+        assert!(!player.is_waiting_for_first_frame());
+        assert!(!player.is_playing());
+        assert!(!player.shared.preroll.load(Ordering::Relaxed));
+        std::thread::sleep(Duration::from_millis(10));
+        assert_eq!(player.position_ms(), 0);
+    }
+
+    /// 真实解码链冒烟：只有本地探测夹具存在时执行，不把测试素材塞进仓库。
+    #[test]
+    fn real_video_starts_only_after_its_first_frame_is_pulled() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("target/testmedia/wallpaper-probe.mp4");
+        if !path.is_file() {
+            return;
+        }
+        let mut player = FFmpegPlayer::new(MediaKind::Video, Path::new("")).expect("建播放器");
+        player.load(&path.to_string_lossy()).expect("打开本地视频");
+        player.volume(0.0).expect("静音");
+        player.play().expect("请求起播");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut first_frame = None;
+        while Instant::now() < deadline {
+            let _ = player.poll();
+            if let Some(frame) = player.pull_frame() {
+                first_frame = Some(frame);
+                break;
+            }
+            assert!(!player.is_playing(), "UI 还没取走并呈现首帧时不能开始计时");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(first_frame.is_some(), "10s 内应解出首帧");
+        let _ = player.poll();
+        assert!(!player.is_playing(), "首帧已取走但还没上屏时不能起播");
+
+        player.mark_frame_presented();
+        assert!(player.is_playing(), "首帧交给 UI 上屏后应起播");
+        let started_at = player.position_ms();
+        std::thread::sleep(Duration::from_millis(40));
+        let _ = player.poll();
+        assert!(
+            player.position_ms() > started_at,
+            "起播后时钟应向前推进：{} -> {}",
+            started_at,
+            player.position_ms()
+        );
     }
 }

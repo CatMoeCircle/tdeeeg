@@ -203,6 +203,8 @@ impl App {
                     let [width, height] = texture.resolution();
                     playback.size = [width as u32, height as u32];
                 }
+                // 纹理已更新：故事层接下来本帧就会画出这一帧，此时才允许走起播时钟。
+                session.mark_frame_presented();
                 playback.started = true;
                 playback.frames = playback.frames.wrapping_add(1);
             }

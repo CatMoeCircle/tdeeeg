@@ -97,7 +97,11 @@ pub fn run(
         if let Some(image) = image {
             // 通道只有 2 帧深：UI 跟不上就丢帧，不阻塞解码线程。
             match tx.try_send(VideoMsg::Frame(image)) {
-                Ok(()) => ctx.request_repaint(),
+                Ok(()) => {
+                    // 首帧已经交给壁纸 UI：此时才让播放器开始走时钟。
+                    player.mark_frame_presented();
+                    ctx.request_repaint();
+                }
                 Err(TrySendError::Full(_)) => {}
                 Err(TrySendError::Disconnected(_)) => return Ok(()),
             }

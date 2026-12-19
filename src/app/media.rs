@@ -799,6 +799,7 @@ impl App {
                                 ));
                             }
                         }
+                        session.mark_frame_presented();
                         pulled_new = true;
                     }
                 }
@@ -942,6 +943,7 @@ impl App {
                                     ));
                                 }
                             }
+                            session.mark_frame_presented();
                             busy = true;
                             VIDEO_TICK_STATE.store(2, Ordering::Relaxed);
                         } else if wants_animation {
@@ -964,6 +966,9 @@ impl App {
                     // 一帧就推进序号，这里只需要保持 16ms 档重绘把手里的纹理画出去；
                     // 仍然调一次 pull_frame，让 loading / 卡顿判定看到「画面在更新」。
                     let _ = session.pull_frame();
+                    if session.surface_frame_ready() {
+                        session.mark_frame_presented();
+                    }
                     busy = true;
                     VIDEO_TICK_STATE.store(2, Ordering::Relaxed);
                 } else {
@@ -1012,6 +1017,8 @@ impl App {
                             media_perf::note_texture_full(started.elapsed());
                         }
                         media_perf::note_frame_buffer(!frame.buffer_reused);
+                        // 纹理已经上传，查看器本帧随后就会画出这一帧：此时才允许起播时钟。
+                        session.mark_frame_presented();
                         // 只有真的拿到新帧才把主循环拉到 16ms 档；空转帧交给档位逻辑降频。
                         busy = true;
                         VIDEO_TICK_STATE.store(2, Ordering::Relaxed);

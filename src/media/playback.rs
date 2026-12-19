@@ -501,6 +501,13 @@ impl MediaSession {
         frame
     }
 
+    /// UI 已把当前视频帧上传 / 提交到呈现层：通知播放器可以开始走起播时钟。
+    ///
+    /// 播放器内部按帧代次校验；还没发布过当前代次的帧时这里是无操作。
+    pub fn mark_frame_presented(&mut self) {
+        self.player.mark_frame_presented();
+    }
+
     /// 桌面：本会话是否是走 wgpu 独立呈现层的 HDR 视频（PQ / HLG）。
     /// SDR 视频与音频恒为 false，继续走原有 glow 纹理路径。
     pub fn hdr_video(&self) -> bool {
@@ -1127,6 +1134,7 @@ impl MediaSession {
             || self.buffering < 100
             || self.loading
             || self.player.is_holding_for_frame()
+            || self.player.is_waiting_for_first_frame()
     }
 
     /// 已缓存区间（0..1，按文件字节折算）：查看器画灰色缓存条用。
