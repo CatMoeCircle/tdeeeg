@@ -1,4 +1,4 @@
-//! 登录设置弹窗（语言 / API / 代理）。
+//! 登录设置弹窗（语言 / API / 代理；桌面另有数据目录）。
 //!
 //! 面板固定在窗口右上：x = 窗口宽 - 16 - 416，y = 标题栏高(32) + 8，
 //! 宽 416、最大高 480、圆角 16、卡片底 + 1px 描边 + 阴影。
@@ -79,6 +79,11 @@ const PANEL_H: f32 = 480.0;
 const HEADER_H: f32 = 41.0;
 /// 标题栏高度（App 的顶栏），面板从它下方 8pt 开始。
 const TITLE_BAR_H: f32 = 32.0;
+/// 可见 tab 数量：Android 不能自定义数据目录，不显示数据 tab。
+#[cfg(target_os = "android")]
+const VISIBLE_TABS: usize = 3;
+#[cfg(not(target_os = "android"))]
+const VISIBLE_TABS: usize = 4;
 
 fn api_error_id() -> egui::Id {
     egui::Id::unique("login_settings_api_error")
@@ -105,6 +110,10 @@ pub fn ui(
     }
     // 登录页右上角按钮靠这个临时标记画选中态（页面拿不到 LoginSettings 本体）。
     ctx.data_mut(|d| d.insert_temp(open_flag_id(), true));
+    // 平台隐藏数据 tab 后，旧的 tab 状态（例如调试直达 data）不能留下空白面板。
+    if state.tab >= VISIBLE_TABS {
+        state.tab = 0;
+    }
 
     let screen = ctx.content_rect();
     let panel_w = PANEL_W.min((screen.width() - 24.0).max(260.0));
@@ -143,7 +152,10 @@ pub fn ui(
                                     0 => language_tab(ui, settings, lang_packs, &mut actions),
                                     1 => api_tab(ui, state, &mut actions),
                                     2 => proxy_tab(ui, state, settings, &mut actions),
+                                    #[cfg(not(target_os = "android"))]
                                     _ => data_tab(ui, state, &mut actions),
+                                    #[cfg(target_os = "android")]
+                                    _ => {}
                                 });
                         });
                 });
@@ -173,7 +185,7 @@ pub fn ui(
     actions
 }
 
-// ── 顶栏：三个 tab + 关闭 ───────────────────────────────────
+// ── 顶栏：可见 tab + 关闭 ───────────────────────────────────
 
 fn header(ui: &mut Ui, state: &mut LoginSettings) -> bool {
     let width = ui.available_width();
@@ -187,12 +199,13 @@ fn header(ui: &mut Ui, state: &mut LoginSettings) -> bool {
         Stroke::new(1.0, theme::divider()),
     );
 
-    let labels = [
+    let mut labels = vec![
         crate::i18n::tr("Language", "语言"),
         "API".to_owned(),
         crate::i18n::tr("ProxySettings", "代理设置"),
-        crate::i18n::tr("DataSettings", "数据"),
     ];
+    #[cfg(not(target_os = "android"))]
+    labels.push(crate::i18n::tr("DataSettings", "数据"));
     let mut x = rect.left() + 8.0;
     for (i, label) in labels.iter().enumerate() {
         let on = state.tab == i;
@@ -624,6 +637,7 @@ fn proxy_mode_row(ui: &mut Ui, state: &mut LoginSettings, mode: usize, title: &s
 
 // ── 数据目录 ───────────────────────────────────────────────
 
+#[cfg(not(target_os = "android"))]
 fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
