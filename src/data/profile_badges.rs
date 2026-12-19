@@ -42,10 +42,14 @@ pub const OFFICIAL_GROUP_CHAT_IDS: &[i64] =
 
 /// 用户资料页的角色标识：开发者优先，其次贡献者。
 pub fn user_role_badge(user_id: Option<i64>) -> Option<RoleBadgeKind> {
-    let id = user_id?;
-    if DEVELOPER_USER_IDS.contains(&id) {
+    classify_user(user_id?, DEVELOPER_USER_IDS, CONTRIBUTOR_USER_IDS)
+}
+
+/// 用户角色判定本体：名单作为参数传入，便于单测覆盖贡献者与「兼具开发者 / 贡献者」的优先级。
+fn classify_user(user_id: i64, developers: &[i64], contributors: &[i64]) -> Option<RoleBadgeKind> {
+    if developers.contains(&user_id) {
         Some(RoleBadgeKind::Developer)
-    } else if CONTRIBUTOR_USER_IDS.contains(&id) {
+    } else if contributors.contains(&user_id) {
         Some(RoleBadgeKind::Contributor)
     } else {
         None
@@ -76,6 +80,38 @@ mod tests {
         );
         assert_eq!(user_role_badge(Some(1004)), None);
         assert_eq!(user_role_badge(None), None);
+    }
+
+    #[test]
+    fn contributor_and_developer_priority_follow_single_classifier() {
+        // 贡献者名单当前为空（预留），用传入名单验证判定分支与优先级。
+        let developers = [10_i64];
+        let contributors = [10_i64, 20_i64];
+        assert_eq!(
+            classify_user(10, &developers, &contributors),
+            Some(RoleBadgeKind::Developer),
+            "同时登记为开发者与贡献者时开发者优先"
+        );
+        assert_eq!(
+            classify_user(20, &developers, &contributors),
+            Some(RoleBadgeKind::Contributor)
+        );
+        assert_eq!(classify_user(30, &developers, &contributors), None);
+    }
+
+    #[test]
+    fn labels_cover_all_roles_and_follow_current_locale() {
+        for kind in [
+            RoleBadgeKind::Developer,
+            RoleBadgeKind::Contributor,
+            RoleBadgeKind::OfficialGroup,
+        ] {
+            assert!(!kind.label().is_empty());
+            assert_eq!(kind.label_text(), crate::i18n::tr_own(kind.label()));
+        }
+        assert_eq!(RoleBadgeKind::Developer.label(), "开发者");
+        assert_eq!(RoleBadgeKind::Contributor.label(), "贡献者");
+        assert_eq!(RoleBadgeKind::OfficialGroup.label(), "TDEEEG 官方群组");
     }
 
     #[test]

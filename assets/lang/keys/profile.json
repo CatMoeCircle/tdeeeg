@@ -139,5 +139,8 @@
   "{} 天后过期": "own:{} days left",
   "1 天": "own:1 day",
   "7 天": "own:7 days",
-  "30 天": "own:30 days"
+  "30 天": "own:30 days",
+  "开发者": "own:Developer",
+  "贡献者": "own:Contributor",
+  "TDEEEG 官方群组": "own:TDEEEG official group"
 }

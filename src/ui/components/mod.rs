@@ -34,6 +34,7 @@ pub mod platform_icons;
 pub mod qr;
 pub mod rating_badge;
 pub mod rich_text;
+pub mod role_badge;
 pub mod rounded_image;
 pub mod search_bar;
 pub mod settings_kit;

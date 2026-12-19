@@ -208,6 +208,13 @@ pub(super) fn shows_secret_lock(kind: ProfileKind) -> bool {
     kind == ProfileKind::Secret
 }
 
+/// 昵称右侧是否画认证蓝 V：机构认证 emoji 已占认证位、或角色身份（开发者 / 贡献者 /
+/// 官方群组）存在时都不画。角色身份的原认证位改由应用图标 + 角标占据（见 role_badge）。
+/// 宽度计算与绘制共用这一判定，避免「计了蓝 V 宽却不画」或「画了蓝 V 却没计宽」。
+pub(super) fn shows_verified_blue(verified: bool, has_verify_emoji: bool, has_role: bool) -> bool {
+    verified && !has_verify_emoji && !has_role
+}
+
 pub(super) fn identity_column(
     ui: &mut Ui,
     data: &ProfileData,
@@ -234,7 +241,12 @@ pub(super) fn identity_column(
     } else {
         0.0
     };
-    let blue_w = if !data.deleted && data.verified && data.verify_emoji.is_none() {
+    let role = data.role_badge.filter(|_| !data.deleted);
+    // 角色身份（开发者 / 贡献者 / 官方群组）不再画认证蓝 V：原认证位留给角色徽标
+    // （应用图标 + 角标），所以蓝 V 的宽度与绘制都在 role 存在时让位，避免同一槽位算两遍。
+    let blue_w = if !data.deleted
+        && shows_verified_blue(data.verified, data.verify_emoji.is_some(), role.is_some())
+    {
         24.0
     } else {
         0.0
@@ -254,11 +266,7 @@ pub(super) fn identity_column(
     } else {
         0.0
     };
-    let role_w = if !data.deleted && data.role_badge.is_some() {
-        24.0
-    } else {
-        0.0
-    };
+    let role_w = if role.is_some() { 24.0 } else { 0.0 };
     // 锁宽必须算进 extras：否则昵称的换行宽度按「没有锁」算，徽章会压到被截断的
     // 昵称上（昵称 max_width 与徽章起点共用同一套 extras * scale）。
     let lock_w = if shows_secret_lock(data.kind) {
@@ -341,8 +349,11 @@ pub(super) fn identity_column(
     );
     bx += name_g.size().x + 6.0 * scale;
 
-    if !data.deleted && data.verified && data.verify_emoji.is_none() {
-        // 蓝 V：`text-lg` = 18（印章 + 白勾），槽位 24。
+    if !data.deleted
+        && shows_verified_blue(data.verified, data.verify_emoji.is_some(), role.is_some())
+    {
+        // 蓝 V：`text-lg` = 18（印章 + 白勾），槽位 24。非角色身份继续显示；
+        // 角色身份已在下面用应用图标 + 角标占据同一槽位。
         tg_icons::paint_verified(
             ui,
             Rect::from_center_size(
@@ -416,25 +427,10 @@ pub(super) fn identity_column(
         }
         bx += 30.0 * scale;
     }
-    if let Some(kind) = data.role_badge.as_ref().filter(|_| !data.deleted) {
-        let badge = Rect::from_center_size(
-            Pos2::new(bx + 9.0 * scale, chip_y),
-            Vec2::splat(18.0 * scale),
-        );
-        ui.painter()
-            .circle_filled(badge.center(), 9.0 * scale, theme::divider());
-        icons::paint(
-            ui,
-            Icon::BadgeCheck,
-            badge.shrink(3.0 * scale),
-            theme::text_muted(),
-        );
-        ui.interact(
-            badge,
-            ui.scope_id().with("profile_role_badge"),
-            Sense::hover(),
-        )
-        .on_hover_text(kind.label_text());
+    if let Some(kind) = role {
+        // 角色徽标：应用图标 18pt（与原认证印章同槽 24pt）+ 右下角身份角标；
+        // 悬浮出提示，点击弹 toast（toast::info），与蓝 V 互斥。
+        crate::ui::components::role_badge::show(ui, kind, bx, chip_y, scale);
     }
 
     // 状态行：h1 行高 32（text-2xl）+ mt-1 4 → 状态行顶；缩放时行距一起收。
@@ -705,5 +701,21 @@ pub(super) fn handle_action(
                 out.push(ProfileUiAction::Report(chat_id));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod role_identity_tests {
+    use super::shows_verified_blue;
+
+    /// 角色身份不再显示认证蓝 V；普通认证用户与机构认证 emoji 的原行为不变。
+    #[test]
+    fn role_identities_replace_verified_blue_but_plain_verified_keeps_it() {
+        assert!(shows_verified_blue(true, false, false));
+        assert!(!shows_verified_blue(true, false, true));
+        assert!(!shows_verified_blue(true, true, false));
+        assert!(!shows_verified_blue(true, true, true));
+        assert!(!shows_verified_blue(false, false, false));
+        assert!(!shows_verified_blue(false, false, true));
     }
 }
