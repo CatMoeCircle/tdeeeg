@@ -388,6 +388,12 @@ pub fn show(
         // 跳转目标已经画出来（在上一帧的绘制结果里）就照常补偿；还没画出来（等补页）
         // 时先不补偿，等它进窗口再恢复正常锚定。
         || data.target.is_some_and(|id| rows.message_rect(id).is_none());
+    // 首屏隐藏布局、一键到底、跳转定位期间不做出现 / 删除动效：这些帧列表会整窗
+    // 换切片，逐条播放动画只会把「换窗」误当成消息被删 / 新到。
+    let animate_messages = !data.initial_pending
+        && !data.force_bottom
+        && data.measure_focus.is_none()
+        && data.target.is_none();
     // 行前面的「内容前缀」：顶部浮层留白 + 历史 sentinel（34pt，翻到会话开头 /
     // 没有更多时整块消失，见 jump::history_sentinel）。它们和行位一样属于内容坐标：
     // 高度变化同样会让整段消息位移，`prepare` 会把变化量并进本帧偏移补偿。
@@ -408,6 +414,7 @@ pub fn show(
         focused,
         prefix_inset,
         data.scroll_offset,
+        animate_messages,
     );
     // 触控竖向手势由消息滚动区仲裁：起点落在正文 / 媒体 / 横向滚动块上都先归列表，
     // 避免上一帧的子控件拖拽层（尤其是文本选择）抢走按下帧。

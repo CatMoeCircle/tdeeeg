@@ -32,6 +32,7 @@ pub mod map_view;
 pub mod media;
 pub mod media_cache;
 pub mod membership_bar;
+mod motion;
 pub mod pinned;
 pub mod playback;
 pub mod poll;
@@ -560,6 +561,7 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
         let bubble = measured_bubble(ui, bubble_max, cache_key, true, content, |ui, width| {
             bubble_block(ui, msg, width, None, opts.comments_allowed, opts);
         });
+        motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
         if summarizable {
             summary::outside_button(ui, msg, bubble);
         }
@@ -595,6 +597,7 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
                         opts,
                     );
                 });
+            motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
             if summarizable {
                 summary::outside_button(ui, msg, bubble);
             }
@@ -1155,9 +1158,10 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
         } else {
             Align::Max
         };
-        measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
+        let bubble = measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
             album_bubble_block(ui, album, width, None, opts);
         });
+        motion::note_bubble_rect(ui.ctx(), first.id, bubble);
     } else {
         ui.horizontal_top(|ui| {
             // 同 `row`：头像列与气泡之间只留显式 8pt。
@@ -1182,6 +1186,7 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
                 measured_bubble(ui, BUBBLE_MAX, album_key, false, Align::Min, |ui, width| {
                     album_bubble_block(ui, album, width, name, opts);
                 });
+            motion::note_bubble_rect(ui.ctx(), first.id, bubble);
             if let Some(slot) = slot {
                 // 同 `row`：贴整行内容底（含相册下方的内联键盘）。
                 let bottom = ui.min_rect().bottom().max(bubble.bottom());

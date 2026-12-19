@@ -19,14 +19,16 @@
 //! `super::row` / `super::album_row`，只把「哪些行需要画」挑出来。
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use eframe::egui::{self, pos2, Pos2, Rect, Ui};
 
-use crate::store::message::{MessageContent, MessageView};
+use crate::store::message::{MessageContent, MessageView, SendingState, Shape};
+use crate::theme;
 
 use super::jump::{self, UnreadMarker};
+use super::motion::{self, EnterAnim};
 use super::ton_transfer;
 use super::{
     album_row, context_pos, day_index, is_group_start, row, set_avatar_radius, text_selection,
@@ -50,10 +52,83 @@ const SHAPE_SAMPLE: usize = 64;
 const ROW_MEASURE_MAX_HEIGHT: f32 = 20_000.0;
 
 /// 一行消息（单条或整个相册）的缓存 key。
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct RowKey {
     album: bool,
     id: i64,
+}
+
+/// 上一帧实际画出来的一行快照。删除动画靠它重建原气泡；只在「可见且签名变化」
+/// 时复制消息，避免每帧 clone 整个列表。
+#[derive(Clone)]
+struct LineSnapshot {
+    key: RowKey,
+    sig: u64,
+    local_top: f32,
+    height: f32,
+    width: f32,
+    messages: Vec<MessageView>,
+    prev: Option<MessageView>,
+    next: Option<MessageView>,
+    neighbor_stamp: u64,
+    break_before: bool,
+    break_after: bool,
+    /// 气泡相对行左上角的矩形；服务消息等没有气泡时退回整行。
+    bubble: Rect,
+    outgoing: bool,
+}
+
+/// 新追加行的入场动画（只在布局的虚拟列表窗口内使用）。
+#[derive(Clone, Copy)]
+struct Entering {
+    key: RowKey,
+    anim: EnterAnim,
+}
+
+/// 已删除行的尘埃幽灵：不参与布局，只按内容坐标覆画，随滚动一起移动。
+struct Ghost {
+    line: LineSnapshot,
+    start: f64,
+    seed: u64,
+}
+
+#[derive(Default)]
+struct MessageMotion {
+    /// 是否已用一帧完整列表建立基线（切会话 / 首屏 / 跳转后重新建立）。
+    initialized: bool,
+    /// 基线最后一行的消息 id：只有更大的新 id 才算「新消息」并触发出场，
+    /// 向上补历史页不会被误当成新消息。
+    last_message_id: i64,
+    visible: Vec<LineSnapshot>,
+    entering: Vec<Entering>,
+    ghosts: Vec<Ghost>,
+}
+
+impl MessageMotion {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn prune(&mut self, now: f64, live: impl Fn(RowKey) -> bool) {
+        self.entering
+            .retain(|entry| live(entry.key) && entry.anim.progress(now) < 1.0);
+        self.ghosts
+            .retain(|ghost| now - ghost.start < motion::DUST_MAX_AGE_SECS as f64);
+    }
+
+    fn push_shift(&self, now: f64) -> f32 {
+        self.entering
+            .iter()
+            .map(|entry| entry.anim.height * (1.0 - entry.anim.progress(now)))
+            .sum()
+    }
+
+    fn entering_for(&self, key: RowKey) -> Option<&EnterAnim> {
+        self.entering
+            .iter()
+            .find(|entry| entry.key == key)
+            .map(|entry| &entry.anim)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +144,8 @@ struct Unit {
     end: usize,
     album: bool,
     key: i64,
+    /// 首个消息 id：跨帧比较「最后一条 / 新追加」用，不依赖已被替换的 messages 下标。
+    first_id: i64,
     sig: u64,
     /// 行首的未读分隔（画在气泡之前，高度计入本行）。
     unread: bool,
@@ -137,6 +214,10 @@ pub struct RowWindow {
     scrolling: bool,
     /// 跳转目标还不在消息窗口里、退回全量绘制的连续帧数（给 `full` 兜底限帧）。
     full_frames: u8,
+    /// 仅 UI 的出现 / 删除动效状态；业务数据仍只在 App 的 messages 里。
+    motion: MessageMotion,
+    /// 本帧 `prepare(..., animate=true)` 允许播放动效。旧路径 / 测试保持静默。
+    motion_enabled: bool,
 }
 
 impl RowWindow {
@@ -160,6 +241,8 @@ impl RowWindow {
         self.last_offset = None;
         self.scrolling = false;
         self.full_frames = 0;
+        self.motion.clear();
+        self.motion_enabled = false;
     }
 
     /// 布局前准备：算好本帧的行结构 / 行高，并返回「为了让上一帧视口顶部那一行留在
@@ -195,6 +278,7 @@ impl RowWindow {
         focused: bool,
         top_inset: f32,
         previous_offset: Option<f32>,
+        animate: bool,
     ) -> f32 {
         let previous_top_inset = self.top_inset;
         self.scrolling = !focused
@@ -212,6 +296,7 @@ impl RowWindow {
         // 和头像圆角一样走 egui 临时数据。
         crate::ui::pages::message::map_view::set_current_chat_id(ctx, chat_id);
         self.prepared = true;
+        self.motion_enabled = animate;
         if !self.rebuild(ctx, chat_id, messages, opts, unread) {
             return 0.0;
         }
@@ -330,12 +415,14 @@ impl RowWindow {
             self.last_offset = None;
             self.scrolling = false;
             self.full_frames = 0;
+            self.motion.clear();
         }
         if messages.is_empty() {
             // 列表清空：行单元缓存不能留着（下次消息窗口长度可能恰好相同）。
             self.units_key = None;
             self.units.clear();
             self.previous_layout.clear();
+            self.motion.clear();
             return false;
         }
 
@@ -429,8 +516,163 @@ impl RowWindow {
                     }
                 }
             }
+            self.reconcile_motion(ctx.input(|input| input.time), &previous_units, messages);
         }
+        let now = ctx.input(|input| input.time);
+        let live_keys: HashSet<RowKey> = self
+            .units
+            .iter()
+            .map(|unit| RowKey {
+                album: unit.album,
+                id: unit.key,
+            })
+            .collect();
+        self.motion.prune(now, |key| live_keys.contains(&key));
         true
+    }
+
+    /// 列表结构变化时，把上一帧的可见行快照换算成进入动画 / 删除尘埃。
+    ///
+    /// 只在确实重建行单元时调用。切会话、跳转、首屏揭示等帧 `motion_enabled=false`
+    /// 会清掉全部中间状态并重建基线，不把换窗当删除。
+    fn reconcile_motion(&mut self, now: f64, previous_units: &[Unit], messages: &[MessageView]) {
+        let old_keys: HashSet<RowKey> = previous_units
+            .iter()
+            .map(|unit| RowKey {
+                album: unit.album,
+                id: unit.key,
+            })
+            .collect();
+        let live_keys: HashSet<RowKey> = self
+            .units
+            .iter()
+            .map(|unit| RowKey {
+                album: unit.album,
+                id: unit.key,
+            })
+            .collect();
+        let new_last_id = self.units.last().and_then(|unit| {
+            messages
+                .get(unit.end.saturating_sub(1))
+                .map(|message| message.id)
+        });
+        if !self.motion_enabled {
+            self.motion.clear();
+            self.motion.initialized = true;
+            self.motion.last_message_id = new_last_id.unwrap_or_default();
+            return;
+        }
+        if !self.motion.initialized {
+            self.motion.initialized = true;
+            self.motion.last_message_id = new_last_id.unwrap_or_default();
+            return;
+        }
+
+        // 待发临时消息被服务端消息替换：新旧 id 不同、位置相同、内容相同。
+        // 这是同一条消息的「落定」，不是删除 + 新增，不能吹散也不能再入场一次。
+        let mut renames: Vec<(RowKey, RowKey)> = Vec::new();
+        let mut renamed_targets: HashSet<RowKey> = HashSet::new();
+        for line in &self.motion.visible {
+            if live_keys.contains(&line.key) {
+                continue;
+            }
+            let Some(old_index) = previous_units.iter().position(|unit| {
+                RowKey {
+                    album: unit.album,
+                    id: unit.key,
+                } == line.key
+            }) else {
+                continue;
+            };
+            let Some(new_unit) = self.units.get(old_index) else {
+                continue;
+            };
+            let new_key = RowKey {
+                album: new_unit.album,
+                id: new_unit.key,
+            };
+            if new_key == line.key || old_keys.contains(&new_key) {
+                continue;
+            }
+            let (Some(old_first), Some(new_first)) =
+                (line.messages.first(), messages.get(new_unit.start))
+            else {
+                continue;
+            };
+            if outgoing_send_settled(old_first, new_first) {
+                renames.push((line.key, new_key));
+                renamed_targets.insert(new_key);
+            }
+        }
+        for (old_key, new_key) in &renames {
+            if let Some(entry) = self
+                .motion
+                .entering
+                .iter_mut()
+                .find(|entry| entry.key == *old_key)
+            {
+                entry.key = *new_key;
+            }
+        }
+
+        // 上一帧确实画过、现在从列表里消失的行 → 尘埃幽灵。
+        let mut spawned: Vec<Ghost> = Vec::new();
+        self.motion.visible.retain(|line| {
+            if live_keys.contains(&line.key) {
+                return true;
+            }
+            if renames.iter().any(|(old_key, _)| *old_key == line.key) {
+                return false;
+            }
+            let eligible = line
+                .messages
+                .first()
+                .is_some_and(|message| !matches!(message.shape(), Shape::Centered));
+            let duplicate = self
+                .motion
+                .ghosts
+                .iter()
+                .any(|ghost| ghost.line.key == line.key);
+            if eligible && !duplicate {
+                let seed = (line.key.id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    ^ now.to_bits().rotate_left(21)
+                    ^ u64::from(line.key.album);
+                spawned.push(Ghost {
+                    // H11：幽灵要跨帧独立持有快照；`retain` 闭包只借到行引用，不能移出。
+                    line: line.clone(),
+                    start: now,
+                    seed,
+                });
+            }
+            false
+        });
+        self.motion.ghosts.extend(spawned);
+
+        // 只在列表尾部追加的、id 更大的单元才算新消息。向上补页 / 换窗的 id 更小，
+        // 不进这里；首帧基线已在上面的 initialized 分支处理。
+        let baseline = self.motion.last_message_id;
+        if baseline > 0 {
+            for unit in &self.units {
+                let key = RowKey {
+                    album: unit.album,
+                    id: unit.key,
+                };
+                if old_keys.contains(&key)
+                    || renamed_targets.contains(&key)
+                    || self.motion.entering.iter().any(|entry| entry.key == key)
+                {
+                    continue;
+                }
+                if unit.first_id > baseline {
+                    let kind = motion::enter_kind_for(&messages[unit.start..unit.end]);
+                    self.motion.entering.push(Entering {
+                        key,
+                        anim: EnterAnim::new(kind, now, unit.height.max(1.0)),
+                    });
+                }
+            }
+        }
+        self.motion.last_message_id = new_last_id.unwrap_or(baseline);
     }
 
     /// 内容宽度变化：只调整「没量过的行」的估计高度，不整表作废。
@@ -503,6 +745,7 @@ impl RowWindow {
         mut on_context: Option<&mut dyn FnMut(i64, Rect, Pos2)>,
     ) {
         let prepared = std::mem::take(&mut self.prepared);
+        let now = ui.input(|input| input.time);
         set_avatar_radius(ui, opts.avatar_radius);
         super::set_bubble_style(ui, opts.bubble_radius, opts.bubble_symmetrical);
         super::set_metrics(ui, opts.metrics);
@@ -511,6 +754,9 @@ impl RowWindow {
         // 和头像圆角一样走 egui 临时数据。
         crate::ui::pages::message::map_view::set_current_chat_id(ui.ctx(), chat_id);
         if !prepared {
+            // 旧路径没有 `prepare()` 的动效开关：保持原有逐帧稳定，不播动画。
+            self.motion.clear();
+            self.motion_enabled = false;
             // 旧路径：直接调用方（会话线程视图 / 既有测试）没有先调 `prepare()`。
             // 行结构与行高在这里本地重建，锚点补偿走 `scroll_with_delta_animation`
             // （egui 在内容布局之后才应用，下一帧生效）。
@@ -528,6 +774,19 @@ impl RowWindow {
         // 行高已经在 `rebuild()` 里填好（缓存命中用实际值，否则用估计值）；
         // 所有行单元高度之和就是内容总高。
         let total: f32 = self.units.iter().map(|unit| unit.laid_out).sum();
+        let motion_enabled = self.motion_enabled;
+        let mut old_visible = if motion_enabled {
+            std::mem::take(&mut self.motion.visible)
+        } else {
+            Vec::new()
+        };
+        let mut new_visible: Vec<LineSnapshot> = Vec::new();
+        // 新消息入场时整段可见行向下借位再归零（Unigram ChatView 的 Offset.Y: diff -> 0）。
+        let push_shift = if motion_enabled {
+            self.motion.push_shift(now)
+        } else {
+            0.0
+        };
 
         // 视口在「内容坐标」里的范围：ui.cursor() 是屏幕坐标，减去内容起点即可。
         let content_top = ui.cursor().min.y;
@@ -647,6 +906,17 @@ impl RowWindow {
             let before = ui.cursor().min.y;
             let rect_left = ui.max_rect().left();
             let rect_right = ui.max_rect().right();
+            let key = RowKey {
+                album: unit.album,
+                id: unit.key,
+            };
+            let enter = motion_enabled
+                .then(|| self.motion.entering_for(key).copied())
+                .flatten();
+            let enter_alpha = enter.map(|anim| anim.alpha(now)).unwrap_or(1.0);
+            let enter_x = enter.map(|anim| anim.horizontal_shift(now)).unwrap_or(0.0);
+            let draw_left = rect_left + enter_x;
+            let draw_top = before + push_shift;
             // 视口内的行按上一帧槽位高度参与本帧排版：实测值先写缓存，等它离开
             // 视口（滚出上/下边界）再采用；视口上方的行由 `prepare()` 在布局前
             // 把高度差补进滚动偏移，所以可以直接用最新值。否则本帧测出「比估计
@@ -655,7 +925,7 @@ impl RowWindow {
             let below_viewport = layout_top >= visible_bottom - 0.5;
             let pending_measure = (unit.height - slot_height).abs() > 0.5;
             let slot_rect = Rect::from_min_size(
-                pos2(rect_left, before),
+                pos2(draw_left, draw_top),
                 egui::vec2((rect_right - rect_left).max(1.0), slot_height.max(1.0)),
             );
             // 行在独立子 Ui 里排版：父 Ui 的光标由本函数按 `slot_height` 推进，
@@ -664,7 +934,7 @@ impl RowWindow {
                 egui::UiBuilder::new()
                     .id_salt(("message-row", unit.album, unit.key))
                     .max_rect(Rect::from_min_size(
-                        pos2(rect_left, before),
+                        pos2(draw_left, draw_top),
                         egui::vec2((rect_right - rect_left).max(1.0), ROW_MEASURE_MAX_HEIGHT),
                     ))
                     .layout(egui::Layout::top_down(egui::Align::Min)),
@@ -673,6 +943,9 @@ impl RowWindow {
                 // 视口内的未定高行先裁到槽位：实测高度下一帧才采用，避免本帧
                 // 内容溢出压到下面的行。
                 row_ui.set_clip_rect(ui.clip_rect().intersect(slot_rect));
+            }
+            if enter_alpha < 0.999 {
+                row_ui.set_opacity(enter_alpha);
             }
             if unit.unread {
                 if let Some(marker) = unread {
@@ -684,15 +957,15 @@ impl RowWindow {
                 .start
                 .checked_sub(1)
                 .and_then(|index| messages.get(index));
+            let next = messages.get(unit.end);
+            let break_after = unread
+                .map(|marker| next.map(|m| m.id) == Some(marker.before_message_id))
+                .unwrap_or(false);
             if unit.album {
                 let album: Vec<&MessageView> = messages[unit.start..unit.end].iter().collect();
                 album_row(&mut row_ui, &album, prev, opts);
             } else {
                 // 分组边界要下一行才判得出来：相册 / 单条都按原始消息序列取后继。
-                let next = messages.get(unit.end);
-                let break_after = unread
-                    .map(|marker| next.map(|m| m.id) == Some(marker.before_message_id))
-                    .unwrap_or(false);
                 row(
                     &mut row_ui,
                     &messages[unit.start],
@@ -705,34 +978,37 @@ impl RowWindow {
                     opts,
                 );
             }
-            let height = (row_ui.min_rect().bottom() - before).max(1.0);
+            let bubble_abs = motion::take_bubble_rect(ui.ctx(), messages[unit.start].id);
+            let height = (row_ui.min_rect().bottom() - draw_top).max(1.0);
             measured_sum += height;
             measured_count += 1;
             self.units[index].height = height;
             self.heights.insert(
-                RowKey {
-                    album: unit.album,
-                    id: unit.key,
-                },
+                key,
                 CachedHeight {
                     sig: unit.sig,
                     height,
                 },
             );
+            if let Some(anim) = motion_enabled
+                .then(|| {
+                    self.motion
+                        .entering
+                        .iter_mut()
+                        .find(|entry| entry.key == key)
+                })
+                .flatten()
+            {
+                // 首帧只有估计高度；量到真实高度后下一帧的借位不再跳。
+                anim.anim.height = height;
+            }
             let layout_height = if above_viewport || below_viewport || !hold_visible {
                 unit.height
             } else {
                 slot_height
             };
             self.units[index].laid_out = layout_height;
-            self.previous_layout.push((
-                RowKey {
-                    album: unit.album,
-                    id: unit.key,
-                },
-                layout_top,
-                layout_height,
-            ));
+            self.previous_layout.push((key, layout_top, layout_height));
             let rect = Rect::from_min_max(
                 pos2(rect_left, before),
                 pos2(rect_right, before + layout_height),
@@ -748,9 +1024,77 @@ impl RowWindow {
                     row_top: layout_top,
                 });
             }
+            // 视觉 / 命中矩形：跟随入场动画的借位；布局与滚动仍按最终位置。
+            let hit_rect = rect.translate(egui::vec2(enter_x, push_shift));
+            if motion_enabled {
+                let row_draw_rect = Rect::from_min_size(
+                    pos2(draw_left, draw_top),
+                    egui::vec2((rect_right - rect_left).max(1.0), height),
+                );
+                let bubble = bubble_abs
+                    .map(|rect| rect.intersect(row_draw_rect))
+                    .filter(|rect| rect.is_positive())
+                    .map(|rect| {
+                        Rect::from_min_max(
+                            pos2(
+                                rect.left() - row_draw_rect.left(),
+                                rect.top() - row_draw_rect.top(),
+                            ),
+                            pos2(
+                                rect.right() - row_draw_rect.left(),
+                                rect.bottom() - row_draw_rect.top(),
+                            ),
+                        )
+                    })
+                    .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, row_draw_rect.size()));
+                let prev_copy = prev;
+                let next_copy = next;
+                let neighbor_stamp = neighbor_stamp(prev_copy, next_copy);
+                let old_pos = old_visible.iter().position(|line| {
+                    line.key == key && line.sig == unit.sig && line.neighbor_stamp == neighbor_stamp
+                });
+                let sig_pos = old_pos.or_else(|| {
+                    old_visible
+                        .iter()
+                        .position(|line| line.key == key && line.sig == unit.sig)
+                });
+                let mut line = if let Some(pos) = sig_pos {
+                    let mut existing = old_visible.swap_remove(pos);
+                    if old_pos.is_none() {
+                        existing.prev = prev_copy.cloned();
+                        existing.next = next_copy.cloned();
+                        existing.neighbor_stamp = neighbor_stamp;
+                    }
+                    existing
+                } else {
+                    LineSnapshot {
+                        key,
+                        sig: unit.sig,
+                        local_top: layout_top,
+                        height,
+                        width: row_draw_rect.width(),
+                        messages: messages[unit.start..unit.end].to_vec(),
+                        prev: prev_copy.cloned(),
+                        next: next_copy.cloned(),
+                        neighbor_stamp,
+                        break_before: unit.unread,
+                        break_after,
+                        bubble,
+                        outgoing: messages[unit.start].outgoing,
+                    }
+                };
+                line.local_top = layout_top;
+                line.height = height;
+                line.width = row_draw_rect.width();
+                line.bubble = bubble;
+                line.break_before = unit.unread;
+                line.break_after = break_after;
+                line.outgoing = messages[unit.start].outgoing;
+                new_visible.push(line);
+            }
             layout_top += layout_height + spacing_y;
             for message in &messages[unit.start..unit.end] {
-                self.message_rects.push((message.id, rect));
+                self.message_rects.push((message.id, hit_rect));
             }
             if let Some(callback) = on_context.as_deref_mut() {
                 // 整行命中区用内容 Ui 的完整宽度：虚拟化只画视口附近的行，
@@ -758,13 +1102,13 @@ impl RowWindow {
                 let message_id = messages[unit.start].id;
                 // 只用 hover sense：这个整行覆盖层注册在行内容之后，带 click sense 会变成
                 let hit = ui.interact(
-                    rect,
+                    hit_rect,
                     ui.scope_id().with(("message-context", message_id)),
                     egui::Sense::hover(),
                 );
-                if let Some(pos) = context_pos(ui, rect, &hit) {
+                if let Some(pos) = context_pos(ui, hit_rect, &hit) {
                     if !text_selection::swallows_touch_context(ui.ctx(), message_id, pos) {
-                        callback(message_id, rect, pos);
+                        callback(message_id, hit_rect, pos);
                     }
                 }
             }
@@ -773,6 +1117,24 @@ impl RowWindow {
         // 末尾没画的行：同样按缓存高度占位，保证滚动范围稳定。
         if skipped_count > 0 {
             ui.add_space(skipped + spacing_y * (skipped_count - 1) as f32);
+        }
+        if motion_enabled {
+            self.motion.visible = new_visible;
+            old_visible.clear();
+            self.paint_ghosts(ui, now, content_top, opts);
+            let live_keys: HashSet<RowKey> = self
+                .units
+                .iter()
+                .map(|unit| RowKey {
+                    album: unit.album,
+                    id: unit.key,
+                })
+                .collect();
+            self.motion.prune(now, |key| live_keys.contains(&key));
+            if !self.motion.entering.is_empty() || !self.motion.ghosts.is_empty() {
+                ui.ctx()
+                    .request_repaint_after(crate::pacing::frame_interval(ui.ctx()));
+            }
         }
 
         if measured_count > 0 {
@@ -789,6 +1151,101 @@ impl RowWindow {
         self.anchor_stuck = stick_to_bottom;
         // 转账详情是全局弹窗：虚拟化路径（主会话消息区）也要在行渲染之后画。
         ton_transfer::draw_dialog(ui.ctx());
+    }
+
+    /// 把刚删除行的幽灵按内容坐标覆画在列表上：先画原气泡（半透明淡出），
+    /// 再用相同的确定性粒子散开。幽灵不参加布局，后续行已经正常合拢。
+    fn paint_ghosts(&mut self, ui: &mut Ui, now: f64, content_top: f32, opts: RowOpts) {
+        if self.motion.ghosts.is_empty() {
+            return;
+        }
+        let clip = ui.clip_rect();
+        let left = ui.max_rect().left();
+        // H11：Context 句柄是 Arc 计数的共享所有权（egui 约定），拿来跨 ghost_ui 的
+        // 可变借用取气泡矩形登记；不复制任何消息 / 列表数据。
+        let ctx = ui.ctx().clone();
+        for ghost in &self.motion.ghosts {
+            let elapsed = (now - ghost.start).max(0.0) as f32;
+            if elapsed >= motion::DUST_MAX_AGE_SECS
+                || ghost.line.height <= 0.5
+                || ghost.line.width <= 1.0
+            {
+                continue;
+            }
+            let rect = Rect::from_min_size(
+                pos2(left, content_top + ghost.line.local_top),
+                egui::vec2(ghost.line.width, ghost.line.height),
+            );
+            // 粒子会离开气泡最多约 180pt，裁剪前多留一段，别提前裁掉飞行中的灰。
+            if !rect.expand(200.0).intersects(clip) {
+                continue;
+            }
+            let alpha = motion::ghost_alpha(elapsed);
+            if alpha > 0.005 {
+                let mut ghost_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt((
+                            "message-ghost-row",
+                            ghost.line.key.album,
+                            ghost.line.key.id,
+                            ghost.start.to_bits(),
+                        ))
+                        .max_rect(Rect::from_min_size(
+                            rect.min,
+                            egui::vec2(rect.width(), ROW_MEASURE_MAX_HEIGHT),
+                        ))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                ghost_ui.set_clip_rect(clip.intersect(rect.expand(4.0)));
+                // 幽灵只是画面残影：禁交互，避免动画期间点中不存在的消息按钮；
+                // `disable()` 会乘一次 disabled_alpha，随后用 set_opacity 恢复实际残影透明度。
+                ghost_ui.disable();
+                ghost_ui.set_opacity(alpha);
+                if ghost.line.key.album {
+                    let album: Vec<&MessageView> = ghost.line.messages.iter().collect();
+                    album_row(&mut ghost_ui, &album, ghost.line.prev.as_ref(), opts);
+                } else if let Some(message) = ghost.line.messages.first() {
+                    row(
+                        &mut ghost_ui,
+                        message,
+                        Neighbors {
+                            prev: ghost.line.prev.as_ref(),
+                            next: ghost.line.next.as_ref(),
+                            break_before: ghost.line.break_before,
+                            break_after: ghost.line.break_after,
+                        },
+                        opts,
+                    );
+                }
+                if let Some(first) = ghost.line.messages.first() {
+                    let _ = motion::take_bubble_rect(&ctx, first.id);
+                }
+            }
+            let Some(first) = ghost.line.messages.first() else {
+                continue;
+            };
+            let bubble = Rect::from_min_size(
+                rect.min + ghost.line.bubble.min.to_vec2(),
+                ghost.line.bubble.size(),
+            );
+            let fill = super::bubble_fill(first);
+            let ink = if ghost.line.outgoing {
+                theme::with_self_bubble_text(|| theme::text_primary())
+            } else {
+                theme::text_primary()
+            };
+            let painter = ui.painter().with_clip_rect(clip);
+            motion::paint_dust(
+                &painter,
+                clip,
+                bubble,
+                fill,
+                ink,
+                ghost.line.outgoing,
+                ghost.seed,
+                elapsed,
+            );
+        }
     }
 
     /// 返回当前视口顶部真实落入的消息 id 与行内偏移。
@@ -872,6 +1329,7 @@ impl RowWindow {
                 end,
                 album: album_id != 0,
                 key: if album_id != 0 { album_id } else { msg.id },
+                first_id: msg.id,
                 sig,
                 unread: unread_before,
                 laid_out: 0.0,
@@ -881,6 +1339,46 @@ impl RowWindow {
             index = end;
         }
     }
+}
+
+/// 临时待发消息被服务端消息替换（updateMessageSendSucceeded）的判定。
+///
+/// 位置可能因排序不变仍在同一行，但 id 从临时 id 变成正式 id；这不是删除 + 新增，
+/// 两者都不该触发动画。
+fn outgoing_send_settled(old: &MessageView, new: &MessageView) -> bool {
+    old.id != new.id
+        && old.outgoing
+        && new.outgoing
+        && old.sending == SendingState::Sending
+        && new.sending == SendingState::Sent
+        && old.album_id == 0
+        && new.album_id == 0
+        && old.text == new.text
+        && old.content.kind() == new.content.kind()
+}
+
+/// 邻行中会影响当前行分组 / 日期分隔 / 圆角的字段指纹。
+fn neighbor_stamp(prev: Option<&MessageView>, next: Option<&MessageView>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for (slot, message) in [prev, next].into_iter().enumerate() {
+        slot.hash(&mut hasher);
+        if let Some(message) = message {
+            1u8.hash(&mut hasher);
+            message.id.hash(&mut hasher);
+            message.date.hash(&mut hasher);
+            message.outgoing.hash(&mut hasher);
+            message.sender.hash(&mut hasher);
+            message.sender_id.hash(&mut hasher);
+            message.channel_post.hash(&mut hasher);
+            message.text.len().hash(&mut hasher);
+            message.sender_tag.hash(&mut hasher);
+            message.album_id.hash(&mut hasher);
+            (message.shape() as u8).hash(&mut hasher);
+        } else {
+            0u8.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// `rects` 里与 `viewport` 相交的消息中最大的 id（纯函数，便于单测）。
@@ -1051,6 +1549,194 @@ mod tests {
                 ..Default::default()
             })
             .collect()
+    }
+
+    fn motion_text(id: i64, outgoing: bool, sending: SendingState, text: &str) -> MessageView {
+        MessageView {
+            id,
+            outgoing,
+            sending,
+            date: 1_700_000_000 + id,
+            text: text.to_owned(),
+            content: MessageContent::Text(crate::store::message::TextContent {
+                text: text.to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// 按 message_view 的顺序在指定 egui 时间渲染一帧（prepare 在 run_ui 内执行，
+    /// 才能像真实帧一样读到当前 `input.time`）。
+    fn render_motion(
+        ctx: &egui::Context,
+        window: &mut RowWindow,
+        messages: &[MessageView],
+        now: f64,
+        animate: bool,
+    ) -> Vec<(i64, Rect)> {
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        ));
+        input.time = Some(now);
+        let mut output = ctx.run_ui(input, |ui| {
+            let _ = window.prepare(
+                ctx,
+                1,
+                messages,
+                RowOpts::default(),
+                None,
+                false,
+                0.0,
+                None,
+                animate,
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("motion-probe")
+                .auto_shrink([false, false])
+                .max_height(600.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    window.show(ui, 1, messages, RowOpts::default(), None, None, false, None);
+                });
+        });
+        output.textures_delta.clear();
+        window.message_rects.clone()
+    }
+
+    #[test]
+    fn new_tail_message_slides_up_then_settles() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let mut messages: Vec<MessageView> = (1..=3)
+            .map(|id| motion_text(id, false, SendingState::Sent, &format!("消息 {id}")))
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &messages, 0.0, true);
+        let _ = render_motion(&ctx, &mut window, &messages, 0.05, true);
+        assert!(window.motion.entering.is_empty());
+        assert!(window.motion.ghosts.is_empty());
+
+        messages.push(motion_text(4, false, SendingState::Sent, "新到的消息"));
+        let early = render_motion(&ctx, &mut window, &messages, 1.0, true);
+        assert_eq!(window.motion.entering.len(), 1, "尾部新消息应入场");
+        assert_eq!(window.motion.entering[0].key.id, 4);
+        let early_top = early
+            .iter()
+            .find(|(id, _)| *id == 4)
+            .map(|(_, rect)| rect.top())
+            .expect("新消息应画出");
+        let late = render_motion(&ctx, &mut window, &messages, 2.0, true);
+        let late_rect = late
+            .iter()
+            .find(|(id, _)| *id == 4)
+            .map(|(_, rect)| *rect)
+            .expect("动画结束后新消息仍在");
+        assert!(
+            early_top > late_rect.top() + 20.0,
+            "新消息应从下方滑入：起点 {early_top:.1}，终点 {:.1}",
+            late_rect.top()
+        );
+        assert!(window.motion.entering.is_empty(), "250ms 后动画应结束");
+        assert!(window.motion.ghosts.is_empty());
+    }
+
+    #[test]
+    fn removing_visible_message_spawns_then_expires_dust_ghost() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let messages: Vec<MessageView> = (1..=3)
+            .map(|id| motion_text(id, false, SendingState::Sent, &format!("消息 {id}")))
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &messages, 0.0, true);
+        let _ = render_motion(&ctx, &mut window, &messages, 0.05, true);
+
+        let remaining: Vec<MessageView> = messages
+            .iter()
+            .filter(|message| message.id != 2)
+            .cloned()
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &remaining, 1.0, true);
+        assert_eq!(window.motion.ghosts.len(), 1, "删除应留下尘埃幽灵");
+        assert_eq!(window.motion.ghosts[0].line.key.id, 2);
+        assert!(window.motion.entering.is_empty(), "删除不应触发入场");
+
+        let _ = render_motion(&ctx, &mut window, &remaining, 1.5, true);
+        assert_eq!(window.motion.ghosts.len(), 1, "0.5s 时尘埃仍在飞");
+        let _ = render_motion(
+            &ctx,
+            &mut window,
+            &remaining,
+            1.0 + motion::DUST_MAX_AGE_SECS as f64 + 0.05,
+            true,
+        );
+        assert!(window.motion.ghosts.is_empty(), "尘埃寿命结束后必须清空");
+    }
+
+    #[test]
+    fn suppressed_frames_do_not_turn_reflow_into_ghosts_or_entries() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let messages: Vec<MessageView> = (1..=3)
+            .map(|id| motion_text(id, false, SendingState::Sent, &format!("消息 {id}")))
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &messages, 0.0, true);
+        let _ = render_motion(&ctx, &mut window, &messages, 0.05, true);
+
+        let mut changed: Vec<MessageView> = messages.iter().take(1).cloned().collect();
+        changed.push(motion_text(9, false, SendingState::Sent, "跳转后的窗口"));
+        let _ = render_motion(&ctx, &mut window, &changed, 1.0, false);
+        assert!(window.motion.ghosts.is_empty(), "跳转换窗不能吹散旧消息");
+        assert!(window.motion.entering.is_empty(), "跳转换窗不能播放入场");
+    }
+
+    #[test]
+    fn older_page_prepend_is_not_an_entrance() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let mut messages: Vec<MessageView> = (100..=101)
+            .map(|id| motion_text(id, false, SendingState::Sent, &format!("消息 {id}")))
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &messages, 0.0, true);
+        let _ = render_motion(&ctx, &mut window, &messages, 0.05, true);
+
+        messages.insert(0, motion_text(50, false, SendingState::Sent, "更旧的一页"));
+        let _ = render_motion(&ctx, &mut window, &messages, 1.0, true);
+        assert!(window.motion.entering.is_empty(), "历史补页不是新消息");
+        assert!(window.motion.ghosts.is_empty());
+    }
+
+    #[test]
+    fn pending_send_replaced_by_final_id_does_not_dust_or_reenter() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let baseline = vec![
+            motion_text(1, false, SendingState::Sent, "上一条"),
+            motion_text(2, true, SendingState::Sending, "正在发送"),
+        ];
+        let _ = render_motion(&ctx, &mut window, &baseline, 0.0, true);
+        let _ = render_motion(&ctx, &mut window, &baseline, 0.05, true);
+
+        let settled = vec![
+            motion_text(1, false, SendingState::Sent, "上一条"),
+            motion_text(3, true, SendingState::Sent, "正在发送"),
+        ];
+        let _ = render_motion(&ctx, &mut window, &settled, 1.0, true);
+        assert!(window.motion.ghosts.is_empty(), "发送落定不是删除");
+        assert!(window.motion.entering.is_empty(), "发送落定不是新消息");
+    }
+
+    #[test]
+    fn first_frame_population_does_not_animate_every_row() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let messages: Vec<MessageView> = (1..=3)
+            .map(|id| motion_text(id, false, SendingState::Sent, &format!("消息 {id}")))
+            .collect();
+        let _ = render_motion(&ctx, &mut window, &messages, 0.0, true);
+        assert!(window.motion.entering.is_empty(), "首帧只建立基线");
+        assert!(window.motion.ghosts.is_empty());
     }
 
     #[test]
@@ -1246,6 +1932,7 @@ mod tests {
                 false,
                 0.0,
                 Some(previous),
+                false,
             );
             let mut input = egui::RawInput::default();
             input.screen_rect = Some(egui::Rect::from_min_size(
@@ -1481,6 +2168,7 @@ mod tests {
                 false,
                 0.0,
                 Some(previous),
+                false,
             );
             let mut input = egui::RawInput::default();
             input.screen_rect = Some(egui::Rect::from_min_size(
@@ -1608,6 +2296,7 @@ mod tests {
                 false,
                 0.0,
                 Some(previous),
+                false,
             );
             let mut input = egui::RawInput::default();
             input.screen_rect = Some(egui::Rect::from_min_size(
