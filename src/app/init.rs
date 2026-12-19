@@ -380,6 +380,9 @@ impl App {
                     app.chats.apply_user(&user);
                     app.users.insert(user.id, user);
                 }
+                // 示例用户表里 id=1 是「我」（mock_user / mock_users），陌生人会话的
+                // 「您已为所有聊天已设置自毁计时器」判定要读 self_user_id。
+                app.self_user_id = Some(1);
                 // 话题演示夹具：三种布局（list / tag / sidebar）+ 频道私信话题，只编译进 demo。
                 app.seed_demo_topics();
                 app.messages_loaded = true;

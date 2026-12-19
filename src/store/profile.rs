@@ -396,6 +396,8 @@ pub struct GiftTile {
     pub sender: Option<GiftParty>,
     /// 送出时附带的留言（`receivedGift.text`）。
     pub text: String,
+    /// 留言的格式化实体（`formattedText.entities`）：含自定义 emoji / 粗体等。
+    pub text_entities: Vec<crate::store::message::TextEntity>,
 }
 
 /// 礼物收藏夹（礼物 tab 顶部的胶囊导航）。
@@ -2032,6 +2034,7 @@ fn gift_tiles(n: i32) -> Vec<GiftTile> {
                 } else {
                     String::new()
                 },
+                text_entities: Vec::new(),
             }
         })
         .collect()
@@ -2333,6 +2336,54 @@ fn gift_tile_from_json(value: &Value) -> Option<GiftTile> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
+        text_entities: crate::store::message::text_entities_from_json(
+            value.pointer("/text/entities"),
+        ),
+    })
+}
+
+/// 从聊天 `messageGift` 消息内容构造礼物详情弹窗需要的 `GiftTile`。
+///
+/// `messageGift.gift` 是 `gift` 对象本身（不是 `receivedGift` 的 `gift: sentGift*` 包装）；
+/// 详情弹窗只需要普通礼物的 id / 星星数 / 贴纸。发送者由 App 层用 `MessageView.sender`
+/// 和用户头像补齐。
+pub fn gift_tile_from_message(data: &Value, date: i64) -> Option<GiftTile> {
+    let sent = data.get("gift")?;
+    let regular = regular_gift_from_json(sent)?;
+    let received_gift_id = data
+        .get("received_gift_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            data.get("upgraded_received_gift_id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+        })
+        .unwrap_or_default()
+        .to_owned();
+    Some(GiftTile {
+        received_gift_id,
+        kind: GiftKind::Regular(regular),
+        is_private: data
+            .get("is_private")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        is_pinned: false,
+        is_saved: data
+            .get("is_saved")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        date,
+        sender_peer: data.get("sender_id").and_then(GiftPeer::from_json),
+        sender: None,
+        text: data
+            .pointer("/text/text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        text_entities: crate::store::message::text_entities_from_json(
+            data.pointer("/text/entities"),
+        ),
     })
 }
 
@@ -4378,6 +4429,57 @@ mod tests {
         let file_ids = gift_file_ids(&data);
         for expected in [334, 335, 445, 447] {
             assert!(file_ids.contains(&expected), "缺少 file id {expected}");
+        }
+    }
+
+    /// 聊天 `messageGift` → 详情弹窗 `GiftTile`：普通礼物字段、贴纸与发送者都要带上。
+    #[test]
+    fn gift_tile_from_message_maps_regular_gift_fields() {
+        let data = serde_json::json!({
+            "@type": "messageGift",
+            "received_gift_id": "r1",
+            "is_private": true,
+            "is_saved": false,
+            "gift": {
+                "id": 42,
+                "star_count": 15,
+                "sticker": {
+                    "id": 1,
+                    "format": { "@type": "stickerFormatTgs" },
+                    "sticker": { "id": 7 }
+                }
+            },
+            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
+            "text": {
+                "text": "🤖 谢谢",
+                "entities": [{
+                    "offset": 0,
+                    "length": 2,
+                    "type": {
+                        "@type": "textEntityTypeCustomEmoji",
+                        "custom_emoji_id": 900006
+                    }
+                }]
+            }
+        });
+        let tile = gift_tile_from_message(&data, 1_760_000_000).expect("gift tile");
+        assert_eq!(tile.received_gift_id, "r1");
+        assert_eq!(tile.date, 1_760_000_000);
+        assert!(tile.is_private);
+        assert!(!tile.is_saved);
+        assert_eq!(tile.text, "🤖 谢谢");
+        assert_eq!(tile.text_entities.len(), 1);
+        assert_eq!(tile.text_entities[0].kind, "textEntityTypeCustomEmoji");
+        assert_eq!(tile.text_entities[0].custom_emoji_id, Some(900006));
+        assert_eq!(tile.sender_peer, Some(GiftPeer::User(7)));
+        match tile.kind {
+            GiftKind::Regular(regular) => {
+                assert_eq!(regular.id, 42);
+                assert_eq!(regular.star_count, 15);
+                assert_eq!(regular.sticker.file_id, 7);
+                assert!(regular.sticker.animated);
+            }
+            GiftKind::Upgraded(_) => panic!("messageGift.gift 是普通礼物"),
         }
     }
 

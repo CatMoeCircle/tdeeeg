@@ -349,7 +349,7 @@ impl App {
     ///
     /// 评论线程的媒体消息只存在于 `thread.comments` 里，会话消息表里没有；
     /// 查看器每帧按 id 回查时也必须走这里，否则线程里的图片一点开就被判「消息没了」关掉。
-    fn viewer_message(&self, message_id: i64) -> Option<MessageView> {
+    pub(crate) fn viewer_message(&self, message_id: i64) -> Option<MessageView> {
         if let Some(thread) = self.thread.as_ref() {
             if let Some(message) = thread
                 .comments

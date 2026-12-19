@@ -937,9 +937,10 @@ fn auto_delete_banner(ui: &mut Ui) {
 /// 秒数 → 「1 天 / 1 周 / 1 个月」短语（Locale.FormatTtl 的 Days/Weeks/Months 单数档）。
 fn ttl_phrase(seconds: i32) -> String {
     match seconds {
-        86_400 => crate::i18n::tr("Days_one", "1 天").replace("{0}", "1"),
-        604_800 => crate::i18n::tr("Weeks_one", "1 周").replace("{0}", "1"),
-        2_592_000 => crate::i18n::tr("Months_one", "1 个月").replace("{0}", "1"),
+        // 语言包把复数条目折叠在基键下（`Days` / `Weeks` / `Months`），没有 `_one`。
+        86_400 => crate::i18n::tr_declension("Days", "1 天", 1),
+        604_800 => crate::i18n::tr_declension("Weeks", "1 周", 1),
+        2_592_000 => crate::i18n::tr_declension("Months", "1 个月", 1),
         _ => ttl_duration((seconds / 86_400).max(1) as u32),
     }
 }
@@ -1023,11 +1024,16 @@ pub(super) fn auto_delete_modal(
                         let col_w = (total_w - 16.0) / 3.0;
                         let (row, _) =
                             ui.allocate_exact_size(Vec2::new(total_w, 58.0), Sense::hover());
-                        let units = [
-                            crate::i18n::tr("Days_one", "天"),
-                            crate::i18n::tr("Hours_one", "小时"),
-                            crate::i18n::tr("Minutes_one", "分钟"),
-                        ];
+                        // 复数条目的基键值带数量占位符（`{0} 天`）；这里只要单位标签。
+                        let units = [("Days", "天"), ("Hours", "小时"), ("Minutes", "分钟")].map(
+                            |(key, own)| {
+                                crate::i18n::tr(key, own)
+                                    .replace("{0}", "")
+                                    .replace("{n}", "")
+                                    .trim()
+                                    .to_owned()
+                            },
+                        );
                         for (i, unit) in units.iter().enumerate() {
                             let x = row.left() + i as f32 * (col_w + 8.0);
                             let label = unit.replace("{0}", "").trim().to_string();

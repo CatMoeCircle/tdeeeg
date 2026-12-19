@@ -1760,6 +1760,14 @@ pub(crate) fn service_member_names(content: &Value, users: &HashMap<i64, UserInf
             .and_then(super::models::int_of)
             .into_iter()
             .collect(),
+        // 普通会话里全局默认计时器生效时，`from_user_id` 是「默认设置被套用」的用户
+        // （Unigram `AutoDeleteGlobalAction` 的 `un1`）；渲染层需要他的名字。
+        "messageChatSetMessageAutoDeleteTime" => content
+            .get("from_user_id")
+            .and_then(super::models::int_of)
+            .filter(|id| *id != 0)
+            .into_iter()
+            .collect(),
         "messageChatAddedToCommunity"
         | "messageChatRemovedFromCommunity"
         | "messageChatJoinFromCommunity" => Vec::new(),

@@ -159,6 +159,21 @@ pub fn tr_key_fmt(key: &str, args: &[(&str, &str)]) -> String {
     text
 }
 
+/// 复数资源条目（TDLib `languagePackStringValuePluralized`）的通用取用。
+///
+/// 语言包把条目折叠在基键下（`Days` / `Weeks` / `StarsCount`，不带 `_one` / `_other`），
+/// 数量占位符在打包英文 / 缓存语言包里是 `{0}`，TDLib 直连回来的原始值是 `{n}`；
+/// 两种都填。缓存只保留一个复数形式，`count == 1` 时把英文词尾的 `s` 去掉。
+pub fn tr_declension(key: &str, own: &str, count: i64) -> String {
+    let text = tr(key, own)
+        .replace("{0}", &count.to_string())
+        .replace("{n}", &count.to_string());
+    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
+        return text[..text.len() - 1].to_owned();
+    }
+    text
+}
+
 /// 模板串先取译文再填参：`tr_fmt("代理延迟 {} ms", &[seconds.to_string()])`。
 ///
 /// `tr_own` 是精确查表，`format!("{} 个活跃", n)` 出来的成品串永远匹配不上；模板必须以

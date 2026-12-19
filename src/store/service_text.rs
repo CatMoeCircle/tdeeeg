@@ -18,6 +18,8 @@ pub struct ServiceChat {
     pub is_channel: bool,
     /// 会话是超级群（`ChatItem.supergroup_id` 有值且不是频道）。
     pub is_supergroup: bool,
+    /// 会话是秘密聊天（`ChatKind::Secret`）：自毁计时器走 `MessageLifetime*`。
+    pub is_secret: bool,
     /// 这条消息的发送者 user id（`message.sender_id.user_id`；0 = 频道身份 / 未知）。
     pub sender_user_id: i64,
     /// 当前账号 user id（TDLib `Options.MyId`；0 = 未知）。
@@ -219,21 +221,122 @@ fn service_text_json(
         }
         "messageChatSetMessageAutoDeleteTime" => {
             let secs = int_at(data, "message_auto_delete_time");
-            if secs <= 0 {
+            let from_user = int_at(data, "from_user_id");
+            if chat.is_secret {
+                if secs > 0 {
+                    let period = auto_delete_text(secs);
+                    if outgoing {
+                        i18n::tr(
+                            "MessageLifetimeChangedOutgoing",
+                            "您已将阅后即焚计时器设定为 {0}",
+                        )
+                        .replace("{0}", &period)
+                    } else {
+                        fill_names(
+                            &i18n::tr("MessageLifetimeChanged", "{0} 已将阅后即焚计时器设定为 {1}"),
+                            &actor,
+                            &period,
+                        )
+                    }
+                } else if outgoing {
+                    i18n::tr("MessageLifetimeYouRemoved", "您已停用阅后即焚计时器")
+                } else {
+                    fill_names(
+                        &i18n::tr("MessageLifetimeRemoved", "{0} 已停用阅后即焚计时器"),
+                        &actor,
+                        "",
+                    )
+                }
+            } else if chat.is_channel {
+                if secs > 0 {
+                    let period = auto_delete_text(secs);
+                    fill_args(
+                        &i18n::tr(
+                            "ActionTTLChannelChanged",
+                            "此频道中的消息将在 {0} 后自动删除",
+                        ),
+                        &[&period],
+                    )
+                } else {
+                    i18n::tr("ActionTTLChannelDisabled", "此频道中的消息将不会被自动删除")
+                }
+            } else if secs > 0 {
+                let period = auto_delete_text(secs);
+                // 全局默认计时器：from_user_id == 自己 → FromYou；别人 → 用其名字
+                // （列表快照里已由 service_member_names 解好）。对齐气泡路径的
+                // `AutoDeleteGlobalAction*` 分支。
+                if from_user != 0 && from_user == chat.self_user_id {
+                    fill_mixed(
+                        &i18n::tr(
+                            "AutoDeleteGlobalActionFromYou",
+                            "您已为所有聊天已设置自毁计时器。\n此聊天中的所有新消息在发送 {0} 之后将自动删除。",
+                        ),
+                        &actor,
+                        &[&period],
+                    )
+                } else if from_user != 0 {
+                    let from_name = member_names
+                        .iter()
+                        .map(|name| name.trim())
+                        .find(|name| !name.is_empty())
+                        .unwrap_or("");
+                    if !from_name.is_empty() {
+                        fill_mixed(
+                            &i18n::tr(
+                                "AutoDeleteGlobalAction",
+                                "un1 为所有聊天启用了自毁计时器。\n该聊天中的所有新消息将会在发送 {0} 后自动删除。",
+                            ),
+                            from_name,
+                            &[&period],
+                        )
+                    } else if outgoing {
+                        fill_args(
+                            &i18n::tr("ActionTTLYouChanged", "您已设置消息在 {0} 后自动删除"),
+                            &[&period],
+                        )
+                    } else {
+                        fill_mixed(
+                            &i18n::tr("ActionTTLChanged", "un1 已设置在 {0} 之后自动删除消息"),
+                            &actor,
+                            &[&period],
+                        )
+                    }
+                } else if outgoing {
+                    fill_args(
+                        &i18n::tr("ActionTTLYouChanged", "您已设置消息在 {0} 后自动删除"),
+                        &[&period],
+                    )
+                } else {
+                    fill_mixed(
+                        &i18n::tr("ActionTTLChanged", "un1 已设置在 {0} 之后自动删除消息"),
+                        &actor,
+                        &[&period],
+                    )
+                }
+            } else if outgoing {
+                i18n::tr("ActionTTLYouDisabled", "您关闭了自动删除定时器")
+            } else {
                 fill_names(
-                    &i18n::tr("ActionTTLDisabled", "{0} 关闭了自动删除"),
+                    &i18n::tr("ActionTTLDisabled", "{0} 已停用自动删除计时器"),
                     &actor,
                     "",
                 )
-            } else {
-                let period = auto_delete_text(secs);
-                fill_mixed(
-                    // 自有兜底也用 `un1` 口径，和 fill_mixed 的替换规则一致。
-                    &i18n::tr("ActionTTLChanged", "un1 把消息设置为 {0} 后自动删除"),
-                    &actor,
-                    &[&period],
-                )
             }
+        }
+        // ── 礼物 ──────────────────────────────────────────────────────
+        "messageGift" => {
+            let stars = data
+                .pointer("/gift/star_count")
+                .and_then(int_of)
+                .unwrap_or(0)
+                + int_at(data, "prepaid_upgrade_star_count");
+            let stars_text = plural_text("StarsCount", stars);
+            let (key, own) = if outgoing {
+                ("ActionGiftOutbound", "您已花费 **un2** 赠予礼物")
+            } else {
+                ("ActionGiftInbound", "un1 已花费 **un2** 赠予您一份礼物")
+            };
+            fill_names(&i18n::tr(key, own), &actor, &stars_text)
         }
         "messageChatHasProtectedContentToggled" => {
             let own = if bool_at(data, "has_protected_content") {
@@ -453,6 +556,10 @@ fn localized_template(key: &str, own: &str) -> String {
 fn fill_mixed(template: &str, actor: &str, args: &[&str]) -> String {
     let mut out = template.replace("**", "");
     out = out.replace("un1", actor).replace("un2", "");
+    // TDLib 直连的 pluralized 原始值用 `{n}` 表示数量（第一个参数）；缓存包用 `{0}`。
+    if let Some(first) = args.first() {
+        out = out.replace("{n}", first);
+    }
     for (ix, value) in args.iter().enumerate() {
         out = out.replace(&format!("{{{ix}}}"), value);
     }
@@ -468,18 +575,47 @@ fn cleanup(out: String) -> String {
     out.trim().to_owned()
 }
 
-/// 自动删除时长文案（秒 → 天 / 小时 / 分钟）。
+/// 复数资源（基键，不带 `_other`）：填 `{0}` / `{n}`，与气泡路径同一口径。
+fn plural_text(key: &str, count: i64) -> String {
+    let count_text = count.to_string();
+    let text = i18n::tr_owned(key)
+        .replace("{0}", &count_text)
+        .replace("{n}", &count_text);
+    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
+        return text[..text.len() - 1].to_owned();
+    }
+    text
+}
+
+/// 自动删除时长文案（秒 → 语言包的 Seconds / Minutes / Hours / Days / Weeks /
+/// Months / Years 基键；与 Unigram `Locale.FormatTtl` 一样，整周之外再补余数天）。
 fn auto_delete_text(secs: i64) -> String {
     let secs = secs.max(0);
-    if secs % 86_400 == 0 {
-        crate::i18n::tr_fmt("{} 天", &[(secs / 86_400).to_string()])
-    } else if secs % 3_600 == 0 {
-        crate::i18n::tr_fmt("{} 小时", &[(secs / 3_600).to_string()])
-    } else if secs % 60 == 0 {
-        crate::i18n::tr_fmt("{} 分钟", &[(secs / 60).to_string()])
-    } else {
-        crate::i18n::tr_text("{secs} 秒").replace("{secs}", &secs.to_string())
+    if secs < 60 {
+        return plural_text("Seconds", secs);
     }
+    if secs < 3_600 {
+        return plural_text("Minutes", secs / 60);
+    }
+    if secs < 86_400 {
+        return plural_text("Hours", secs / 3_600);
+    }
+    if secs < 604_800 {
+        return plural_text("Days", secs / 86_400);
+    }
+    if secs < 2_678_400 {
+        let weeks = secs / 604_800;
+        let days = (secs % 604_800) / 86_400;
+        let text = plural_text("Weeks", weeks);
+        if days > 0 {
+            return format!("{} {}", text, plural_text("Days", days));
+        }
+        return text;
+    }
+    if secs < 31_536_000 {
+        return plural_text("Months", secs / 2_678_400);
+    }
+    plural_text("Years", secs / 31_536_000)
 }
 
 /// 时间戳 → 「今天 14:32」这样的日期 + 时间文案（视频通话预约用）。
@@ -647,6 +783,102 @@ mod tests {
         assert!(!text.is_empty());
     }
 
+    /// 会话列表预览的全局计时器文案与气泡同口径：`from_user_id == 自己` 用
+    /// `AutoDeleteGlobalActionFromYou`，时长走 `Weeks` 基键（不是 `Weeks_other`）。
+    #[test]
+    fn ttl_global_preview_uses_global_key_and_week_base_key() {
+        let data = json!({
+            "@type": "messageChatSetMessageAutoDeleteTime",
+            "message_auto_delete_time": 604_800,
+            "from_user_id": 7
+        });
+        let chat = ServiceChat {
+            self_user_id: 7,
+            ..Default::default()
+        };
+        let text = service_text(
+            "messageChatSetMessageAutoDeleteTime",
+            &data,
+            false,
+            "海边的猫 @seacat",
+            "",
+            &[],
+            chat,
+        );
+        let week = i18n::lookup_exact("Weeks").expect("Weeks");
+        let week = week.replace("{0}", "1").replace("{n}", "1");
+        let week = week.strip_suffix('s').unwrap_or(&week).to_owned();
+        let expected = i18n::lookup_exact("AutoDeleteGlobalActionFromYou")
+            .expect("AutoDeleteGlobalActionFromYou")
+            .replace("{0}", &week);
+        assert_eq!(text, expected);
+    }
+
+    /// 秘密聊天预览用 `MessageLifetimeChanged`，8 天 = 「1 周 1 天」（Unigram FormatTtl）。
+    #[test]
+    fn secret_ttl_preview_uses_lifetime_key_and_day_remainder() {
+        let data = json!({
+            "@type": "messageChatSetMessageAutoDeleteTime",
+            "message_auto_delete_time": 8 * 86_400
+        });
+        let chat = ServiceChat {
+            is_secret: true,
+            ..Default::default()
+        };
+        let text = service_text(
+            "messageChatSetMessageAutoDeleteTime",
+            &data,
+            false,
+            "Alice",
+            "",
+            &[],
+            chat,
+        );
+        let period = |key: &str, count: &str| {
+            let raw = i18n::lookup_exact(key).expect(key);
+            let unit = raw.replace("{0}", count).replace("{n}", count);
+            unit.strip_suffix('s').unwrap_or(&unit).to_owned()
+        };
+        let expected = fill_names(
+            &i18n::tr("MessageLifetimeChanged", "{0} 已将阅后即焚计时器设定为 {1}"),
+            "Alice",
+            &format!("{} {}", period("Weeks", "1"), period("Days", "1")),
+        );
+        assert_eq!(text, expected);
+        assert!(!text.contains("ActionTTL"), "{text}");
+    }
+
+    /// 礼物消息的列表 / 回复预览也走 `ActionGiftInbound` + `StarsCount` 基键。
+    #[test]
+    fn gift_preview_uses_action_gift_inbound_and_stars_base_key() {
+        let data = json!({
+            "@type": "messageGift",
+            "gift": { "star_count": 15 },
+            "prepaid_upgrade_star_count": 0
+        });
+        let text = service_text(
+            "messageGift",
+            &data,
+            false,
+            "Alice",
+            "",
+            &[],
+            ServiceChat::default(),
+        );
+        let stars = i18n::lookup_exact("StarsCount")
+            .expect("StarsCount")
+            .replace("{0}", "15")
+            .replace("{n}", "15");
+        let expected = fill_names(
+            &i18n::tr("ActionGiftInbound", "un1 已花费 **un2** 赠予您一份礼物"),
+            "Alice",
+            &stars,
+        );
+        assert_eq!(text, expected);
+        assert!(!text.contains("StarsCount_other"), "{text}");
+        assert!(!text.contains("**"), "{text}");
+    }
+
     /// 超级群里自己的 `messageChatAddMembers`：必须走 `ChannelMegaJoined`，
     /// 不能显示「你 添加了 某位成员」。
     #[test]
@@ -655,6 +887,7 @@ mod tests {
         let chat = ServiceChat {
             is_channel: false,
             is_supergroup: true,
+            is_secret: false,
             sender_user_id: 7,
             self_user_id: 7,
         };
@@ -673,6 +906,7 @@ mod tests {
         let chat = ServiceChat {
             is_channel: false,
             is_supergroup: true,
+            is_secret: false,
             sender_user_id: 8,
             self_user_id: 7,
         };

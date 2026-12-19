@@ -153,6 +153,11 @@ impl ChatStore {
         self.with(id, |item| item.blocked = blocked);
     }
 
+    /// 更新 / 清空会话操作栏（「添加联系人 / 屏蔽用户」的唯一数据源）。
+    pub fn set_action_bar(&mut self, id: i64, action_bar: crate::store::models::ChatActionBarInfo) {
+        self.with(id, |item| item.action_bar = action_bar);
+    }
+
     /// 按 user_id 找私聊会话。
     ///
     /// 全局搜索里的用户行是客户端临时负 id（-user_id），右击菜单必须换成
@@ -861,6 +866,7 @@ impl ChatStore {
         let chat_kind = super::service_text::ServiceChat {
             is_channel: item.kind == ChatKind::Channel,
             is_supergroup: item.supergroup_id.is_some() && item.kind != ChatKind::Channel,
+            is_secret: item.kind == ChatKind::Secret,
             sender_user_id: if item.last_sender_chat_id != 0 {
                 0
             } else {
@@ -990,6 +996,17 @@ impl ChatStore {
                 };
                 let blocked = crate::store::models::block_list_is_main(update.get("block_list"));
                 self.with(id, |item| item.blocked = blocked);
+                true
+            }
+            // 陌生人操作栏 / 账号信息卡：TDLib 在添加联系人、屏蔽、关闭或对方状态变化后
+            // 通过这条 update 替换或清空 `chat.action_bar`；不接会让栏一直停在旧状态。
+            "updateChatActionBar" => {
+                let Some(id) = update.get("chat_id").and_then(Value::as_i64) else {
+                    return false;
+                };
+                let action_bar =
+                    crate::store::models::ChatActionBarInfo::from_json(update.get("action_bar"));
+                self.with(id, |item| item.action_bar = action_bar);
                 true
             }
             // 会话背景变了（设置 / 移除 / 对方改了）：
@@ -1447,6 +1464,48 @@ mod tests {
         });
         assert!(store.apply(&unblock, &HashMap::new()));
         assert!(!store.get(100).expect("chat").blocked);
+    }
+
+    /// `updateChatActionBar` 必须替换 / 清空当前会话的操作栏（陌生人文案随它显隐）。
+    #[test]
+    fn update_chat_action_bar_replaces_and_clears() {
+        use crate::store::models::ChatActionBarInfo;
+        let mut store = ChatStore::new();
+        store.apply(&new_chat(), &HashMap::new());
+        assert_eq!(
+            store.get(100).expect("chat").action_bar,
+            ChatActionBarInfo::None
+        );
+
+        let set = json!({
+            "@type": "updateChatActionBar",
+            "chat_id": 100,
+            "action_bar": {
+                "@type": "chatActionBarReportAddBlock",
+                "can_unarchive": false,
+                "account_info": {
+                    "registration_month": 8,
+                    "registration_year": 2025,
+                    "phone_number_country_code": "US"
+                }
+            }
+        });
+        assert!(store.apply(&set, &HashMap::new()));
+        assert!(matches!(
+            store.get(100).expect("chat").action_bar,
+            ChatActionBarInfo::ReportAddBlock { .. }
+        ));
+
+        let clear = json!({
+            "@type": "updateChatActionBar",
+            "chat_id": 100,
+            "action_bar": null
+        });
+        assert!(store.apply(&clear, &HashMap::new()));
+        assert_eq!(
+            store.get(100).expect("chat").action_bar,
+            ChatActionBarInfo::None
+        );
     }
 
     #[test]

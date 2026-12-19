@@ -32,6 +32,7 @@ use serde_json::Value;
 use crate::store::message::{MessageContent, MessageView, ServiceMsg};
 use crate::theme;
 
+use super::service_gift;
 use super::service_photo;
 use super::service_wallpaper;
 use super::RowOpts;
@@ -116,6 +117,9 @@ pub fn draw(ui: &mut Ui, msg: &MessageView, opts: RowOpts) -> bool {
     // 「设置新壁纸」不是灰底胶囊文案，而是一张方卡（圆形预览 + 文案 + 按钮）；
     // 命中的消息在这里就被画掉，不再走下面的文案分支。
     if service_wallpaper::draw(ui, msg, opts) {
+        return true;
+    }
+    if service_gift::draw(ui, msg, opts) {
         return true;
     }
     match service_text(msg, svc, opts) {
@@ -761,9 +765,10 @@ fn service_text(
                 (false, false, false) => "BoostingBoostsGroupByUserServiceMsg",
             };
             if let Some(base) = name.strip_prefix("R.") {
-                // 复数资源：取 _other（本端不做完整 declension，取英文复数形式）。
-                let template = key(kind, &format!("{base}_other"))?;
-                let filled = format_placeholders(&template, &[count.to_string(), booster.clone()]);
+                // 复数资源：语言包把 TDLib 的 pluralized 条目折叠在**基键**下
+                // （不带 `_other`），见 `i18n::parse_tdlib_strings`。
+                let template = key(kind, base)?;
+                let filled = fill_plural(&template, &[count.to_string(), booster.clone()]);
                 return Ok(mark(filled));
             }
             let template = key(kind, name)?;
@@ -822,27 +827,71 @@ fn service_text(
         }
         "messageChatSetMessageAutoDeleteTime" => {
             let ttl = i64_at(data, "/message_auto_delete_time");
-            let ttl_text = ttl_text(kind, ttl)?;
-            let name = if msg.channel_post {
+            let from_user = i64_at(data, "/from_user_id");
+            // 对齐 Unigram `UpdateChatSetMessageAutoDeleteTime`：秘密聊天的「阅后即焚」、
+            // 频道贴文、普通会话是三套不同 key；普通会话里 `from_user_id` 表示自动套用了
+            // 该用户的全局默认计时器（截图里「您已为所有聊天已设置自毁计时器…」就是它）。
+            let text = if opts.secret_chat {
                 if ttl != 0 {
-                    "ActionTTLChannelChanged"
+                    let ttl_text = ttl_text(kind, ttl)?;
+                    let name = if outgoing {
+                        "MessageLifetimeChangedOutgoing"
+                    } else {
+                        "MessageLifetimeChanged"
+                    };
+                    let template = key(kind, name)?;
+                    let args = if outgoing {
+                        vec![ttl_text]
+                    } else {
+                        vec![sender.clone().unwrap_or_default(), ttl_text]
+                    };
+                    format_placeholders(&template, &args)
+                } else if outgoing {
+                    key(kind, "MessageLifetimeYouRemoved")?
                 } else {
-                    "ActionTTLChannelDisabled"
+                    format_placeholders(
+                        &key(kind, "MessageLifetimeRemoved")?,
+                        &[sender.clone().unwrap_or_default()],
+                    )
+                }
+            } else if msg.channel_post {
+                if ttl != 0 {
+                    let ttl_text = ttl_text(kind, ttl)?;
+                    format_placeholders(&key(kind, "ActionTTLChannelChanged")?, &[ttl_text])
+                } else {
+                    key(kind, "ActionTTLChannelDisabled")?
                 }
             } else if ttl != 0 {
-                if outgoing {
-                    "ActionTTLYouChanged"
+                let ttl_text = ttl_text(kind, ttl)?;
+                // `from_user_id` 的显示名在解析消息时已从 users 表解好（见
+                // `store::message::service_member_names`）；取不到则按 Unigram 回退到
+                // 普通 TTL 文案。
+                let from_name = (from_user != 0 && from_user != self_user_id)
+                    .then(|| svc.member_names.first().cloned())
+                    .flatten()
+                    .filter(|name| !name.trim().is_empty());
+                if from_user != 0 && from_user == self_user_id {
+                    format_placeholders(&key(kind, "AutoDeleteGlobalActionFromYou")?, &[ttl_text])
+                } else if let Some(from_name) = from_name {
+                    let text = key(kind, "AutoDeleteGlobalAction")?
+                        .replace("un1", &from_name)
+                        .replace("{0}", &ttl_text);
+                    return Ok(ServiceLine::text(split_around_entity(
+                        &text,
+                        Some(&from_name),
+                    )));
+                } else if outgoing {
+                    format_placeholders(&key(kind, "ActionTTLYouChanged")?, &[ttl_text])
                 } else {
-                    "ActionTTLChanged"
+                    let template = key(kind, "ActionTTLChanged")?;
+                    with_sender(&format_placeholders(&template, &[ttl_text]))
                 }
             } else if outgoing {
-                "ActionTTLYouDisabled"
+                key(kind, "ActionTTLYouDisabled")?
             } else {
-                "ActionTTLDisabled"
+                with_sender(&key(kind, "ActionTTLDisabled")?)
             };
-            let template = key(kind, name)?;
-            let filled = format_placeholders(&template, &[ttl_text]);
-            Ok(mark(with_sender(&filled)))
+            Ok(mark(text))
         }
         "messageSuggestProfilePhoto" => {
             let name = if outgoing {
@@ -1121,11 +1170,9 @@ fn service_text(
                     "R.BoostingStarsGiveawayJustStartedGroup"
                 };
                 let base = name.trim_start_matches("R.");
-                let template = key(kind, &format!("{base}_other"))?;
-                Ok(mark(format_placeholders(
-                    &template,
-                    &[stars.to_string(), title],
-                )))
+                // 复数资源折叠在基键下（不带 `_other`），`{0}` 是数量、`{1}` 是标题。
+                let template = key(kind, base)?;
+                Ok(mark(fill_plural(&template, &[stars.to_string(), title])))
             } else {
                 let name = if msg.channel_post {
                     "BoostingGiveawayJustStarted"
@@ -1641,32 +1688,58 @@ fn split_around_entity(text: &str, name: Option<&str>) -> Vec<Piece> {
     pieces
 }
 
-/// 复数资源：本端语言包只有折叠后的 `_other`，取它并填 `{0}`。
+/// 按顺序填参数，并把 TDLib 复数条目的 `{n}` 当成第一个参数（数量）。
+///
+/// 打包英文 / 缓存语言包的复数条目折叠后是 `{0}`（数量）、`{1}`…（其它参数），
+/// TDLib 直连回来的原始值是 `{n}`（见 `i18n::parse_tdlib_strings`）；两种都要填，
+/// 否则界面上会露出裸占位符。
+fn fill_plural(template: &str, args: &[String]) -> String {
+    let count = args.first().map(String::as_str).unwrap_or_default();
+    format_placeholders(&template.replace("{n}", count), args)
+}
+
+/// 复数资源：语言包把 TDLib 的 `languagePackStringValuePluralized` 折叠成**基键**
+/// （`Weeks` / `StarsCount`，不带 `_other` / `_one`），见 `i18n::parse_tdlib_strings`。
+/// 基键值里打包英文 / 缓存语言包用 `{0}`，TDLib 直连用 `{n}`，两种都填。
 fn plural_text(kind: &str, base: &str, count: i64) -> Result<String, ServiceError> {
     let short = base.trim_start_matches("R.");
-    let template = key(kind, &format!("{short}_other"))?;
-    Ok(format_placeholders(&template, &[count.to_string()]))
+    let template = key(kind, short)?;
+    let text = fill_plural(&template, &[count.to_string()]);
+    // 缓存只保留一个复数形式；英文 count == 1 时把词尾的 s 去掉（Unigram 会选 one 形）。
+    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
+        return Ok(text[..text.len() - 1].to_owned());
+    }
+    Ok(text)
 }
 
 /// `Locale.FormatTtl`：秒 → 天 / 小时 / 分钟（复数资源）。
 fn ttl_text(kind: &str, seconds: i64) -> Result<String, ServiceError> {
     let seconds = seconds.max(0);
-    let (base, count) = if seconds < 60 {
-        ("Seconds", seconds)
-    } else if seconds < 3600 {
-        ("Minutes", seconds / 60)
-    } else if seconds < 86_400 {
-        ("Hours", seconds / 3600)
-    } else if seconds < 604_800 {
-        ("Days", seconds / 86_400)
-    } else if seconds < 2_678_400 {
-        ("Weeks", seconds / 604_800)
-    } else if seconds < 31_536_000 {
-        ("Months", seconds / 2_678_400)
-    } else {
-        ("Years", seconds / 31_536_000)
-    };
-    plural_text(kind, base, count)
+    if seconds < 60 {
+        return plural_text(kind, "Seconds", seconds);
+    }
+    if seconds < 3600 {
+        return plural_text(kind, "Minutes", seconds / 60);
+    }
+    if seconds < 86_400 {
+        return plural_text(kind, "Hours", seconds / 3600);
+    }
+    if seconds < 604_800 {
+        return plural_text(kind, "Days", seconds / 86_400);
+    }
+    if seconds < 2_678_400 {
+        // `Locale.FormatTtl` 在 [7 天, 31 天) 档：整周输出 Weeks，其余再补余数天。
+        let weeks = plural_text(kind, "Weeks", seconds / 604_800)?;
+        let days = (seconds % 604_800) / 86_400;
+        if days == 0 {
+            return Ok(weeks);
+        }
+        return Ok(format!("{} {}", weeks, plural_text(kind, "Days", days)?));
+    }
+    if seconds < 31_536_000 {
+        return plural_text(kind, "Months", seconds / 2_678_400);
+    }
+    plural_text(kind, "Years", seconds / 31_536_000)
 }
 
 /// `Locale.FormatCurrency`：最小单位 → 显示金额。
@@ -2013,6 +2086,136 @@ mod tests {
         assert!(out.contains("栗子") && out.contains("阿泽"), "{out}");
     }
 
+    /// 全局默认计时器（`from_user_id` = 自己）：用 Unigram 的
+    /// `AutoDeleteGlobalActionFromYou`，时长取复数**基键** `Weeks`（不是 `Weeks_other`）。
+    #[test]
+    fn auto_delete_global_timer_uses_global_key_and_base_plural() {
+        let m = view(
+            "messageChatSetMessageAutoDeleteTime",
+            false,
+            "海边的猫 @seacat",
+            serde_json::json!({
+                "@type": "messageChatSetMessageAutoDeleteTime",
+                "message_auto_delete_time": 604_800,
+                "from_user_id": 7,
+            }),
+        );
+        let opts = RowOpts {
+            self_user_id: 7,
+            ..Default::default()
+        };
+        let out = text_with(&m, opts);
+        let weeks = expect_one_key("Weeks");
+        assert_eq!(
+            out,
+            expect_key("AutoDeleteGlobalActionFromYou", &[weeks.as_str()])
+        );
+        assert!(!out.contains("Weeks_other"), "{out}");
+        assert!(!out.contains("{0}") && !out.contains("{n}"), "{out}");
+    }
+
+    /// 默认计时器由**对方**的全局设置套用时，`AutoDeleteGlobalAction` 的 `un1`
+    /// 必须是 `from_user_id` 对应的名字（Unigram 的 `ReplaceWithLink(..., fromUser)`）。
+    #[test]
+    fn auto_delete_global_timer_from_other_user_resolves_name() {
+        let mut m = view(
+            "messageChatSetMessageAutoDeleteTime",
+            false,
+            "栗子",
+            serde_json::json!({
+                "@type": "messageChatSetMessageAutoDeleteTime",
+                "message_auto_delete_time": 604_800,
+                "from_user_id": 99,
+            }),
+        );
+        if let MessageContent::Service(svc) = &mut m.content {
+            svc.member_names = vec!["阿泽".to_owned()];
+        }
+        let opts = RowOpts {
+            self_user_id: 7,
+            ..Default::default()
+        };
+        let out = text_with(&m, opts);
+        let weeks = expect_one_key("Weeks");
+        let expected =
+            expect_key("AutoDeleteGlobalAction", &[weeks.as_str()]).replace("un1", "阿泽");
+        assert_eq!(out, expected);
+    }
+
+    /// 秘密聊天的计时器改动用 `MessageLifetime*` 系列，而不是普通会话的 `ActionTTL*`。
+    #[test]
+    fn secret_chat_ttl_uses_message_lifetime_key() {
+        let m = view(
+            "messageChatSetMessageAutoDeleteTime",
+            true,
+            "我",
+            serde_json::json!({
+                "@type": "messageChatSetMessageAutoDeleteTime",
+                "message_auto_delete_time": 86_400,
+                "from_user_id": 0,
+            }),
+        );
+        let opts = RowOpts {
+            self_user_id: 7,
+            secret_chat: true,
+            ..Default::default()
+        };
+        let days = expect_one_key("Days");
+        assert_eq!(
+            text_with(&m, opts),
+            expect_key("MessageLifetimeChangedOutgoing", &[days.as_str()])
+        );
+    }
+
+    /// 礼物文案的星星数是复数基键 `StarsCount`（不是 `StarsCount_other`）。
+    #[test]
+    fn gift_message_uses_stars_count_base_key() {
+        let m = view(
+            "messageGift",
+            false,
+            "海边的猫 @seacat",
+            serde_json::json!({
+                "@type": "messageGift",
+                "gift": { "star_count": 15 },
+                "prepaid_upgrade_star_count": 0,
+            }),
+        );
+        let out = text(&m);
+        let stars = expect_key("StarsCount", &["15"]);
+        let expected = expect_key("ActionGiftInbound", &[])
+            .replace("un1", "海边的猫 @seacat")
+            .replace("un2", &stars);
+        assert_eq!(out, expected);
+        assert!(!out.contains("StarsCount_other"), "{out}");
+        assert!(!out.contains("**"), "{out}");
+    }
+
+    /// 复数条目两种占位符写法都要填：打包英文是 `{0}`，TDLib 直连原始值是 `{n}`。
+    #[test]
+    fn plural_placeholders_accept_tdlib_n_form() {
+        let single = vec!["7".to_owned()];
+        assert_eq!(fill_plural("{0} 天", &single), "7 天");
+        assert_eq!(fill_plural("{n} 天", &single), "7 天");
+        let multi = vec!["7".to_owned(), "群".to_owned()];
+        assert_eq!(fill_plural("{1} 已助推 {n} 次", &multi), "群 已助推 7 次");
+    }
+
+    /// `messageChatBoost` 的计数变体也走基键，不能查不存在的 `_other`。
+    #[test]
+    fn chat_boost_count_uses_service_count_key() {
+        let m = view(
+            "messageChatBoost",
+            false,
+            "栗子",
+            serde_json::json!({"@type": "messageChatBoost", "boost_count": 3}),
+        );
+        let out = text(&m);
+        assert_eq!(
+            out,
+            expect_key("BoostingBoostsGroupByUserServiceMsgCount", &["3", "栗子"])
+        );
+    }
+
     /// 服务消息里**不能**出现品牌蓝：正文与人名同为 `#FFFFFF`
     /// （`Foreground` 与 `HyperlinkForeground` 都是白），只靠 SemiBold 区分。
     #[test]
@@ -2140,6 +2343,12 @@ mod tests {
         let template = crate::i18n::lookup_exact(name).unwrap_or_else(|| panic!("缺 key {name}"));
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         format_placeholders(&template, &args).replace("**", "")
+    }
+
+    /// 单数（count == 1）期望：英文复数基键末尾的 s 去掉，与 `plural_text` 同一规则。
+    fn expect_one_key(name: &str) -> String {
+        let text = expect_key(name, &["1"]);
+        text.strip_suffix('s').unwrap_or(&text).to_owned()
     }
 
     /// **有清单 / 多任务 / 入站**：`TodoAddedTasks`，`{0}` = 数量、`{1}` = 标题，

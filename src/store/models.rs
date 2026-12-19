@@ -288,6 +288,121 @@ impl VerificationStatus {
     }
 }
 
+/// `userFullInfo.bot_verification`：由认证 bot 提供的机构认证。
+///
+/// 陌生人账号信息卡底部的「官方 / 非官方账号」判定用它，不是蓝 V
+/// `user.verification_status.is_verified`（Unigram `ChatAccountInfo` 同口径）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BotVerificationView {
+    pub bot_user_id: i64,
+    pub icon_custom_emoji_id: i64,
+    pub custom_description: String,
+}
+
+impl BotVerificationView {
+    /// JSON 兼容路径：`bot_verification` 缺失 / null 返回 None。
+    pub fn from_json(value: Option<&Value>) -> Option<Self> {
+        let value = value.filter(|value| !value.is_null())?;
+        Some(Self {
+            bot_user_id: int_field(value, "bot_user_id").unwrap_or(0),
+            icon_custom_emoji_id: int_field(value, "icon_custom_emoji_id").unwrap_or(0),
+            custom_description: value
+                .pointer("/custom_description/text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        })
+    }
+}
+
+/// `accountInfo`（只随 `chatActionBarReportAddBlock.account_info` 下发）：
+/// 陌生人发起会话时的注册年月、手机号国家码，以及姓名 / 头像最近修改时间。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountInfoView {
+    pub registration_month: i32,
+    pub registration_year: i32,
+    pub phone_country_code: String,
+    pub last_name_change_date: i64,
+    pub last_photo_change_date: i64,
+}
+
+impl AccountInfoView {
+    /// JSON 兼容路径：null / 缺失返回 None。
+    pub fn from_json(value: Option<&Value>) -> Option<Self> {
+        let value = value.filter(|value| !value.is_null())?;
+        value.as_object()?;
+        Some(Self {
+            registration_month: int_field(value, "registration_month").unwrap_or(0) as i32,
+            registration_year: int_field(value, "registration_year").unwrap_or(0) as i32,
+            phone_country_code: value
+                .get("phone_number_country_code")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_uppercase(),
+            last_name_change_date: int_field(value, "last_name_change_date").unwrap_or(0),
+            last_photo_change_date: int_field(value, "last_photo_change_date").unwrap_or(0),
+        })
+    }
+
+    /// 注册年月是否可用（TDLib：未知为 0）。
+    pub fn shows_registration(&self) -> bool {
+        self.registration_year != 0 && (1..=12).contains(&self.registration_month)
+    }
+}
+
+/// `chat.action_bar` 中与陌生人会话相关的分支。
+///
+/// 显隐与按钮权限只由这个 TDLib 能力信号决定，不再用 `!is_contact` 近似（V1）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ChatActionBarInfo {
+    /// 没有操作栏（`action_bar` 为 null / 缺失）。
+    #[default]
+    None,
+    /// `chatActionBarAddContact`：只能添加联系人。
+    AddContact,
+    /// `chatActionBarReportAddBlock`：可举报 / 屏蔽，可添加联系人；`account_info` 非空时
+    /// 同时显示陌生人账号信息卡。
+    ReportAddBlock {
+        can_unarchive: bool,
+        account_info: Option<AccountInfoView>,
+    },
+    /// 其它 TDLib 分支（邀请成员 / 入群申请 / 举报垃圾 / 分享手机号 / 新版本的机器人邀请）。
+    /// 本端暂不渲染操作栏，但不能把它当成 `None` 里的旧状态继续显示。
+    Other,
+}
+
+impl ChatActionBarInfo {
+    /// JSON 兼容路径：null / 缺失 = None。
+    pub fn from_json(value: Option<&Value>) -> Self {
+        let Some(value) = value.filter(|value| !value.is_null()) else {
+            return Self::None;
+        };
+        match value
+            .get("@type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
+            "chatActionBarAddContact" => Self::AddContact,
+            "chatActionBarReportAddBlock" => Self::ReportAddBlock {
+                can_unarchive: value
+                    .get("can_unarchive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                account_info: AccountInfoView::from_json(value.get("account_info")),
+            },
+            "" => Self::None,
+            _ => Self::Other,
+        }
+    }
+
+    /// 报告「添加 / 屏蔽」操作栏的数据（非这两类返回 None）。
+    pub fn is_report_add_block(&self) -> bool {
+        matches!(self, Self::ReportAddBlock { .. })
+    }
+}
+
 /// `emojiStatus.type` → 自定义 emoji id（普通自定义状态与升级礼物都支持）。
 /// JSON 兼容路径（当前唯一入站实现）。
 fn emoji_status_custom_id_legacy(status: Option<&Value>) -> Option<i64> {
@@ -404,6 +519,12 @@ pub struct UserInfo {
     pub can_join_groups: bool,
     /// 官方支持账号
     pub is_support: bool,
+    /// `userFullInfo.bot_verification`：由认证 bot 提供的机构认证。
+    ///
+    /// 缺失 / None 表示未认证（陌生人账号信息卡显示 `ContactInfoNotVerified`）。
+    pub bot_verification: Option<BotVerificationView>,
+    /// `userFullInfo.group_in_common_count`：与当前账号的共同群组数（0 不显示该行）。
+    pub group_in_common_count: i32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -628,6 +749,8 @@ impl UserInfo {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             is_support,
+            bot_verification: None,
+            group_in_common_count: 0,
         })
     }
 }
@@ -913,6 +1036,10 @@ pub struct ChatItem {
     ///
     /// 回应栏与选择器都读它做收敛（`ChatReactions::filter` / `allows`）。
     pub available_reactions: crate::store::permissions::ChatReactions,
+    /// `chat.action_bar`：TDLib 下发的会话操作栏能力信号。
+    ///
+    /// 陌生人会话顶部「添加联系人 / 屏蔽用户」与账号信息卡的唯一显示依据。
+    pub action_bar: ChatActionBarInfo,
 }
 
 impl ChatItem {
@@ -1455,6 +1582,7 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
             .get("message_sender_id")
             .filter(|value| !value.is_null())
             .and_then(MessageSenderId::from_json),
+        action_bar: ChatActionBarInfo::from_json(chat.get("action_bar")),
     };
     // 每个聊天文件夹 list 的位置按 TDLib 下发顺序落地（order == 0 = 移出该 list，
     // 同时把归属从 folder_ids 里摘掉），逻辑与 updateChatPosition 共用一套。
@@ -3218,5 +3346,73 @@ mod tests {
         assert_eq!(item.secret_chat_state, SecretChatState::None);
         assert!(!item.secret_chat_is_outbound);
         assert_eq!(item.secret_chat_id, None);
+    }
+
+    /// 陌生人会话的 `chat.action_bar` 解析：ReportAddBlock 带 accountInfo；
+    /// 添加联系人 / 其它分支 / null 分别映射，不能统统当成 None。
+    #[test]
+    fn chat_action_bar_parses_report_add_block_account_info() {
+        let chat = json!({
+            "id": 52,
+            "title": "海边的猫 @seacat",
+            "type": { "@type": "chatTypePrivate", "user_id": 42 },
+            "action_bar": {
+                "@type": "chatActionBarReportAddBlock",
+                "can_unarchive": false,
+                "account_info": {
+                    "registration_month": 8,
+                    "registration_year": 2025,
+                    "phone_number_country_code": "us",
+                    "last_name_change_date": 0,
+                    "last_photo_change_date": 0
+                }
+            }
+        });
+        let item = chat_from_json(&chat).expect("chat");
+        let ChatActionBarInfo::ReportAddBlock {
+            can_unarchive,
+            account_info,
+        } = &item.action_bar
+        else {
+            panic!("应解析为 ReportAddBlock：{:?}", item.action_bar);
+        };
+        assert!(!can_unarchive);
+        let info = account_info.as_ref().expect("account_info");
+        assert_eq!(info.registration_month, 8);
+        assert_eq!(info.registration_year, 2025);
+        assert_eq!(info.phone_country_code, "US");
+        assert!(info.shows_registration());
+        let mut invalid = info.clone();
+        invalid.registration_month = 0;
+        assert!(!invalid.shows_registration());
+        invalid.registration_month = 8;
+        invalid.registration_year = 0;
+        assert!(!invalid.shows_registration());
+
+        assert_eq!(ChatActionBarInfo::from_json(None), ChatActionBarInfo::None);
+        assert_eq!(
+            ChatActionBarInfo::from_json(Some(&json!({"@type": "chatActionBarAddContact"}))),
+            ChatActionBarInfo::AddContact
+        );
+        assert_eq!(
+            ChatActionBarInfo::from_json(Some(&json!({"@type": "chatActionBarSharePhoneNumber"}))),
+            ChatActionBarInfo::Other
+        );
+    }
+
+    /// `userFullInfo.bot_verification` 是「非官方账号」判定的来源；缺失 / null 为 None。
+    #[test]
+    fn bot_verification_view_parses_null_and_text() {
+        assert_eq!(BotVerificationView::from_json(None), None);
+        assert_eq!(BotVerificationView::from_json(Some(&Value::Null)), None);
+        let view = BotVerificationView::from_json(Some(&json!({
+            "bot_user_id": 9,
+            "icon_custom_emoji_id": "123",
+            "custom_description": { "text": " 官方 " }
+        })))
+        .expect("bot_verification");
+        assert_eq!(view.bot_user_id, 9);
+        assert_eq!(view.icon_custom_emoji_id, 123);
+        assert_eq!(view.custom_description, "官方");
     }
 }

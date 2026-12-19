@@ -1827,6 +1827,14 @@ impl App {
             self.on_bot_add_response(kind, extra, update);
             return true;
         }
+        // 陌生人操作栏：添加联系人 / 屏蔽 / 关闭。
+        if extra.starts_with("p0_stranger_add_contact:")
+            || extra.starts_with("p0_stranger_block:")
+            || extra.starts_with("p0_stranger_dismiss:")
+        {
+            self.on_stranger_action_response(kind, extra);
+            return true;
+        }
         // 对话背景：「查看壁纸」里的应用 / 移除确认后的删除。
         // 成功时 TDLib 会推 updateChatBackground，缓存由 updates 处理。
         if extra.starts_with("set_chat_background:") || extra.starts_with("delete_chat_background:")

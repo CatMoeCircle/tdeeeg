@@ -260,17 +260,15 @@ impl App {
         );
     }
 
-    /// `userFullInfo.set_chat_background` → users 表。
+    /// `userFullInfo` 的跨页字段 → users 表（聊天页、资料页共用）。
     ///
     /// 这个位只存在于 userFullInfo（`user` 对象上没有），而「为此聊天设置了新壁纸」
     /// 卡片按钮的判定（`store::chat_background::WallpaperButton::resolve`）读的是
-    /// users 表里的快照。缺字段时**不动**已有值，避免兼容版本 / 部分封装的回包
-    /// 把已知权限覆盖成默认的 `true`。
+    /// users 表里的快照。陌生人账号信息卡的「非官方账号」还要读 `bot_verification`
+    /// （注意不是蓝 V `verification_status`）：它在 `userFullInfo` 上，也必须落缓存。
+    /// 缺字段时**不动**已有值，避免兼容版本 / 部分封装的回包把已知权限覆盖成默认值。
     fn apply_user_full_permissions(&mut self, user_id: Option<i64>, full: &Value) {
         let Some(user_id) = user_id else {
-            return;
-        };
-        let Some(allows) = full.get("set_chat_background").and_then(Value::as_bool) else {
             return;
         };
         let Some(user) = self.users.get_mut(&user_id) else {
@@ -279,7 +277,63 @@ impl App {
             // updateUserFullInfo，不会长期停在错的位上。
             return;
         };
-        user.set_chat_background = allows;
+        if let Some(allows) = full.get("set_chat_background").and_then(Value::as_bool) {
+            user.set_chat_background = allows;
+        }
+        if let Some(verification) = full.get("bot_verification") {
+            user.bot_verification =
+                crate::store::models::BotVerificationView::from_json(Some(verification));
+        }
+        if let Some(count) = full.get("group_in_common_count").and_then(Value::as_i64) {
+            user.group_in_common_count = count.clamp(0, i64::from(i32::MAX)) as i32;
+        }
+    }
+
+    /// 服务消息「某人已为所有聊天设置自毁计时器」里的 `from_user_id` 名字，可能在
+    /// 消息解析之后才由 `updateUser` / `getUser` 到达；收到 user 更新后刷新当前
+    /// 会话与评论线程中已有计时器服务消息的 `member_names`。
+    fn refresh_autodelete_member_names(&mut self) {
+        fn refresh(
+            message: &mut crate::store::message::MessageView,
+            users: &HashMap<i64, crate::store::models::UserInfo>,
+        ) {
+            let crate::store::message::MessageContent::Service(service) = &mut message.content
+            else {
+                return;
+            };
+            if service.kind != "messageChatSetMessageAutoDeleteTime" {
+                return;
+            }
+            let from_user_id = service
+                .data
+                .get("from_user_id")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            if from_user_id == 0 {
+                return;
+            }
+            let Some(name) = users
+                .get(&from_user_id)
+                .map(|user| user.display())
+                .filter(|name| !name.trim().is_empty())
+            else {
+                return;
+            };
+            if service.member_names.first().map(String::as_str) != Some(name.as_str()) {
+                service.member_names = vec![name];
+            }
+        }
+
+        let users = &self.users;
+        for message in &mut self.messages {
+            refresh(message, users);
+        }
+        if let Some(thread) = self.thread.as_mut() {
+            refresh(&mut thread.root, users);
+            for comment in &mut thread.comments {
+                refresh(comment, users);
+            }
+        }
     }
 
     pub(super) fn handle_update(&mut self, update: Value) {
@@ -1114,9 +1168,10 @@ impl App {
                 let payload = update.get("user").unwrap_or(&update);
                 if let Some(info) = UserInfo::from_json(payload) {
                     let id = info.id;
-                    self.users.insert(id, info.clone());
-                    self.chats.apply_user(&info);
-                    if extra == "get_me" || extra == "getMe:menu" {
+            self.users.insert(id, info.clone());
+            self.chats.apply_user(&info);
+            self.refresh_autodelete_member_names();
+            if extra == "get_me" || extra == "getMe:menu" {
                         self.self_user_id = Some(id);
                         self.chats.set_self_user(id);
                         self.queue.push(
@@ -2715,6 +2770,7 @@ impl App {
             | "updateChatNotificationSettings"
             | "updateChatMessageSender"
             | "updateChatBlockList"
+            | "updateChatActionBar"
             | "updateChatPosition"
             | "updateChatOrder" => {
                 if kind == "updateNewChat" {

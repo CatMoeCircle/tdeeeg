@@ -17,6 +17,8 @@ pub(super) struct DetailRow {
     pub(super) label: Option<String>,
     pub(super) kind: DetailKind,
     pub(super) value: String,
+    /// Note 行的格式化实体（自定义 emoji / 粗体等）；其它行为空。
+    pub(super) entities: Vec<crate::store::message::TextEntity>,
     pub(super) party: Option<GiftParty>,
     pub(super) rarity: Option<String>,
     pub(super) accent: bool,
@@ -27,6 +29,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
     match &gift.kind {
         GiftKind::Regular(regular) => {
             rows.push(DetailRow {
+                entities: Vec::new(),
                 label: Some(crate::i18n::web(
                     "lng_credits_box_history_entry_peer_in",
                     "来自",
@@ -38,6 +41,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
                 accent: true,
             });
             rows.push(DetailRow {
+                entities: Vec::new(),
                 label: Some(crate::i18n::web("lng_gift_link_label_date", "日期")),
                 kind: DetailKind::Text,
                 value: format!(
@@ -50,6 +54,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
                 accent: false,
             });
             rows.push(DetailRow {
+                entities: Vec::new(),
                 label: Some(crate::i18n::web("lng_gift_link_label_value", "价值")),
                 kind: DetailKind::Stars,
                 value: regular.star_count.to_string(),
@@ -59,6 +64,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             });
             if !gift.text.trim().is_empty() {
                 rows.push(DetailRow {
+                    entities: gift.text_entities.clone(),
                     label: None,
                     kind: DetailKind::Note,
                     value: gift.text.clone(),
@@ -70,6 +76,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
         }
         GiftKind::Upgraded(upgraded) => {
             rows.push(DetailRow {
+                entities: Vec::new(),
                 label: Some(crate::i18n::web("lng_gift_unique_owner", "所有者")),
                 kind: DetailKind::Party,
                 value: if upgraded.owner.is_some() {
@@ -101,6 +108,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             if let Some(value) = format_gift_value(upgraded.value_amount, &upgraded.value_currency)
             {
                 rows.push(DetailRow {
+                    entities: Vec::new(),
                     label: Some(crate::i18n::web("lng_gift_unique_value", "价值")),
                     kind: DetailKind::Value,
                     value,
@@ -111,6 +119,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             }
             if upgraded.total_upgraded_count > 0 || upgraded.max_upgraded_count > 0 {
                 rows.push(DetailRow {
+                    entities: Vec::new(),
                     label: Some(crate::i18n::web(
                         "lng_gift_unique_availability_label",
                         "发行量",
@@ -127,6 +136,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             }
             if !upgraded.original_text.trim().is_empty() {
                 rows.push(DetailRow {
+                    entities: gift.text_entities.clone(),
                     label: None,
                     kind: DetailKind::Note,
                     value: upgraded.original_text.clone(),
@@ -142,6 +152,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
 
 fn attribute_row(label: String, name: &str, rarity: Option<&GiftRarity>) -> DetailRow {
     DetailRow {
+        entities: Vec::new(),
         label: Some(label),
         kind: DetailKind::Attr,
         value: name.to_owned(),

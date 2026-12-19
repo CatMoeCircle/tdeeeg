@@ -46,10 +46,12 @@ pub mod search;
 pub mod sender_picker;
 pub mod service;
 pub mod service_card;
+pub mod service_gift;
 pub mod service_photo;
 pub mod service_wallpaper;
 pub mod skeleton;
 pub mod sticker;
+pub mod stranger;
 pub mod summary;
 pub mod text;
 pub mod text_selection;
@@ -221,6 +223,11 @@ pub struct RowOpts {
     /// 壁纸卡片只在私聊里出按钮：群组 / 频道里没有「对方」这个概念。
     /// 与 `show_avatar_column` 不是同一件事（后者把收藏夹 / 机器人一起算进去）。
     pub private_chat: bool,
+    /// 当前会话是秘密聊天（`ChatKind::Secret`）。
+    ///
+    /// 服务消息「阅后即焚计时器已更改」在秘密聊天里用 `MessageLifetime*`，
+    /// 普通私聊 / 群组用 `ActionTTL*`（与 Unigram 一致）。
+    pub secret_chat: bool,
     /// `userFullInfo.set_chat_background`：对方是否允许别人给他设聊天背景。
     ///
     /// 拿不到 full info 时按 `true`。
@@ -243,6 +250,7 @@ impl Default for RowOpts {
             comments_allowed: true,
             chat_background_id: 0,
             private_chat: false,
+            secret_chat: false,
             // 拿不到 full info 时按「允许」处理。
             peer_set_chat_background: true,
         }
@@ -425,6 +433,10 @@ pub enum MessageUiEvent {
     /// 照片与动态头像的文件句柄都内嵌在该消息的 `chatPhoto` 里；App 按
     /// `message_id` 回查消息后，静态头像进图片查看器、动态头像进视频播放器。
     ServicePhoto {
+        message_id: i64,
+    },
+    /// 点击礼物消息的头行 / 卡片 / 「查看 / 开箱」按钮：打开礼物详情。
+    GiftOpen {
         message_id: i64,
     },
     /// 触控文本选择工具条 / 鼠标右键「引用」：把选中片段带进回复。
@@ -1980,9 +1992,9 @@ fn show_comments_bar(msg: &MessageView, comments_allowed: bool) -> bool {
 /// `ReplyCount > 0 ? Declension(Strings.R.Comments, ReplyCount) : Strings.LeaveAComment`。
 ///
 /// 有评论 → （中文「{0} 条评论」），没有 → `LeaveAComment`（「留言」）。
-/// 语言包只有折叠后的 `_other`（`scripts/fetch-langpack.py::flatten`），与 service
-/// 消息的复数策略一致；语言包里没有 `lng_comments_open_*`（「查看 N 条评论 /
-/// 发表评论」那种说法），不要用。
+/// 语言包把 TDLib 的 pluralized 条目折叠在**基键**下（`Comments`，不带 `_other`），
+/// 与 service 消息的复数策略一致；语言包里没有 `lng_comments_open_*`
+/// （「查看 N 条评论 / 发表评论」那种说法），不要用。
 fn comments_bar_label(count: i32) -> String {
     // 负数 = TDLib 的「评论数未知」（实际 `24 comments` → `-1 replies`）：不能当成
     // 0 条，否则已知有评论的帖子会在交互更新后显示「留言」。未知时
@@ -2204,8 +2216,10 @@ fn centered_row(ui: &mut Ui, msg: &MessageView, opts: RowOpts) {
     let wallpaper_card = service_wallpaper::is_wallpaper_card(msg);
     // 「更换头像」与壁纸卡同款，也是自带 notice 卡面的方卡。
     let photo_card = service_photo::is_photo_card(msg);
+    // 礼物消息：头行 + 216pt 礼物卡片，自带 notice 卡面，不再套服务胶囊。
+    let gift_card = service_gift::is_gift_card(msg);
     ui.vertical_centered(|ui| {
-        if community_card || ton_card || wallpaper_card || photo_card {
+        if community_card || ton_card || wallpaper_card || photo_card || gift_card {
             draw_all(ui, msg, opts);
         } else {
             // 普通服务消息是 rounded-full 的 msg-notice-surface 胶囊（px-3 py-1）。

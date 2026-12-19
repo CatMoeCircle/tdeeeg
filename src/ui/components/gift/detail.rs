@@ -10,6 +10,8 @@ use crate::tdlib::queue::Priority;
 use crate::theme;
 use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::rich_text;
+use crate::ui::components::tg_icons::{self, TgIcon};
 
 use super::card::{paint_backdrop, paint_sticker, paint_sticker_thumbnail};
 use super::types::{build_detail_rows, sender_title, DetailKind, DetailRow};
@@ -262,10 +264,11 @@ fn paint_detail_rows(ui: &mut Ui, panel_w: f32, gift: &GiftTile) {
     ui.add_space(12.0);
     // 表格必须正好占满 panel_w：横向 20pt 外边距 + 320pt 表体。
     // 整个面板跟着变宽，而 header / footer 仍按 panel_w 画，右侧就留出一条白边。
-    let total_h: f32 = rows
+    let row_heights: Vec<f32> = rows
         .iter()
-        .map(|row| if row.label.is_some() { 40.0 } else { 36.0 })
-        .sum();
+        .map(|row| detail_row_height(ui, row, table_w))
+        .collect();
+    let total_h: f32 = row_heights.iter().sum();
     let (area, _) = ui.allocate_exact_size(Vec2::new(panel_w, total_h), Sense::hover());
     let table = Rect::from_min_size(
         Pos2::new(area.left() + 20.0, area.top()),
@@ -273,9 +276,8 @@ fn paint_detail_rows(ui: &mut Ui, panel_w: f32, gift: &GiftTile) {
     );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(table));
     child.spacing_mut().item_spacing.y = 0.0;
-    for row in &rows {
-        let row_h = if row.label.is_some() { 40.0 } else { 36.0 };
-        let (rect, _) = child.allocate_exact_size(Vec2::new(table_w, row_h), Sense::hover());
+    for (row, row_h) in rows.iter().zip(row_heights.iter()) {
+        let (rect, _) = child.allocate_exact_size(Vec2::new(table_w, *row_h), Sense::hover());
         paint_detail_row(&child, rect, row, outer, label_bg, note_bg);
     }
     ui.painter().rect_stroke(
@@ -284,6 +286,65 @@ fn paint_detail_rows(ui: &mut Ui, panel_w: f32, gift: &GiftTile) {
         Stroke::new(1.0, outer),
         StrokeKind::Inside,
     );
+}
+
+/// 一行的高度：普通标签 / 头像 / 星币行保持 40 / 36pt；可能换行的 Text / Note /
+/// Attr / Value 按内容量高（行高随附言、说明变长而增长，不再在固定行高里裁断）。
+fn detail_row_height(ui: &Ui, row: &DetailRow, table_w: f32) -> f32 {
+    let base = if row.label.is_some() { 40.0 } else { 36.0 };
+    if !matches!(
+        row.kind,
+        DetailKind::Text | DetailKind::Note | DetailKind::Attr | DetailKind::Value
+    ) {
+        return base;
+    }
+    let max_w = detail_value_max_w(ui, row, table_w);
+    let text_h = if matches!(row.kind, DetailKind::Note) && !row.entities.is_empty() {
+        rich_text::height(
+            ui,
+            &row.value,
+            &row.entities,
+            &detail_note_options(theme::text_primary(), max_w),
+        )
+    } else {
+        ui.painter()
+            .layout(
+                row.value.clone(),
+                FontId::proportional(13.0),
+                theme::text_primary(),
+                max_w,
+            )
+            .size()
+            .y
+    };
+    base.max(text_h + if row.label.is_some() { 16.0 } else { 18.0 })
+}
+
+fn detail_value_max_w(ui: &Ui, row: &DetailRow, table_w: f32) -> f32 {
+    let label_w = if row.label.is_some() { 72.0 } else { 0.0 };
+    let available = (table_w - label_w - 20.0).max(24.0);
+    if matches!(row.kind, DetailKind::Attr | DetailKind::Value) {
+        if let Some(rarity) = &row.rarity {
+            let badge = ui.painter().layout_no_wrap(
+                rarity.clone(),
+                FontId::proportional(10.0),
+                Color32::TRANSPARENT,
+            );
+            return (available - (badge.size().x + 10.0) - 6.0).max(24.0);
+        }
+    }
+    available
+}
+
+fn detail_note_options(color: Color32, max_width: f32) -> rich_text::Options {
+    rich_text::Options {
+        size: 13.0,
+        line_height: 18.0,
+        color,
+        brand: theme::brand(),
+        max_width,
+        interactive: false,
+    }
 }
 
 fn paint_detail_row(
@@ -370,11 +431,16 @@ fn paint_detail_row(
             }
         }
         DetailKind::Stars => {
-            icons::paint(
+            // 价值行用 Telegram 的星币彩色图标（与钱包 / Stars 流水同一枚
+            // `star-colored.svg`），不要用线性描边的 `Icon::Star`。
+            tg_icons::paint(
                 ui,
-                Icon::Star,
-                Rect::from_min_size(Pos2::new(value_x, rect.center().y - 9.0), Vec2::splat(18.0)),
-                Color32::from_rgb(0xf5, 0xb3, 0x01),
+                TgIcon::StarColored,
+                Rect::from_center_size(
+                    Pos2::new(value_x + 9.0, rect.center().y),
+                    Vec2::splat(18.0),
+                ),
+                Color32::WHITE,
             );
             paint_truncated(
                 ui,
@@ -420,24 +486,56 @@ fn paint_detail_row(
                 );
                 max_w = (badge.left() - value_x - 6.0).max(24.0);
             }
-            paint_truncated(
-                ui,
-                Pos2::new(value_x, rect.center().y),
-                13.0,
-                &row.value,
+            let galley = ui.painter().layout(
+                row.value.clone(),
+                FontId::proportional(13.0),
                 value_color,
                 max_w,
             );
+            let text_y = rect.top() + (rect.height() - galley.size().y).max(0.0) * 0.5;
+            ui.painter()
+                .galley(Pos2::new(value_x, text_y), galley, value_color);
         }
         DetailKind::Text | DetailKind::Note => {
-            paint_truncated(
-                ui,
-                Pos2::new(value_x, rect.center().y),
-                13.0,
-                &row.value,
-                value_color,
-                available,
-            );
+            let rich = matches!(row.kind, DetailKind::Note) && !row.entities.is_empty();
+            let text_h = if rich {
+                rich_text::height(
+                    ui,
+                    &row.value,
+                    &row.entities,
+                    &detail_note_options(value_color, available),
+                )
+            } else {
+                ui.painter()
+                    .layout(
+                        row.value.clone(),
+                        FontId::proportional(13.0),
+                        value_color,
+                        available,
+                    )
+                    .size()
+                    .y
+            };
+            let text_y = rect.top() + (rect.height() - text_h).max(0.0) * 0.5;
+            if rich {
+                let options = detail_note_options(value_color, available);
+                let _ = rich_text::paint(
+                    ui,
+                    Pos2::new(value_x, text_y),
+                    &row.value,
+                    &row.entities,
+                    &options,
+                );
+            } else {
+                paint_wrapped(
+                    ui,
+                    Pos2::new(value_x, text_y),
+                    13.0,
+                    &row.value,
+                    value_color,
+                    available,
+                );
+            }
         }
     }
 }
@@ -464,6 +562,17 @@ fn paint_truncated(ui: &Ui, pos: Pos2, size: f32, text: &str, color: Color32, ma
     ui.painter()
         .with_clip_rect(clip)
         .galley(draw_pos, galley, color);
+}
+
+/// 按 `max_w` 换行绘制（顶对齐，调用方负责纵向定位）。
+fn paint_wrapped(ui: &Ui, pos: Pos2, size: f32, text: &str, color: Color32, max_w: f32) {
+    if max_w <= 1.0 {
+        return;
+    }
+    let galley = ui
+        .painter()
+        .layout(text.to_owned(), FontId::proportional(size), color, max_w);
+    ui.painter().galley(pos, galley, color);
 }
 
 fn paint_dialog_footer(ui: &mut Ui, panel_w: f32, footer_h: f32, closed: &mut bool) {

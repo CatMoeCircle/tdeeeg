@@ -24,6 +24,11 @@ pub use super::mock_topics::*;
 /// - 收藏夹：1001；私密会话：1008；草稿：1009；论坛：1014
 /// - 群组发送者：1002、1005、1009、1014；媒体预览覆盖 Photo/Video/Sticker/Voice/File/Link
 pub fn mock_chats() -> Vec<ChatItem> {
+    let two_days_ago = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+        - 2 * 86_400;
     let mut items = vec![
         // 0a. 本地视频：demo 里直接读系统「视频」目录，点开就播。
         ChatItem {
@@ -246,6 +251,31 @@ pub fn mock_chats() -> Vec<ChatItem> {
             sender: Some("Kevin".to_owned()),
             accent: 4,
             time_text: "11/08".to_owned(),
+            ..Default::default()
+        },
+        // 14b. 陌生人私聊（演示账号信息卡 + 添加联系人 / 屏蔽用户操作栏）。
+        // TDLib 私有信息只在 `chat.action_barReportAddBlock.account_info` 里下发的
+        // 注册年月 / 号码国家码，与 `userFullInfo.bot_verification` 都不进普通 user。
+        ChatItem {
+            id: 1015,
+            title: "海边的猫 @seacat".to_owned(),
+            last_message: "已花费 15 颗星星 赠予您一份礼物".to_owned(),
+            unread: 2,
+            order: 986_500,
+            kind: ChatKind::Private,
+            user_id: Some(10150),
+            accent: 1,
+            time_text: "11:42".to_owned(),
+            action_bar: crate::store::models::ChatActionBarInfo::ReportAddBlock {
+                can_unarchive: false,
+                account_info: Some(crate::store::models::AccountInfoView {
+                    registration_month: 8,
+                    registration_year: 2025,
+                    phone_country_code: "US".to_owned(),
+                    last_name_change_date: two_days_ago,
+                    last_photo_change_date: two_days_ago,
+                }),
+            },
             ..Default::default()
         },
         // 15. 本项目的官方频道示例（「官方频道」文件夹）：只有软件的官方频道。
@@ -610,6 +640,14 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
         is_bot: true,
         ..Default::default()
     });
+    // 演示陌生人会话（1015）：非联系人、带 @username；非官方账号（无 bot_verification）。
+    users.push(UserInfo {
+        id: 10150,
+        first_name: "海边的猫".to_owned(),
+        username: Some("seacat".to_owned()),
+        accent: 1,
+        ..Default::default()
+    });
     users
 }
 
@@ -718,6 +756,132 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             // 群组 / 频道（1005 里的同一条）不出按钮，两个分支各有一份样例。
             wallpaper_card_message(35, "林晚", base + 160),
         ],
+        // 陌生人私聊：全局默认自毁计时器（自己设置的）+ 礼物消息。操作栏 / 账号信息卡
+        // 由 ChatItem 1015 的 `action_bar` 驱动。
+        1015 => {
+            let sticker_path = demo_gift_sticker_path();
+            vec![
+                message(
+                    41,
+                    false,
+                    "海边的猫 @seacat",
+                    "你好，我们是在群里认识的。",
+                    base,
+                ),
+                service_msg_with(
+                    42,
+                    "我",
+                    1,
+                    true,
+                    serde_json::json!({
+                        "@type": "messageChatSetMessageAutoDeleteTime",
+                        "message_auto_delete_time": 604_800,
+                        "from_user_id": 1
+                    }),
+                    base + 40,
+                ),
+                // 虚构的演示礼物：带 TGS 贴纸、附言、可售星星数与限量合计，
+                // 让 216pt 礼物卡片与「查看」详情弹窗都能在 demo 截图里出现。
+                service_msg_with(
+                    43,
+                    "海边的猫 @seacat",
+                    10150,
+                    false,
+                    serde_json::json!({
+                        "@type": "messageGift",
+                        "gift": {
+                            "id": 5150,
+                            "publisher_chat_id": 0,
+                            "star_count": 15,
+                            "sticker": {
+                                "@type": "sticker",
+                                "id": 515001,
+                                "set_id": 0,
+                                "width": 512,
+                                "height": 512,
+                                "emoji": "",
+                                "format": { "@type": "stickerFormatTgs" },
+                                "full_type": { "@type": "stickerFullTypeRegular" },
+                                "sticker": {
+                                    "@type": "file",
+                                    "id": 909001,
+                                    "size": 0,
+                                    "expected_size": 0,
+                                    "local": {
+                                        "@type": "localFile",
+                                        "path": sticker_path,
+                                        "can_be_downloaded": true,
+                                        "can_be_deleted": false,
+                                        "is_downloading_active": false,
+                                        "is_downloading_completed": true,
+                                        "download_offset": 0,
+                                        "downloaded_prefix_size": 0,
+                                        "downloaded_size": 0
+                                    },
+                                    "remote": {
+                                        "@type": "remoteFile",
+                                        "id": "demo-gift-sticker",
+                                        "unique_id": "demo-gift-sticker",
+                                        "is_uploading_active": false,
+                                        "is_uploading_completed": true,
+                                        "uploaded_size": 0
+                                    },
+                                    "is_uploading_active": false,
+                                    "is_uploading_completed": true,
+                                    "has_known_size": false,
+                                    "is_remote": false,
+                                    "is_remote_upload": false
+                                },
+                                "thumbnail": null
+                            },
+                            "default_sell_star_count": 15,
+                            "upgrade_star_count": 25,
+                            "upgrade_variant_count": 0,
+                            "has_colors": false,
+                            "is_for_birthday": false,
+                            "is_premium": false,
+                            "overall_limits": {
+                                "@type": "giftPurchaseLimits",
+                                "total_count": 10000,
+                                "remaining_count": 0
+                            }
+                        },
+                        "sender_id": { "@type": "messageSenderUser", "user_id": 10150 },
+                        "receiver_id": { "@type": "messageSenderUser", "user_id": 1 },
+                        "received_gift_id": "demo-message-gift-43",
+                        "text": {
+                            "@type": "formattedText",
+                            "text": "送你的小礼物 🤖 谢谢你一直陪我聊天，也谢谢你分享的那些好听的歌。愿你每天开心，记得早点休息！",
+                            "entities": [{
+                                "@type": "textEntity",
+                                "offset": 7,
+                                "length": 2,
+                                "type": {
+                                    "@type": "textEntityTypeCustomEmoji",
+                                    "custom_emoji_id": 900006
+                                }
+                            }]
+                        },
+                        "unique_gift_number": 0,
+                        "sell_star_count": 15,
+                        "prepaid_upgrade_star_count": 0,
+                        "is_upgrade_separate": false,
+                        "is_from_auction": false,
+                        "is_private": false,
+                        "is_saved": false,
+                        "is_prepaid_upgrade": false,
+                        "can_be_upgraded": false,
+                        "can_be_deleted": false,
+                        "was_converted": false,
+                        "was_upgraded": false,
+                        "was_refunded": false,
+                        "upgraded_received_gift_id": "",
+                        "prepaid_upgrade_hash": ""
+                    }),
+                    base + 80,
+                ),
+            ]
+        }
         1005 => demo_showcase(base),
         1006 => vec![
             message(
@@ -1584,6 +1748,14 @@ fn demo_sticker(name: &str) -> Option<PathBuf> {
     dirs.into_iter()
         .map(|dir| dir.join(name))
         .find(|path| path.is_file())
+}
+
+/// demo 礼物卡片用的本地 TGS（仅样式截图；真实链路由 TDLib 下载礼物贴纸）。
+fn demo_gift_sticker_path() -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/animations/BusinessBots.tgs")
+        .to_string_lossy()
+        .into_owned()
 }
 
 // ---------------------------------------------------------------------------

@@ -124,6 +124,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
         // 评论区不是私聊，壁纸卡片不出按钮（群组 / 频道里没有「对方」）。
         chat_background_id: 0,
         private_chat: false,
+        secret_chat: false,
         peer_set_chat_background: true,
     };
     // 评论区来自讨论组（普通超级群）：名字按群成员规则显示，不受频道贴文限制。

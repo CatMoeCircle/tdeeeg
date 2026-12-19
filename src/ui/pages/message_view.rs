@@ -189,6 +189,8 @@ pub struct MessageViewData<'a> {
     pub translate: Option<ChatTranslateBarData<'a>>,
     /// 上一帧置顶卡矩形（挡住卡片下面的消息点击）。
     pub previous_top_card: Option<Rect>,
+    /// 陌生人会话顶部的账号信息卡与「添加联系人 / 屏蔽用户」操作栏（None = 不画）。
+    pub stranger: Option<&'a message::stranger::StrangerViewData>,
     /// 会话顶栏「更多」菜单的判定状态（类型 / 静音 / 权限 / 未读…）。
     ///
     /// App 在 app/ui_messages.rs 里从 ChatItem + MembershipStore + UserInfo 拼好传进来；
@@ -235,6 +237,8 @@ pub enum MessageViewAction {
     Search(SearchAction),
     /// 置顶栏动作。
     Pinned(PinnedAction),
+    /// 陌生人操作栏：添加联系人 / 屏蔽用户 / 关闭。
+    Stranger(message::stranger::StrangerAction),
 }
 
 /// 消息滚动的几何输出（业务滚动状态由 App 更新）。
@@ -404,7 +408,19 @@ pub fn show(
     } else {
         0.0
     };
-    let prefix_inset = data.top_inset + sentinel_inset;
+    // 账号信息卡属于消息区顶部内容（随列表滚走，不再悬浮在页头下方）：
+    // 量高必须与滚动区里实际绘制用同一容器宽度，才能把它的高度准确计入前缀，
+    // 锚点补偿 / 切片跳转才不会把卡片当成消息行而错位。
+    let stranger_outer_w = (messages_ui.available_width()
+        - (message::LIST_PAD_X + if data.tag_left { 80.0 } else { 0.0 })
+        - message::LIST_PAD_X)
+        .max(1.0);
+    let stranger_inset = data
+        .stranger
+        .and_then(|stranger| stranger.account.as_ref())
+        .map(|account| message::stranger::account_height(&messages_ui, account, stranger_outer_w))
+        .unwrap_or(0.0);
+    let prefix_inset = data.top_inset + stranger_inset + sentinel_inset;
     let shift = rows.prepare(
         ui.ctx(),
         data.chat_id,
@@ -456,6 +472,12 @@ pub fn show(
                 bottom: message::LIST_PAD_BOTTOM as i8,
             })
             .show(ui, |ui| {
+                // 账号信息卡是消息区最顶部（最旧端）的一块内容：跟着列表一起滚，
+                // 滚到上方时被页头 / 置顶卡遮住，而不是固定在顶部浮层里。
+                if let Some(account) = data.stranger.and_then(|stranger| stranger.account.as_ref())
+                {
+                    let _ = message::stranger::account_card(ui, account, stranger_outer_w);
+                }
                 let sentinel = jump::history_sentinel(ui, data.pending, data.has_more);
                 if sentinel.request {
                     request_older = true;
@@ -819,7 +841,9 @@ pub fn show(
     let mut top_card_height = 0.0;
     // 走到这里说明本帧没有更早的提前返回：置顶卡矩形/顶部留白要按本帧结果覆盖。
     let top_card_measured = true;
-    if data.pinned_count > 0 || data.music.is_some() || data.translate.is_some() {
+    let stranger_actions = data.stranger.and_then(|stranger| stranger.actions);
+    let has_top_content = data.pinned_count > 0 || data.music.is_some() || data.translate.is_some();
+    if stranger_actions.is_some() || has_top_content {
         let mut frame = egui::Frame::new()
             // 置顶卡 / 输入条同款近白玻璃面：浅色提白去掉阴影透出的灰，消息仍可从背后滑过。
             .fill(theme::message_glass_surface())
@@ -839,6 +863,20 @@ pub fn show(
         let card = frame.show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let mut action = PinnedAction::None;
+            if let Some(stranger_actions) = stranger_actions {
+                if let Some(stranger_action) = message::stranger::action_bar(ui, &stranger_actions)
+                {
+                    actions.push(MessageViewAction::Stranger(stranger_action));
+                }
+                if has_top_content {
+                    let y = ui.cursor().top();
+                    let rect = ui.max_rect();
+                    ui.painter().line_segment(
+                        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                        egui::Stroke::new(1.0, soft_divider()),
+                    );
+                }
+            }
             if data.pinned_count > 0 {
                 if let Some(pinned_data) = data.pinned {
                     action = pinned::pinned_bar_with_data(ui, pinned_data);
@@ -885,7 +923,8 @@ pub fn show(
         }
     }
     ui.spacing_mut().item_spacing = top_stack_spacing;
-    // 顶部栈（页头 + 顶部话题栏 + 置顶卡）实际高度：下一帧消息内容的顶部留白。
+    // 顶部浮层栈（页头 + 顶部话题栏 + 置顶卡）：下一帧消息内容的顶部留白。
+    // 账号信息卡不在这里——它在滚动内容里，见上方 `stranger_inset`。
     let top_inset = header_band_h + if data.tag_top { 40.0 } else { 0.0 } + top_card_height;
 
     // 左侧话题栏：只占消息行、浮在消息之上

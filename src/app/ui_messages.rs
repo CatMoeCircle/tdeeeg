@@ -126,6 +126,7 @@ impl App {
             comments_allowed: false,
             chat_background_id: 0,
             private_chat: false,
+            secret_chat: kind == ChatKind::Secret,
             peer_set_chat_background: true,
         };
         // 页头复用消息页页头组件：同一套几何 / 头像 / 按钮，副标题换成置顶数量；
@@ -539,6 +540,7 @@ impl App {
             // 壁纸卡片按钮：会话当前背景 id + 是否私聊 + 对方是否允许设背景。
             chat_background_id,
             private_chat: matches!(kind, ChatKind::Private | ChatKind::Secret),
+            secret_chat: kind == ChatKind::Secret,
             peer_set_chat_background,
         };
         let ctx = ui.ctx().clone();
@@ -792,6 +794,8 @@ impl App {
         let menu_recent_emoji = self.settings.emoji.recent.clone();
         // 开发者「复制消息 JSON」开关：闭包里还要读 self，先取成标量，别把整份 settings 借进去（H11）。
         let menu_copy_json = self.settings.debug_copy_json();
+        // 陌生人操作栏 / 账号信息卡：必须在拆出 p0_ui 的可变借用之前做完只读投影。
+        let stranger_view = self.stranger_view_data(&item);
         let p0_ui = &mut self.p0_ui;
         let mut hooks = |_ui: &mut Ui, slot: ui::pages::message_view::MessageViewHookSlot<'_>| {
             match slot {
@@ -938,6 +942,7 @@ impl App {
             music,
             translate,
             previous_top_card,
+            stranger: stranger_view.as_ref(),
             chat_menu,
         };
         let out = ui::pages::message_view::show(ui, &mut state, &data, &mut hooks);
@@ -955,6 +960,10 @@ impl App {
         }
         // 菜单里的清空历史 / 退出 / 删除要二次确认（统一 modal，遮罩 black/40）。
         self.draw_chat_menu_confirm(ui.ctx());
+        // 陌生人操作栏「屏蔽用户」的确认框（统一 modal）。
+        self.draw_stranger_block_confirm(ui.ctx());
+        // 礼物消息点击后的详情弹窗（复用资料页 gift::detail_dialog）。
+        self.draw_message_gift_detail(ui.ctx());
 
         // 四块组件的动作：按绘制顺序分发给已有业务方法（不在组件里发请求）。
         let translating = translate.as_ref().is_some_and(|data| data.translating);
@@ -1331,6 +1340,9 @@ impl App {
                     }
                     ui::pages::message::pinned::PinnedAction::None => {}
                 },
+                ui::pages::message_view::MessageViewAction::Stranger(action) => {
+                    self.handle_stranger_action(chat_id, action, ui.ctx());
+                }
             }
         }
         if back {
@@ -1536,6 +1548,417 @@ impl App {
         }
     }
 
+    /// 陌生人操作栏 / 账号信息卡的只读投影。
+    ///
+    /// 显示依据是 TDLib 的 `chat.action_bar`（单一判定，见 V1），不用 `!is_contact` 近似；
+    /// 账号信息卡的「非官方账号」读 `userFullInfo.bot_verification`（不是蓝 V）。
+    fn stranger_view_data(
+        &self,
+        item: &crate::store::models::ChatItem,
+    ) -> Option<ui::pages::message::stranger::StrangerViewData> {
+        use ui::pages::message::stranger::{
+            account_for, actions_for, StrangerAccountData, StrangerViewData,
+        };
+        let user = item.user_id.and_then(|id| self.users.get(&id));
+        let actions = actions_for(&item.action_bar, user, item.user_id.is_some(), item.blocked);
+        let account = account_for(&item.action_bar, user).map(|info| {
+            let (country_flag, country_name) = self.stranger_country(&info.phone_country_code);
+            let title = user
+                .map(|user| user.display())
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| item.title.clone());
+            let verification_text = user
+                .and_then(|user| user.bot_verification.as_ref())
+                .and_then(|verification| {
+                    if !verification.custom_description.is_empty() {
+                        return Some(verification.custom_description.clone());
+                    }
+                    let bot_name = self
+                        .users
+                        .get(&verification.bot_user_id)
+                        .map(|bot| bot.first_name.trim())
+                        .filter(|name| !name.is_empty())?;
+                    Some(
+                        crate::i18n::tr_owned("BotVerifierRepresentatives")
+                            .replace("{0}", bot_name),
+                    )
+                })
+                .filter(|text| !text.trim().is_empty());
+            let now = crate::store::models::unix_now();
+            let mut notices = Vec::new();
+            if info.last_photo_change_date != 0 {
+                let relative = ui::pages::message::stranger::relative_time_text(
+                    info.last_photo_change_date,
+                    now,
+                );
+                notices.push(crate::i18n::tr_key_fmt(
+                    "ContactInfoUserUpdatedPhoto",
+                    &[("0", &relative)],
+                ));
+            }
+            if info.last_name_change_date != 0 {
+                let relative = ui::pages::message::stranger::relative_time_text(
+                    info.last_name_change_date,
+                    now,
+                );
+                notices.push(crate::i18n::tr_key_fmt(
+                    "ContactInfoUserUpdatedName",
+                    &[("0", &relative)],
+                ));
+            }
+            StrangerAccountData {
+                title,
+                is_contact: user.is_some_and(|user| user.is_contact),
+                country_flag,
+                country_name,
+                registration_year: if info.shows_registration() {
+                    info.registration_year
+                } else {
+                    0
+                },
+                registration_month: if info.shows_registration() {
+                    info.registration_month
+                } else {
+                    0
+                },
+                verification_text,
+                notices,
+                common_groups: user.map(|user| user.group_in_common_count).unwrap_or(0),
+            }
+        });
+        (actions.is_some() || account.is_some()).then_some(StrangerViewData { actions, account })
+    }
+
+    /// 账号信息卡的电话国家行：`AccountInfo.phone_number_country_code` → 国旗 + 本地化国家名。
+    ///
+    /// 陌生人的 `user.phone_number` 通常为空，不能拿它反推国家；国家表优先用 TDLib
+    /// `getCountries` 的本地名，英文界面取英文名（fallback 表的中文名不能漏进英文）。
+    fn stranger_country(&self, code: &str) -> (String, String) {
+        let code = code.trim().to_ascii_uppercase();
+        if code.is_empty() {
+            return (String::new(), String::new());
+        }
+        let prefer_chinese = crate::i18n::tr("formatterMonthYear", "MMMM yyyy").contains('年');
+        let Some(country) = self
+            .auth
+            .countries
+            .iter()
+            .find(|country| country.code.eq_ignore_ascii_case(&code))
+        else {
+            return (iso_flag(&code), code);
+        };
+        let flag = if country.flag.trim().is_empty() {
+            iso_flag(&code)
+        } else {
+            country.flag.trim().to_owned()
+        };
+        let name = if prefer_chinese {
+            if country.name.trim().is_empty() {
+                country.english_name.clone()
+            } else {
+                country.name.clone()
+            }
+        } else if !country.english_name.trim().is_empty() {
+            country.english_name.clone()
+        } else {
+            country.name.clone()
+        };
+        (flag, name)
+    }
+
+    /// 陌生人操作栏动作分发（第二层权限校验：动作端再判一次，见 V1）。
+    fn handle_stranger_action(
+        &mut self,
+        chat_id: i64,
+        action: ui::pages::message::stranger::StrangerAction,
+        ctx: &egui::Context,
+    ) {
+        use ui::pages::message::stranger::StrangerAction;
+        match action {
+            StrangerAction::AddContact => self.stranger_add_contact(chat_id, ctx),
+            StrangerAction::Block => self.stranger_request_block(chat_id, ctx),
+            StrangerAction::Unarchive => self.stranger_unarchive(chat_id, ctx),
+            StrangerAction::Dismiss => self.stranger_dismiss_action_bar(chat_id, ctx),
+        }
+    }
+
+    /// 「取消归档」：`chatActionBarReportAddBlock.can_unarchive` 为真时出现（Unigram
+    /// `ChatActionBarView` 同口径），解除归档 = `addChatToList(chatListMain)` +
+    /// 通知设置恢复默认（通知设置由 TDLib 按文档同时恢复，本端只发列表请求）。
+    fn stranger_unarchive(&mut self, chat_id: i64, ctx: &egui::Context) {
+        use crate::tdlib::api::td_api as td;
+        let Some(item) = self.chat_by_id(chat_id) else {
+            return;
+        };
+        let allowed = matches!(
+            item.action_bar,
+            crate::store::models::ChatActionBarInfo::ReportAddBlock {
+                can_unarchive: true,
+                ..
+            }
+        );
+        if !allowed {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            return;
+        }
+        if self.mock {
+            self.chats
+                .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::AddContact);
+            crate::ui::components::toast::success(crate::i18n::tr_owned("已取消归档"));
+            ctx.request_repaint();
+            return;
+        }
+        let _ = self.queue.push(
+            format!("p0_stranger_unarchive:{chat_id}"),
+            Priority::High,
+            td::add_chat_to_list(chat_id, td::ChatList::chatListMain),
+        );
+        ctx.request_repaint();
+    }
+
+    /// 「添加联系人」：发 `addContact`（p0_ 回包才给成功提示，不再先 toast 后失败）。
+    fn stranger_add_contact(&mut self, chat_id: i64, ctx: &egui::Context) {
+        use crate::tdlib::api::td_api as td;
+        let Some(item) = self.chat_by_id(chat_id).cloned() else {
+            return;
+        };
+        let Some(user_id) = item.user_id else {
+            return;
+        };
+        if !item.action_bar.is_report_add_block()
+            && !matches!(
+                item.action_bar,
+                crate::store::models::ChatActionBarInfo::AddContact
+            )
+        {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            return;
+        }
+        if self.mock {
+            crate::ui::components::toast::info("示例数据构建不支持添加联系人");
+            return;
+        }
+        let phone = self
+            .users
+            .get(&user_id)
+            .and_then(|user| user.phone.clone())
+            .unwrap_or_default();
+        let (first, last) = self
+            .users
+            .get(&user_id)
+            .filter(|user| !user.first_name.trim().is_empty() || !user.last_name.trim().is_empty())
+            .map(|user| {
+                (
+                    user.first_name.trim().to_owned(),
+                    user.last_name.trim().to_owned(),
+                )
+            })
+            .unwrap_or_else(|| split_contact_name_for_menu(&item.title));
+        let contact = td::ImportedContact::importedContact {
+            phone_number: phone,
+            first_name: first,
+            last_name: last,
+            note: None,
+        };
+        let _ = self.queue.push(
+            format!("p0_stranger_add_contact:{chat_id}:{user_id}"),
+            Priority::High,
+            td::add_contact(user_id, contact, false),
+        );
+        ctx.request_repaint();
+    }
+
+    /// 「屏蔽用户」：先弹统一确认框（`BlockUserTitle` / `BlockUserAlert`），确认后才发请求。
+    fn stranger_request_block(&mut self, chat_id: i64, ctx: &egui::Context) {
+        let Some(item) = self.chat_by_id(chat_id).cloned() else {
+            return;
+        };
+        let Some(user_id) = item.user_id else {
+            return;
+        };
+        let allowed = item.action_bar.is_report_add_block()
+            && !item.blocked
+            && self
+                .users
+                .get(&user_id)
+                .is_none_or(|user| !user.is_bot && !user.deleted);
+        if !allowed {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            return;
+        }
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                stranger_block_confirm_id(),
+                StrangerBlockConfirm { chat_id, user_id },
+            );
+        });
+        ctx.request_repaint();
+    }
+
+    fn stranger_block_confirmed(&mut self, chat_id: i64, user_id: i64) {
+        use crate::tdlib::api::td_api as td;
+        if self.mock {
+            crate::ui::components::toast::info("示例数据构建不支持屏蔽用户");
+            return;
+        }
+        let request =
+            td::set_message_sender_block_list(td::MessageSender::messageSenderUser { user_id })
+                .block_list(td::BlockList::blockListMain);
+        let _ = self.queue.push(
+            format!("p0_stranger_block:{chat_id}:{user_id}"),
+            Priority::High,
+            request,
+        );
+    }
+
+    /// 关闭 X：只发 `removeChatActionBar`，不屏蔽也不举报（Unigram 同口径）。
+    fn stranger_dismiss_action_bar(&mut self, chat_id: i64, ctx: &egui::Context) {
+        let Some(item) = self.chat_by_id(chat_id) else {
+            return;
+        };
+        if matches!(
+            item.action_bar,
+            crate::store::models::ChatActionBarInfo::None
+        ) {
+            return;
+        }
+        if self.mock {
+            self.chats
+                .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
+            ctx.request_repaint();
+            return;
+        }
+        let _ = self.queue.push(
+            format!("p0_stranger_dismiss:{chat_id}"),
+            Priority::High,
+            crate::tdlib::api::td_api::remove_chat_action_bar(chat_id),
+        );
+        ctx.request_repaint();
+    }
+
+    /// `messageGift` 礼物详情：点击头行 / 卡片后由 `open_message_gift` 写入临时状态，
+    /// 这里按帧读取并画资料页同一套 `detail_dialog`；关闭即移除。
+    fn draw_message_gift_detail(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::unique("tdeeeg-message-gift-detail");
+        let Some(gift) = ctx
+            .data(|data| data.get_temp::<Option<profile_store::GiftTile>>(id))
+            .flatten()
+        else {
+            return;
+        };
+        if ui::components::gift::detail_dialog(ctx, &gift) {
+            ctx.data_mut(|data| {
+                data.remove_temp::<Option<profile_store::GiftTile>>(id);
+            });
+            ctx.request_repaint();
+        }
+    }
+
+    fn draw_stranger_block_confirm(&mut self, ctx: &egui::Context) {
+        // 「屏蔽用户」确认框：统一 `settings_kit::modal_dialog`。
+        use crate::ui::components::settings_kit;
+        let Some(confirm) =
+            ctx.data(|data| data.get_temp::<StrangerBlockConfirm>(stranger_block_confirm_id()))
+        else {
+            return;
+        };
+        let title = self
+            .chats
+            .get(confirm.chat_id)
+            .map(|item| item.title.clone())
+            .unwrap_or_default();
+        let dialog_title = crate::i18n::tr_key_fmt("BlockUserTitle", &[("0", &title)]);
+        let dialog_body = crate::i18n::tr_key_fmt("BlockUserAlert", &[("0", &title)]);
+        let outcome = settings_kit::modal_dialog(
+            ctx,
+            "stranger-block-confirm",
+            &dialog_title,
+            420.0,
+            |ui: &mut egui::Ui| {
+                ui.label(
+                    egui::RichText::new(dialog_body)
+                        .size(13.0)
+                        .color(crate::theme::text_muted()),
+                );
+            },
+            Some(|ui: &mut egui::Ui| -> settings_kit::ModalChoice {
+                let mut choice = settings_kit::ModalChoice::None;
+                if settings_kit::small_button(ui, &crate::i18n::tr_owned("Cancel"), false) {
+                    choice = settings_kit::ModalChoice::Close;
+                }
+                if settings_kit::small_button(ui, &crate::i18n::tr_owned("BlockContact"), true) {
+                    choice = settings_kit::ModalChoice::Primary;
+                }
+                choice
+            }),
+        );
+        if outcome.closed {
+            ctx.data_mut(|data| {
+                data.remove_temp::<StrangerBlockConfirm>(stranger_block_confirm_id())
+            });
+            return;
+        }
+        if outcome.primary {
+            ctx.data_mut(|data| {
+                data.remove_temp::<StrangerBlockConfirm>(stranger_block_confirm_id())
+            });
+            self.stranger_block_confirmed(confirm.chat_id, confirm.user_id);
+        }
+    }
+
+    /// p0_ 回包：添加联系人 / 屏蔽 / 关闭操作栏。
+    pub(super) fn on_stranger_action_response(&mut self, kind: &str, extra: &str) {
+        if kind != "ok" {
+            // 失败由 updates.rs 的 p0_ 通用错误分支 toast；本地不清操作栏，用户可重试。
+            return;
+        }
+        let mut parts = extra.split(':');
+        let tag = parts.next().unwrap_or_default();
+        let chat_id = parts.next().and_then(|value| value.parse::<i64>().ok());
+        let user_id = parts.next().and_then(|value| value.parse::<i64>().ok());
+        match tag {
+            "p0_stranger_add_contact" => {
+                let (Some(chat_id), Some(user_id)) = (chat_id, user_id) else {
+                    return;
+                };
+                if let Some(user) = self.users.get_mut(&user_id) {
+                    user.is_contact = true;
+                }
+                if let Some(user) = self.users.get(&user_id) {
+                    self.chats.apply_user(user);
+                }
+                self.chats
+                    .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
+                crate::ui::components::toast::success(crate::i18n::tr_own("已添加到联系人"));
+            }
+            "p0_stranger_block" => {
+                let Some(chat_id) = chat_id else {
+                    return;
+                };
+                self.chats.set_blocked(chat_id, true);
+                self.chats
+                    .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
+                crate::ui::components::toast::success(crate::i18n::tr_own("已屏蔽该用户"));
+            }
+            "p0_stranger_dismiss" => {
+                if let Some(chat_id) = chat_id {
+                    self.chats
+                        .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
+                }
+            }
+            "p0_stranger_unarchive" => {
+                if let Some(chat_id) = chat_id {
+                    self.chats.set_action_bar(
+                        chat_id,
+                        crate::store::models::ChatActionBarInfo::AddContact,
+                    );
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("已取消归档"));
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn handle_download_actions(
         &mut self,
         actions: Vec<crate::ui::overlays::downloads::DownloadAction>,
@@ -1626,11 +2049,39 @@ struct HeaderMenuConfirm {
     action: crate::ui::pages::message::header_menu::HeaderMenuAction,
 }
 
+fn stranger_block_confirm_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-stranger-block-confirm")
+}
+
+/// 陌生人操作栏「屏蔽用户」的待确认动作。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct StrangerBlockConfirm {
+    chat_id: i64,
+    user_id: i64,
+}
+
+/// `accountInfo.phone_number_country_code` → 国旗 emoji（ISO 两字母区域指示符）。
+fn iso_flag(code: &str) -> String {
+    let mut flag = String::new();
+    for ch in code.chars().filter(char::is_ascii_alphabetic) {
+        let Some(regional) =
+            char::from_u32(0x1F1E6 + (ch.to_ascii_uppercase() as u32 - 'A' as u32))
+        else {
+            continue;
+        };
+        flag.push(regional);
+    }
+    flag
+}
+
 /// Android 系统返回键：顶栏「更多」菜单的二次确认弹窗是否打开。
 pub(crate) fn chat_menu_confirm_open(ctx: &egui::Context) -> bool {
     ctx.data(|data| {
         data.get_temp::<HeaderMenuConfirm>(header_menu_confirm_id())
             .is_some()
+            || data
+                .get_temp::<StrangerBlockConfirm>(stranger_block_confirm_id())
+                .is_some()
     })
 }
 
@@ -1638,6 +2089,7 @@ pub(crate) fn chat_menu_confirm_open(ctx: &egui::Context) -> bool {
 pub(crate) fn dismiss_chat_menu_confirm(ctx: &egui::Context) {
     ctx.data_mut(|data| {
         data.remove_temp::<HeaderMenuConfirm>(header_menu_confirm_id());
+        data.remove_temp::<StrangerBlockConfirm>(stranger_block_confirm_id());
     });
 }
 

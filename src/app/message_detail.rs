@@ -274,6 +274,45 @@ impl App {
         }
     }
 
+    /// 点击 `messageGift` 礼物消息：从消息内容构造普通礼物 `GiftTile`，复用资料页的
+    /// 礼物详情弹窗（`components::gift::detail_dialog`）。弹窗本身只读，不发送请求。
+    pub(crate) fn open_message_gift(&mut self, message_id: i64, ctx: &eframe::egui::Context) {
+        let Some(message) = self.viewer_message(message_id) else {
+            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            return;
+        };
+        let crate::store::message::MessageContent::Service(svc) = &message.content else {
+            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            return;
+        };
+        let Some(mut gift) = crate::store::profile::gift_tile_from_message(&svc.data, message.date)
+        else {
+            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            return;
+        };
+        if gift.received_gift_id.is_empty() {
+            gift.received_gift_id = format!("message-gift-{message_id}");
+        }
+        let accent = self
+            .users
+            .get(&message.sender_id)
+            .map(|user| user.accent)
+            .unwrap_or(0);
+        gift.sender = Some(crate::store::profile::GiftParty {
+            name: message.sender.clone(),
+            photo: message.sender_photo.clone(),
+            accent,
+            deleted: message.sender_deleted,
+        });
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                eframe::egui::Id::unique("tdeeeg-message-gift-detail"),
+                Some(gift),
+            );
+        });
+        ctx.request_repaint();
+    }
+
     pub(crate) fn handle_message_ui_event(
         &mut self,
         event: crate::ui::pages::message::MessageUiEvent,
@@ -441,6 +480,9 @@ impl App {
             }
             crate::ui::pages::message::MessageUiEvent::ServicePhoto { message_id } => {
                 self.open_service_photo(message_id);
+            }
+            crate::ui::pages::message::MessageUiEvent::GiftOpen { message_id } => {
+                self.open_message_gift(message_id, ctx);
             }
         }
     }

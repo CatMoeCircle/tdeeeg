@@ -186,10 +186,16 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
         format!(
             "{} {} {}",
             ttl_duration(settings.security_extra.custom_days),
-            crate::i18n::tr("Hours_one", "1 小时")
-                .replace("{0}", &settings.security_extra.custom_hours.to_string()),
-            crate::i18n::tr("Minutes_one", "1 分钟")
-                .replace("{0}", &settings.security_extra.custom_minutes.to_string())
+            crate::i18n::tr_declension(
+                "Hours",
+                "{0} 小时",
+                i64::from(settings.security_extra.custom_hours),
+            ),
+            crate::i18n::tr_declension(
+                "Minutes",
+                "{0} 分钟",
+                i64::from(settings.security_extra.custom_minutes),
+            )
         )
     } else if settings.privacy.auto_delete == AutoDelete::Off {
         crate::i18n::tr("ShortMessageLifetimeForever", "关闭")
