@@ -6,7 +6,9 @@
 //!
 //! 用法：[paint] 画贴图；[rounded_perimeter] 供需要自建三角扇的地方（渐变底）复用。
 
-use eframe::egui::{pos2, vec2, Color32, CornerRadius, Mesh, Pos2, Rect, Shape, TextureId, Ui};
+use eframe::egui::{
+    pos2, vec2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, TextureId, Ui,
+};
 
 /// 圆角矩形外沿的采样点（顺时针，从左上圆角结束点开始）。
 ///
@@ -52,12 +54,18 @@ fn push_arc(points: &mut Vec<Pos2>, center: Pos2, radius: f32, from_deg: f32, to
 /// `uv` 是贴图里可见的那块（cover 裁切的结果）；顶点位置与 uv 之间的映射是仿射的，
 /// 所以三角扇的内插结果与直接用 `painter.image` 铺同一块 uv 完全一致。
 pub fn paint(ui: &Ui, rect: Rect, texture: TextureId, uv: Rect, radii: CornerRadius) {
+    paint_on(ui.painter(), rect, texture, uv, radii);
+}
+
+/// 同 [`paint`]，直接画到指定 [`Painter`] 上（调用方可先套自己的裁剪矩形，
+/// 供剧透揭示动画把同一张磨砂底图分块裁到中央洞口之外）。
+pub fn paint_on(painter: &Painter, rect: Rect, texture: TextureId, uv: Rect, radii: CornerRadius) {
     if rect.width() < 0.5 || rect.height() < 0.5 {
         return;
     }
     let perimeter = rounded_perimeter(rect, radii);
     if perimeter.len() < 3 {
-        ui.painter().image(texture, rect, uv, Color32::WHITE);
+        painter.image(texture, rect, uv, Color32::WHITE);
         return;
     }
     let uv_at = |point: Pos2| {
@@ -77,7 +85,7 @@ pub fn paint(ui: &Ui, rect: Rect, texture: TextureId, uv: Rect, radii: CornerRad
         mesh.add_triangle(0, index, index + 1);
     }
     mesh.add_triangle(0, count, 1);
-    ui.painter().add(Shape::mesh(mesh));
+    painter.add(Shape::mesh(mesh));
 }
 
 fn vertex(pos: Pos2, uv: Pos2) -> eframe::egui::epaint::Vertex {

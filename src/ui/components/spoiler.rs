@@ -14,14 +14,130 @@
 //! 种子只能来自稳定身份（消息 id / 区块 key），不能把屏幕坐标算进去：否则滚动时
 //! 每一帧都会换一批粒子，看起来就是「滚动时动画突然加速」。
 
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Shape, Ui, Vec2};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use eframe::egui::{self, Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Ui, Vec2};
 
 /// 单颗粒子的生命周期。
 const LIFETIME: f64 = 1.2;
 /// 粒子数量上限（桌面端上限 2200）。
 const MAX_PARTICLES: f32 = 2200.0;
-/// 点击揭示窗口：媒体揭示后 3 秒自动重新遮住。
-const HOLD_SECS: f64 = 3.0;
+/// 剧透揭示动画时长（秒）：遮罩中央洞口从零扩散到盖满整个遮罩，露出下面的清晰内容。
+pub const REVEAL_ANIM_SECS: f64 = 0.45;
+
+/// 一段剧透遮罩当前的揭示阶段。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RevealPhase {
+    /// 还没点开：完整遮罩。
+    Hidden,
+    /// 正在做中央向外扩散的揭示动画（0..1 的线性时间进度）。
+    Revealing(f32),
+    /// 已完全揭示；本次对话会话内不再画遮罩，直到重新进入这个对话。
+    Revealed,
+}
+
+/// 本进程对话会话代数：每次进入对话（`App::open_chat_with_topic`）自增。
+///
+/// 揭示状态按这个代数分区：代数变化时旧揭示记录整体作废，于是「重新进入同一对话」
+/// 也一定回到遮罩态；停留在同一对话内无论滚出视口、虚拟列表重建还是时间流逝，
+/// 状态都保留。
+static SESSION_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Default)]
+struct SessionState {
+    generation: u64,
+    /// 遮罩稳定 key → 点击揭示的时刻（秒）。
+    revealed: HashMap<egui::Id, f64>,
+}
+
+/// 进入对话时调用：让之前记下的所有剧透揭示状态失效。
+pub fn begin_chat_session() {
+    SESSION_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+fn session_state_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-spoiler-session-state")
+}
+
+fn with_session<R>(ctx: &Context, f: impl FnOnce(&mut SessionState) -> R) -> R {
+    let generation = SESSION_GENERATION.load(Ordering::SeqCst);
+    ctx.data_mut(|data| {
+        let state = data.get_temp_mut_or_default::<SessionState>(session_state_id());
+        if state.generation != generation {
+            state.generation = generation;
+            state.revealed.clear();
+        }
+        f(state)
+    })
+}
+
+/// 查询某段剧透遮罩的揭示阶段（不会过期；仅 `begin_chat_session` 清空）。
+pub fn reveal_phase(ctx: &Context, key: egui::Id, now: f64) -> RevealPhase {
+    with_session(ctx, |state| match state.revealed.get(&key) {
+        None => RevealPhase::Hidden,
+        Some(&started) => {
+            let elapsed = (now - started).max(0.0);
+            if elapsed >= REVEAL_ANIM_SECS {
+                RevealPhase::Revealed
+            } else {
+                RevealPhase::Revealing((elapsed / REVEAL_ANIM_SECS) as f32)
+            }
+        }
+    })
+}
+
+/// 是否已经点开（含动画进行中）；本次对话内一直为 true。
+pub fn revealed(ctx: &Context, key: egui::Id) -> bool {
+    with_session(ctx, |state| state.revealed.contains_key(&key))
+}
+
+/// 点开一处剧透：记录揭示时刻 `now` 并开始中央向外扩散动画。
+///
+/// 已经点开的遮罩再次调用不会重置动画或遮挡；保持本次对话内的揭示状态。
+pub fn reveal(ctx: &Context, key: egui::Id, now: f64) {
+    let fresh = with_session(ctx, |state| {
+        if state.revealed.contains_key(&key) {
+            return false;
+        }
+        state.revealed.insert(key, now);
+        true
+    });
+    if fresh {
+        ctx.request_repaint();
+    }
+}
+
+/// 揭示动画在 `progress`（0..1 线性时间）时的中央洞口（屏幕坐标）。
+///
+/// 洞口与遮罩同中心，宽高按 ease-out cubic 从 0 扩到整块遮罩；随进度推进从中间
+/// 向四周扩散，进度 1 时正好等于整块遮罩。
+pub fn reveal_hole(rect: Rect, progress: f32) -> Rect {
+    let p = progress.clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - p).powi(3);
+    Rect::from_center_size(
+        rect.center(),
+        Vec2::new(
+            rect.width().max(0.0) * eased,
+            rect.height().max(0.0) * eased,
+        ),
+    )
+}
+
+/// `rect` 去掉中央 `hole` 后剩下的四块矩形（上 / 下 / 左 / 右，可能有零面积）。
+fn outside_strips(rect: Rect, hole: Rect) -> [Rect; 4] {
+    let top = Rect::from_min_max(rect.min, Pos2::new(rect.right(), hole.top()));
+    let bottom = Rect::from_min_max(Pos2::new(rect.left(), hole.bottom()), rect.max);
+    let left = Rect::from_min_max(
+        Pos2::new(rect.left(), hole.top()),
+        Pos2::new(hole.left(), hole.bottom()),
+    );
+    let right = Rect::from_min_max(
+        Pos2::new(hole.right(), hole.top()),
+        Pos2::new(rect.right(), hole.bottom()),
+    );
+    [top, bottom, left, right]
+}
 
 /// 一层遮罩的配色与密度。
 #[derive(Debug, Clone, Copy)]
@@ -58,10 +174,57 @@ pub fn paint_media(
     if rect.width() < 1.0 || rect.height() < 1.0 {
         return;
     }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    paint_media_region(ui, &painter, rect, radii, now, photo, seed);
+}
+
+/// 媒体遮罩的揭示动画：在中央洞口之外继续画完整遮罩，洞口随 `progress` 从中心扩散到整块。
+///
+/// `progress <= 0` 等同完整遮罩；`>= 1` 什么都不画（完全揭示）。
+pub fn paint_media_reveal(
+    ui: &Ui,
+    rect: Rect,
+    radii: CornerRadius,
+    now: f64,
+    photo: Option<&crate::store::models::AvatarPhoto>,
+    seed: u64,
+    progress: f32,
+) {
+    if progress <= 0.0 {
+        paint_media(ui, rect, radii, now, photo, seed);
+        return;
+    }
+    if progress >= 1.0 || rect.width() < 1.0 || rect.height() < 1.0 {
+        return;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
+    let hole = reveal_hole(rect, progress);
+    for strip in outside_strips(rect, hole) {
+        let clip = strip.intersect(rect).intersect(ui.clip_rect());
+        if clip.width() <= 0.5 || clip.height() <= 0.5 {
+            continue;
+        }
+        let painter = ui.painter().with_clip_rect(clip);
+        paint_media_region(ui, &painter, rect, radii, now, photo, seed);
+    }
+}
+
+fn paint_media_region(
+    ui: &Ui,
+    painter: &Painter,
+    rect: Rect,
+    radii: CornerRadius,
+    now: f64,
+    photo: Option<&crate::store::models::AvatarPhoto>,
+    seed: u64,
+) {
     let shaped = crate::ui::components::avatars::mini_texture_square(ui, photo)
         .map(|texture| {
-            crate::ui::components::rounded_image::paint(
-                ui,
+            crate::ui::components::rounded_image::paint_on(
+                painter,
                 rect,
                 texture,
                 Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
@@ -70,18 +233,15 @@ pub fn paint_media(
         })
         .is_some();
     if !shaped {
-        ui.painter().rect_filled(
+        painter.rect_filled(
             rect,
             radii,
             crate::theme::blend(crate::theme::card_bg(), crate::theme::text_primary(), 0.2),
         );
     }
     // 默认媒体遮罩底色：0x54 黑。
-    ui.painter()
-        .rect_filled(rect, radii, Color32::from_black_alpha(0x54));
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(33));
-    paint_field(ui, rect, radii, ui.clip_rect(), seed, now, media_style());
+    painter.rect_filled(rect, radii, Color32::from_black_alpha(0x54));
+    paint_field_on(painter, rect, radii, seed, now, media_style());
 }
 
 /// 文本遮罩：文字色粒子 + 透明底（把原文画成透明色）。
@@ -125,6 +285,37 @@ pub fn paint_seeded(ui: &Ui, rect: Rect, radii: CornerRadius, now: f64, style: S
         ui.painter().rect_filled(rect, radii, style.background);
     }
     paint_field(ui, rect, radii, ui.clip_rect(), seed, now, style);
+}
+
+/// 只在 `hole`（屏幕坐标）之外画一层遮罩：用于文本 / 富文本的中央向外扩散揭示动画。
+///
+/// 洞口与遮罩可能属于不同的矩形（一个段落里的多个剧透片段共用一个段落中心），
+/// 因此由调用方传入已经算好的洞口矩形。
+pub fn paint_seeded_outside(
+    ui: &Ui,
+    rect: Rect,
+    radii: CornerRadius,
+    now: f64,
+    style: Style,
+    seed: u64,
+    hole: Rect,
+) {
+    if rect.width() < 1.0 || rect.height() < 1.0 {
+        return;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
+    for strip in outside_strips(rect, hole) {
+        let clip = strip.intersect(rect).intersect(ui.clip_rect());
+        if clip.width() <= 0.5 || clip.height() <= 0.5 {
+            continue;
+        }
+        let painter = ui.painter().with_clip_rect(clip);
+        if style.background.a() > 0 {
+            painter.rect_filled(rect, radii, style.background);
+        }
+        paint_field_on(&painter, rect, radii, seed, now, style);
+    }
 }
 
 /// 在已排版的 galley 上按 byte 区间画剧透粒子（输入框 / 需要复用 TextEdit galley 的地方）。
@@ -212,33 +403,6 @@ pub fn paint_galley_runs(
     }
 }
 
-/// 遮罩是否已被点击揭开（临时窗口，媒体用）。
-pub fn revealed(ui: &Ui, id: egui::Id, now: f64) -> bool {
-    ui.ctx()
-        .data(|data| data.get_temp::<f64>(id))
-        .map(|until| now < until)
-        .unwrap_or(false)
-}
-
-/// 揭开遮罩：从 `now` 起 `HOLD_SECS` 秒。
-pub fn reveal(ui: &Ui, id: egui::Id, now: f64) {
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(id, now + HOLD_SECS));
-    ui.ctx().request_repaint();
-}
-
-/// 文本剧透的「永久」揭示状态（点一次就清掉整条消息的遮挡）。
-pub fn permanent_revealed(ui: &Ui, id: egui::Id) -> bool {
-    ui.ctx()
-        .data(|data| data.get_temp::<bool>(id))
-        .unwrap_or(false)
-}
-
-pub fn reveal_permanent(ui: &Ui, id: egui::Id) {
-    ui.ctx().data_mut(|data| data.insert_temp(id, true));
-    ui.ctx().request_repaint();
-}
-
 /// 把粒子场画进一个圆角矩形（内部裁剪）。
 ///
 /// 粒子按圆角形状裁剪，不能只靠外层矩形 clip：媒体格的四角是圆的，落在角外的
@@ -248,6 +412,19 @@ fn paint_field(
     rect: Rect,
     radii: CornerRadius,
     clip: Rect,
+    seed: u64,
+    now: f64,
+    style: Style,
+) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(clip));
+    paint_field_on(&painter, rect, radii, seed, now, style);
+}
+
+/// 同 [`paint_field`]，直接画在已裁剪的 `painter` 上（揭示动画分块裁剪时复用）。
+fn paint_field_on(
+    painter: &Painter,
+    rect: Rect,
+    radii: CornerRadius,
     seed: u64,
     now: f64,
     style: Style,
@@ -299,7 +476,6 @@ fn paint_field(
             color,
         );
     }
-    let painter = ui.painter().with_clip_rect(rect.intersect(clip));
     painter.add(Shape::mesh(mesh));
 }
 
@@ -411,5 +587,88 @@ mod tests {
         assert_eq!(seed_of(a), seed_of(b), "滚动（top 变化）不能改变粒子种子");
         let wider = Rect::from_min_size(a.min, egui::vec2(241.0, 120.0));
         assert_ne!(seed_of(a), seed_of(wider), "不同尺寸仍要有不同图案");
+    }
+
+    static SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// 揭示后不随时间恢复遮罩；只有重新进入对话（`begin_chat_session`）才清空。
+    #[test]
+    fn reveal_persists_until_chat_reentry_not_timeout() {
+        let _guard = SESSION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let ctx = Context::default();
+        let key = egui::Id::unique("spoiler-test-reveal-key");
+        begin_chat_session();
+        assert_eq!(reveal_phase(&ctx, key, 1.0), RevealPhase::Hidden);
+        assert!(!revealed(&ctx, key));
+
+        reveal(&ctx, key, 10.0);
+        assert!(revealed(&ctx, key), "点开后立刻进入已揭示态");
+        match reveal_phase(&ctx, key, 10.1) {
+            RevealPhase::Revealing(progress) => {
+                assert!(progress > 0.0 && progress < 1.0, "动画中间进度：{progress}")
+            }
+            other => panic!("点击后应处于揭示动画中，实际 {other:?}"),
+        }
+        assert_eq!(
+            reveal_phase(&ctx, key, 1000.0),
+            RevealPhase::Revealed,
+            "哪怕过很久也保持完全揭示，不再自动恢复遮罩"
+        );
+        assert!(revealed(&ctx, key));
+        // 重复点击不重启动画。
+        reveal(&ctx, key, 1000.0);
+        assert_eq!(reveal_phase(&ctx, key, 1000.0), RevealPhase::Revealed);
+
+        begin_chat_session();
+        assert!(!revealed(&ctx, key), "重新进入对话后遮罩应恢复");
+        assert_eq!(reveal_phase(&ctx, key, 1000.0), RevealPhase::Hidden);
+    }
+
+    /// 揭示动画洞口从中心向外扩：中间时刻只露中心一块，最终等于整块遮罩。
+    #[test]
+    fn reveal_hole_expands_from_center_to_full_rect() {
+        let rect = Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(200.0, 100.0));
+        let start = reveal_hole(rect, 0.0);
+        assert!(start.width() <= 0.01 && start.height() <= 0.01);
+        assert!((start.center() - rect.center()).length() < 0.01);
+
+        let mid = reveal_hole(rect, 0.5);
+        assert!(
+            (mid.center() - rect.center()).length() < 0.01,
+            "洞口保持居中"
+        );
+        assert!(mid.width() > 0.0 && mid.width() < rect.width());
+        assert!(mid.height() > 0.0 && mid.height() < rect.height());
+
+        let later = reveal_hole(rect, 0.8);
+        assert!(later.width() > mid.width() && later.height() > mid.height());
+
+        let full = reveal_hole(rect, 1.0);
+        assert!((full.width() - rect.width()).abs() < 0.01);
+        assert!((full.height() - rect.height()).abs() < 0.01);
+        assert!((full.center() - rect.center()).length() < 0.01);
+
+        let hole = reveal_hole(rect, 0.5);
+        let strips = outside_strips(rect, hole);
+        for strip in strips {
+            let area = strip.width().max(0.0) * strip.height().max(0.0);
+            if area > 0.0 {
+                assert!(
+                    !strip.contains(rect.center()),
+                    "四块残留遮罩都不能盖住中央洞口：{strip:?}"
+                );
+            }
+        }
+        let covered: f32 = strips
+            .iter()
+            .map(|strip| strip.width().max(0.0) * strip.height().max(0.0))
+            .sum();
+        let expected = rect.width() * rect.height() - hole.width() * hole.height();
+        assert!(
+            (covered - expected).abs() < 1.0,
+            "上/下/左/右四块应恰好覆盖洞口以外的区域：{covered} vs {expected}"
+        );
     }
 }

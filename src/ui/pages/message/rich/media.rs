@@ -989,10 +989,10 @@ fn fallback_icon(state: LoadState, icon: Icon) -> Icon {
     }
 }
 
-/// 剧透遮罩 + hover / 按压高亮（纯视觉，不发事件）。返回当前是否已揭示。
+/// 剧透遮罩 + hover / 按压高亮（纯视觉，不发事件）。返回当前是否已完全揭示。
 ///
-/// 剧透状态按块（或子格）存在 `ctx.flag(..., "spoiler")`：点一次永久揭示，
-/// SpoilerMedia 的「点击后显示」；不做粒子动画。
+/// 剧透状态按块（或子格）存在统一的会话级揭示表里（key = 稳定块 key），
+/// 点一次从中央向外扩散揭开，之后整个对话会话期间保持揭示；重新进入对话才复位。
 fn media_overlay(
     ui: &Ui,
     ctx: &BlockCtx,
@@ -1003,20 +1003,32 @@ fn media_overlay(
     hover_highlight: bool,
     photo: Option<&AvatarPhoto>,
 ) -> bool {
-    if spoiler && !ctx.flag(ui.ctx(), "spoiler").unwrap_or(false) {
-        paint_spoiler(
-            ui,
-            rect,
-            radii,
-            response.hovered(),
-            ui.input(|input| input.time),
-            photo,
-            ctx.key,
-        );
-        if response.clicked() {
-            ctx.set_flag(ui.ctx(), "spoiler", true);
+    if spoiler {
+        let now = ui.input(|input| input.time);
+        let key = egui::Id::unique(("rich-media-spoiler", ctx.key));
+        match crate::ui::components::spoiler::reveal_phase(ui.ctx(), key, now) {
+            crate::ui::components::spoiler::RevealPhase::Hidden => {
+                paint_spoiler(
+                    ui,
+                    rect,
+                    radii,
+                    response.hovered(),
+                    now,
+                    photo,
+                    ctx.key,
+                    0.0,
+                );
+                if response.clicked() {
+                    crate::ui::components::spoiler::reveal(ui.ctx(), key, now);
+                }
+                return false;
+            }
+            crate::ui::components::spoiler::RevealPhase::Revealing(progress) => {
+                paint_spoiler(ui, rect, radii, false, now, photo, ctx.key, progress);
+                return false;
+            }
+            crate::ui::components::spoiler::RevealPhase::Revealed => {}
         }
-        return false;
     }
     // 视频块不要 hover / 按压的底色（用户要求：视频就只有画面本身）。
     if !hover_highlight {
@@ -1090,9 +1102,10 @@ fn paint_spoiler(
     now: f64,
     photo: Option<&crate::store::models::AvatarPhoto>,
     seed: u64,
+    progress: f32,
 ) {
-    crate::ui::components::spoiler::paint_media(ui, rect, radii, now, photo, seed);
-    if hovered {
+    crate::ui::components::spoiler::paint_media_reveal(ui, rect, radii, now, photo, seed, progress);
+    if hovered && progress <= 0.0 {
         ui.painter()
             .rect_filled(rect, radii, Color32::from_white_alpha(10));
     }

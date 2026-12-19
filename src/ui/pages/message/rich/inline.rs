@@ -219,17 +219,15 @@ pub fn draw(ui: &mut Ui, text: &RichText, opts: &TextOpts) -> egui::Response {
     };
     let response = ui.allocate_response(egui::vec2(alloc_w, total_h), Sense::hover());
 
-    // 剧透揭示态：整段 RichText 一个 key，同一块多次绘制状态一致。
+    // 剧透揭示态：整段 RichText 一个内容稳定 key，同一块反复绘制 / 滚动重建状态一致。
+    let now = ui.input(|input| input.time);
     let spoiler = items
         .iter()
         .any(|item| matches!(item, Item::Word { style, .. } if style.spoiler))
         .then(|| spoiler_id(text, size))
         .map(|key| {
-            let revealed = ui
-                .ctx()
-                .data(|data| data.get_temp::<bool>(key))
-                .unwrap_or(false);
-            (key, revealed)
+            let phase = crate::ui::components::spoiler::reveal_phase(ui.ctx(), key, now);
+            (key, phase)
         });
 
     let seed = spoiler
@@ -663,16 +661,14 @@ fn activate(ctx: &egui::Context, target: &LinkTarget) {
     }
 }
 
-/// 剧透揭示状态的 key：按「整段 `RichText` 的指针地址 + 内容哈希」定位。
+/// 剧透揭示状态的 key：只按「内容 + 字号」定位，不混入指针地址。
 ///
-/// `draw` 的签名不能加参数（`blocks` / `media` 已按契约调用），`TextOpts` 里也没有
-/// 块 key，所以用指针地址：同一块反复绘制时地址稳定，揭示态就不会「跳」。
-/// 再混入内容哈希，兜住「指针被回收后复用」的极端情况（换了一条消息却继承上一条
-/// 消息的揭示态）。哈希碰撞只会让两段剧透一起揭示，不影响正确性。
+/// `RichText` 由消息模型持有、每帧重建时指针可能变化（虚拟列表滚出再滚回也会重建
+/// 块对象）；若把指针地址算进 key，滚动 / 重绘后会换 key，已经点开的遮罩就会「复活」。
+/// 改用内容哈希后同一块稳定；两条完全相同的剧透文本会共享揭示态（可接受）。
 fn spoiler_id(text: &RichText, size: f32) -> egui::Id {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (text as *const RichText as usize).hash(&mut hasher);
     text.plain().hash(&mut hasher);
     size.to_bits().hash(&mut hasher);
     egui::Id::unique(("rich-inline-spoiler", hasher.finish()))
@@ -1159,12 +1155,22 @@ fn paint_lines(
     lines: &[Line<'_>],
     opts: &TextOpts,
     info: &LayoutInfo,
-    spoiler: Option<(egui::Id, bool)>,
+    spoiler: Option<(egui::Id, crate::ui::components::spoiler::RevealPhase)>,
 ) {
     let painter = ui.painter().clone();
     let ctx = ui.ctx();
-    let revealed = spoiler.map(|(_, revealed)| revealed).unwrap_or(false);
     let now = ui.input(|input| input.time);
+    let phase = spoiler
+        .map(|(_, phase)| phase)
+        .unwrap_or(crate::ui::components::spoiler::RevealPhase::Revealed);
+    let revealed = matches!(phase, crate::ui::components::spoiler::RevealPhase::Revealed);
+    // 揭示动画：整段 RichText 的中心向外扩的洞口；正文与遮罩共用同一个洞口。
+    let hole = match phase {
+        crate::ui::components::spoiler::RevealPhase::Revealing(progress) => Some(
+            crate::ui::components::spoiler::reveal_hole(response.rect, progress),
+        ),
+        _ => None,
+    };
     let mut y = response.rect.top();
     for (line_no, line) in lines.iter().enumerate() {
         let offset = if info.centered {
@@ -1192,14 +1198,27 @@ fn paint_lines(
                                 egui::pos2(x, top),
                                 egui::vec2(item.width, height),
                             );
-                            crate::ui::components::spoiler::paint_seeded(
-                                ui,
-                                rect,
-                                CornerRadius::same(3),
-                                now,
-                                crate::ui::components::spoiler::text_style(opts.color),
-                                info.seed ^ ((line_no as u64) << 20) ^ (item_no as u64),
-                            );
+                            let seed = info.seed ^ ((line_no as u64) << 20) ^ (item_no as u64);
+                            if let Some(hole) = hole {
+                                crate::ui::components::spoiler::paint_seeded_outside(
+                                    ui,
+                                    rect,
+                                    CornerRadius::same(3),
+                                    now,
+                                    crate::ui::components::spoiler::text_style(opts.color),
+                                    seed,
+                                    hole,
+                                );
+                            } else {
+                                crate::ui::components::spoiler::paint_seeded(
+                                    ui,
+                                    rect,
+                                    CornerRadius::same(3),
+                                    now,
+                                    crate::ui::components::spoiler::text_style(opts.color),
+                                    seed,
+                                );
+                            }
                         }
                     } else if let Some(galley) = &item.galley {
                         // 空格没有字形，但画 galley 才能让等宽 / 高亮底色连过空格。
@@ -1220,24 +1239,49 @@ fn paint_lines(
                     );
                     let hidden = style.spoiler && !revealed;
                     if hidden {
-                        // 剧透：实心块盖住文字（用 spoiler 字体 + 粒子动画
-                        // 这里用纯色块 + 点击揭示，不做粒子）。
-                        crate::ui::components::spoiler::paint_seeded(
-                            ui,
-                            rect,
-                            CornerRadius::same(3),
-                            now,
-                            crate::ui::components::spoiler::text_style(opts.color),
-                            info.seed ^ ((line_no as u64) << 20) ^ (item_no as u64),
-                        );
-                        spoiler_band = Some((top, item.height));
-                        if let Some((key, _)) = spoiler {
-                            let hit = ui.interact(rect, id, Sense::click());
-                            if hit.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        let seed = info.seed ^ ((line_no as u64) << 20) ^ (item_no as u64);
+                        if let Some(hole) = hole {
+                            // 中央向外揭示中：洞口内露出原文，洞口外继续画遮罩。
+                            if let Some(galley) = &item.galley {
+                                let clip = rect.intersect(hole).intersect(painter.clip_rect());
+                                if clip.width() > 0.2 && clip.height() > 0.2 {
+                                    painter.with_clip_rect(clip).galley(
+                                        egui::pos2(x, top),
+                                        galley.clone(),
+                                        opts.color,
+                                    );
+                                }
                             }
-                            if hit.clicked() {
-                                ctx.data_mut(|data| data.insert_temp(key, true));
+                            crate::ui::components::spoiler::paint_seeded_outside(
+                                ui,
+                                rect,
+                                CornerRadius::same(3),
+                                now,
+                                crate::ui::components::spoiler::text_style(opts.color),
+                                seed,
+                                hole,
+                            );
+                        } else {
+                            // 未揭示：粒子块完整盖住文字，点击后统一点开本段剧透。
+                            crate::ui::components::spoiler::paint_seeded(
+                                ui,
+                                rect,
+                                CornerRadius::same(3),
+                                now,
+                                crate::ui::components::spoiler::text_style(opts.color),
+                                seed,
+                            );
+                        }
+                        spoiler_band = Some((top, item.height));
+                        if hole.is_none() {
+                            if let Some((key, _)) = spoiler {
+                                let hit = ui.interact(rect, id, Sense::click());
+                                if hit.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if hit.clicked() {
+                                    crate::ui::components::spoiler::reveal(ctx, key, now);
+                                }
                             }
                         }
                     } else if let Some(galley) = &item.galley {
@@ -1717,5 +1761,22 @@ mod tests {
             });
         }
         theme::set_dark(previous_dark);
+    }
+
+    /// 富文本剧透 key 不能含指针地址：同一内容在不同栈地址上重建时必须得到同一个 key，
+    /// 否则滚动 / 虚拟列表重建会让已点开的遮罩复活。
+    #[test]
+    fn spoiler_key_is_stable_across_rebuilt_text_instances() {
+        let first = RichText::Plain("剧透文字".to_owned());
+        let second = first.clone();
+        assert_ne!(
+            &first as *const RichText as usize,
+            &second as *const RichText as usize
+        );
+        assert_eq!(spoiler_id(&first, 14.0), spoiler_id(&second, 14.0));
+        assert_ne!(
+            spoiler_id(&first, 14.0),
+            spoiler_id(&RichText::Plain("另一段剧透".to_owned()), 14.0)
+        );
     }
 }

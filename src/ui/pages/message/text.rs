@@ -316,9 +316,20 @@ fn entity_body(
     let expandable_quotes = expandable_quote_ranges(&content.entities, &map);
     let custom_emojis = custom_emoji_spans(&content.entities, &map);
     let targets = link_targets(&content.entities, &map, text);
-    // 剧透按消息揭示一次，整条消息的遮挡一起消失（RevealSpoilers 的行为）。
+    // 剧透按消息揭示一次，整条消息的遮挡一起向外扩散消失（RevealSpoilers 的行为）。
+    // 揭示状态存在会话级表里，只在重新进入对话时复位；滚动 / 重建不会让遮罩回来。
     let spoiler_id = egui::Id::unique(("msg-text-spoiler", msg_id));
-    let revealed = crate::ui::components::spoiler::permanent_revealed(ui, spoiler_id);
+    let spoiler_now = ui.input(|input| input.time);
+    let spoiler_phase =
+        crate::ui::components::spoiler::reveal_phase(ui.ctx(), spoiler_id, spoiler_now);
+    let revealed = matches!(
+        spoiler_phase,
+        crate::ui::components::spoiler::RevealPhase::Revealed
+    );
+    let revealing = matches!(
+        spoiler_phase,
+        crate::ui::components::spoiler::RevealPhase::Revealing(_)
+    );
     // 先把所有段落量好（不分配空间），再按「连续引用段落合并成一个容器」绘制：
     // 一个引用块只有**一个**淡底 + 一条竖条 + 右上角一个引号，
     // 逐段各画一套会得到若干个圆角小方块和一堆引号。
@@ -348,8 +359,28 @@ fn entity_body(
             revealed,
             super::text_body_size(ui),
         );
+        // 揭示动画期间：底图保持「原文透明」的隐藏排版；另排一份可见正文，
+        // 只画在中央扩散的洞口内（洞口外仍是粒子遮罩，清晰原文不会提前漏出）。
+        let reveal_galley = if revealing {
+            let (visible_job, _, _) = paragraph_job(
+                text,
+                &map,
+                &styles,
+                &targets,
+                lo,
+                hi,
+                available,
+                quoted,
+                true,
+                super::text_body_size(ui),
+            );
+            Some(ui.painter().layout_job(visible_job))
+        } else {
+            None
+        };
         paragraphs.push(LayoutParagraph {
             galley: ui.painter().layout_job(job),
+            reveal_galley,
             links,
             spoilers,
             quoted,
@@ -366,7 +397,7 @@ fn entity_body(
         &paragraphs,
         &custom_emojis,
         spoiler_id,
-        revealed,
+        spoiler_phase,
         quote_state,
         &mut segments,
     );
@@ -382,6 +413,8 @@ fn entity_body(
 /// 已量好的一个段落（尚未分配空间）。
 struct LayoutParagraph {
     galley: std::sync::Arc<egui::Galley>,
+    /// 揭示动画期间的可见正文（spoiler 不再透明），按中央洞口裁切绘制。
+    reveal_galley: Option<std::sync::Arc<egui::Galley>>,
     links: Vec<EntityLink>,
     spoilers: Vec<(usize, usize)>,
     /// 段落级引用（`textEntityTypeBlockquote` / `…ExpandableBlockquote` 覆盖本段）。
@@ -417,7 +450,7 @@ fn paint_paragraphs(
     paragraphs: &[LayoutParagraph],
     custom_emojis: &[(usize, usize, i64)],
     spoiler_id: egui::Id,
-    revealed: bool,
+    spoiler_phase: crate::ui::components::spoiler::RevealPhase,
     quote_state: egui::Id,
     segments: &mut Vec<super::text_selection::Segment>,
 ) -> Option<TextTail> {
@@ -433,7 +466,7 @@ fn paint_paragraphs(
                 paragraph.galley.size().x,
                 custom_emojis,
                 spoiler_id,
-                revealed,
+                spoiler_phase,
             );
             tail = paragraph_tail;
             if !paragraph.is_empty() {
@@ -509,7 +542,14 @@ fn paint_paragraphs(
             let mut y = rect.min.y;
             for item in run {
                 let origin = egui::pos2(rect.min.x + indent, y);
-                paint_paragraph_at(&child, item, origin, custom_emojis, spoiler_id, revealed);
+                paint_paragraph_at(
+                    &child,
+                    item,
+                    origin,
+                    custom_emojis,
+                    spoiler_id,
+                    spoiler_phase,
+                );
                 let paragraph_rect = egui::Rect::from_min_size(
                     origin,
                     egui::vec2(item.galley.size().x, item.height()),
@@ -1023,7 +1063,7 @@ fn paint_one_paragraph(
     width: f32,
     custom_emojis: &[(usize, usize, i64)],
     spoiler_id: egui::Id,
-    revealed: bool,
+    spoiler_phase: crate::ui::components::spoiler::RevealPhase,
 ) -> (egui::Rect, Option<TextTail>) {
     if paragraph.is_empty() {
         // 空段落（原文里的空行）：保留一个行高的空白
@@ -1033,7 +1073,14 @@ fn paint_one_paragraph(
     }
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(width, paragraph.height()), egui::Sense::hover());
-    paint_paragraph_at(ui, paragraph, rect.min, custom_emojis, spoiler_id, revealed);
+    paint_paragraph_at(
+        ui,
+        paragraph,
+        rect.min,
+        custom_emojis,
+        spoiler_id,
+        spoiler_phase,
+    );
     (rect, row_tail(&paragraph.galley, rect.min))
 }
 
@@ -1044,7 +1091,7 @@ fn paint_paragraph_at(
     origin: egui::Pos2,
     custom_emojis: &[(usize, usize, i64)],
     spoiler_id: egui::Id,
-    revealed: bool,
+    spoiler_phase: crate::ui::components::spoiler::RevealPhase,
 ) {
     let galley = &paragraph.galley;
     let char_base = paragraph.char_base;
@@ -1064,8 +1111,33 @@ fn paint_paragraph_at(
         .collect::<Vec<_>>();
     // `spans` 上面已经换算成相对本段 galley 的 char 下标，所以 char_base 传 0。
     crate::ui::components::emoji::paint_custom_emoji_spans(ui, origin, &galley, 0, &spans);
-    if !revealed && !spoilers.is_empty() {
-        paint_spoiler_runs(ui, origin, &galley, spoilers, spoiler_id);
+    let paragraph_rect = egui::Rect::from_min_size(origin, galley.size());
+    let hole = match spoiler_phase {
+        crate::ui::components::spoiler::RevealPhase::Hidden
+        | crate::ui::components::spoiler::RevealPhase::Revealed => None,
+        crate::ui::components::spoiler::RevealPhase::Revealing(progress) => Some(
+            crate::ui::components::spoiler::reveal_hole(paragraph_rect, progress),
+        ),
+    };
+    // 揭示动画：底图还是隐藏排版（原文透明）；再在中央洞口内叠画可见正文，
+    // 洞口外继续由下面的粒子遮罩盖住，形成从中间向外扩散的揭示。
+    if let (Some(hole), Some(visible)) = (hole, paragraph.reveal_galley.as_ref()) {
+        let clip = hole.intersect(ui.clip_rect());
+        if clip.width() > 0.2 && clip.height() > 0.2 {
+            ui.painter().with_clip_rect(clip).galley(
+                origin,
+                visible.clone(),
+                theme::text_primary(),
+            );
+        }
+    }
+    if !spoilers.is_empty()
+        && !matches!(
+            spoiler_phase,
+            crate::ui::components::spoiler::RevealPhase::Revealed
+        )
+    {
+        paint_spoiler_runs(ui, origin, &galley, spoilers, spoiler_id, hole);
     }
     if let Some(target) = link_hover(ui, origin, &galley, links, char_base) {
         activate(ui, target);
@@ -1079,6 +1151,7 @@ fn paint_spoiler_runs(
     galley: &egui::Galley,
     spoilers: &[(usize, usize)],
     spoiler_id: egui::Id,
+    hole: Option<egui::Rect>,
 ) {
     let now = ui.input(|input| input.time);
     let style = crate::ui::components::spoiler::text_style(theme::text_primary());
@@ -1112,24 +1185,56 @@ fn paint_spoiler_runs(
                 origin + egui::vec2(min_x, placed.pos.y),
                 origin + egui::vec2(max_x, placed.pos.y + placed.row.size.y),
             );
-            crate::ui::components::spoiler::paint_seeded(
-                ui,
-                rect,
-                egui::CornerRadius::same(2),
-                now,
-                style,
-                spoiler_id.value() ^ (entity_idx as u64 + 1),
-            );
-            let hit = ui.interact(
-                rect,
-                ui.scope_id().with(("msg_spoiler", entity_idx, row_idx)),
-                egui::Sense::click(),
-            );
-            if hit.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if hit.clicked() {
-                crate::ui::components::spoiler::reveal_permanent(ui, spoiler_id);
+            let seed = spoiler_id.value() ^ (entity_idx as u64 + 1);
+            if let Some(hole) = hole {
+                // 揭示动画中：洞口外仍保留粒子遮罩（同一段落的扩散中心）。
+                crate::ui::components::spoiler::paint_seeded_outside(
+                    ui,
+                    rect,
+                    egui::CornerRadius::same(2),
+                    now,
+                    style,
+                    seed,
+                    hole,
+                );
+            } else {
+                crate::ui::components::spoiler::paint_seeded(
+                    ui,
+                    rect,
+                    egui::CornerRadius::same(2),
+                    now,
+                    style,
+                    seed,
+                );
+                let hit = ui
+                    .interact(
+                        rect,
+                        ui.scope_id().with(("msg_spoiler", entity_idx, row_idx)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if hit.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                // 正文上还压着选词拖拽层（Sense::drag），egui 会把被它盖住的
+                // click 命中吞掉；与 link_hover 同一处理：按全局指针位置 + 层判定。
+                let click_pos = ui.ctx().input(|input| {
+                    input
+                        .pointer
+                        .primary_clicked()
+                        .then(|| input.pointer.interact_pos())
+                        .flatten()
+                });
+                let pointer_hit = click_pos.is_some_and(|pos| {
+                    rect.expand(1.0).contains(pos)
+                        && ui
+                            .ctx()
+                            .layer_id_at(pos)
+                            .is_none_or(|layer| layer == ui.layer_id())
+                });
+                if hit.clicked() || pointer_hit {
+                    crate::ui::components::spoiler::reveal(ui.ctx(), spoiler_id, now);
+                }
             }
         }
     }

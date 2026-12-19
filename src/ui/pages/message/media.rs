@@ -774,16 +774,32 @@ fn paint_tile(ui: &Ui, tile: Tile<'_>) -> super::media_cache::Preview {
     if preview.state == LoadState::Failed && media.media != MediaType::Animation {
         paint_preview_error(ui, rect, radii, compact);
     }
-    if masked {
-        paint_spoiler(
-            ui,
-            rect,
-            radii,
-            hovered,
-            ui.input(|input| input.time),
-            media.photo.as_ref(),
-            spoiler_state_id(msg.id).value(),
-        );
+    if media.spoiler {
+        let phase =
+            crate::ui::components::spoiler::reveal_phase(ui.ctx(), spoiler_state_id(msg.id), now);
+        match phase {
+            crate::ui::components::spoiler::RevealPhase::Hidden => paint_spoiler(
+                ui,
+                rect,
+                radii,
+                hovered,
+                now,
+                media.photo.as_ref(),
+                spoiler_state_id(msg.id).value(),
+                0.0,
+            ),
+            crate::ui::components::spoiler::RevealPhase::Revealing(progress) => paint_spoiler(
+                ui,
+                rect,
+                radii,
+                false,
+                now,
+                media.photo.as_ref(),
+                spoiler_state_id(msg.id).value(),
+                progress,
+            ),
+            crate::ui::components::spoiler::RevealPhase::Revealed => {}
+        }
     }
     if let Some(fill) = bubble_mask {
         paint_bubble_corner_mask(ui, rect, radii, fill);
@@ -1316,7 +1332,7 @@ fn paint_progress(ui: &Ui, rect: Rect, bar: &VideoBar) {
 }
 
 /// 剧透遮罩：统一走 `components::spoiler`（模糊缩略图 + 0x54 黑底 + 粒子）。
-/// 点击后 transient 揭开 3 秒（状态由 `spoiler_revealed` 读写）。
+/// 点击后从中央向外扩散揭开，本次对话会话内保持（状态由 `spoiler_revealed` 读写）。
 fn paint_spoiler(
     ui: &Ui,
     rect: Rect,
@@ -1325,9 +1341,10 @@ fn paint_spoiler(
     now: f64,
     photo: Option<&crate::store::models::AvatarPhoto>,
     seed: u64,
+    progress: f32,
 ) {
-    crate::ui::components::spoiler::paint_media(ui, rect, radii, now, photo, seed);
-    if hovered {
+    crate::ui::components::spoiler::paint_media_reveal(ui, rect, radii, now, photo, seed, progress);
+    if hovered && progress <= 0.0 {
         ui.painter()
             .rect_filled(rect, radii, Color32::from_white_alpha(10));
     }
@@ -1371,9 +1388,9 @@ fn handle_click(
     }
 
     if media.spoiler && !revealed {
-        crate::ui::components::spoiler::reveal(ui, spoiler_state_id(msg.id), now);
+        crate::ui::components::spoiler::reveal(ui.ctx(), spoiler_state_id(msg.id), now);
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(300));
+            .request_repaint_after(std::time::Duration::from_millis(33));
         return;
     }
 
@@ -1465,12 +1482,15 @@ fn video_buffered_ranges(media: &MediaContent) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// 剧透是否处于「点击后揭开」的窗口内。
+/// 剧透是否已完全揭示（动画结束后才为 true；期间点击不会误打开查看器）。
 fn spoiler_revealed(ui: &Ui, msg: &MessageView, media: &MediaContent, now: f64) -> bool {
     if !media.spoiler {
         return false;
     }
-    crate::ui::components::spoiler::revealed(ui, spoiler_state_id(msg.id), now)
+    matches!(
+        crate::ui::components::spoiler::reveal_phase(ui.ctx(), spoiler_state_id(msg.id), now),
+        crate::ui::components::spoiler::RevealPhase::Revealed
+    )
 }
 
 /// 剧透揭示状态在 egui 临时数据里的 key（同一条消息共用）。

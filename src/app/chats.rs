@@ -1812,6 +1812,8 @@ impl App {
         self.thread = None;
         self.save_reading_position();
         self.selected_chat = Some(chat_id);
+        // 进入对话即开启新的剧透会话：上次停留在这个对话里点开的遮罩不再继承。
+        crate::ui::components::spoiler::begin_chat_session();
         // 目标会话可能还不在 ChatStore（公开频道 / 消息链接 / 资料页共享内容）：
         // 没有会话快照时消息区只有一个转圈占位就早退（ui_messages 的 chat_by_id），
         // 用户看到的就是「跳过去是空的」。先 getChat 把会话铺进来。
