@@ -371,8 +371,10 @@ pub enum ChatListHostAction {
     TopicLoadMore(i64),
     /// 归档行点击。
     OpenArchive,
-    /// 下放的顶部栏：右侧下载入口点击（开关下载面板）。
+    /// 下放的顶部栏：「更多」菜单的「下载」条目（开关下载面板）。
     ToggleDownloads,
+    /// 下放的顶部栏：「更多」菜单的「夜间模式」条目（切换明暗主题）。
+    ToggleTheme,
     /// 下放的顶部栏：头像 / 名称组点击（打开账户菜单）。
     OpenAccountMenu,
 }
@@ -403,6 +405,27 @@ struct PageCtx<'a> {
 }
 
 // ── 渲染入口 ────────────────────────────────────────────────
+
+/// 下放标题行产生的动作 → 对话列表宿主动作。
+///
+/// Android 竖屏无窗口按钮、不做原生 caption 命中同步，标题行的窗口 / 拖动 / 命中类
+/// 动作在这里忽略；「更多」按钮本身只开合 egui 浮层（状态由菜单组件维护）。
+fn title_row_action(
+    action: crate::ui::layout::title_bar::TitleBarAction,
+) -> Option<ChatListHostAction> {
+    use crate::ui::layout::title_bar::TitleBarAction;
+    match action {
+        TitleBarAction::ToggleDownloads => Some(ChatListHostAction::ToggleDownloads),
+        TitleBarAction::ToggleTheme => Some(ChatListHostAction::ToggleTheme),
+        TitleBarAction::OpenAccountMenu => Some(ChatListHostAction::OpenAccountMenu),
+        TitleBarAction::StartDrag
+        | TitleBarAction::WindowClose
+        | TitleBarAction::WindowMinimize
+        | TitleBarAction::WindowMaximize
+        | TitleBarAction::ToggleMoreMenu
+        | TitleBarAction::SetClickZones(_) => None,
+    }
+}
 
 /// 对话列表整块区域（原 App::chat_list_body）。
 pub fn show(
@@ -878,7 +901,7 @@ pub fn show(
         egui::Sense::click(),
     );
 
-    // 3a) 下放的原顶部栏行（状态 emoji / TDEEEG / 故事堆叠 / 下载入口）：
+    // 3a) 下放的原顶部栏行（状态 emoji / TDEEEG / 故事堆叠 / 更多菜单）：
     // 画在毛玻璃之后，文字和可点击区保持清晰；点击动作并入列表宿主动作。
     if let Some(bar) = data.title_bar.as_ref() {
         let mut title_ui = ui.new_child(
@@ -891,15 +914,8 @@ pub fn show(
         let title_actions =
             crate::ui::layout::title_bar::show_row(&mut title_ui, &mut title_state, bar, false);
         for action in title_actions {
-            match action {
-                crate::ui::layout::title_bar::TitleBarAction::ToggleDownloads => {
-                    actions.push(ChatListHostAction::ToggleDownloads)
-                }
-                crate::ui::layout::title_bar::TitleBarAction::OpenAccountMenu => {
-                    actions.push(ChatListHostAction::OpenAccountMenu)
-                }
-                // Android 竖屏无窗口按钮 / 不做原生 caption 命中同步；拖动交互未注册。
-                _ => {}
+            if let Some(action) = title_row_action(action) {
+                actions.push(action);
             }
         }
     }
@@ -2255,5 +2271,35 @@ mod tests {
             row_clip.min.y,
             frame.panel.top()
         );
+    }
+
+    /// 下放标题行的动作映射：菜单「下载」/「夜间模式」/ 账户菜单分别转成宿主动作，
+    /// 窗口 / 拖动 / 命中区域等桌面动作在 Android 行里被忽略（不产生假动作）。
+    #[test]
+    fn title_row_forwards_downloads_theme_and_account_actions_only() {
+        use crate::ui::layout::title_bar::TitleBarAction;
+        assert_eq!(
+            title_row_action(TitleBarAction::ToggleDownloads),
+            Some(ChatListHostAction::ToggleDownloads)
+        );
+        assert_eq!(
+            title_row_action(TitleBarAction::ToggleTheme),
+            Some(ChatListHostAction::ToggleTheme)
+        );
+        assert_eq!(
+            title_row_action(TitleBarAction::OpenAccountMenu),
+            Some(ChatListHostAction::OpenAccountMenu)
+        );
+        // 「更多」按钮本身只开合 egui 浮层，不需要 App 侧动作。
+        assert_eq!(title_row_action(TitleBarAction::ToggleMoreMenu), None);
+        for ignored in [
+            TitleBarAction::StartDrag,
+            TitleBarAction::WindowClose,
+            TitleBarAction::WindowMinimize,
+            TitleBarAction::WindowMaximize,
+            TitleBarAction::SetClickZones(vec![(0.0, 10.0)]),
+        ] {
+            assert_eq!(title_row_action(ignored), None);
+        }
     }
 }

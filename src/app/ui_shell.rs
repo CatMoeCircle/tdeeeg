@@ -27,7 +27,7 @@ impl App {
             native_caption: self.native_caption,
             // Android 触屏全屏没有最小化 / 最大化 / 关闭这些系统窗口操作：右上角按钮不画。
             window_controls: !cfg!(target_os = "android"),
-            // 下载管理器入口在手机一级页右侧。
+            // 手机单栏 / 底部导航布局：右上角是「更多」按钮（菜单含下载 / 夜间模式）。
             // Android 顶部栏固定为默认格式：[自定义状态] TDEEEG [故事]，不显示头像 / 名称；
             // 忽略桌面端同步过来的 avatar_in_titlebar，设置里也不提供该选项。
             avatar_in_titlebar: titlebar_avatar_enabled(
@@ -66,17 +66,31 @@ impl App {
                 TitleBarAction::WindowClose => crate::window::close(ui.ctx()),
                 TitleBarAction::WindowMinimize => crate::window::minimize(ui.ctx()),
                 TitleBarAction::WindowMaximize => crate::window::toggle_maximize(ui.ctx()),
+                TitleBarAction::ToggleMoreMenu => {
+                    // 「更多」菜单的开合状态由标题栏里的浮层组件自己维护，业务层无需处理。
+                }
                 TitleBarAction::ToggleDownloads => {
                     self.downloads_open = !self.downloads_open;
                     if !self.downloads_open {
                         self.downloads_menu.close();
                     }
                 }
+                TitleBarAction::ToggleTheme => self.toggle_theme(ui.ctx()),
                 TitleBarAction::SetClickZones(zones) => {
                     crate::window::set_titlebar_click_zones(&zones)
                 }
             }
         }
+    }
+
+    /// 单栏标题栏「更多」菜单的夜间模式开关：与账户菜单 ToggleTheme 同一逻辑。
+    pub(crate) fn toggle_theme(&mut self, ctx: &egui::Context) {
+        self.settings.theme = if crate::theme::is_dark() {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
+        self.apply_settings(ctx);
     }
 
     pub(crate) fn side_nav(&mut self, ui: &mut Ui) {

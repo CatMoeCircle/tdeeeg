@@ -13,11 +13,16 @@ use crate::ui::components::connection_status;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::story_ring;
 use crate::ui::layout::debug_hud::{self, DebugHudData};
+use crate::ui::overlays::mobile_title_menu::{self, MobileTitleMenuAction};
 
 /// 标题栏左侧组左内边距。
 const TITLEBAR_PAD: f32 = 8.0;
 /// 标题栏左侧组子项间距。
 const TITLEBAR_GAP: f32 = 4.0;
+/// 自绘窗口按钮宽度（最小化 / 最大化 / 关闭）。
+const WINDOW_BTN_W: f32 = 44.0;
+/// 单栏标题栏右上角「更多」按钮的热区边长。
+const MORE_BTN_SIZE: f32 = 36.0;
 
 /// 渲染标题栏所需的只读快照。
 #[derive(Clone)]
@@ -48,7 +53,7 @@ pub struct TitleBarData<'a> {
     pub drag_id: egui::Id,
     /// 调试模式下的系统读数；None = 不画标题栏 HUD（debug_mode 关闭）。
     pub debug: Option<DebugHudData>,
-    /// 底部导航布局下，把原顶部导航里的下载入口收进标题栏右侧。
+    /// 底部导航布局 / 手机单栏下，标题栏右侧显示「更多」按钮（浮层菜单含下载 / 夜间模式）。
     pub downloads_button: bool,
     /// 下载管理器是否展开。
     pub downloads_open: bool,
@@ -67,8 +72,12 @@ pub enum TitleBarAction {
     WindowMinimize,
     /// 自绘窗口按钮：最大化 / 还原。
     WindowMaximize,
-    /// 手机单栏标题栏右侧的下载入口。
+    /// 「更多」菜单的「下载」条目：开关下载管理器。
     ToggleDownloads,
+    /// 手机单栏标题栏右侧的「更多」按钮：开合浮层菜单（开合状态由菜单组件自己维护）。
+    ToggleMoreMenu,
+    /// 「更多」菜单的「夜间模式」条目：切换明暗主题。
+    ToggleTheme,
     /// 把 egui 自己绘制的可点击区间同步给原生标题栏 hit-test。
     SetClickZones(Vec<(f32, f32)>),
 }
@@ -102,11 +111,15 @@ pub fn show_row(
     allow_drag: bool,
 ) -> Vec<TitleBarAction> {
     let mut actions = Vec::new();
+    if !data.downloads_button {
+        // 宽屏 / 旋转离开单栏布局时清掉可能残留的菜单开合状态。
+        mobile_title_menu::close(ui.ctx());
+    }
 
     let bar_h = data.height;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, bar_h), egui::Sense::hover());
-    let btn_w = 44.0;
+    let btn_w = WINDOW_BTN_W;
     let btn_h = bar_h;
     let close_rect = Rect::from_min_size(
         Pos2::new(rect.right() - btn_w, rect.top()),
@@ -289,26 +302,20 @@ pub fn show_row(
     actions.push(TitleBarAction::SetClickZones(click_zones));
 
     if data.downloads_button {
-        // 桌面窄窗仍带窗口控制按钮：下载钮排在三个窗口按钮左侧，不叠到关闭钮上。
-        let right_limit = if data.window_controls {
-            rect.right() - btn_w * 3.0
-        } else {
-            rect.right()
-        };
-        let rect = Rect::from_center_size(
-            Pos2::new(right_limit - 8.0 - 18.0, cy),
-            egui::Vec2::splat(36.0),
-        );
+        // 单栏标题栏右上角：三个点「更多」按钮（开浮层菜单：下载 / 夜间模式）。
+        // 桌面窄窗仍带窗口控制按钮：更多钮排在三个窗口按钮左侧，不叠到关闭钮上。
+        let more_rect = more_button_rect(rect, data.window_controls);
+        let menu_open = mobile_title_menu::is_open(ui.ctx(), more_rect);
         let resp = ui.interact(
-            rect,
-            ui.scope_id().with("titlebar_downloads"),
+            more_rect,
+            ui.scope_id().with("titlebar_more"),
             egui::Sense::click(),
         );
-        if resp.hovered() || data.downloads_open {
+        if resp.hovered() || menu_open {
             ui.painter().rect_filled(
-                rect,
+                more_rect,
                 10.0,
-                if data.downloads_open {
+                if menu_open {
                     theme::selected_bg()
                 } else {
                     theme::hover_bg()
@@ -317,16 +324,30 @@ pub fn show_row(
         }
         icons::paint(
             ui,
-            Icon::Download,
-            Rect::from_center_size(rect.center(), egui::Vec2::splat(20.0)),
-            if data.downloads_open {
+            Icon::EllipsisVertical,
+            Rect::from_center_size(more_rect.center(), egui::Vec2::splat(20.0)),
+            if menu_open {
                 theme::brand()
             } else {
                 theme::text_muted()
             },
         );
         if resp.clicked() {
-            actions.push(TitleBarAction::ToggleDownloads);
+            actions.push(TitleBarAction::ToggleMoreMenu);
+            mobile_title_menu::toggle(ui.ctx(), more_rect);
+        }
+        // 点击当帧就弹出；菜单自己处理选中关闭 / 点击外部 / Esc。
+        if mobile_title_menu::is_open(ui.ctx(), more_rect) {
+            for menu_action in
+                mobile_title_menu::show(ui.ctx(), more_rect, data.downloads_open, theme::is_dark())
+            {
+                match menu_action {
+                    MobileTitleMenuAction::ToggleDownloads => {
+                        actions.push(TitleBarAction::ToggleDownloads)
+                    }
+                    MobileTitleMenuAction::ToggleTheme => actions.push(TitleBarAction::ToggleTheme),
+                }
+            }
         }
     }
 
@@ -337,6 +358,20 @@ pub fn show_row(
     }
 
     actions
+}
+
+/// 单栏标题栏右上角「更多」按钮：靠右 8pt，热区 36×36；
+/// 带桌面窗口按钮时排在三个窗口按钮左侧（与旧下载入口同一落位）。
+fn more_button_rect(bar: Rect, window_controls: bool) -> Rect {
+    let right_limit = if window_controls {
+        bar.right() - WINDOW_BTN_W * 3.0
+    } else {
+        bar.right()
+    };
+    Rect::from_center_size(
+        Pos2::new(right_limit - 8.0 - MORE_BTN_SIZE * 0.5, bar.center().y),
+        egui::Vec2::splat(MORE_BTN_SIZE),
+    )
 }
 
 /// 标题栏 emoji 状态：只有 Premium 用户显示。
@@ -509,58 +544,292 @@ mod tests {
         );
     }
 
-    /// 下放到对话列表顶部的行复用同一套绘制：右侧下载入口仍要发出 ToggleDownloads，
-    /// 且不出现桌面窗口按钮动作。
-    #[test]
-    fn inline_row_keeps_download_action_without_window_controls() {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(egui::FontDefinitions::default());
-        let mut data = data(false);
-        data.downloads_button = true;
-        let mut state = TitleBarUi::default();
-        let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let pos = Pos2::new(800.0 - 8.0 - 18.0, 16.0);
+    /// 无头驱动标题栏：按给定指针 / 键盘事件跑帧并收集产生的动作。
+    /// `inline = true` 走下放到对话列表顶部的 `show_row`，否则走根布局的 `show`。
+    struct TitleBarHarness {
+        ctx: egui::Context,
+        state: TitleBarUi,
+        data: TitleBarData<'static>,
+        screen: Rect,
+        inline: bool,
+        actions: Vec<TitleBarAction>,
+    }
 
-        for _ in 0..2 {
+    impl TitleBarHarness {
+        fn new(window_controls: bool, inline: bool) -> Self {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(egui::FontDefinitions::default());
+            let mut data = data(window_controls);
+            data.downloads_button = true;
+            Self {
+                ctx,
+                state: TitleBarUi::default(),
+                data,
+                screen: Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)),
+                inline,
+                actions: Vec::new(),
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
             let mut input = egui::RawInput::default();
-            input.screen_rect = Some(screen);
-            input.events.push(egui::Event::PointerMoved(pos));
+            input.screen_rect = Some(self.screen);
+            input.events = events;
+            let Self {
+                ctx,
+                state,
+                data,
+                inline,
+                actions,
+                ..
+            } = self;
             let mut output = ctx.run_ui(input, |ui| {
-                let _ = show_row(ui, &mut state, &data, false);
+                let produced = if *inline {
+                    show_row(ui, state, data, false)
+                } else {
+                    show(ui, state, data)
+                };
+                actions.extend(produced);
             });
             output.textures_delta.clear();
         }
 
-        let mut actions = Vec::new();
-        for pressed in [true, false] {
-            let mut input = egui::RawInput::default();
-            input.screen_rect = Some(screen);
-            input.events.push(egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
-            let mut output = ctx.run_ui(input, |ui| {
-                actions.extend(show_row(ui, &mut state, &data, false));
-            });
-            output.textures_delta.clear();
+        fn move_to(&mut self, pos: Pos2) {
+            for _ in 0..2 {
+                self.frame(vec![egui::Event::PointerMoved(pos)]);
+            }
         }
 
-        assert!(
-            actions
-                .iter()
-                .any(|action| matches!(action, TitleBarAction::ToggleDownloads)),
-            "下放行的下载入口应发出 ToggleDownloads：{actions:?}"
-        );
-        assert!(
-            !actions.iter().any(|action| matches!(
+        fn click(&mut self, pos: Pos2) {
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+
+        fn take_actions(&mut self) -> Vec<TitleBarAction> {
+            std::mem::take(&mut self.actions)
+        }
+
+        /// 返回（「更多」按钮矩形，菜单面板矩形）；与绘制同一套几何。
+        fn more_geometry(&self) -> (Rect, Rect) {
+            let bar = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, self.data.height));
+            let more = more_button_rect(bar, self.data.window_controls);
+            let panel = mobile_title_menu::panel_rect(more, self.screen);
+            (more, panel)
+        }
+    }
+
+    fn has_window_action(actions: &[TitleBarAction]) -> bool {
+        actions.iter().any(|action| {
+            matches!(
                 action,
                 TitleBarAction::WindowClose
                     | TitleBarAction::WindowMinimize
                     | TitleBarAction::WindowMaximize
-            )),
-            "Android 行不应产生窗口按钮动作：{actions:?}"
+            )
+        })
+    }
+
+    /// 下放标题行（无窗口按钮）：右上角是「更多」三点按钮；点击只打开浮层菜单并发出
+    /// ToggleMoreMenu，不直接开关下载面板；菜单内「下载」发出 ToggleDownloads 并收起菜单。
+    #[test]
+    fn inline_row_more_menu_download_item_emits_toggle_downloads() {
+        let mut h = TitleBarHarness::new(false, true);
+        let (more, panel) = h.more_geometry();
+
+        h.move_to(more.center());
+        h.click(more.center());
+        let opened = h.take_actions();
+        assert!(
+            opened
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleMoreMenu)),
+            "点三点应发出 ToggleMoreMenu：{opened:?}"
+        );
+        assert!(
+            !opened
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleDownloads)),
+            "三点按钮本身不再直接开关下载面板：{opened:?}"
+        );
+        assert!(
+            !has_window_action(&opened),
+            "Android 行不应产生窗口按钮动作：{opened:?}"
+        );
+        assert!(
+            mobile_title_menu::is_open(&h.ctx, more),
+            "点三点后菜单应打开"
+        );
+
+        let downloads =
+            mobile_title_menu::item_rect(panel, mobile_title_menu::ITEM_DOWNLOADS).center();
+        h.move_to(downloads);
+        h.click(downloads);
+        let picked = h.take_actions();
+        assert!(
+            picked
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleDownloads)),
+            "菜单「下载」应发出 ToggleDownloads：{picked:?}"
+        );
+        assert!(
+            !mobile_title_menu::is_open(&h.ctx, more),
+            "选中条目后菜单应关闭"
+        );
+        assert!(
+            !has_window_action(&picked),
+            "Android 行不应产生窗口按钮动作：{picked:?}"
+        );
+        assert!(
+            !picked
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleMoreMenu)),
+            "选中条目不应再次触发开菜单：{picked:?}"
+        );
+    }
+
+    /// 菜单内「夜间模式」发出 ToggleTheme 并收起菜单（业务层用与账户菜单同一逻辑切主题）。
+    #[test]
+    fn inline_row_more_menu_night_item_emits_toggle_theme() {
+        let mut h = TitleBarHarness::new(false, true);
+        let (more, panel) = h.more_geometry();
+        h.move_to(more.center());
+        h.click(more.center());
+        assert!(
+            mobile_title_menu::is_open(&h.ctx, more),
+            "点三点后菜单应打开"
+        );
+        h.take_actions();
+
+        let night =
+            mobile_title_menu::item_rect(panel, mobile_title_menu::ITEM_NIGHT_MODE).center();
+        h.move_to(night);
+        h.click(night);
+        let picked = h.take_actions();
+        assert!(
+            picked
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleTheme)),
+            "菜单「夜间模式」应发出 ToggleTheme：{picked:?}"
+        );
+        assert!(
+            !mobile_title_menu::is_open(&h.ctx, more),
+            "切换主题后菜单应关闭"
+        );
+        assert!(
+            !has_window_action(&picked),
+            "Android 行不应产生窗口按钮动作：{picked:?}"
+        );
+    }
+
+    /// 点击菜单外的空白 / 按 Esc 都关闭菜单，且不产生任何菜单动作。
+    #[test]
+    fn inline_row_more_menu_closes_on_outside_click_and_escape() {
+        let mut h = TitleBarHarness::new(false, true);
+        let (more, _panel) = h.more_geometry();
+        let is_menu_action = |action: &TitleBarAction| {
+            matches!(
+                action,
+                TitleBarAction::ToggleDownloads
+                    | TitleBarAction::ToggleTheme
+                    | TitleBarAction::ToggleMoreMenu
+            )
+        };
+
+        h.move_to(more.center());
+        h.click(more.center());
+        assert!(
+            mobile_title_menu::is_open(&h.ctx, more),
+            "点三点后菜单应打开"
+        );
+        h.take_actions();
+
+        let outside = Pos2::new(80.0, 300.0);
+        h.move_to(outside);
+        h.click(outside);
+        assert!(
+            !mobile_title_menu::is_open(&h.ctx, more),
+            "点击菜单外部应关闭菜单"
+        );
+        let stray = h.take_actions();
+        assert!(
+            !stray.iter().any(is_menu_action),
+            "点菜单外不应产生菜单动作：{stray:?}"
+        );
+
+        // 再打开一次，Esc 关闭。
+        h.move_to(more.center());
+        h.click(more.center());
+        assert!(
+            mobile_title_menu::is_open(&h.ctx, more),
+            "重新点三点应再次打开菜单"
+        );
+        h.take_actions();
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(!mobile_title_menu::is_open(&h.ctx, more), "Esc 应关闭菜单");
+        let after_esc = h.take_actions();
+        assert!(
+            !after_esc.iter().any(is_menu_action),
+            "Esc 不应产生菜单动作：{after_esc:?}"
+        );
+    }
+
+    /// 桌面窄窗（带三个窗口按钮）：更多按钮排在窗口按钮左侧，按钮仍能开菜单，
+    /// 窗口按钮（关闭）功能不受影响。
+    #[test]
+    fn desktop_narrow_title_bar_keeps_window_controls_next_to_more_menu() {
+        let mut h = TitleBarHarness::new(true, false);
+        let (more, panel) = h.more_geometry();
+        let bar = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 32.0));
+        assert!(
+            more.right() <= bar.right() - WINDOW_BTN_W * 3.0,
+            "更多按钮不能叠到窗口按钮上：{more:?}"
+        );
+
+        h.move_to(more.center());
+        h.click(more.center());
+        let opened = h.take_actions();
+        assert!(
+            opened
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleMoreMenu)),
+            "桌面窄窗的更多按钮应打开菜单：{opened:?}"
+        );
+        assert!(mobile_title_menu::is_open(&h.ctx, more));
+
+        let downloads =
+            mobile_title_menu::item_rect(panel, mobile_title_menu::ITEM_DOWNLOADS).center();
+        h.move_to(downloads);
+        h.click(downloads);
+        let picked = h.take_actions();
+        assert!(
+            picked
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::ToggleDownloads)),
+            "窄窗菜单「下载」应发出 ToggleDownloads：{picked:?}"
+        );
+
+        // 菜单收起后，右上角关闭钮仍是自己的功能（发出 WindowClose）。
+        let close = Pos2::new(800.0 - 22.0, 16.0);
+        h.move_to(close);
+        h.click(close);
+        let closed = h.take_actions();
+        assert!(
+            closed
+                .iter()
+                .any(|action| matches!(action, TitleBarAction::WindowClose)),
+            "窄窗右上角关闭钮应继续发出 WindowClose：{closed:?}"
         );
     }
 }

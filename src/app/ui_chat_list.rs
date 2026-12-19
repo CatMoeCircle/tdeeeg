@@ -125,7 +125,7 @@ impl App {
             member_count,
         };
 
-        // Android 竖屏窄布局：原标题栏（状态 emoji / TDEEEG / 故事堆叠 / 下载）下放到
+        // Android 竖屏窄布局：原标题栏（状态 emoji / TDEEEG / 故事堆叠 / 更多菜单）下放到
         // 对话列表顶部。桌面窄窗与 Android 横屏（平板 / 手机横屏）不传，标题栏仍由
         // App::title_bar 画在根布局里。
         let android_title_bar = if android_portrait {
@@ -142,7 +142,7 @@ impl App {
                 premium: me.map(|user| user.is_premium).unwrap_or(false),
                 emoji_status: me.and_then(|user| user.emoji_status),
                 connection: title_connection.as_deref(),
-                // 窄屏一级页的下载入口随标题栏整行一起下放。
+                // 窄屏一级页右上角的「更多」按钮（菜单含下载 / 夜间模式）随标题栏整行一起下放。
                 downloads_button: true,
                 downloads_open: self.downloads_open,
                 debug: self.settings.advanced.debug_mode.then(|| {
@@ -237,14 +237,14 @@ impl App {
         }
         // 动作分发。
         for action in output.actions {
-            self.handle_chat_list_action(action);
+            self.handle_chat_list_action(ui.ctx(), action);
         }
         // 列表到底补页：只排队，请求由 pump_queue 发。
         self.chat_list_paging_after(output.at_bottom);
     }
 
     /// 会话列表页动作 → 原有 App 方法。
-    fn handle_chat_list_action(&mut self, action: ChatListHostAction) {
+    fn handle_chat_list_action(&mut self, ctx: &egui::Context, action: ChatListHostAction) {
         match action {
             ChatListHostAction::OpenChat(id) => self.open_chat_from_list(id),
             ChatListHostAction::OpenMessage(chat_id, message_id) => {
@@ -282,13 +282,15 @@ impl App {
             ChatListHostAction::TopicSelect(topic) => self.open_topic(topic),
             ChatListHostAction::TopicLoadMore(chat_id) => self.load_more_topics(chat_id),
             ChatListHostAction::OpenArchive => self.route = Route::Archived,
-            // 下放的顶部栏：右侧下载入口，与 App::title_bar 的 ToggleDownloads 同一语义。
+            // 下放的顶部栏「更多」菜单：下载条目，与 App::title_bar 的 ToggleDownloads 同一语义。
             ChatListHostAction::ToggleDownloads => {
                 self.downloads_open = !self.downloads_open;
                 if !self.downloads_open {
                     self.downloads_menu.close();
                 }
             }
+            // 下放的顶部栏「更多」菜单：夜间模式，与账户菜单 ToggleTheme 同一逻辑。
+            ChatListHostAction::ToggleTheme => self.toggle_theme(ctx),
             // 下放的顶部栏：头像 / 名称组（桌面窄窗的 titlebar 模式才有）打开账户菜单。
             ChatListHostAction::OpenAccountMenu => self.account_menu_open = true,
         }
