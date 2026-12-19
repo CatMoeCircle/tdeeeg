@@ -8,10 +8,10 @@ use super::*;
 use eframe::egui::{self, Pos2, Rect, Ui};
 
 use crate::ui::layout::backdrop::{self, CoverArgs};
-use crate::ui::layout::frost;
 use crate::ui::layout::bottom_nav::{
     self, BottomNavAction, BottomNavData, BottomNavLayout, BottomNavRoute, BottomNavUi, PageSlide,
 };
+use crate::ui::layout::frost;
 use crate::ui::layout::shell::{self, RightPaneData};
 
 impl App {
@@ -163,6 +163,8 @@ impl App {
         for action in actions {
             match action {
                 BottomNavAction::Navigate(route) => self.switch_mobile_tab(route, now),
+                // 触摸长按「个人资料」：打开账号切换浮层，页面路由保持不动。
+                BottomNavAction::OpenAccountMenu => self.account_menu_open = true,
             }
         }
     }
@@ -491,5 +493,67 @@ mod tests {
         let ctx = egui::Context::default();
         assert!(app.handle_android_back(&ctx));
         assert_eq!(app.route, Route::Chats);
+    }
+
+    fn run_with_screen(ctx: &egui::Context, width: f32, mut body: impl FnMut()) {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 800.0))),
+                ..Default::default()
+            },
+            |_| body(),
+        );
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn account_menu_profile_capsule_returns_to_mobile_profile_tab() {
+        let ctx = egui::Context::default();
+        let mut app = App::new_headless();
+        app.view = AuthView::Main;
+        app.route = Route::Chats;
+        app.account_menu_open = true;
+
+        // 窄屏：从会话根页打开账号菜单后点「个人资料」，必须真正切到 Profile 根 tab，
+        // 而不是只塞一个 right_pane 资料页。长按打开时路由不动，胶囊负责回到 Profile。
+        run_with_screen(&ctx, 390.0, || {
+            app.open_own_profile_from_account_menu(&ctx);
+        });
+        assert_eq!(app.route, Route::Profile);
+        assert!(app.profile_root_tab);
+        assert!(app
+            .profile_page
+            .as_ref()
+            .is_some_and(|page| page.kind == ProfileKind::Own));
+        assert!(app.profile_backstack.is_empty());
+        assert!(!app.narrow_detail_visible());
+        assert!(!app.account_menu_open);
+
+        // 已经在 Profile 根页：再次点胶囊仍停留在 Profile，不压栈、不离开。
+        app.account_menu_open = true;
+        run_with_screen(&ctx, 390.0, || {
+            app.open_own_profile_from_account_menu(&ctx);
+        });
+        assert_eq!(app.route, Route::Profile);
+        assert!(app.profile_backstack.is_empty());
+        assert!(!app.account_menu_open);
+    }
+
+    #[test]
+    fn account_menu_profile_capsule_keeps_desktop_wide_behavior() {
+        let ctx = egui::Context::default();
+        let mut app = App::new_headless();
+        app.view = AuthView::Main;
+        app.route = Route::Chats;
+        app.account_menu_open = true;
+
+        // 宽屏：仍只打开右栏资料页，不切窄屏底部 tab。
+        run_with_screen(&ctx, 1200.0, || {
+            app.open_own_profile_from_account_menu(&ctx);
+        });
+        assert_eq!(app.route, Route::Chats);
+        assert!(app.profile_page.is_some());
+        assert!(!app.profile_root_tab);
+        assert!(!app.account_menu_open);
     }
 }

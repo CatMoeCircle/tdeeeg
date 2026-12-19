@@ -11,6 +11,7 @@ use crate::theme;
 use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::tg_icons;
+use crate::ui::components::widgets;
 
 /// 消息发送者悬浮卡的数据；页面只绘制，App 负责打开资料、插入提及与复制。
 #[derive(Debug, Clone)]
@@ -438,6 +439,308 @@ pub fn show(
                     );
                     if add.clicked() {
                         actions.push(AccountMenuAction::Add);
+                    }
+                });
+        });
+    actions
+}
+
+// ── 手机单栏账号切换浮层 ───────────────────────────────────────
+
+/// 手机浮层里账号行的高度（48pt 头像 + 上下各 8pt）。
+const SWITCHER_ROW_H: f32 = 64.0;
+/// 账号行左右内边距。
+const SWITCHER_ROW_PAD: f32 = 16.0;
+/// 账号行头像边长（图 1 的 44–52pt 档）。
+const SWITCHER_AVATAR: f32 = 48.0;
+/// 卡片圆角（图 1 约 24）。
+const SWITCHER_CARD_RADIUS: u8 = 24;
+/// 行内 hover 胶囊圆角：必须与填充同圆角并裁在行矩形里（V6）。
+const SWITCHER_ROW_RADIUS: u8 = 16;
+
+/// 手机账号切换浮层的几何（纯函数；绘制与单测共用）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwitcherLayout {
+    /// 账号列表卡片。
+    pub card: Rect,
+    /// 卡片内可滚动列表区（已扣掉四周 pad）。
+    pub list: Rect,
+    /// 卡片右下方的「个人资料」胶囊。
+    pub capsule: Rect,
+}
+
+impl SwitcherLayout {
+    /// 第 `index` 行在屏幕上的矩形（与 [`show_mobile`] 的行布局一致）。
+    pub fn row_rect(&self, index: usize) -> Rect {
+        Rect::from_min_size(
+            Pos2::new(
+                self.list.left(),
+                self.list.top() + index as f32 * SWITCHER_ROW_H,
+            ),
+            Vec2::new(self.list.width(), SWITCHER_ROW_H),
+        )
+    }
+}
+
+/// 手机账号切换浮层布局：卡片贴安全区右上，宽度 `min(可用宽 - 32, 360)`；
+/// 高度随账号数增长，但始终给下方胶囊留出空间，账号多时列表内部滚动。
+///
+/// `safe` 是已扣掉状态栏 / 刘海 / 手势区的安全区（`ui::safe_area_rect`）；
+/// `label_width` 是「个人资料」按胶囊字号排出的宽度，胶囊宽度随文案自适应。
+pub fn switcher_layout(safe: Rect, row_count: usize, label_width: f32) -> SwitcherLayout {
+    const SIDE: f32 = 16.0;
+    const TOP: f32 = 12.0;
+    const BOTTOM: f32 = 16.0;
+    const MAX_W: f32 = 360.0;
+    const PAD: f32 = 8.0;
+    const EMPTY_H: f32 = 48.0;
+    const PILL_H: f32 = 48.0;
+    const PILL_GAP: f32 = 12.0;
+    const PILL_AVATAR: f32 = 30.0;
+    /// 胶囊左右内边距 + 头像与文字间距：14 + 8 + 18。
+    const PILL_CHROME: f32 = 40.0;
+    let width = (safe.width() - SIDE * 2.0).clamp(1.0, MAX_W);
+    let right = safe.right() - SIDE;
+    let left = right - width;
+    let top = safe.top() + TOP;
+    let rows_h = if row_count == 0 {
+        EMPTY_H
+    } else {
+        row_count as f32 * SWITCHER_ROW_H
+    };
+    let content_h = rows_h + PAD * 2.0;
+    let reserved_below = PILL_GAP + PILL_H + BOTTOM;
+    let max_card_h = (safe.bottom() - top - reserved_below).max(SWITCHER_ROW_H + PAD * 2.0);
+    let card_h = content_h.min(max_card_h);
+    let card = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, card_h));
+    let list = Rect::from_min_max(
+        Pos2::new(card.left() + PAD, card.top() + PAD),
+        Pos2::new(card.right() - PAD, card.bottom() - PAD),
+    );
+    let pill_w = (PILL_CHROME + PILL_AVATAR + label_width)
+        .min(width)
+        .max(PILL_H);
+    let capsule = Rect::from_min_size(
+        Pos2::new(right - pill_w, card.bottom() + PILL_GAP),
+        Vec2::new(pill_w, PILL_H),
+    );
+    SwitcherLayout {
+        card,
+        list,
+        capsule,
+    }
+}
+
+/// 手机单栏的账号切换浮层：安全区右上角一张大圆角账号卡 + 卡片右下的「个人资料」胶囊。
+///
+/// - 点账号行 → [`AccountMenuAction::Switch`]（当前账号也回传 id，App 侧幂等并关浮层）；
+/// - 点胶囊 → [`AccountMenuAction::OpenProfile`]；
+/// - 点遮罩 / Esc → [`AccountMenuAction::Close`]（Android 返回键走同一个 `account_menu_open`）。
+///
+/// 颜色全部走 `theme::*`：整屏 `theme::scrim()` 压暗，卡片与胶囊用不透明
+/// `theme::card_bg()` 保证可读；当前账号只在头像外画品牌色高亮环。
+pub fn show_mobile(
+    ui: &mut Ui,
+    rows: &[AccountMenuRow],
+    profile: &(String, String, u8),
+    self_photo: Option<&AvatarPhoto>,
+) -> Vec<AccountMenuAction> {
+    let mut actions = Vec::new();
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        actions.push(AccountMenuAction::Close);
+    }
+    let screen = ui.ctx().viewport_rect();
+    let safe = crate::ui::safe_area_rect(ui.ctx(), screen);
+    let label = crate::i18n::tr("UserColorTabProfile", "个人资料");
+    let label_font = egui::FontId::proportional(15.0);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.clone(), label_font.clone(), theme::text_primary())
+        .size()
+        .x;
+    let geo = switcher_layout(safe, rows.len(), label_w);
+
+    egui::Area::new(ui.scope_id().with("account-switcher-panel"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ui.ctx(), |area_ui| {
+            // 遮罩铺满整屏（含系统栏后面），只登记交互不 allocate，避免推动父布局游标。
+            let scrim = area_ui.interact(
+                screen,
+                area_ui.scope_id().with("account-switcher-scrim"),
+                egui::Sense::click(),
+            );
+            if scrim.clicked() {
+                actions.push(AccountMenuAction::Close);
+            }
+            area_ui.painter().rect_filled(screen, 0.0, theme::scrim());
+
+            // 面板本体吃下空白处点击：浮层不透明，点它不穿透到底下的底部导航。
+            let _ = area_ui.interact(
+                geo.card,
+                area_ui.scope_id().with("account-switcher-card"),
+                egui::Sense::click(),
+            );
+            area_ui.painter().add(
+                theme::popover_shadow()
+                    .as_shape(geo.card, egui::CornerRadius::same(SWITCHER_CARD_RADIUS)),
+            );
+            area_ui.painter().rect_filled(
+                geo.card,
+                egui::CornerRadius::same(SWITCHER_CARD_RADIUS),
+                theme::card_bg(),
+            );
+            area_ui.painter().rect_stroke(
+                geo.card,
+                egui::CornerRadius::same(SWITCHER_CARD_RADIUS),
+                egui::Stroke::new(1.0, theme::divider()),
+                egui::StrokeKind::Inside,
+            );
+
+            // ── 「个人资料」悬浮胶囊（当前头像 + 文案）──
+            let capsule = area_ui.interact(
+                geo.capsule,
+                area_ui.scope_id().with("account-switcher-profile"),
+                egui::Sense::click(),
+            );
+            let pill_radius = egui::CornerRadius::same(
+                (geo.capsule.height() * 0.5).round().clamp(0.0, 255.0) as u8,
+            );
+            widgets::glass_shadow(area_ui, geo.capsule, pill_radius);
+            let pill_fill = if capsule.hovered() {
+                theme::brand_softer()
+            } else {
+                theme::card_bg()
+            };
+            area_ui.painter().with_clip_rect(geo.capsule).rect_filled(
+                geo.capsule,
+                pill_radius,
+                pill_fill,
+            );
+            area_ui.painter().rect_stroke(
+                geo.capsule,
+                pill_radius,
+                egui::Stroke::new(1.0, theme::divider()),
+                egui::StrokeKind::Inside,
+            );
+            let pill_avatar = Rect::from_min_size(
+                Pos2::new(geo.capsule.left() + 14.0, geo.capsule.center().y - 15.0),
+                Vec2::splat(30.0),
+            );
+            avatars::paint(
+                area_ui,
+                pill_avatar,
+                &profile.0,
+                profile.2,
+                self_photo,
+                100,
+                false,
+                Priority::High,
+            );
+            let label_left = pill_avatar.right() + 8.0;
+            let label_max = (geo.capsule.right() - 18.0 - label_left).max(8.0);
+            let galley = fit_text(
+                area_ui,
+                &label,
+                label_font,
+                theme::text_primary(),
+                label_max,
+            );
+            area_ui.painter().with_clip_rect(geo.capsule).galley(
+                Pos2::new(label_left, geo.capsule.center().y - galley.size().y * 0.5),
+                galley,
+                theme::text_primary(),
+            );
+            if capsule.clicked() {
+                actions.push(AccountMenuAction::OpenProfile);
+            }
+
+            // ── 账号列表 ──
+            let mut list_ui = area_ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("account-switcher-list")
+                    .max_rect(geo.list)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            list_ui.set_clip_rect(geo.list.intersect(area_ui.clip_rect()));
+            crate::ui::components::touch_scroll::prepare(&list_ui, "account-switcher-scroll");
+            crate::ui::components::touch_scroll::vertical("account-switcher-scroll")
+                .max_height(geo.list.height())
+                .show(&mut list_ui, |ui| {
+                    let row_w = ui.available_width();
+                    if rows.is_empty() {
+                        let (empty, _) =
+                            ui.allocate_exact_size(Vec2::new(row_w, 48.0), egui::Sense::hover());
+                        ui.painter().text(
+                            Pos2::new(empty.left() + 8.0, empty.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            crate::i18n::tr_own("暂无账户"),
+                            egui::FontId::proportional(15.0),
+                            theme::text_faint(),
+                        );
+                    }
+                    for row in rows {
+                        let (row_rect, _) = ui.allocate_exact_size(
+                            Vec2::new(row_w, SWITCHER_ROW_H),
+                            egui::Sense::hover(),
+                        );
+                        let select = ui.interact(
+                            row_rect,
+                            ui.scope_id()
+                                .with(("account-switcher-row", row.id.as_str())),
+                            egui::Sense::click(),
+                        );
+                        if select.hovered() {
+                            let hover = ui.painter().with_clip_rect(row_rect);
+                            hover.rect_filled(
+                                row_rect,
+                                egui::CornerRadius::same(SWITCHER_ROW_RADIUS),
+                                theme::hover_bg(),
+                            );
+                        }
+                        let avatar = Rect::from_min_size(
+                            Pos2::new(
+                                row_rect.left() + SWITCHER_ROW_PAD,
+                                row_rect.center().y - SWITCHER_AVATAR * 0.5,
+                            ),
+                            Vec2::splat(SWITCHER_AVATAR),
+                        );
+                        avatars::paint(
+                            ui,
+                            avatar,
+                            &row.name,
+                            row.accent,
+                            row.photo.as_ref(),
+                            100,
+                            false,
+                            Priority::Normal,
+                        );
+                        if row.active {
+                            // 当前账号：头像外一圈品牌色高亮环（不留硬编码蓝色）。
+                            ui.painter().circle_stroke(
+                                avatar.center(),
+                                SWITCHER_AVATAR * 0.5 + 3.0,
+                                egui::Stroke::new(2.0, theme::brand()),
+                            );
+                        }
+                        let text_x = avatar.right() + 14.0;
+                        let max_w = (row_rect.right() - SWITCHER_ROW_PAD - text_x).max(24.0);
+                        let name = fit_text(
+                            ui,
+                            &row.name,
+                            egui::FontId::proportional(17.0),
+                            theme::text_primary(),
+                            max_w,
+                        );
+                        let name_pos = Pos2::new(text_x, row_rect.center().y - name.size().y * 0.5);
+                        ui.painter().with_clip_rect(row_rect).galley(
+                            name_pos,
+                            name,
+                            theme::text_primary(),
+                        );
+                        if select.clicked() {
+                            actions.push(AccountMenuAction::Switch(row.id.clone()));
+                        }
                     }
                 });
         });
@@ -983,5 +1286,203 @@ mod tests {
         let row = AccountMenuRow::from_record(&record, "1", None);
         assert_eq!(row.subtitle, "@durov");
         assert!(row.logged_in && !row.active);
+    }
+
+    fn switcher_rows() -> Vec<AccountMenuRow> {
+        vec![
+            AccountMenuRow {
+                id: "1".into(),
+                name: "xiaoqvan".into(),
+                subtitle: "@xiaoqvan".into(),
+                accent: 0,
+                logged_in: true,
+                active: true,
+                photo: None,
+            },
+            AccountMenuRow {
+                id: "2".into(),
+                name: "喵喵".into(),
+                subtitle: "@miao".into(),
+                accent: 1,
+                logged_in: true,
+                active: false,
+                photo: None,
+            },
+            AccountMenuRow {
+                id: "3".into(),
+                name: "ssw 666".into(),
+                subtitle: "@ssw".into(),
+                accent: 2,
+                logged_in: true,
+                active: false,
+                photo: None,
+            },
+        ]
+    }
+
+    fn switcher_screen() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0))
+    }
+
+    fn switcher_ctx() -> egui::Context {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        ctx
+    }
+
+    fn run_switcher_frame(
+        ctx: &egui::Context,
+        rows: &[AccountMenuRow],
+        profile: &(String, String, u8),
+        time: f64,
+        events: Vec<egui::Event>,
+    ) -> Vec<AccountMenuAction> {
+        let screen = switcher_screen();
+        let mut actions = Vec::new();
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("account_menu_bridge")
+                        .max_rect(screen),
+                );
+                actions.extend(show_mobile(&mut child, rows, profile, None));
+            },
+        );
+        out.textures_delta.clear();
+        actions
+    }
+
+    /// 在 `pos` 上完成一次左键点击（先登记两帧控件矩形，再按下 / 松开）。
+    fn switcher_click(
+        rows: &[AccountMenuRow],
+        profile: &(String, String, u8),
+        pos: Pos2,
+    ) -> Vec<AccountMenuAction> {
+        let ctx = switcher_ctx();
+        let mut actions = Vec::new();
+        for (time, events) in [
+            (0.0, vec![egui::Event::PointerMoved(pos)]),
+            (0.02, Vec::new()),
+            (
+                0.04,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            ),
+            (
+                0.08,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            ),
+        ] {
+            actions.extend(run_switcher_frame(&ctx, rows, profile, time, events));
+        }
+        actions
+    }
+
+    #[test]
+    fn mobile_switcher_card_sits_top_right_and_reserves_the_capsule() {
+        let safe = Rect::from_min_size(Pos2::new(0.0, 24.0), Vec2::new(390.0, 820.0));
+        let geo = switcher_layout(safe, 4, 60.0);
+        assert!((geo.card.width() - 358.0).abs() < 0.01);
+        assert!((geo.card.right() - (safe.right() - 16.0)).abs() < 0.01);
+        assert!((geo.card.top() - (safe.top() + 12.0)).abs() < 0.01);
+        assert!((geo.card.height() - (4.0 * SWITCHER_ROW_H + 16.0)).abs() < 0.01);
+        assert!((geo.capsule.right() - geo.card.right()).abs() < 0.01);
+        assert!((geo.capsule.top() - (geo.card.bottom() + 12.0)).abs() < 0.01);
+        assert!((geo.capsule.height() - 48.0).abs() < 0.01);
+        assert!(safe.contains_rect(geo.card));
+        assert!(safe.contains_rect(geo.capsule));
+        // 行在列表区内按 64pt 等距排列，左右各内缩 8pt。
+        assert!((geo.list.left() - (geo.card.left() + 8.0)).abs() < 0.01);
+        assert!((geo.row_rect(1).top() - (geo.list.top() + SWITCHER_ROW_H)).abs() < 0.01);
+        assert!((geo.row_rect(1).width() - geo.list.width()).abs() < 0.01);
+
+        // 稍宽的窄屏（如折叠屏 / 小平板）卡片宽封顶 360，仍贴右侧安全边距。
+        let wide_safe = Rect::from_min_size(Pos2::new(20.0, 24.0), Vec2::new(420.0, 800.0));
+        let wide = switcher_layout(wide_safe, 2, 60.0);
+        assert!((wide.card.width() - 360.0).abs() < 0.01);
+        assert!((wide.card.right() - (wide_safe.right() - 16.0)).abs() < 0.01);
+
+        // 账号很多：卡片高度封顶，必须给下方胶囊留出空间（列表内部滚动）。
+        let many = switcher_layout(safe, 40, 60.0);
+        assert!(many.card.height() < 40.0 * SWITCHER_ROW_H + 16.0);
+        assert!(many.card.bottom() < safe.bottom());
+        assert!(many.capsule.bottom() <= safe.bottom() - 16.0 + 0.01);
+    }
+
+    #[test]
+    fn mobile_switcher_row_click_emits_switch() {
+        let rows = switcher_rows();
+        let profile = ("xiaoqvan".to_owned(), "xiaoqvan".to_owned(), 0);
+        let geo = switcher_layout(switcher_screen(), rows.len(), 60.0);
+
+        let actions = switcher_click(&rows, &profile, geo.row_rect(1).center());
+        assert_eq!(actions, vec![AccountMenuAction::Switch("2".into())]);
+
+        // 当前账号行也回传自身 id：App 侧 switch_account 对当前账户幂等，随后只关闭浮层。
+        let actions = switcher_click(&rows, &profile, geo.row_rect(0).center());
+        assert_eq!(actions, vec![AccountMenuAction::Switch("1".into())]);
+    }
+
+    #[test]
+    fn mobile_switcher_capsule_click_emits_open_profile() {
+        let rows = switcher_rows();
+        let profile = ("xiaoqvan".to_owned(), "xiaoqvan".to_owned(), 0);
+        // 胶囊与卡片右缘对齐；即使只按最小宽度估算，靠右的点击点也落在真实胶囊里。
+        let geo = switcher_layout(switcher_screen(), rows.len(), 0.0);
+        let pos = Pos2::new(geo.card.right() - 24.0, geo.card.bottom() + 12.0 + 24.0);
+        assert!(
+            pos.x < geo.card.right() && pos.y > geo.card.bottom(),
+            "点击点应在卡片下方的胶囊区域"
+        );
+        let actions = switcher_click(&rows, &profile, pos);
+        assert_eq!(actions, vec![AccountMenuAction::OpenProfile]);
+    }
+
+    #[test]
+    fn mobile_switcher_scrim_and_escape_emit_close() {
+        let rows = switcher_rows();
+        let profile = ("xiaoqvan".to_owned(), "xiaoqvan".to_owned(), 0);
+        // 卡片、胶囊之外的左下角：点遮罩关闭。
+        let actions = switcher_click(&rows, &profile, Pos2::new(24.0, 800.0));
+        assert_eq!(actions, vec![AccountMenuAction::Close]);
+
+        let ctx = switcher_ctx();
+        let mut actions = run_switcher_frame(
+            &ctx,
+            &rows,
+            &profile,
+            0.0,
+            vec![egui::Event::PointerMoved(Pos2::new(24.0, 800.0))],
+        );
+        actions.extend(run_switcher_frame(
+            &ctx,
+            &rows,
+            &profile,
+            0.02,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ));
+        assert!(actions.contains(&AccountMenuAction::Close));
     }
 }

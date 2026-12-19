@@ -15,6 +15,7 @@ use crate::ui::components::page_swipe::{
     decide_axis, drag_progress, ease_out_quint, fling_direction, release_commits, settle_seconds,
     Axis, VelocityTracker, REVERSE_RATIO, VERTICAL_SLOP_PX,
 };
+use crate::ui::components::touch;
 use crate::ui::components::widgets;
 
 /// 底部导航栏里的一级页面。
@@ -93,6 +94,13 @@ pub struct BottomNavData<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BottomNavAction {
     Navigate(BottomNavRoute),
+    /// 触摸长按「个人资料」项：打开账号切换浮层（不切换页面）。
+    OpenAccountMenu,
+}
+
+/// 长按已经消费了本次按压时置位；松手帧即使 egui 仍判成 click，也不能再 Navigate。
+fn profile_long_press_guard_id() -> Id {
+    Id::unique("mobile_bottom_nav_profile_long_press_guard")
 }
 
 /// 一帧的底部导航几何（测试与绘制共用）。
@@ -145,6 +153,13 @@ pub fn show(
 ) -> Vec<BottomNavAction> {
     let mut actions = Vec::new();
     let bar = layout.bar;
+    let ctx = ui.ctx();
+    let guard_id = profile_long_press_guard_id();
+    // 新的一次按下重新开始记账；上一次长按留下的抑制标记不能误伤这次点击。
+    if ctx.input(|input| input.pointer.any_pressed()) {
+        ctx.data_mut(|data| data.insert_temp(guard_id, false));
+    }
+    let pointer_released = ctx.input(|input| input.pointer.any_released());
 
     // 悬浮胶囊：底影 + 乳白玻璃面（深色主题走主题面）。
     let radius = bar.height() * 0.5;
@@ -179,6 +194,17 @@ pub fn show(
         let item = layout.items[i];
         let id = ui.scope_id().with(("mobile_bottom_nav_item", i));
         let resp = ui.interact(item, id, Sense::click());
+        let mut suppress_click = false;
+        if route == BottomNavRoute::Profile {
+            if touch::long_press(ctx, &resp).is_some() {
+                // 同一次按压已经变成「打开账号切换」：置位抑制，避免松手时再 Navigate。
+                suppress_click = true;
+                ctx.data_mut(|data| data.insert_temp(guard_id, true));
+                actions.push(BottomNavAction::OpenAccountMenu);
+            } else {
+                suppress_click = ctx.data(|data| data.get_temp::<bool>(guard_id).unwrap_or(false));
+            }
+        }
         let active = route == data.active;
         if resp.hovered() && !active {
             ui.painter().rect_filled(
@@ -229,9 +255,13 @@ pub fn show(
             galley,
             tint,
         );
-        if resp.clicked() && !active {
+        if resp.clicked() && !active && !suppress_click {
             actions.push(BottomNavAction::Navigate(route));
         }
+    }
+    // 松手帧已经按抑制标记判断过点击，标记到此为止；下一次按下会再次清零。
+    if pointer_released && ctx.data(|data| data.get_temp::<bool>(guard_id).unwrap_or(false)) {
+        ctx.data_mut(|data| data.insert_temp(guard_id, false));
     }
     actions
 }
@@ -757,6 +787,307 @@ mod tests {
         assert!(
             actions.contains(&BottomNavAction::Navigate(BottomNavRoute::Settings)),
             "点设置应发出导航动作：{actions:?}"
+        );
+    }
+
+    fn nav_screen() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 800.0))
+    }
+
+    fn nav_strip(screen: Rect) -> Rect {
+        Rect::from_min_size(
+            Pos2::new(
+                screen.left(),
+                screen.bottom() - (TOP_GAP + BAR_H + BOTTOM_GAP),
+            ),
+            Vec2::new(screen.width(), TOP_GAP + BAR_H + BOTTOM_GAP),
+        )
+    }
+
+    fn nav_data(active: BottomNavRoute) -> BottomNavData<'static> {
+        BottomNavData {
+            active,
+            profile_name: "XiaoQvan",
+            profile_accent: 5,
+            profile_photo: None,
+        }
+    }
+
+    fn run_nav_frame(
+        ctx: &egui::Context,
+        state: &mut BottomNavUi,
+        data: &BottomNavData<'_>,
+        layout: &BottomNavLayout,
+        screen: Rect,
+        time: f64,
+        events: Vec<egui::Event>,
+    ) -> Vec<BottomNavAction> {
+        let strip = nav_strip(screen);
+        let mut actions = Vec::new();
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("mobile_bottom_nav_overlay")
+                        .max_rect(strip),
+                );
+                actions.extend(show(&mut child, state, data, layout));
+            },
+        );
+        out.textures_delta.clear();
+        actions
+    }
+
+    fn touch_events(at: Pos2, pressed: bool) -> Vec<egui::Event> {
+        let phase = if pressed {
+            egui::TouchPhase::Start
+        } else {
+            egui::TouchPhase::End
+        };
+        let mut events = vec![
+            egui::Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: egui::TouchId(0),
+                phase,
+                pos: at,
+                force: None,
+            },
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        if pressed {
+            events.insert(1, egui::Event::PointerMoved(at));
+        } else {
+            events.push(egui::Event::PointerGone);
+        }
+        events
+    }
+
+    #[test]
+    fn long_press_profile_opens_account_menu_without_navigating() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        let screen = nav_screen();
+        let layout = self::layout(nav_strip(screen), 0.0);
+        let data = nav_data(BottomNavRoute::Chats);
+        let mut state = BottomNavUi;
+        let pos = layout.items[3].center();
+
+        // 先注册一帧控件矩形（egui 的命中测试用上一帧的控件）。
+        let mut seen = run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.0,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        seen.extend(run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.01,
+            touch_events(pos, true),
+        ));
+        for time in [0.2, 0.4, 0.55] {
+            seen.extend(run_nav_frame(
+                &ctx,
+                &mut state,
+                &data,
+                &layout,
+                screen,
+                time,
+                Vec::new(),
+            ));
+        }
+        assert!(seen.is_empty(), "未到阈值前不应有动作：{seen:?}");
+
+        // 0.82s：越过 egui 点击窗口，长按成立 —— 只发 OpenAccountMenu。
+        let at_fire = run_nav_frame(&ctx, &mut state, &data, &layout, screen, 0.82, Vec::new());
+        assert_eq!(at_fire, vec![BottomNavAction::OpenAccountMenu]);
+        // 松手帧：同一次按压已被长按消费，不能再 Navigate，也不能重复打开。
+        let on_release = run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.9,
+            touch_events(pos, false),
+        );
+        assert!(
+            on_release.is_empty(),
+            "长按松手不应 Navigate：{on_release:?}"
+        );
+        seen.extend(at_fire);
+        assert!(
+            !seen.contains(&BottomNavAction::Navigate(BottomNavRoute::Profile)),
+            "长按不能顺带切页：{seen:?}"
+        );
+
+        // 同一控件上的短按仍是普通点击：Navigate(Profile)，不打开账号菜单。
+        let mut tap = run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            1.2,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        tap.extend(run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            1.22,
+            touch_events(pos, true),
+        ));
+        tap.extend(run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            1.32,
+            touch_events(pos, false),
+        ));
+        assert!(
+            tap.contains(&BottomNavAction::Navigate(BottomNavRoute::Profile)),
+            "短按个人资料应 Navigate：{tap:?}"
+        );
+        assert!(
+            !tap.contains(&BottomNavAction::OpenAccountMenu),
+            "短按不应打开账号菜单：{tap:?}"
+        );
+    }
+
+    #[test]
+    fn long_press_profile_opens_switcher_when_profile_is_already_active() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        let screen = nav_screen();
+        let layout = self::layout(nav_strip(screen), 0.0);
+        let data = nav_data(BottomNavRoute::Profile);
+        let mut state = BottomNavUi;
+        let pos = layout.items[3].center();
+
+        run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.0,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.01,
+            touch_events(pos, true),
+        );
+        for time in [0.3, 0.55] {
+            assert!(
+                run_nav_frame(&ctx, &mut state, &data, &layout, screen, time, Vec::new())
+                    .is_empty()
+            );
+        }
+        let fired = run_nav_frame(&ctx, &mut state, &data, &layout, screen, 0.82, Vec::new());
+        assert_eq!(fired, vec![BottomNavAction::OpenAccountMenu]);
+        assert!(run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.9,
+            touch_events(pos, false)
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn mouse_click_profile_still_navigates_and_mouse_hold_never_opens_switcher() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        let screen = nav_screen();
+        let layout = self::layout(nav_strip(screen), 0.0);
+        let data = nav_data(BottomNavRoute::Chats);
+        let mut state = BottomNavUi;
+        let pos = layout.items[3].center();
+
+        // 鼠标：先移入、按住 0.75s 再松开 —— 仍是左键点击 → Navigate，绝不打开账号菜单。
+        let mut seen = run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.0,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        seen.extend(run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.05,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ));
+        for time in [0.3, 0.6, 0.75] {
+            let during = run_nav_frame(&ctx, &mut state, &data, &layout, screen, time, Vec::new());
+            assert!(
+                !during.contains(&BottomNavAction::OpenAccountMenu),
+                "鼠标按住不是触摸长按：{during:?}"
+            );
+            seen.extend(during);
+        }
+        let released = run_nav_frame(
+            &ctx,
+            &mut state,
+            &data,
+            &layout,
+            screen,
+            0.78,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        seen.extend(released);
+        assert!(
+            seen.contains(&BottomNavAction::Navigate(BottomNavRoute::Profile)),
+            "鼠标左键仍应切到个人资料：{seen:?}"
+        );
+        assert!(
+            !seen.contains(&BottomNavAction::OpenAccountMenu),
+            "鼠标左键不能打开账号切换：{seen:?}"
         );
     }
 

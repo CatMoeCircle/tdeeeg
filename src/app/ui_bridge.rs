@@ -30,6 +30,23 @@ impl App {
         ctx.copy_text(command);
     }
 
+    /// 账户菜单里的「个人资料」：宽屏打开右栏资料页；窄屏 / 手机单栏回到个人资料根 tab。
+    ///
+    /// 窄屏下不能只调 `open_profile`：那只会塞一个资料页，路由仍停在原来的 tab；
+    /// 必须切到 `BottomNavRoute::Profile`（已经在 Profile 根页时幂等、不压栈）。
+    pub(crate) fn open_own_profile_from_account_menu(&mut self, ctx: &egui::Context) {
+        if self.narrow_layout(ctx) {
+            self.ensure_mobile_profile_ready();
+            let now = ctx.input(|input| input.time);
+            self.switch_mobile_tab(crate::ui::layout::bottom_nav::BottomNavRoute::Profile, now);
+        } else {
+            let p = self.profile.clone();
+            let photo = self.self_photo.clone();
+            self.open_profile(profile_store::for_self(&p, photo, self.self_user_id));
+        }
+        self.account_menu_open = false;
+    }
+
     /// 每帧渲染新组件并处理动作。返回是否需要立即重绘。
     pub(crate) fn render_ui_bridge(&mut self, ui: &mut Ui, message_area: Rect) -> bool {
         // 翻译展示层的补充快照：右键菜单是否出现「翻译」+ 目标语言名（按 12 项目录算）。
@@ -116,20 +133,28 @@ impl App {
                     )
                 })
                 .collect();
-            let actions = crate::ui::overlays::account_menu::show(
-                ui,
-                &rows,
-                &self.profile,
-                self.self_photo.as_ref(),
-                crate::theme::is_dark(),
-            );
+            // 窄屏 / 手机单栏走新的账号切换浮层（右上卡片 + 右下「个人资料」胶囊）；
+            // 桌面宽屏仍保持原来的左下角菜单布局与行为。
+            let actions = if self.narrow_layout(ui.ctx()) {
+                crate::ui::overlays::account_menu::show_mobile(
+                    ui,
+                    &rows,
+                    &self.profile,
+                    self.self_photo.as_ref(),
+                )
+            } else {
+                crate::ui::overlays::account_menu::show(
+                    ui,
+                    &rows,
+                    &self.profile,
+                    self.self_photo.as_ref(),
+                    crate::theme::is_dark(),
+                )
+            };
             for action in actions {
                 match action {
                     crate::ui::overlays::account_menu::AccountMenuAction::OpenProfile => {
-                        let p = self.profile.clone();
-                        let photo = self.self_photo.clone();
-                        self.open_profile(profile_store::for_self(&p, photo, self.self_user_id));
-                        self.account_menu_open = false;
+                        self.open_own_profile_from_account_menu(ui.ctx());
                     }
                     crate::ui::overlays::account_menu::AccountMenuAction::Switch(id) => {
                         if let Err(error) = self.switch_account(&id) {
