@@ -432,8 +432,20 @@ class TdeeegActivity : NativeActivity() {
         private const val REQUEST_PICK_SKILLS = 0x534b
         private const val MAX_SKILL_FILE_BYTES = 1024 * 1024
 
+        /**
+         * 当前存活的 TdeeegActivity。`internal` 仅供同 APK 的 MiniAppSheet.launch 取
+         * startActivity 的宿主 Activity；主线程写入、`@Volatile` 保证 Rust 原生线程 / 其它
+         * 线程读取可见性。生命周期语义不变（onCreate 设置、onDestroy 清空）。
+         */
         @Volatile
-        private var current: WeakReference<TdeeegActivity>? = null
+        internal var current: WeakReference<TdeeegActivity>? = null
+
+        /**
+         * 把 MiniAppSheet 的 Class 交给 Rust JNI 缓存。原生线程默认 FindClass 走系统类加载器
+         * 找不到 APK 类，经已缓存的 TdeeegActivity Class 调这里拿到应用类加载器加载的 Class。
+         */
+        @JvmStatic
+        fun miniAppHost(): Class<*> = MiniAppSheet::class.java
 
         /** HDR 视频专用独立原生 SurfaceView（不占主窗口 glow 交换链）。 */
         private var hdrSurfaceView: SurfaceView? = null

@@ -840,7 +840,7 @@ pub fn take_android_skill_pick_result() -> Option<AndroidSkillPickResult> {
 /// 把 Java `jstring` 读成 Rust `String`：走 UTF-16（`GetStringChars`）而不是 modified
 /// UTF-8，中文之外的 emoji / 代理对也能无损还原。
 #[cfg(target_os = "android")]
-unsafe fn android_jni_string(
+pub(crate) unsafe fn android_jni_string(
     env_raw: *mut core::ffi::c_void,
     string: jni_sys::jstring,
 ) -> Option<String> {
@@ -947,6 +947,18 @@ pub fn set_java_vm(vm: *mut core::ffi::c_void) {
     android_bar::set_java_vm(vm);
 }
 
+/// 供其它 Android JNI 模块（如 Mini App 抽屉）复用同一个 JavaVM；未注册时返回空指针。
+#[cfg(target_os = "android")]
+pub(crate) fn android_java_vm() -> *mut core::ffi::c_void {
+    android_bar::java_vm()
+}
+
+/// 供其它 Android JNI 模块复用的 `TdeeegActivity` Class 全局引用（`TdeeegApp.onCreate` 注入）。
+#[cfg(target_os = "android")]
+pub(crate) fn android_activity_class() -> *mut core::ffi::c_void {
+    android_bar::activity_class()
+}
+
 /// Kotlin `TdeeegApp.onCreate` 把 `TdeeegActivity::class.java` 交过来缓存成全局引用；
 /// 后续原生线程调 `setDarkSystemBars` / `finishFromBack` 不必再做 FindClass。
 #[cfg(target_os = "android")]
@@ -989,6 +1001,14 @@ mod android_bar {
         if !vm.is_null() {
             JAVA_VM.store(vm, Ordering::Release);
         }
+    }
+
+    pub(super) fn java_vm() -> *mut c_void {
+        JAVA_VM.load(Ordering::Acquire)
+    }
+
+    pub(super) fn activity_class() -> *mut c_void {
+        ACTIVITY_CLASS.load(Ordering::Acquire)
     }
 
     /// 缓存 `TdeeegActivity::class.java` 的全局引用；成功返回 true。

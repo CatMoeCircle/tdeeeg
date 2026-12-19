@@ -8,10 +8,13 @@
 //! 1. BackendStatus：启动前的可用性探测。Windows 上读取 WebView2 Runtime 版本
 //!    （HKLM/HKCU EdgeUpdate Clients 注册表）和 WebView2Loader 是否可用
 //!    （MSVC 下 webview2-com-sys 静态链接 WebView2LoaderStatic，不需要 DLL；
-//!    GNU 工具链才需要随包分发 DLL）。其它平台如实报告「宿主未接入」。
+//!    GNU 工具链才需要随包分发 DLL）。Android 上由 Kotlin `MiniAppSheet` Activity
+//!    承载系统 WebView，编译期即视为可用（运行时 JNI 失败由 create 报错）。其它平台
+//!    如实报告「宿主未接入」。
 //! 2. WebViewHost：平台后端（Windows 实现见 webview2 子模块：独立窗口 + 自己的
-//!    消息泵线程 + WebView2 控制器）。UnavailableHost 是占位实现，所有操作返回
-//!    明确错误，UI 据此提示用户，不 panic。
+//!    消息泵线程 + WebView2 控制器；Android 实现见 android 子模块：原生抽屉 Activity
+//!    + JNI 回调队列）。UnavailableHost 是占位实现，所有操作返回明确错误，UI 据此
+//!    提示用户，不 panic。
 //! 3. WindowChrome / ButtonChrome / BottomBarChrome / WindowPlacement：窗口标题栏与
 //!    底栏的纯数据（标题 / 返回按钮 / 主题色 / settings 按钮 / 主次按钮 + 次按钮
 //!    position: left/top/right/bottom），以及初始尺寸换算，都可跨平台单测。
@@ -36,6 +39,8 @@ pub enum Backend {
     WkWebView,
     /// wry 跨平台后端（feature wry-backend：Windows WebView2 / macOS WKWebView / Linux WebKitGTK）。
     Wry,
+    /// Android 原生 WebView 抽屉（Kotlin `com.catmoecircle.tdeeeg.MiniAppSheet` Activity）。
+    AndroidSheet,
     /// 没有任何可用后端。
     None,
 }
@@ -47,6 +52,7 @@ impl Backend {
             Backend::WebKitGtk => "WebKitGTK",
             Backend::WkWebView => "WKWebView",
             Backend::Wry => "wry",
+            Backend::AndroidSheet => "AndroidSheet",
             Backend::None => "none",
         }
     }
@@ -67,7 +73,12 @@ pub struct BackendStatus {
 impl BackendStatus {
     /// 当前平台探测（无副作用，可在启动时调用一次）。
     pub fn detect() -> Self {
-        #[cfg(feature = "wry-backend")]
+        // Android 走原生 Activity 抽屉，优先于编译期可选的 wry（wry 在 Android 上未接入）。
+        #[cfg(target_os = "android")]
+        {
+            android_sheet_status()
+        }
+        #[cfg(all(not(target_os = "android"), feature = "wry-backend"))]
         {
             // wry 是编译期可选的跨平台后端；编入即视为可用（运行期缺少系统 WebView
             // 时 wry 的 build_as_child 会返回错误，宿主会把它作为 CreateFailed 上报）。
@@ -78,7 +89,7 @@ impl BackendStatus {
                 reason: None,
             }
         }
-        #[cfg(not(feature = "wry-backend"))]
+        #[cfg(all(not(target_os = "android"), not(feature = "wry-backend")))]
         {
             #[cfg(windows)]
             {
@@ -105,12 +116,28 @@ impl BackendStatus {
 
     /// 是否真的可以创建 Mini App 窗口。
     pub fn available(&self) -> bool {
-        self.reason.is_none() && matches!(self.backend, Backend::WebView2 | Backend::Wry)
+        self.reason.is_none()
+            && matches!(
+                self.backend,
+                Backend::WebView2 | Backend::Wry | Backend::AndroidSheet
+            )
     }
 
     /// 不可用原因（面向用户）；可用时给空字符串。
     pub fn reason_zh(&self) -> String {
         self.reason.clone().unwrap_or_default()
+    }
+}
+
+/// Android 原生抽屉后端的状态：Kotlin Activity 与 JNI 导出随 APK 一起编译，
+/// 不需要 WebView2 Runtime / loader；JNI 启动失败由 AndroidSheetHost::create 上报。
+/// 单独成纯函数，桌面单测也能验证 `available()` / `name()` 口径（探测本身仍只在 Android 用）。
+pub fn android_sheet_status() -> BackendStatus {
+    BackendStatus {
+        backend: Backend::AndroidSheet,
+        runtime_version: None,
+        loader_present: true,
+        reason: None,
     }
 }
 
@@ -351,6 +378,10 @@ pub enum HostEvent {
     TitleChanged { launch_id: i64, title: String },
     /// 导航历史 / 当前 URL 变化（决定标题栏返回按钮显隐）。
     NavigationChanged { launch_id: i64, can_go_back: bool },
+    /// 原生底栏主按钮被点击（Android 抽屉由 Kotlin 画底栏；桌面由 egui 外壳直接驱动 Manager）。
+    MainButtonPressed { launch_id: i64 },
+    /// 原生底栏次按钮被点击（Android 抽屉由 Kotlin 画底栏；桌面由 egui 外壳直接驱动 Manager）。
+    SecondaryButtonPressed { launch_id: i64 },
 
     /// 页面发起的导航被判为外部链接：后端已取消导航，请 App 确认后用系统浏览器打开。
     NavigationRequested { launch_id: i64, url: String },
@@ -674,10 +705,26 @@ mod tests {
     }
 
     #[test]
+    fn android_sheet_status_is_available_without_webview2_runtime() {
+        let status = android_sheet_status();
+        assert_eq!(status.backend, Backend::AndroidSheet);
+        assert_eq!(status.backend.name(), "AndroidSheet");
+        assert!(status.available());
+        assert_eq!(status.reason_zh(), "");
+        assert_eq!(status.runtime_version, None);
+        assert!(status.loader_present);
+        // 后端种类必须是可用的真实后端，不能退回 None / 占位。
+        assert_ne!(status.backend, Backend::None);
+    }
+
+    #[test]
     fn detect_is_stable_and_honest() {
         let status = BackendStatus::detect();
         if status.available() {
-            assert!(matches!(status.backend, Backend::WebView2 | Backend::Wry));
+            assert!(matches!(
+                status.backend,
+                Backend::WebView2 | Backend::Wry | Backend::AndroidSheet
+            ));
             if status.backend == Backend::WebView2 {
                 assert!(status.runtime_version.is_some());
             }

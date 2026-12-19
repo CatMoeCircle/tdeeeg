@@ -18,13 +18,17 @@
 //!
 //! | 能力 | 本仓库 |
 //! |------|--------|
-//! | 窗口/标题栏 | platform::WebViewHost（Windows：**独立顶层窗口** + 自绘 40pt 标题栏 + 独立消息泵线程；其它平台 UnavailableHost） |
+//! | 窗口/标题栏 | platform::WebViewHost（Windows：**独立顶层窗口** + 自绘 40pt 标题栏 + 独立消息泵线程；Android：原生 `MiniAppSheet` 抽屉 Activity + JNI；其它平台 UnavailableHost / wry） |
 //! | 页面 -> 宿主 | bridge::parse_page_message + Manager::page_message |
 //! | 宿主 -> 页面 | bridge::receive_event_script |
 //! | 打开链路 | open_web_app_request / main_web_app_request / web_app_link_url_request |
 //! | 导航安全 | policy::classify_navigation（https 公网 + 同源 + 拦截内部/内网） |
 //! | 关闭/发数据 | lifecycle::Manager（Effect 化，可单测） |
 //! | 安全模式 | lifecycle::LockdownRules（每次确认，不认信任名单） |
+//!
+//! 平台后端：Windows = webview2（egui 独立窗口 + WebView2 子窗口）；Android = android
+//! （Kotlin `MiniAppSheet` 抽屉 Activity，标题栏 / 菜单 / 底栏由 Kotlin 画，Rust 经 JNI
+//! 启动、求值、同步 Chrome 状态并消费 Companion 回调队列）；wry-backend = wry_host。
 //!
 //! 集成契约（给 UI / 平台层）：
 //! 1. App 启动时 Host::new(当前主题调色板) 一次（或 with_backend 注入探测结果）；
@@ -42,6 +46,9 @@
 //!    调 on_web_app_message_sent；退出调 shutdown。
 
 pub mod bridge;
+// Android 原生抽屉后端的 JNI 部分只在 Android 编译；纯状态 / 载荷逻辑在桌面单测里也编译。
+#[cfg(any(target_os = "android", test))]
+pub mod android;
 pub mod effects;
 pub mod lifecycle;
 pub mod native_frame;

@@ -16,7 +16,7 @@ tdeeeg/
   bin/WebView2Loader.dll        Mini App 宿主 loader（仅 GNU 工具链构建需要；MSVC 静态链接，默认不出现）
 ```
 
-- **Mini App（Windows WebView2）**：依赖系统已安装的 Microsoft Edge WebView2 Runtime（Win10/11 一般自带，缺失时 Mini App 入口如实提示不可用）。主程序用 `webview2-com` 0.38 的 COM 绑定，MSVC 下 `webview2-com-sys` 静态链接 `WebView2LoaderStatic`，**发布包不需要 WebView2Loader.dll**；只有 GNU 工具链构建才由 `build.rs` 从 cargo registry 拷 `WebView2Loader.dll` 到 `target/<profile>/`，`packaging/package.ps1` 会把它收进 `bin/`。
+- **Mini App**：Windows 默认用 WebView2（依赖系统已安装的 Microsoft Edge WebView2 Runtime，缺失时 Mini App 入口如实提示不可用；`webview2-com` 0.38 的 COM 绑定，MSVC 下 `webview2-com-sys` 静态链接 `WebView2LoaderStatic`，**发布包不需要 WebView2Loader.dll**；只有 GNU 工具链构建才由 `build.rs` 从 cargo registry 拷 `WebView2Loader.dll` 到 `target/<profile>/`，`packaging/package.ps1` 会把它收进 `bin/`）。Linux / macOS 可开 `wry-backend` 用 wry；Android 走原生 `MiniAppSheet` 抽屉（系统 WebView + JNI，见 `packaging/android/kotlin/com/catmoecircle/tdeeeg/MiniAppSheet.kt`）。
 
 - **资源独立成 `assets/` 目录**：不用 `include_bytes!` / `include_str!` 编进二进制。
   发布包把仓库 `assets/` 整份拷成 `<exe>/assets/`（macOS 是 `Contents/Resources/assets/`，
@@ -129,7 +129,7 @@ packaging/package-android.sh --skip-build   # 复用 target/<triple>/release 的
   **没有在 Linux / macOS 上实际编译、打包或运行验证**；若报缺库按提示安装系统 libass 后再试。
 - **签名**：默认自动生成 `packaging/android/debug.keystore`（口令 `android`），正式发布用
   `--keystore` 或 `TD_ANDROID_KS_PASS` / `TD_ANDROID_KEY_PASS`。
-- **暂缺**：Mini App WebView、双进程（`dual-process`
+- **暂缺**：双进程（`dual-process`
   在 Android 上不可用，出包时不要开）、SAF 目录 / 文件选择（`src/filedlg.rs` 在 Android 上是桩，
   所有选择框返回「取消」）。
 

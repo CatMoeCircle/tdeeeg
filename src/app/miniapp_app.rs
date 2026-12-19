@@ -21,6 +21,7 @@
 //! - TD_MINIAPP_AVATAR=<path> 指定标题栏头像图片。
 
 use std::collections::BTreeMap;
+#[cfg(not(target_os = "android"))]
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -30,13 +31,17 @@ use super::*;
 // TDLib 类型层：支付表单 / 发送支付走 typed 构造函数（assets/td_api.tl 生成，禁止手改）。
 use crate::tdlib::api::td_api as td;
 
+#[cfg(not(target_os = "android"))]
+use crate::miniapp::shell_ui;
 use crate::miniapp::{
-    actions_for_effects, shell_ui, ChromeState, CloseReason, Effect, HostAction, HostEvent,
-    LockdownRules, Manager, OpenDecision, OpenRequest, OpenStatus, UnavailableHost, Viewport,
-    WebViewCreate, WebViewHost, WindowRect,
+    actions_for_effects, ChromeState, CloseReason, Effect, HostAction, HostEvent, LockdownRules,
+    Manager, OpenDecision, OpenRequest, OpenStatus, UnavailableHost, Viewport, WebViewCreate,
+    WebViewHost, WindowRect,
 };
+#[cfg(not(target_os = "android"))]
+use crate::ui::pages::miniapp::MoreAction;
 use crate::ui::pages::miniapp::{
-    ClosePrompt, ConsentPrompt, ExternalPrompt, MiniAppAction, MoreAction, PopupButton, PopupPrompt,
+    ClosePrompt, ConsentPrompt, ExternalPrompt, MiniAppAction, PopupButton, PopupPrompt,
 };
 
 /// 等待 TDLib 回包的打开请求。
@@ -49,6 +54,7 @@ struct PendingOpen {
 }
 
 /// ⋯ 更多菜单（独立 popup viewport，浮在 WebView2 子窗口上面）。
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone)]
 struct MoreMenu {
     launch_id: i64,
@@ -59,6 +65,7 @@ struct MoreMenu {
 }
 
 /// 更多菜单的绘制输入 / 输出（闭包 'static，所以放共享状态）。
+#[cfg(not(target_os = "android"))]
 struct MoreShell {
     palette: crate::miniapp::ThemePalette,
     dark: bool,
@@ -71,36 +78,51 @@ struct MoreShell {
     ui: crate::ui::pages::miniapp::MiniAppUiState,
 }
 
-/// 一个 Mini App 的 egui 窗口（外壳由 egui 画，内容区是 WebView2 子窗口）。
+/// 一个 Mini App 的窗口账本。
+///
+/// 桌面：egui 独立窗口（外壳由 egui 画，内容区是 WebView2 子窗口），全部字段都用到；
+/// Android：原生抽屉 Activity，不建 egui 视口，只复用 url / title / 视口 / 可见性记录，
+/// 其余桌面专用字段用 `cfg(not(target_os = "android"))` 剔除以保持 Android 零警告。
 #[derive(Debug, Clone)]
 struct MiniAppWindow {
+    #[cfg(not(target_os = "android"))]
     launch_id: i64,
     /// egui viewport id（每个会话一个独立窗口）。
+    #[cfg(not(target_os = "android"))]
     viewport_id: egui::ViewportId,
     url: String,
     /// 窗口标题（bot 名）。
     title: String,
     /// 找 HWND 用的唯一标题（decorations(false)，只在任务栏短暂可见）。
+    #[cfg(not(target_os = "android"))]
     title_marker: String,
     /// 初始尺寸（逻辑点）。
+    #[cfg(not(target_os = "android"))]
     size: (f32, f32),
     /// egui viewport 的 HWND（第一帧后按标题找到）。
+    #[cfg(not(target_os = "android"))]
     hwnd: Option<isize>,
     /// WebView2 是否已经创建。
+    #[cfg(not(target_os = "android"))]
     created: bool,
     /// 最近一次下发的物理内容区（避免每帧重复 SetBounds）。
+    #[cfg(not(target_os = "android"))]
     bounds: Option<WindowRect>,
     /// 最近一次推给页面的视口（逻辑点，避免每帧重复 viewport_changed）。
     page_viewport: (u32, u32),
     /// 最近一次推给页面的可见性。
     visible: bool,
     /// 最近一次画出来的外壳状态（变了就要求子窗口重绘，否则底栏/配色更新看不见）。
+    #[cfg(not(target_os = "android"))]
     last_chrome: Option<crate::miniapp::WindowChrome>,
     /// 是否已经把这个窗口提到前台（新建窗口只做一次，避免每帧抢焦点）。
+    #[cfg(not(target_os = "android"))]
     focused_once: bool,
     /// 是否已经按初始尺寸建过窗口（之后尺寸由用户拖动决定）。
+    #[cfg(not(target_os = "android"))]
     sized: bool,
     /// 最近一次打印过的 viewport 诊断（仅 TD_MINIAPP_TRACE，去重防刷屏）。
+    #[cfg(not(target_os = "android"))]
     diag: String,
 }
 
@@ -108,6 +130,7 @@ struct MiniAppWindow {
 ///
 /// egui 的 deferred viewport 回调要求 `Fn + Send + Sync + 'static`，所以状态放 Arc<Mutex>：
 /// App 每帧写入 chrome / 主题 / 头像，回调在子窗口重绘时读取并画外壳，把动作写回来。
+#[cfg(not(target_os = "android"))]
 struct MiniAppShell {
     chrome: crate::miniapp::WindowChrome,
     palette: crate::miniapp::ThemePalette,
@@ -142,14 +165,19 @@ pub(crate) struct MiniAppUi {
     /// 每个会话的 egui 窗口（外壳 + WebView2 子窗口）。
     windows: BTreeMap<i64, MiniAppWindow>,
     /// 每个会话的 bot 头像纹理（有头像时标题栏贴真图）。
+    #[cfg(not(target_os = "android"))]
     avatars: BTreeMap<i64, egui::TextureHandle>,
     /// 每个会话的 deferred viewport 共享状态。
+    #[cfg(not(target_os = "android"))]
     shells: BTreeMap<i64, std::sync::Arc<std::sync::Mutex<MiniAppShell>>>,
     /// ⋯ 更多菜单的 popup viewport（同一时刻只开一个）。
+    #[cfg(not(target_os = "android"))]
     more: Option<MoreMenu>,
     /// 更多菜单的绘制状态（闭包 'static，用 Arc<Mutex> 与 App 交换）。
+    #[cfg(not(target_os = "android"))]
     more_shell: Option<std::sync::Arc<std::sync::Mutex<MoreShell>>>,
     /// 更多菜单已弹出的帧数（焦点丢失判断要避开创建后的头几帧）。
+    #[cfg(not(target_os = "android"))]
     more_frames: u32,
     /// 每个会话的真实 WebView 内容区尺寸（逻辑点）。
     ///
@@ -183,6 +211,7 @@ pub(crate) struct MiniAppUi {
     /// 调试钩子 TD_MINIAPP 是否已处理。
     debug_done: bool,
     /// 调试钩子 TD_MINIAPP_MENU 是否已经弹过一次菜单。
+    #[cfg(not(target_os = "android"))]
     menu_debug_done: bool,
 }
 
@@ -224,6 +253,7 @@ impl Drop for MiniAppUi {
         if let Some(manager) = self.manager.as_mut() {
             let _ = manager.shutdown();
         }
+        #[cfg(not(target_os = "android"))]
         for window in self.windows.values() {
             if let Some(hwnd) = window.hwnd {
                 crate::miniapp::native_frame::uninstall(hwnd);
@@ -384,16 +414,21 @@ impl App {
         let host: Box<dyn WebViewHost> = if !status.available() {
             Box::new(UnavailableHost::new(status.clone()))
         } else {
-            #[cfg(feature = "wry-backend")]
+            // Android 走已有的 Kotlin MiniAppSheet 抽屉 Activity（JNI 后端），不需要 WebView2 / wry。
+            #[cfg(target_os = "android")]
+            {
+                Box::new(crate::miniapp::android::AndroidSheetHost::new())
+            }
+            #[cfg(all(not(target_os = "android"), feature = "wry-backend"))]
             {
                 Box::new(crate::miniapp::WryHost::new())
             }
-            #[cfg(all(not(feature = "wry-backend"), windows))]
+            #[cfg(all(not(target_os = "android"), not(feature = "wry-backend"), windows))]
             {
                 let user_data = self.data_dir.join("miniapp-webview2");
                 Box::new(crate::miniapp::webview2::WebView2Host::new(user_data))
             }
-            #[cfg(all(not(feature = "wry-backend"), not(windows)))]
+            #[cfg(all(not(target_os = "android"), not(feature = "wry-backend"), not(windows)))]
             {
                 // 平台隔离：非 Windows 没有 WebView2，退回不可用宿主并保留原因。
                 Box::new(UnavailableHost::new(status.clone()))
@@ -814,34 +849,51 @@ impl App {
                     settings_button: false,
                 };
                 self.miniapp.chrome.insert(launch_id, state);
+                #[cfg(not(target_os = "android"))]
                 let seq = self.miniapp.windows.len() + 1;
                 self.miniapp.windows.insert(
                     launch_id,
                     MiniAppWindow {
+                        #[cfg(not(target_os = "android"))]
                         launch_id,
+                        #[cfg(not(target_os = "android"))]
                         viewport_id: egui::ViewportId::from_hash_of(format!(
                             "tdeeeg-miniapp-viewport-{launch_id}-{seq}"
                         )),
                         url,
                         title,
+                        #[cfg(not(target_os = "android"))]
                         title_marker: format!("tdeeeg-miniapp-title-{launch_id}-{seq}"),
+                        #[cfg(not(target_os = "android"))]
                         size: (720.0, 720.0),
+                        #[cfg(not(target_os = "android"))]
                         hwnd: None,
+                        #[cfg(not(target_os = "android"))]
                         created: false,
+                        #[cfg(not(target_os = "android"))]
                         bounds: None,
                         page_viewport: (0, 0),
                         visible: true,
+                        #[cfg(not(target_os = "android"))]
                         last_chrome: None,
+                        #[cfg(not(target_os = "android"))]
                         focused_once: false,
+                        #[cfg(not(target_os = "android"))]
                         sized: false,
+                        #[cfg(not(target_os = "android"))]
                         diag: String::new(),
                     },
                 );
+                // 桌面只登记状态，等 miniapp_drive_viewports 拿到 HWND 再建 WebView；Android
+                // 没有 egui 视口，立即经 JNI 启动原生抽屉 Activity。
+                #[cfg(target_os = "android")]
+                self.miniapp_android_create(launch_id);
             }
             HostAction::Close { launch_id, .. } => {
                 if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
                     eprintln!("[miniapp] close launch={launch_id}");
                 }
+                #[cfg(not(target_os = "android"))]
                 if let Some(hwnd) = self.miniapp.windows.get(&launch_id).and_then(|w| w.hwnd) {
                     crate::miniapp::native_frame::uninstall(hwnd);
                 }
@@ -855,6 +907,12 @@ impl App {
                 self.miniapp.consent = None;
                 self.miniapp.external = None;
                 self.miniapp.close_prompt = None;
+                // Android 不跑 miniapp_drive_viewports（桌面由它按会话存活清理窗口记录），
+                // 这里同步清掉属于该会话的 egui 书签，避免 windows 表无限残留。
+                #[cfg(target_os = "android")]
+                {
+                    self.miniapp.windows.remove(&launch_id);
+                }
             }
             HostAction::Evaluate { launch_id, script } => {
                 if let Some(host) = self.miniapp.host.as_mut() {
@@ -869,7 +927,20 @@ impl App {
                 self.send(crate::tdlib::api::TdRequest::from(request));
             }
             HostAction::OpenExternal { url, .. } => {
-                self.miniapp.external = Some(ExternalPrompt { url });
+                // Android 的抽屉 Activity 盖在主 egui 窗口上，主窗口 Modal 看不见；改用抽屉里的
+                // 原生 AlertDialog 确认后再 ACTION_VIEW。桌面保持原确认弹窗。
+                #[cfg(target_os = "android")]
+                {
+                    if !crate::miniapp::android::confirm_external(&url) {
+                        crate::ui::components::toast::warning(
+                            "无法打开外部链接：Mini App 面板不可用",
+                        );
+                    }
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    self.miniapp.external = Some(ExternalPrompt { url });
+                }
             }
             HostAction::ConfirmClose { launch_id } => {
                 self.miniapp.close_prompt = Some(ClosePrompt { launch_id });
@@ -902,7 +973,149 @@ impl App {
         let _ = base;
     }
 
+    /// Android：HostAction::Create 到来时立即经 JNI 启动 Kotlin `MiniAppSheet` 抽屉。
+    ///
+    /// 桌面把建 WebView 推迟到 miniapp_drive_viewports（egui viewport 先出 HWND）；Android 没有
+    /// egui 视口，host.create 内部启动 Activity，事件（Created / PageLoaded / PageMessage）由
+    /// Companion 回调写进队列，随后每帧 poll_events 取走。
+    #[cfg(target_os = "android")]
+    fn miniapp_android_create(&mut self, launch_id: i64) {
+        let Some(window) = self.miniapp.windows.get(&launch_id).cloned() else {
+            return;
+        };
+        let create = WebViewCreate {
+            launch_id,
+            url: window.url.clone(),
+            title: window.title.clone(),
+            // Android 用 Kotlin 侧自己的 JS 桥（TelegramWebviewProxy / tdeeegNative）+ IPC shim，
+            // 不注入 BRIDGE_SCRIPT；字段保留以复用同一 WebViewCreate 契约。
+            bridge_script: crate::miniapp::bridge::BRIDGE_SCRIPT,
+            parent_hwnd: 0,
+            bounds: WindowRect::default(),
+        };
+        let created = self
+            .miniapp
+            .host
+            .as_mut()
+            .map(|host| host.create(&create))
+            .unwrap_or_else(|| Err("Mini App 宿主未就绪".to_owned()));
+        if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+            eprintln!("[miniapp] android host.create launch={launch_id} -> {created:?}");
+        }
+        match created {
+            Ok(()) => {}
+            Err(error) => {
+                crate::ui::components::toast::error(format!("Mini App 窗口创建失败：{error}"));
+                self.miniapp_close_session(launch_id, CloseReason::UserRequested);
+            }
+        }
+    }
+
+    /// Android：按 egui 屏幕逻辑尺寸 + 系统栏 inset + Kotlin 抽屉头部 / 底栏高度估算 WebView 视口。
+    ///
+    /// 抽屉与主窗口同为全屏窗口（edge-to-edge），WebView 高度 = 屏高 - 状态栏 - 导航栏 -
+    /// 头部 56dp - 分隔线 1dp - 底栏（主/次按钮行数 × 48dp + 内边距 / 行距）。数值与
+    /// MiniAppSheet.kt 的 dp 常量保持一致；用于 SDK 的 viewport_changed（CSS 逻辑像素）。
+    #[cfg(target_os = "android")]
+    fn miniapp_android_viewport(&self, ctx: &egui::Context, launch_id: i64) -> Viewport {
+        let screen = ctx.input(|input| input.raw.screen_rect).unwrap_or_else(|| {
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390.0, 780.0))
+        });
+        let ppp = ctx.pixels_per_point();
+        let (_, top, _, bottom) = crate::app_lifecycle::system_insets_points(ppp);
+        let (main, secondary) = self
+            .miniapp
+            .chrome
+            .get(&launch_id)
+            .map(|state| (state.main_button.as_ref(), state.secondary_button.as_ref()))
+            .unwrap_or((None, None));
+        let rows: f32 = match (main.is_some(), secondary.is_some()) {
+            (false, false) => 0.0,
+            (true, true) if secondary.is_some_and(|button| button.position.is_vertical()) => 2.0,
+            _ => 1.0,
+        };
+        // 与 MiniAppSheet.kt：底部 padding 6+8dp，每行 48dp，两行间距 6dp。
+        let bottom_bar = if rows > 0.0 {
+            14.0 + rows * 48.0 + (rows - 1.0) * 6.0
+        } else {
+            0.0
+        };
+        let width = screen.width().round().max(1.0) as u32;
+        let height = (screen.height() - top - bottom - 56.0 - 1.0 - bottom_bar)
+            .round()
+            .max(1.0) as u32;
+        Viewport::new(width, height, true)
+    }
+
+    /// Android：每帧刷新各打开会话的视口；尺寸变化（旋转 / 输入法 / 底栏出现）时向页面补发
+    /// viewport_changed。首次登记不主动发（Created / on_page_loaded 会补发一次）。
+    #[cfg(target_os = "android")]
+    fn miniapp_android_sync_viewport(&mut self, ctx: &egui::Context) {
+        let launch_ids: Vec<i64> = self.miniapp.windows.keys().copied().collect();
+        for launch_id in launch_ids {
+            let alive = self
+                .miniapp
+                .manager
+                .as_ref()
+                .and_then(|manager| manager.session_view(launch_id))
+                .is_some();
+            if !alive {
+                continue;
+            }
+            let viewport = self.miniapp_android_viewport(ctx, launch_id);
+            let previous = self.miniapp.viewport.insert(launch_id, viewport);
+            if let Some(window) = self.miniapp.windows.get_mut(&launch_id) {
+                window.page_viewport = (viewport.width, viewport.height);
+                window.visible = true;
+            }
+            if previous.is_some_and(|old| old != viewport) {
+                self.miniapp_send_event(
+                    launch_id,
+                    "viewport_changed",
+                    &serde_json::json!({
+                        "height": viewport.height,
+                        "width": viewport.width,
+                        "is_state_stable": true,
+                        "is_expanded": true,
+                    }),
+                );
+            }
+        }
+    }
+
+    /// Android：把每个打开会话的 WindowChrome（标题 / 底栏按钮）与关闭确认开关同步给 Kotlin。
+    /// 每帧调用；`miniapp::android::sync_chrome` 会按 (launch_id, JSON) 去重，只在变化时过 JNI。
+    #[cfg(target_os = "android")]
+    fn miniapp_android_sync_chrome(&mut self) {
+        let launch_ids: Vec<i64> = self.miniapp.windows.keys().copied().collect();
+        for launch_id in launch_ids {
+            let Some(session) = self
+                .miniapp
+                .manager
+                .as_ref()
+                .and_then(|manager| manager.session_view(launch_id))
+            else {
+                continue;
+            };
+            let chrome = self.miniapp_window_chrome(launch_id);
+            let palette = self.miniapp_palette();
+            let page_background = self
+                .miniapp
+                .chrome
+                .get(&launch_id)
+                .and_then(|state| state.background_color);
+            let payload = crate::miniapp::android::chrome_payload(
+                &chrome,
+                session.close_confirmation,
+                palette,
+                page_background,
+            );
+            crate::miniapp::android::sync_chrome(launch_id, &payload);
+        }
+    }
+
     /// bot 头像的本地 PNG（资料页缓存下来的文件）。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_avatar_path(&self, launch_id: i64) -> Option<std::path::PathBuf> {
         // 调试钩子：TD_MINIAPP_AVATAR=<png/jpg> 直接指定头像（TD_MINIAPP 调试直开没有 bot，
         // 否则只能看到字母圆，没法验收「标题栏贴真头像」）。只在 debug 构建生效。
@@ -934,6 +1147,7 @@ impl App {
     }
 
     /// 载入 bot 头像纹理（每会话一次，失败就回退字母圆）。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_avatar_texture(
         &mut self,
         ctx: &egui::Context,
@@ -1786,6 +2000,10 @@ impl App {
     pub(crate) fn miniapp_frame(&mut self, ctx: &egui::Context) {
         self.miniapp_ensure();
         self.miniapp_debug_hook();
+        // Android：抽屉里的 WebView 尺寸按当前屏幕 / 系统栏 / 底栏换算成视口；先更新再收事件，
+        // on_page_loaded 的 viewport_changed / safe_area 才能拿到真实尺寸。
+        #[cfg(target_os = "android")]
+        self.miniapp_android_sync_viewport(ctx);
         let events = self
             .miniapp
             .host
@@ -1795,7 +2013,14 @@ impl App {
         for event in events {
             self.miniapp_dispatch_host_event(event);
         }
+        // Android：标题 / 底栏主次按钮 / 关闭确认开关由 Kotlin 原生绘制，这里把 ChromeState 同步过去。
+        #[cfg(target_os = "android")]
+        self.miniapp_android_sync_chrome();
+        // 桌面：每个会话一个 egui 独立 viewport（标题栏 / 底栏自绘）+ WebView 子窗口。
+        // Android 的抽屉是原生 Activity，不创建 egui viewport / 窗口 / 外壳。
+        #[cfg(not(target_os = "android"))]
         self.miniapp_drive_viewports(ctx);
+        #[cfg(not(target_os = "android"))]
         self.miniapp_more_menu(ctx);
         self.miniapp_prompts(ctx);
         self.miniapp_expire_invoices();
@@ -1807,6 +2032,7 @@ impl App {
     }
 
     /// 打开 ⋯ 更多菜单（top_left = ⋯ 按钮在屏幕上的左上角）。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_open_more(&mut self, launch_id: i64, top_left: egui::Pos2) {
         let palette = self.miniapp_palette();
         let settings_visible = self
@@ -1844,6 +2070,7 @@ impl App {
     /// 为什么另开一个 popup viewport：WebView2 是原生子窗口，永远画在宿主客户区最上层，
     /// 在 Mini App 窗口里画的 egui 菜单会被页面整个盖住。popup 是独立顶层窗口，
     /// 浮在页面上面；失去焦点 / Esc / 选中项后收起，并把焦点还给 Mini App 窗口。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_more_menu(&mut self, ctx: &egui::Context) {
         let Some(menu) = self.miniapp.more.clone() else {
             return;
@@ -1940,6 +2167,7 @@ impl App {
     }
 
     /// 执行更多菜单里的动作。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_run_more_action(&mut self, ctx: &egui::Context, launch_id: i64, action: MoreAction) {
         match action {
             MoreAction::Settings => self.miniapp_send_event(
@@ -1970,6 +2198,7 @@ impl App {
     ///
     /// 顺序很重要：先画外壳拿到内容区矩形（逻辑点）→ 换算成物理像素 → 首次 find HWND 后
     /// 建 WebView2 → 之后每次尺寸变化才 set_bounds（避免每帧跨线程发命令）。
+    #[cfg(not(target_os = "android"))]
     fn miniapp_drive_viewports(&mut self, ctx: &egui::Context) {
         let launch_ids: Vec<i64> = self.miniapp.windows.keys().copied().collect();
         for launch_id in launch_ids {
@@ -2455,9 +2684,38 @@ impl App {
                 self.miniapp.can_go_back.insert(launch_id, can_go_back);
                 self.miniapp_refresh_chrome(launch_id);
             }
+            HostEvent::MainButtonPressed { launch_id } => {
+                let effects = self
+                    .miniapp
+                    .manager
+                    .as_mut()
+                    .map(|manager| manager.main_button_pressed(launch_id))
+                    .unwrap_or_default();
+                self.miniapp_run_effects(&effects);
+            }
+            HostEvent::SecondaryButtonPressed { launch_id } => {
+                let effects = self
+                    .miniapp
+                    .manager
+                    .as_mut()
+                    .map(|manager| manager.secondary_button_pressed(launch_id))
+                    .unwrap_or_default();
+                self.miniapp_run_effects(&effects);
+            }
             // 返回按钮的点击由 egui 外壳处理（见 miniapp_drive_viewports）。
             HostEvent::NavigationRequested { url, .. } => {
-                self.miniapp.external = Some(ExternalPrompt { url });
+                #[cfg(target_os = "android")]
+                {
+                    if !crate::miniapp::android::confirm_external(&url) {
+                        crate::ui::components::toast::warning(
+                            "无法打开外部链接：Mini App 面板不可用",
+                        );
+                    }
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    self.miniapp.external = Some(ExternalPrompt { url });
+                }
             }
             HostEvent::NavigationBlocked { launch_id: _, url } => {
                 crate::ui::components::toast::warning(crate::i18n::tr_fmt(
@@ -2575,7 +2833,7 @@ impl App {
                 self.miniapp_send_event(launch_id, "popup_closed", &payload);
             }
             MiniAppAction::OpenExternal { url } => {
-                open_external_url(&url);
+                Self::open_external_link(ctx, &url);
                 self.miniapp.external = None;
             }
             MiniAppAction::ExternalDismissed => {
@@ -2589,7 +2847,12 @@ impl App {
                 self.miniapp.close_prompt = None;
             }
             MiniAppAction::MoreMenu { launch_id, action } => {
+                #[cfg(not(target_os = "android"))]
                 self.miniapp_run_more_action(ctx, launch_id, action);
+                // Android 的 ⋯ 菜单由 Kotlin 原生 PopupMenu 承担（重载 / 条款 / 举报），
+                // 不会产生 egui 的 MoreMenu 动作；保留分支只为 match 穷举。
+                #[cfg(target_os = "android")]
+                let _ = (ctx, launch_id, action);
             }
         }
     }
@@ -3120,13 +3383,6 @@ fn windows_clipboard_text() -> Option<String> {
     }
 }
 
-/// 用系统默认浏览器打开外部链接（与 ui_bridge 的 OpenExternal 一致）。
-fn open_external_url(url: &str) {
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
-}
-
 /// 只显示 host：日志 / 提示里不打印完整 URL（可能带认证参数）。
 fn miniapp_url_host(url: &str) -> String {
     crate::ui::pages::miniapp::url_host(url)
@@ -3196,6 +3452,12 @@ fn miniapp_event_summary(event: &HostEvent) -> String {
             launch_id,
             can_go_back,
         } => format!("NavigationChanged launch={launch_id} can_go_back={can_go_back}"),
+        HostEvent::MainButtonPressed { launch_id } => {
+            format!("MainButtonPressed launch={launch_id}")
+        }
+        HostEvent::SecondaryButtonPressed { launch_id } => {
+            format!("SecondaryButtonPressed launch={launch_id}")
+        }
         HostEvent::NavigationRequested { launch_id, url } => format!(
             "NavigationRequested launch={launch_id} host={}",
             miniapp_url_host(url)
