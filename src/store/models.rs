@@ -545,15 +545,32 @@ impl UserInfo {
         } else {
             Presence::Empty
         };
+        // `editable_username` 缺失时退回第一个活跃用户名：via bot 后缀按
+        // Unigram 的 HasActiveUsername 口径只认活跃用户名。
+        let username = user
+            .pointer("/usernames/editable_username")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                user.pointer("/usernames/active_usernames")
+                    .and_then(Value::as_array)
+                    .and_then(|names| {
+                        names
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::trim)
+                            .find(|name| !name.is_empty())
+                    })
+                    .map(str::to_owned)
+            });
         Some(Self {
             id,
             deleted,
             first_name: str_field(user, "first_name"),
             last_name: str_field(user, "last_name"),
-            username: user
-                .pointer("/usernames/editable_username")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
+            username,
             phone: user
                 .get("phone_number")
                 .and_then(Value::as_str)
@@ -1171,6 +1188,12 @@ pub struct MessageView {
     /// Mini App 内联按钮的 `openWebApp.bot_user_id` 需要它：群组里消息的发送者可能
     /// 不是机器人，真正提供 Web App 的是 via bot。
     pub via_bot_user_id: i64,
+    /// via bot 的当前活跃用户名（App 从 users 表补）：名称行显示「名称 通过 @bot」。
+    pub via_bot_username: Option<String>,
+    /// 使用 guest bot 发消息的调用者（用户为正 / 频道为负），0 = 非 guest bot 消息。
+    pub guest_bot_caller_id: i64,
+    /// guest bot 调用者显示名（App 从 users / chats 表补）：名称行显示「名称 给 调用者」。
+    pub guest_bot_caller: Option<String>,
     /// 可做 AI 摘要的语言标签（TDLib `summary_language_code`）。
     /// 空 = 服务端不提供摘要（消息太短 / 自己发出的 / 不支持的语言）。
     pub summary_language_code: String,

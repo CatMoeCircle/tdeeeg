@@ -601,6 +601,15 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
         accent: own_accent,
         ..Default::default()
     });
+    // 演示 via bot 名称后缀「通过 @helper_bot」。
+    users.push(UserInfo {
+        id: 3999,
+        first_name: "Helper".to_owned(),
+        username: Some("helper_bot".to_owned()),
+        accent: 5,
+        is_bot: true,
+        ..Default::default()
+    });
     users
 }
 
@@ -888,16 +897,70 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             messages
         }
         2204 => {
-            let mut messages = vec![
-                message(22041, false, "XiaoQvan的杂货铺", "xiaoyvan: [贴纸]", base),
-                message(
-                    22042,
-                    false,
-                    "XiaoQvan的杂货铺",
-                    "今天的分享就到这里，晚安。",
-                    base + 120,
-                ),
-            ];
+            // 显示规则样例：频道身份转发图片（含来源头像 / 名称 / 署名）、
+            // 无说明视频（Shape::Media）、via bot + guest bot 调用者后缀。
+            let mut forwarded_photo =
+                photo_msg(22041, false, "XiaoQvan的杂货铺", "妈呀", 640, 420, 0, base);
+            forwarded_photo.channel_post = true;
+            forwarded_photo.sender_chat = true;
+            forwarded_photo.sender_id = 2204;
+            forwarded_photo.forward = Some(crate::store::message::ForwardInfo {
+                from: String::new(),
+                original_author: Some("喵 喵".to_owned()),
+                ..Default::default()
+            });
+            forwarded_photo.forward_chat_id = 2204;
+            forwarded_photo.signature = Some("喵 喵".to_owned());
+            forwarded_photo.views = 1;
+            let mut video = video_msg(
+                22042,
+                false,
+                "XiaoQvan的杂货铺",
+                "",
+                640,
+                360,
+                12,
+                base + 60,
+            );
+            video.channel_post = true;
+            video.sender_chat = true;
+            video.sender_id = 2204;
+            video.views = 3;
+            let mut ghost = message(22043, false, "XiaoQvan的杂货铺", "幽灵消息", base + 120);
+            ghost.channel_post = true;
+            ghost.sender_chat = true;
+            ghost.sender_id = 2204;
+            ghost.via_bot_user_id = 3999;
+            ghost.guest_bot_caller_id = 3004;
+            let mut pure_photo = photo_msg(
+                22044,
+                false,
+                "XiaoQvan的杂货铺",
+                "",
+                640,
+                420,
+                0,
+                base + 180,
+            );
+            pure_photo.channel_post = true;
+            pure_photo.sender_chat = true;
+            pure_photo.sender_id = 2204;
+            pure_photo.views = 7;
+            let mut sticker = sticker_msg(22045, false, "XiaoQvan的杂货铺", "😺", base + 240);
+            if let MessageContent::Sticker(item) = &mut sticker.content {
+                item.animated = true;
+                item.format = crate::store::message::StickerFormat::Tgs;
+                item.width = 512;
+                item.height = 512;
+                item.local_path = Some(std::path::PathBuf::from(
+                    "assets/animations/BusinessBots.tgs",
+                ));
+            }
+            sticker.channel_post = true;
+            sticker.sender_chat = true;
+            sticker.sender_id = 2204;
+            sticker.views = 5;
+            let mut messages = vec![forwarded_photo, video, ghost, pure_photo, sticker];
             for msg in &mut messages {
                 msg.channel_post = true;
             }
@@ -3102,6 +3165,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     forwarded.forward = Some(ForwardInfo {
         from: "设计技术周刊".to_owned(),
         original_author: None,
+        ..Default::default()
     });
     // 频道式转发带观看数：验证状态行「观看数 + 时间」在气泡右下角右对齐。
     forwarded.views = 128;

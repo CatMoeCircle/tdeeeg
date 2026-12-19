@@ -1417,6 +1417,22 @@ impl App {
             if message.reply_to_id != 0 {
                 reply_targets.insert(message.reply_to_id);
             }
+            // 名称行附加后缀 / 转发来源头像所需实体，无论消息是否出站 / 在收藏夹里。
+            if message.via_bot_user_id > 0 {
+                sender_users.insert(message.via_bot_user_id);
+            }
+            if message.guest_bot_caller_id > 0 {
+                sender_users.insert(message.guest_bot_caller_id);
+            } else if message.guest_bot_caller_id < 0 {
+                sender_chats.insert(message.guest_bot_caller_id);
+            }
+            if message.forward.is_some() {
+                if message.forward_user_id > 0 {
+                    sender_users.insert(message.forward_user_id);
+                } else if message.forward_chat_id != 0 {
+                    sender_chats.insert(message.forward_chat_id);
+                }
+            }
             if saved_forward && message.forward.is_some() {
                 if message.forward_user_id > 0 {
                     sender_users.insert(message.forward_user_id);
@@ -1534,6 +1550,47 @@ impl App {
             } else if message.sender_id > 0 && !missing_users.contains(&message.sender_id) {
                 missing_users.push(message.sender_id);
             }
+            // 名称行后缀：via bot 显示「通过 @bot」，guest bot 调用者显示「给 调用者」。
+            message.via_bot_username = if message.via_bot_user_id > 0 {
+                if let Some(user) = self.users.get(&message.via_bot_user_id) {
+                    user.username
+                        .as_deref()
+                        .map(|name| name.trim().trim_start_matches('@').to_owned())
+                        .filter(|name| !name.is_empty())
+                } else {
+                    if !missing_users.contains(&message.via_bot_user_id) {
+                        missing_users.push(message.via_bot_user_id);
+                    }
+                    None
+                }
+            } else {
+                None
+            };
+            message.guest_bot_caller = match message.guest_bot_caller_id {
+                id if id > 0 => match self.users.get(&id) {
+                    Some(user) => Some(user.display()),
+                    None => {
+                        if !missing_users.contains(&id) {
+                            missing_users.push(id);
+                        }
+                        None
+                    }
+                },
+                id if id < 0 => match self
+                    .chats
+                    .get(id)
+                    .or_else(|| self.archived_chats.iter().find(|chat| chat.id == id))
+                {
+                    Some(chat) => Some(chat.title.clone()),
+                    None => {
+                        if !missing_chats.contains(&id) {
+                            missing_chats.push(id);
+                        }
+                        None
+                    }
+                },
+                _ => None,
+            };
             if let Some(kind) = selected_kind {
                 super::member_tags::apply_member_tag(message, kind, member_tags);
             } else {
@@ -1580,18 +1637,36 @@ impl App {
             }
             // 转发来源：频道/群组来源按会话标题补，补不到就等下一轮（实体变了会整表重来）。
             if let Some(forward) = message.forward.as_mut() {
-                if forward.from.is_empty() {
-                    if message.forward_chat_id != 0 {
-                        if let Some(chat) = self.chats.get(message.forward_chat_id) {
-                            forward.from = chat.title.clone();
+                let mut resolved = false;
+                if message.forward_user_id > 0 {
+                    if let Some((name, photo, deleted, accent)) =
+                        user_meta.get(&message.forward_user_id)
+                    {
+                        if forward.from.trim().is_empty() {
+                            forward.from = name.clone();
                         }
-                    } else if message.forward_user_id > 0 {
-                        if let Some(user) = self.users.get(&message.forward_user_id) {
-                            forward.from = user.display();
-                        }
-                    } else {
-                        forward.from = "未知来源".to_owned();
+                        forward.photo = photo.clone();
+                        forward.deleted = *deleted;
+                        forward.accent = *accent;
+                        resolved = true;
+                    } else if !missing_users.contains(&message.forward_user_id) {
+                        missing_users.push(message.forward_user_id);
                     }
+                } else if message.forward_chat_id != 0 {
+                    if let Some((name, photo, accent)) = chat_meta.get(&message.forward_chat_id) {
+                        if forward.from.trim().is_empty() {
+                            forward.from = name.clone();
+                        }
+                        forward.photo = photo.clone();
+                        forward.deleted = false;
+                        forward.accent = *accent;
+                        resolved = true;
+                    } else if !missing_chats.contains(&message.forward_chat_id) {
+                        missing_chats.push(message.forward_chat_id);
+                    }
+                }
+                if !resolved && forward.from.trim().is_empty() {
+                    forward.from = "未知来源".to_owned();
                 }
             }
         }
@@ -2648,6 +2723,78 @@ mod tests {
         assert_eq!(message.sender_id, 777);
         assert_eq!(message.sender_photo.as_ref().map(|p| p.file_id), Some(222));
         assert_eq!(message.accent, 5);
+    }
+
+    /// 转发来源头像 / 名称 / 署名与名称后缀（via bot / guest bot 调用者）由元信息补全。
+    #[test]
+    fn refresh_resolves_forward_source_and_bot_suffix_meta() {
+        use crate::store::message::{ForwardInfo, MessageContent, TextContent};
+        use crate::store::models::{AvatarPhoto, UserInfo};
+
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.selected_chat = Some(7);
+        app.users.insert(
+            777,
+            UserInfo {
+                id: 777,
+                first_name: "Author".to_owned(),
+                photo: Some(AvatarPhoto {
+                    file_id: 222,
+                    ..AvatarPhoto::default()
+                }),
+                accent: 5,
+                ..Default::default()
+            },
+        );
+        app.users.insert(
+            3999,
+            UserInfo {
+                id: 3999,
+                first_name: "Helper".to_owned(),
+                username: Some("helper_bot".to_owned()),
+                is_bot: true,
+                ..Default::default()
+            },
+        );
+        app.users.insert(
+            3004,
+            UserInfo {
+                id: 3004,
+                first_name: "栗子".to_owned(),
+                ..Default::default()
+            },
+        );
+        app.messages.push(MessageView {
+            id: 11,
+            text: "妈呀".to_owned(),
+            content: MessageContent::Text(TextContent {
+                text: "妈呀".to_owned(),
+                ..Default::default()
+            }),
+            date: 1,
+            forward: Some(ForwardInfo {
+                from: String::new(),
+                original_author: Some("喵 喵".to_owned()),
+                ..Default::default()
+            }),
+            forward_user_id: 777,
+            via_bot_user_id: 3999,
+            guest_bot_caller_id: 3004,
+            ..Default::default()
+        });
+
+        app.mark_message_meta_dirty();
+        app.refresh_message_meta();
+
+        let message = &app.messages[0];
+        let forward = message.forward.as_ref().expect("forward");
+        assert_eq!(forward.from, "Author");
+        assert_eq!(forward.photo.as_ref().map(|p| p.file_id), Some(222));
+        assert_eq!(forward.accent, 5);
+        assert_eq!(forward.original_author.as_deref(), Some("喵 喵"));
+        assert_eq!(message.via_bot_username.as_deref(), Some("helper_bot"));
+        assert_eq!(message.guest_bot_caller.as_deref(), Some("栗子"));
     }
 
     /// 频道身份回应用负 chat id：要按原值请求 getChat，实体到位后头像行

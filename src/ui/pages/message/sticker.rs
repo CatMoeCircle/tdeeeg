@@ -47,6 +47,9 @@ fn sticker(ui: &mut Ui, msg: &MessageView, item: &StickerItem) {
 
     let size = sticker_size(item);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    // 父级消息列表用这个矩形把时间 / 观看数胶囊叠到贴纸右下角。
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(super::media_rect_id(msg.id), rect));
     let path = resolve_local(item.file_id, item.local_path.as_deref());
     let mut painted = false;
 

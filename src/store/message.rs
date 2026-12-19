@@ -1325,7 +1325,15 @@ pub fn edit_banner(view: &MessageView) -> Option<EditBanner> {
 #[derive(Debug, Clone, Default)]
 pub struct ForwardInfo {
     pub from: String,
+    /// 来源频道 / 匿名管理员署名（`messageOrigin*.author_signature`）。
+    /// 转发头第二行显示为「名称 (署名)」，不与时间区重复。
     pub original_author: Option<String>,
+    /// 来源头像（用户 / 群组 / 频道的照片；隐藏用户为空时画首字母头像）。
+    pub photo: Option<super::models::AvatarPhoto>,
+    /// 来源首字母头像的配色序号（隐藏用户 / 无头像实体用）。
+    pub accent: u8,
+    /// 来源账号已注销：转发头画幽灵头像。
+    pub deleted: bool,
 }
 
 /// 一条消息回应（TDLib `messageReaction`）。
@@ -3006,6 +3014,11 @@ fn forward_info_of(message: &Value, users: &HashMap<i64, UserInfo>) -> Option<Fo
         .unwrap_or_default()
         .trim()
         .to_owned();
+    let origin_user = origin
+        .filter(|_| origin_kind == "messageOriginUser")
+        .and_then(|origin| origin.get("sender_user_id"))
+        .and_then(super::models::int_of)
+        .and_then(|id| users.get(&id));
     let from = match origin_kind {
         "messageOriginUser" => origin
             .and_then(|origin| origin.get("sender_user_id"))
@@ -3030,6 +3043,9 @@ fn forward_info_of(message: &Value, users: &HashMap<i64, UserInfo>) -> Option<Fo
         } else {
             Some(signature)
         },
+        photo: origin_user.and_then(|user| user.photo.clone()),
+        accent: origin_user.map(|user| user.accent).unwrap_or(0),
+        deleted: origin_user.is_some_and(|user| user.deleted),
     })
 }
 
@@ -3549,6 +3565,19 @@ fn message_from_json_legacy(
         .pointer("/interaction_info/view_count")
         .and_then(super::models::int_of)
         .unwrap_or(0) as i32;
+    let via_bot_user_id = message
+        .get("via_bot_user_id")
+        .and_then(super::models::int_of)
+        .unwrap_or(0);
+    let via_bot_username = users
+        .get(&via_bot_user_id)
+        .and_then(|user| user.username.as_deref())
+        .map(|username| username.trim().trim_start_matches('@').to_owned())
+        .filter(|username| !username.is_empty());
+    let guest_bot_caller_id = message
+        .get("guest_bot_caller_id")
+        .and_then(sender_id_of)
+        .unwrap_or(0);
 
     MessageView {
         id,
@@ -3623,10 +3652,10 @@ fn message_from_json_legacy(
             .get("effect_id")
             .and_then(super::models::int_of)
             .unwrap_or(0),
-        via_bot_user_id: message
-            .get("via_bot_user_id")
-            .and_then(super::models::int_of)
-            .unwrap_or(0),
+        via_bot_user_id,
+        via_bot_username,
+        guest_bot_caller_id,
+        guest_bot_caller: None,
         // AI 摘要可用性：TDLib 只对足够长的文本消息下发语言标签，空串 = 不提供摘要。
         summary_language_code: message
             .get("summary_language_code")
@@ -6246,5 +6275,53 @@ mod emoji_parser_tests {
         assert_eq!(reactions[2].count, 1);
         let entity = json!({ "type": { "@type": "textEntityTypeCustomEmoji", "custom_emoji_id": "900002" } });
         assert_eq!(custom_emoji_id(&entity), Some(900002));
+    }
+
+    /// via bot 的活跃用户名与 guest bot 调用者（消息里是 MessageSender）要进模型，
+    /// 供名称行显示「通过 @bot」「给 调用者」。
+    #[test]
+    fn parses_via_bot_username_and_guest_bot_caller() {
+        let mut users = HashMap::new();
+        let bot = UserInfo::from_json(&json!({
+            "id": 99,
+            "first_name": "Helper",
+            "usernames": { "active_usernames": ["helper_bot"] },
+            "type": { "@type": "userTypeBot" }
+        }))
+        .expect("bot user");
+        users.insert(99, bot);
+        let message = json!({
+            "@type": "message",
+            "id": 77,
+            "chat_id": -1001,
+            "date": 1_700_000_000,
+            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
+            "via_bot_user_id": 99,
+            "guest_bot_caller_id": { "@type": "messageSenderUser", "user_id": 8 },
+            "content": {
+                "@type": "messageText",
+                "text": { "@type": "formattedText", "text": "hi", "entities": [] }
+            }
+        });
+        let view = message_from_json(&message, &users);
+        assert_eq!(view.via_bot_user_id, 99);
+        assert_eq!(view.via_bot_username.as_deref(), Some("helper_bot"));
+        assert_eq!(view.guest_bot_caller_id, 8);
+        assert_eq!(view.guest_bot_caller, None, "调用者名称由 App 元信息补全");
+
+        let chat_caller = json!({
+            "@type": "message",
+            "id": 78,
+            "chat_id": -1001,
+            "date": 1_700_000_001,
+            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
+            "guest_bot_caller_id": { "@type": "messageSenderChat", "chat_id": -1002 },
+            "content": {
+                "@type": "messageText",
+                "text": { "@type": "formattedText", "text": "hi", "entities": [] }
+            }
+        });
+        let view = message_from_json(&chat_caller, &users);
+        assert_eq!(view.guest_bot_caller_id, -1002);
     }
 }

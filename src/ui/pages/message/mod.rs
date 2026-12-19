@@ -848,7 +848,12 @@ fn align_cache_key(msg: &MessageView) -> u64 {
     msg.forward.is_some().hash(&mut hasher);
     if let Some(forward) = &msg.forward {
         forward.from.hash(&mut hasher);
+        forward.original_author.hash(&mut hasher);
     }
+    // 发送者名后缀（via bot / guest bot 调用者）会改名称行宽度。
+    msg.sender.hash(&mut hasher);
+    msg.via_bot_username.hash(&mut hasher);
+    msg.guest_bot_caller.hash(&mut hasher);
     // 成员标签会改发送者名行的宽度（尤其是气泡原本由短名字撑宽时）。
     if let Some(tag) = &msg.member_tag {
         tag.text.hash(&mut hasher);
@@ -878,6 +883,8 @@ fn bubble_cache_key(ui: &egui::Ui, msg: &MessageView, opts: RowOpts, group_start
         .wrapping_add(opts.comments_allowed as u64)
         .wrapping_mul(31)
         .wrapping_add(opts.channel_chat as u64)
+        .wrapping_mul(31)
+        .wrapping_add(opts.show_sender_avatar as u64)
         .wrapping_mul(31)
         .wrapping_add(opts.show_sender_name as u64)
         .wrapping_mul(31)
@@ -1135,6 +1142,8 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
         .wrapping_mul(31)
         .wrapping_add(opts.channel_chat as u64)
         .wrapping_mul(31)
+        .wrapping_add(opts.show_sender_avatar as u64)
+        .wrapping_mul(31)
         .wrapping_add(opts.show_sender_name as u64)
         .wrapping_mul(31)
         .wrapping_add(group_start as u64)
@@ -1147,7 +1156,7 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
             Align::Max
         };
         measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
-            album_bubble_block(ui, album, width, None, opts.comments_allowed);
+            album_bubble_block(ui, album, width, None, opts);
         });
     } else {
         ui.horizontal_top(|ui| {
@@ -1165,14 +1174,13 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
                 note_row_avatar_slot(ui, slot);
                 slot
             });
-            // 相册是个例外：媒体形状不走 `shows_sender_name` 的「媒体不显示名字」，
-            // 但仍遵守频道里只有文字 / 文章类贴文才有名字的规则。
-            let album_name = group_start && sender_name_allowed(first, opts);
+            // 相册 / 频道媒体和普通气泡共用同一套名称资格（频道身份、媒体、转发都要显示）。
+            let album_name = shows_sender_name(first, opts, group_start);
             let name =
                 (album_name && !first.sender.trim().is_empty()).then_some(first.sender.as_str());
             let bubble =
                 measured_bubble(ui, BUBBLE_MAX, album_key, false, Align::Min, |ui, width| {
-                    album_bubble_block(ui, album, width, name, opts.comments_allowed);
+                    album_bubble_block(ui, album, width, name, opts);
                 });
             if let Some(slot) = slot {
                 // 同 `row`：贴整行内容底（含相册下方的内联键盘）。
@@ -1241,7 +1249,7 @@ fn album_bubble_block(
     album: &[&MessageView],
     max: f32,
     sender_name: Option<&str>,
-    comments_allowed: bool,
+    opts: RowOpts,
 ) -> egui::Rect {
     let Some(first) = album.first().copied() else {
         return egui::Rect::NOTHING;
@@ -1255,7 +1263,7 @@ fn album_bubble_block(
         BUBBLE_MEDIA_INSET_X
     };
     // 照片相册没有说明文字、下方也没有内容时，状态行压在宫格右下角，气泡底部只留内缘。
-    let tight_bottom = album_status_over_image(ui, album, comments_allowed);
+    let tight_bottom = album_status_over_image(ui, album, opts.comments_allowed);
     let draw = |ui: &mut egui::Ui| -> egui::Rect {
         egui::Frame::new()
             .fill(fill)
@@ -1268,7 +1276,7 @@ fn album_bubble_block(
             })
             .corner_radius(bubble_corner(ui, first.outgoing))
             .show(ui, |ui| {
-                album_bubble_content(ui, max - inset * 2.0, album, sender_name, comments_allowed);
+                album_bubble_content(ui, max - inset * 2.0, album, sender_name, opts);
             })
             .response
             .rect
@@ -1288,7 +1296,7 @@ fn album_bubble_content(
     max_width: f32,
     album: &[&MessageView],
     sender_name: Option<&str>,
-    comments_allowed: bool,
+    opts: RowOpts,
 ) {
     let Some(first) = album.first().copied() else {
         return;
@@ -1296,7 +1304,7 @@ fn album_bubble_content(
     let width = max_width.max(120.0).min(ui.available_width());
     // 文件相册的外框已经按 8pt 文字内缩；照片相册外框只留 2pt，文字行再缩到 8pt。
     let stacked = media::album_is_stacked(album);
-    let overlay_status = album_status_over_image(ui, album, comments_allowed);
+    let overlay_status = album_status_over_image(ui, album, opts.comments_allowed);
     let text_pad = if stacked {
         0.0
     } else {
@@ -1327,21 +1335,32 @@ fn album_bubble_content(
                 reactions_row = reactions_bar(ui, first);
             });
         }
-        // 没有说明文字、下方也没有内容的照片相册：时间压在宫格右下角。
-        if overlay_status {
-            if let Some(rect) = ui
-                .ctx()
-                .data(|data| data.get_temp::<egui::Rect>(album_rect_id(first.id)))
-            {
-                paint_status_chip(ui, rect, first);
-            }
+        // 没有说明文字的照片相册：时间胶囊压在宫格右下角。
+        let chip_rect = overlay_status
+            .then(|| {
+                ui.ctx()
+                    .data(|data| data.get_temp::<egui::Rect>(album_rect_id(first.id)))
+            })
+            .flatten();
+        let chip_drawn = chip_rect.is_some_and(|rect| paint_status_chip(ui, rect, first, opts));
+        if chip_drawn {
+            // 胶囊已画在相册上
         } else if let Some(row) = reactions_row {
-            status_after_row(ui, first, row, text_pad, None);
+            status_after_row(ui, first, row, text_pad, None, opts);
         } else {
-            status_after_body(ui, first, text_pad, first.inline_keyboard.is_empty(), None);
+            status_after_body(
+                ui,
+                first,
+                text_pad,
+                first.inline_keyboard.is_empty(),
+                None,
+                opts,
+            );
         }
-        if show_comments_bar(first, comments_allowed) {
-            indented(ui, text_pad, |ui| comments_bar(ui, first, comments_allowed));
+        if show_comments_bar(first, opts.comments_allowed) {
+            indented(ui, text_pad, |ui| {
+                comments_bar(ui, first, opts.comments_allowed)
+            });
         }
     });
 }
@@ -1635,45 +1654,37 @@ fn album_rect_id(message_id: i64) -> egui::Id {
 /// 只有「图片下面什么都没有」时才这样；有说明文字 / 回应 /
 /// 内联键盘 / 评论条 / 译文时仍按原逻辑把状态行排在图片下方。
 fn media_status_over_image(ui: &Ui, msg: &MessageView, comments_allowed: bool) -> bool {
-    let MessageContent::Media(media) = &msg.content else {
-        return false;
-    };
-    if !media.caption.trim().is_empty() {
-        return false;
-    }
-    if !msg.inline_keyboard.is_empty() || !msg.reactions.is_empty() {
-        return false;
-    }
-    if show_comments_bar(msg, comments_allowed) {
-        return false;
-    }
-    if crate::ui::pages::message::translation::text_for(ui.ctx(), msg.id).is_some() {
-        return false;
-    }
-    true
+    let _ = (ui, comments_allowed);
+    matches!(
+        &msg.content,
+        MessageContent::Media(media) if media.caption.trim().is_empty()
+    )
 }
 
 /// 把状态行（时间 / 观看数 / 署名 / 发送状态）压在媒体右下角，垫一层半透明黑底。
-fn paint_media_status_on_image(ui: &mut Ui, msg: &MessageView) {
+fn paint_media_status_on_image(ui: &mut Ui, msg: &MessageView, opts: RowOpts) -> bool {
     let Some(rect) = ui
         .ctx()
         .data(|data| data.get_temp::<egui::Rect>(media_rect_id(msg.id)))
     else {
-        return;
+        return false;
     };
-    paint_status_chip(ui, rect, msg);
+    paint_status_chip(ui, rect, msg, opts)
 }
 
-/// 在给定矩形（图片 / 相册）右下角画状态行胶囊。
-fn paint_status_chip(ui: &mut Ui, rect: egui::Rect, msg: &MessageView) {
-    let meta = StatusMeta::measure_over_media(ui, msg);
+/// 在给定矩形（图片 / 视频 / 贴纸 / 相册）右下角画状态行胶囊。
+///
+/// 返回是否真的画出：媒体窄到放不下胶囊时由调用方回退到下方状态行，
+/// 避免小贴纸 / 小图完全丢失时间。
+fn paint_status_chip(ui: &mut Ui, rect: egui::Rect, msg: &MessageView, opts: RowOpts) -> bool {
+    let meta = StatusMeta::measure_over_media(ui, msg, opts);
     let pad_x = 6.0;
     let pad_y = 3.0;
     let chip_w = meta.width + pad_x * 2.0;
     let chip_h = STATUS_H + pad_y * 2.0;
     // 图片比状态行还窄时画不下：这时宁可保留状态行在下方（调用方会走另一条路径）。
     if chip_w > rect.width() - 8.0 {
-        return;
+        return false;
     }
     let chip = egui::Rect::from_min_size(
         egui::pos2(rect.right() - 8.0 - chip_w, rect.bottom() - 8.0 - chip_h),
@@ -1681,36 +1692,27 @@ fn paint_status_chip(ui: &mut Ui, rect: egui::Rect, msg: &MessageView) {
     );
     ui.painter().rect_filled(
         chip,
-        egui::CornerRadius::same(6),
+        // 胶囊：圆角随高度取满，和 Unigram MessageServiceCornerRadius 的圆头一致。
+        egui::CornerRadius::same(255),
         egui::Color32::from_black_alpha(64),
     );
     meta.paint(ui, msg, chip.left() + pad_x, chip.center().y);
+    true
 }
 
 /// 相册：状态行是否要压在宫格上（没有说明文字、下方也没有任何内容时）。
 fn album_status_over_image(ui: &Ui, album: &[&MessageView], comments_allowed: bool) -> bool {
-    let Some(first) = album.first().copied() else {
+    let _ = (ui, comments_allowed);
+    if album.is_empty() {
         return false;
-    };
+    }
     // 文件 / 音频相册是竖排卡片，内容在卡片里，状态行仍排在下方。
     if crate::ui::pages::message::media::album_is_stacked(album) {
         return false;
     }
-    if album.iter().any(|msg| {
+    !album.iter().any(|msg| {
         matches!(&msg.content, MessageContent::Media(media) if !media.caption.trim().is_empty())
-    }) {
-        return false;
-    }
-    if !first.inline_keyboard.is_empty() || !first.reactions.is_empty() {
-        return false;
-    }
-    if show_comments_bar(first, comments_allowed) {
-        return false;
-    }
-    if crate::ui::pages::message::translation::text_for(ui.ctx(), first.id).is_some() {
-        return false;
-    }
-    true
+    })
 }
 
 /// 媒体气泡内部：媒体左右各让 2pt，其余文字行相对气泡外缘缩 8pt。
@@ -1782,16 +1784,24 @@ fn media_bubble_content(
                 reactions_row = reactions_bar(ui, msg);
             });
         }
-        // 图片下面没有内容时状态行压在图上
-        // 有下方内容（说明文字 / 回应 / 键盘 / 评论条 / 译文）时保持原逻辑。
-        if overlay_status {
-            paint_media_status_on_image(ui, msg);
+        // 纯图片 / 视频（无说明文字）：状态胶囊压在媒体右下角；窄到放不下胶囊时
+        // 回退到底部状态行，不能让时间直接消失。
+        let chip_drawn = overlay_status && paint_media_status_on_image(ui, msg, opts);
+        if chip_drawn {
+            // 胶囊已画在媒体上
         } else if let Some(row) = reactions_row {
             // 末行是回应条：时间能放在这一行右侧就同行，放不下才换行。
-            status_after_row(ui, msg, row, text_pad, None);
+            status_after_row(ui, msg, row, text_pad, None, opts);
         } else {
             // 媒体气泡没有外层 8pt 内边距，状态行要自己让开右边，避免贴边。
-            status_after_body(ui, msg, text_pad, msg.inline_keyboard.is_empty(), None);
+            status_after_body(
+                ui,
+                msg,
+                text_pad,
+                msg.inline_keyboard.is_empty(),
+                None,
+                opts,
+            );
         }
         if show_comments_bar(msg, comments_allowed) {
             indented(ui, text_pad, |ui| comments_bar(ui, msg, comments_allowed));
@@ -1820,7 +1830,7 @@ fn indented(ui: &mut Ui, pad: f32, add: impl FnOnce(&mut Ui)) -> egui::Rect {
 /// 取色见 [sender_name_color]。群组消息的成员标签挂在同一行右端（16 高、
 /// 圆角 8、11 号字、左右 4pt 内边距，与名字隔 8pt）。
 fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
-    let rich = RichText::new(name)
+    let rich = RichText::new(sender_display_label(msg, name))
         .size(12.0)
         .strong()
         .color(sender_name_color());
@@ -1903,6 +1913,38 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
             },
         );
     }
+}
+
+/// 发送者名附加 Unigram 的 via bot / guest bot 调用者后缀：
+/// 「名称 给 调用者 通过 @bot」（没有对应字段时保持原名）。
+fn sender_display_label(msg: &MessageView, name: &str) -> String {
+    let mut label = name.to_owned();
+    if let Some(caller) = msg
+        .guest_bot_caller
+        .as_deref()
+        .map(str::trim)
+        .filter(|caller| !caller.is_empty())
+    {
+        let connector = crate::i18n::tr("GuestBotFor", "给");
+        let connector = connector.trim();
+        if !connector.is_empty() {
+            label.push_str(&format!(" {connector} {caller}"));
+        }
+    }
+    if let Some(bot) = msg
+        .via_bot_username
+        .as_deref()
+        .map(str::trim)
+        .map(|bot| bot.trim_start_matches('@'))
+        .filter(|bot| !bot.is_empty())
+    {
+        let connector = crate::i18n::tr("ViaBot", "通过");
+        let connector = connector.trim();
+        if !connector.is_empty() {
+            label.push_str(&format!(" {connector} @{bot}"));
+        }
+    }
+    label
 }
 
 /// 成员标签的胶囊底色 / 文字色（普通成员无底色）。
@@ -2093,6 +2135,9 @@ fn content_column(
             ui.add_space(6.0);
         }
         draw_all_with(ui, msg, opts, text_override);
+        // 贴纸（含动画贴纸）按 Unigram LightState 用胶囊把状态叠在贴纸内部右下角。
+        let sticker = matches!(msg.content, MessageContent::Sticker(_));
+        let sticker_chip_drawn = sticker && paint_media_status_on_image(ui, msg, opts);
         // 富文本气泡的水平内边距为 0（媒体块要出血到边缘），状态行是普通文字，
         // 不能贴着气泡边：给它一个右内缩（同块级文本 PAD_X）。
         let right_pad = if matches!(msg.content, MessageContent::Rich(_)) {
@@ -2107,8 +2152,10 @@ fn content_column(
             reactions_row = reactions_bar(ui, msg);
         }
         // 内联键盘占掉了正文下面的行，状态行不能再回贴到正文末行。
-        if let Some(row) = reactions_row {
-            status_after_row(ui, msg, row, right_pad, status_edge);
+        if sticker_chip_drawn {
+            // 贴纸内部已画胶囊，不再另起底部状态行
+        } else if let Some(row) = reactions_row {
+            status_after_row(ui, msg, row, right_pad, status_edge, opts);
         } else {
             status_after_body(
                 ui,
@@ -2116,6 +2163,7 @@ fn content_column(
                 right_pad,
                 msg.inline_keyboard.is_empty(),
                 status_edge,
+                opts,
             );
         }
         comments_bar(ui, msg, comments_allowed);
@@ -2344,16 +2392,44 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
 
 fn forward_block(ui: &mut Ui, msg: &MessageView) {
     let Some(forward) = &msg.forward else { return };
+    let color = theme::brand();
     let before = ui.cursor().min.y;
+    // 对齐 Unigram MessageForwardHeader：第一行只写「转发自」，第二行
+    // 小头像 + 来源名；来源频道 / 匿名管理员署名跟在名称后的括号里。
     ui.label(
-        RichText::new(format!(
-            "{} {}",
-            crate::i18n::tr("ForwardedFrom", "转发自"),
-            forward.from
-        ))
-        .size(11.5)
-        .color(theme::brand()),
+        RichText::new(crate::i18n::tr("ForwardedFrom", "转发自"))
+            .size(11.5)
+            .color(color),
     );
+    ui.add_space(1.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let (avatar_rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+        if forward.deleted {
+            crate::ui::components::avatars::paint_deleted(ui, avatar_rect, 100);
+        } else {
+            crate::ui::components::avatars::paint(
+                ui,
+                avatar_rect,
+                &forward.from,
+                forward.accent,
+                forward.photo.as_ref(),
+                100,
+                false,
+                crate::tdlib::queue::Priority::Normal,
+            );
+        }
+        let mut label = forward.from.clone();
+        if let Some(signature) = forward
+            .original_author
+            .as_deref()
+            .map(str::trim)
+            .filter(|signature| !signature.is_empty())
+        {
+            label.push_str(&format!(" ({signature})"));
+        }
+        ui.add(egui::Label::new(RichText::new(label).size(12.0).strong().color(color)).truncate());
+    });
     let rect = egui::Rect::from_min_max(
         egui::pos2(ui.min_rect().left(), before),
         egui::pos2(ui.min_rect().right(), ui.cursor().min.y),
@@ -2366,8 +2442,17 @@ fn forward_block(ui: &mut Ui, msg: &MessageView) {
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if response.clicked() && msg.forward_chat_id != 0 {
-        emit_message_event(ui.ctx(), MessageUiEvent::OpenChat(msg.forward_chat_id));
+    if response.clicked() {
+        if msg.forward_chat_id != 0 {
+            emit_message_event(ui.ctx(), MessageUiEvent::OpenChat(msg.forward_chat_id));
+        } else if msg.forward_user_id > 0 {
+            emit_message_event(
+                ui.ctx(),
+                MessageUiEvent::SenderProfile {
+                    sender_id: msg.forward_user_id,
+                },
+            );
+        }
     }
     ui.add_space(2.0);
 }
@@ -2405,27 +2490,32 @@ const STATUS_INLINE_GAP: f32 = 4.0;
 const STATUS_INLINE_DY: f32 = 2.0;
 
 impl StatusMeta {
-    fn measure(ui: &egui::Ui, msg: &MessageView) -> Self {
+    fn measure(ui: &egui::Ui, msg: &MessageView, opts: RowOpts) -> Self {
         let color = if msg.outgoing {
             // 绿气泡里的时间 / 观看数 / 对勾是绿系，不是灰。
             theme::bubble_meta_self()
         } else {
             theme::text_faint()
         };
-        Self::measure_with_color(ui, msg, color)
+        Self::measure_with_color(ui, msg, opts, color)
     }
 
     /// 压在媒体图片上的状态行：白字（底下垫半透明黑底，见 `paint_media_status_on_image`）。
-    fn measure_over_media(ui: &egui::Ui, msg: &MessageView) -> Self {
-        Self::measure_with_color(ui, msg, egui::Color32::WHITE)
+    fn measure_over_media(ui: &egui::Ui, msg: &MessageView, opts: RowOpts) -> Self {
+        Self::measure_with_color(ui, msg, opts, egui::Color32::WHITE)
     }
 
-    fn measure_with_color(ui: &egui::Ui, msg: &MessageView, color: egui::Color32) -> Self {
+    fn measure_with_color(
+        ui: &egui::Ui,
+        msg: &MessageView,
+        opts: RowOpts,
+        color: egui::Color32,
+    ) -> Self {
         let mut meta = clock_text(msg.date);
         if msg.edited {
             meta.push_str(&format!(" {}", crate::i18n::tr("EditedMessage", "已编辑")));
         }
-        if let Some(signature) = &msg.signature {
+        if let Some(signature) = footer_signature(msg, opts) {
             meta.push_str(" · ");
             meta.push_str(signature);
         }
@@ -2536,6 +2626,30 @@ impl StatusMeta {
     }
 }
 
+/// 右下角时间区是否附带署名（对齐 Unigram MessageFooter 的去重口径）。
+///
+/// - 转发来源的署名已经显示在转发头第二行 `名称 (署名)`，时间区不再重复；
+/// - 频道贴文开启身份显示（`supergroup.show_message_sender`）时，发送者身份
+///   已在名称行 / 转发头显示，右下角时间区不再重复名称或署名。
+fn footer_signature<'a>(msg: &'a MessageView, opts: RowOpts) -> Option<&'a str> {
+    let signature = msg.signature.as_deref()?.trim();
+    if signature.is_empty() {
+        return None;
+    }
+    if msg.forward.as_ref().is_some_and(|forward| {
+        forward
+            .original_author
+            .as_deref()
+            .is_some_and(|author| author.trim() == signature)
+    }) {
+        return None;
+    }
+    if msg.channel_post && opts.channel_chat && opts.show_sender_avatar {
+        return None;
+    }
+    Some(signature)
+}
+
 /// 正文最后一行的收尾位置，供「观看量 + 时间」决定内联还是另起一行。
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct LastLine {
@@ -2578,8 +2692,8 @@ fn status_right(ui: &Ui, edge: Option<f32>) -> f32 {
 }
 
 /// 右对齐另起一行的状态行（底部 / 媒体出血气泡的兜底形态）。
-fn status_line(ui: &mut Ui, msg: &MessageView, right_pad: f32, edge: Option<f32>) {
-    let meta = StatusMeta::measure(ui, msg);
+fn status_line(ui: &mut Ui, msg: &MessageView, right_pad: f32, edge: Option<f32>, opts: RowOpts) {
+    let meta = StatusMeta::measure(ui, msg, opts);
     // 时间行 mt-0.5 = 2。
     ui.add_space(2.0);
     // 行的右缘跟着内容右缘走（气泡内宽），不再用「已占用宽度」——否则气泡被
@@ -2619,8 +2733,9 @@ fn status_after_row(
     row: egui::Rect,
     right_pad: f32,
     edge: Option<f32>,
+    opts: RowOpts,
 ) {
-    let meta = StatusMeta::measure(ui, msg);
+    let meta = StatusMeta::measure(ui, msg, opts);
     // 内容右缘（不是布局上限）：放不下才换行，也保证不把气泡撑到可用宽度上限。
     let content_right = status_right(ui, edge) - right_pad;
     if row.right() + STATUS_INLINE_GAP + meta.width <= content_right {
@@ -2634,7 +2749,7 @@ fn status_after_row(
         meta.paint(ui, msg, x, center_y);
         ui.expand_to_include_rect(rect);
     } else {
-        status_line(ui, msg, right_pad, edge);
+        status_line(ui, msg, right_pad, edge, opts);
     }
 }
 
@@ -2648,8 +2763,9 @@ pub(crate) fn status_after_body(
     right_pad: f32,
     allow_inline: bool,
     edge: Option<f32>,
+    opts: RowOpts,
 ) {
-    let meta = StatusMeta::measure(ui, msg);
+    let meta = StatusMeta::measure(ui, msg, opts);
     let tail = take_last_line(ui.ctx(), msg.id);
     if let (true, Some(line)) = (allow_inline, tail) {
         if status_fits_inline(line, meta.width) {
@@ -2669,7 +2785,7 @@ pub(crate) fn status_after_body(
             return;
         }
     }
-    status_line(ui, msg, right_pad, edge);
+    status_line(ui, msg, right_pad, edge, opts);
 }
 
 /// 是否分组首行（这里挂发送者名）。
@@ -2728,35 +2844,36 @@ pub fn is_group_end(msg: &MessageView, next: Option<&MessageView>, break_after: 
     msg.shape() == Shape::Centered
 }
 
-/// 气泡上方是否显示发送者名。
+/// Unigram `light` 内容：贴纸 / 骰子 / 圆形视频消息不画发送者名字行。
 ///
-/// - 广播频道里只有**文字 / 文章类**频道贴文（`is_channel_post`、未转发）显示名字：
-///   未开启署名时是频道名，开启署名时是作者名。媒体、文件、语音、投票等走
-///   媒体分支，即使带 caption 也不显示名字行；
-/// - 频道里的转发由转发头代替名字行，bot / 非贴文消息不显示；
-/// - 群组仍按 `RowOpts::show_sender_name` 显示成员名。
-fn shows_sender_name(msg: &MessageView, opts: RowOpts, group_start: bool) -> bool {
-    group_start
-        && sender_name_allowed(msg, opts)
-        && !matches!(msg.shape(), Shape::Media | Shape::Standalone)
+/// 图片、视频、文件、语音、相册和转发都不属于 light，必须保留名称行。
+fn sender_name_is_light(msg: &MessageView) -> bool {
+    matches!(
+        &msg.content,
+        MessageContent::Sticker(_) | MessageContent::Dice(_)
+    ) || matches!(&msg.content, MessageContent::Voice(voice) if voice.video_note)
 }
 
-/// 发送者名本身是否有资格显示（不含「媒体形状不显示名字」这条）。
+/// 气泡上方是否显示发送者名（对齐 Unigram `MessageBubble.UpdateMessageHeader`）。
 ///
-/// 相册行是媒体形状，但群组里仍要显示成员名，所以相册走这里。
+/// - 入站分组首行显示（自己的消息不重复自己的名字）；
+/// - 频道贴文（频道身份）无论图片、视频、转发还是频道本身的转发，都显示名称；
+///   群组里以频道身份发送同样显示；
+/// - 贴纸 / 骰子 / 圆形视频这些 light 内容不显示名字行；
+/// - 普通群组媒体消息也按 Unigram 保留名称行；私聊 / 收藏夹由 `show_sender_name` 关掉。
+fn shows_sender_name(msg: &MessageView, opts: RowOpts, group_start: bool) -> bool {
+    group_start
+        && !msg.outgoing
+        && sender_name_allowed(msg, opts)
+        && !sender_name_is_light(msg)
+        && !matches!(msg.shape(), Shape::Standalone)
+}
+
+/// 发送者名本身是否有资格显示（不含分组 / 出站 / light 规则）。
+///
+/// 相册行也走这里；广播频道只要求是频道贴文，不再按内容形态或转发排除。
 fn sender_name_allowed(msg: &MessageView, opts: RowOpts) -> bool {
-    opts.show_sender_name
-        && if opts.channel_chat {
-            // 广播频道只有文字 / 文章类贴文有名字行（媒体分支不算）。
-            msg.channel_post
-                && msg.forward.is_none()
-                && matches!(
-                    msg.content,
-                    MessageContent::Text(_) | MessageContent::Rich(_)
-                )
-        } else {
-            true
-        }
+    opts.show_sender_name && (!opts.channel_chat || msg.channel_post)
 }
 
 /// 相册分组 id（0 = 不是相册成员）。
@@ -3381,7 +3498,17 @@ mod tests {
         egui::__run_test_ui(|ui| {
             ui.set_width(700.0);
             card_w = super::file::stacked_width(ui);
-            bubble_w = super::album_bubble_block(ui, &album, BUBBLE_MAX, None, false).width();
+            bubble_w = super::album_bubble_block(
+                ui,
+                &album,
+                BUBBLE_MAX,
+                None,
+                super::RowOpts {
+                    comments_allowed: false,
+                    ..Default::default()
+                },
+            )
+            .width();
         });
         assert!(
             (bubble_w - (card_w + BUBBLE_TEXT_PAD_X * 2.0)).abs() <= 1.0,
@@ -3645,12 +3772,9 @@ mod tests {
         }));
     }
 
-    /// 频道贴文不在气泡上方显示发送者名。
-    ///
-    /// 频道里只有频道贴文显示发送者名（未署名 → 频道名，开启署名 → 作者名），bot / 转发等
-    /// 非贴文消息不显示；群组消息仍按 `show_sender_name` 显示成员名。
+    /// 发送者名称显示资格对齐 Unigram：频道身份（图片 / 视频 / 转发）必定显示名称。
     #[test]
-    fn channel_sender_name_follows_android_rules() {
+    fn sender_name_follows_unigram_rules() {
         let group_opts = RowOpts {
             show_sender_name: true,
             show_sender_avatar: true,
@@ -3668,34 +3792,69 @@ mod tests {
         post.channel_post = true;
         assert!(shows_sender_name(&post, channel_opts, true));
 
-        // 带说明文字的媒体贴文：走媒体分支，没有名字行。
+        // 频道贴文的图片 / 视频（无说明走 Media，带说明走 Bubble）也要显示名称。
         let mut video_post = post.clone();
         video_post.id = 9306;
         video_post.content = MessageContent::Media(crate::store::message::MediaContent {
+            caption: String::new(),
+            ..crate::store::message::MediaContent::default()
+        });
+        assert!(shows_sender_name(&video_post, channel_opts, true));
+        assert!(
+            sender_name_allowed(&video_post, channel_opts),
+            "频道身份不能按媒体形态排除"
+        );
+        let mut captioned_video = video_post.clone();
+        captioned_video.id = 9307;
+        captioned_video.content = MessageContent::Media(crate::store::message::MediaContent {
             caption: "带说明的视频".to_owned(),
             ..crate::store::message::MediaContent::default()
         });
-        assert!(!shows_sender_name(&video_post, channel_opts, true));
-        assert!(!sender_name_allowed(&video_post, channel_opts));
+        assert!(shows_sender_name(&captioned_video, channel_opts, true));
 
-        // 频道里的 bot / 普通消息不显示名字，来源交给转发头。
+        // 频道里的 bot / 普通消息（非频道贴文）不显示名字。
         let bot = text_message(9303, false, 1_700_000_030, "bot".to_owned());
         assert!(!shows_sender_name(&bot, channel_opts, true));
 
-        // 频道里的转发用转发头，不再重复名字行。
+        // 频道贴文带转发：频道身份名称行 + 下面的转发头都要保留。
         let mut forwarded = post.clone();
         forwarded.id = 9305;
         forwarded.forward = Some(crate::store::message::ForwardInfo {
             from: "来源频道".to_owned(),
             original_author: None,
+            ..Default::default()
         });
-        assert!(!shows_sender_name(&forwarded, channel_opts, true));
+        assert!(shows_sender_name(&forwarded, channel_opts, true));
 
-        // 普通群消息保留成员名，媒体/贴纸仍按原规则不显示。
+        // 群组：入站普通成员 / 频道身份 / 媒体都显示名称；自己的消息不显示。
         let group = text_message(9302, false, 1_700_000_060, "群消息".to_owned());
         assert!(shows_sender_name(&group, group_opts, true));
         assert!(!shows_sender_name(&group, group_opts, false));
         assert!(!shows_sender_name(&group, RowOpts::default(), true));
+        let mut outgoing = group.clone();
+        outgoing.outgoing = true;
+        outgoing.sender = "我".to_owned();
+        assert!(!shows_sender_name(&outgoing, group_opts, true));
+        let mut group_photo = group.clone();
+        group_photo.id = 9308;
+        group_photo.content = video_post.content.clone();
+        assert!(shows_sender_name(&group_photo, group_opts, true));
+        let mut channel_identity = group.clone();
+        channel_identity.id = 9309;
+        channel_identity.sender_chat = true;
+        channel_identity.sender = "群内频道身份".to_owned();
+        channel_identity.content = video_post.content.clone();
+        assert!(shows_sender_name(&channel_identity, group_opts, true));
+
+        // light 内容（贴纸 / 骰子 / 圆形视频）不画名称行。
+        let mut sticker = post.clone();
+        sticker.id = 9310;
+        sticker.content = MessageContent::Sticker(Default::default());
+        assert!(!shows_sender_name(&sticker, channel_opts, true));
+        let mut dice = post.clone();
+        dice.id = 9311;
+        dice.content = MessageContent::Dice(Default::default());
+        assert!(!shows_sender_name(&dice, channel_opts, true));
 
         // 相邻频道帖不能合并成一组（否则只有第一条显示名字/头像）。
         let mut second_post = post.clone();
@@ -3708,6 +3867,278 @@ mod tests {
         let mut adjacent_bot = bot.clone();
         adjacent_bot.date += 30;
         assert!(is_group_start(&adjacent_bot, Some(&post), false));
+    }
+
+    /// 时间区署名：转发头已带署名、频道开启身份显示时不重复。
+    #[test]
+    fn footer_signature_hides_duplicate_forward_and_channel_identity() {
+        let identity_on = RowOpts {
+            channel_chat: true,
+            show_sender_avatar: true,
+            ..RowOpts::default()
+        };
+        let identity_off = RowOpts {
+            show_sender_avatar: false,
+            ..identity_on
+        };
+        let mut post = text_message(9501, false, 1_700_000_000, "频道帖".to_owned());
+        post.channel_post = true;
+        post.signature = Some("喵 喵".to_owned());
+        assert_eq!(
+            footer_signature(&post, identity_on),
+            None,
+            "开启身份显示时右下角时间区不应再显示名称 / 署名"
+        );
+        assert_eq!(
+            footer_signature(&post, identity_off),
+            Some("喵 喵"),
+            "未开启身份显示时保留时间区署名"
+        );
+
+        let mut forwarded = text_message(9502, false, 1_700_000_060, "转发".to_owned());
+        forwarded.forward = Some(crate::store::message::ForwardInfo {
+            from: "XiaoQvan的杂货铺".to_owned(),
+            original_author: Some("喵 喵".to_owned()),
+            ..Default::default()
+        });
+        forwarded.signature = Some("喵 喵".to_owned());
+        assert_eq!(
+            footer_signature(&forwarded, RowOpts::default()),
+            None,
+            "署名已在转发头名称后的括号里显示，时间区不重复"
+        );
+    }
+
+    /// 转发头两行：第一行「转发自」，第二行头像 + 名称 + (署名)。
+    #[test]
+    fn forward_header_draws_source_name_and_signature_below_label() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9602, false, 1_700_000_000, "妈呀".to_owned());
+        msg.forward = Some(crate::store::message::ForwardInfo {
+            from: "XiaoQvan的杂货铺".to_owned(),
+            original_author: Some("喵 喵".to_owned()),
+            accent: 3,
+            ..Default::default()
+        });
+        msg.forward_chat_id = -1001;
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut height = 0.0;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(400.0);
+            let before = ui.cursor().min.y;
+            super::forward_block(ui, &msg);
+            height = ui.cursor().min.y - before;
+        });
+        output.textures_delta.clear();
+        let texts: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains(&crate::i18n::tr("ForwardedFrom", "转发自"))),
+            "第一行必须是转发自：{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains("XiaoQvan的杂货铺 (喵 喵)")),
+            "第二行必须是名称 + (署名)：{texts:?}"
+        );
+        assert!(height >= 30.0, "两行布局高度应至少 30pt，实际 {height}");
+    }
+
+    /// 名称行带「名称 给 调用者 通过 @bot」幽灵消息后缀。
+    #[test]
+    fn sender_name_includes_guest_and_via_bot_suffix() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9603, false, 1_700_000_000, "正文".to_owned());
+        msg.guest_bot_caller = Some("召唤者".to_owned());
+        msg.via_bot_username = Some("HelperBot".to_owned());
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(400.0);
+            super::draw_sender_name(ui, &msg, "Alice");
+        });
+        output.textures_delta.clear();
+        let expected = format!(
+            "Alice {} 召唤者 {} @HelperBot",
+            crate::i18n::tr("GuestBotFor", "给").trim(),
+            crate::i18n::tr("ViaBot", "通过").trim()
+        );
+        assert!(
+            output.shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text.contains(&expected))
+            }),
+            "名称行应显示 via bot / guest bot 后缀：{expected}"
+        );
+    }
+
+    fn media_render_status(msg: &MessageView, opts: RowOpts) -> (egui::Context, egui::FullOutput) {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(640.0);
+            super::row(ui, msg, Neighbors::default(), opts);
+        });
+        output.textures_delta.clear();
+        (ctx, output)
+    }
+
+    /// 贴纸的时间 / 观看数用胶囊叠在贴纸内部右下角，不再另起底部状态行。
+    #[test]
+    fn sticker_status_is_capsule_inside_sticker() {
+        let mut msg = text_message(9701, false, 1_700_000_000, String::new());
+        msg.content = MessageContent::Sticker(crate::store::message::StickerItem {
+            width: 512,
+            height: 512,
+            ..Default::default()
+        });
+        msg.views = 5;
+        let opts = RowOpts {
+            show_avatar_column: false,
+            comments_allowed: false,
+            ..RowOpts::default()
+        };
+        let (ctx, output) = media_render_status(&msg, opts);
+        let sticker_rect = ctx
+            .data(|data| data.get_temp::<egui::Rect>(super::media_rect_id(msg.id)))
+            .expect("贴纸应记录自身矩形");
+        let time = super::clock_text(msg.date);
+        let mut time_hits = 0;
+        let mut pill = None;
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text.contains(&time) => {
+                    time_hits += 1;
+                    assert!(
+                        sticker_rect.contains(text.pos),
+                        "时间必须在贴纸内部：text={:?} sticker={sticker_rect:?}",
+                        text.pos
+                    );
+                }
+                egui::Shape::Rect(rect)
+                    if rect.fill == egui::Color32::from_black_alpha(64)
+                        && rect.corner_radius == egui::CornerRadius::same(255) =>
+                {
+                    pill = Some(rect.rect);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(time_hits, 1, "贴纸只画一次时间胶囊，不应再有底部状态行");
+        let pill = pill.expect("贴纸内部应画胶囊");
+        assert!(
+            sticker_rect.contains_rect(pill),
+            "胶囊必须完全落在贴纸矩形内：pill={pill:?} sticker={sticker_rect:?}"
+        );
+        assert!(
+            pill.bottom() <= sticker_rect.bottom() - 4.0
+                && pill.right() <= sticker_rect.right() - 4.0,
+            "胶囊应贴贴纸右下角并保留内边距"
+        );
+    }
+
+    /// 纯图片 / 视频（无说明文字）同样把时间胶囊压在媒体内部；有回应也保持该规则。
+    #[test]
+    fn pure_photo_and_video_status_is_capsule_inside_media() {
+        for (index, media_type) in [
+            crate::store::message::MediaType::Photo,
+            crate::store::message::MediaType::Video,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut msg = text_message(9710 + index as i64, false, 1_700_000_060, String::new());
+            msg.content = MessageContent::Media(crate::store::message::MediaContent {
+                media: media_type,
+                caption: String::new(),
+                width: 640,
+                height: 420,
+                ..Default::default()
+            });
+            msg.views = 7;
+            let opts = RowOpts {
+                show_avatar_column: false,
+                comments_allowed: false,
+                ..RowOpts::default()
+            };
+            let (ctx, output) = media_render_status(&msg, opts);
+            let media_rect = ctx
+                .data(|data| data.get_temp::<egui::Rect>(super::media_rect_id(msg.id)))
+                .expect("媒体应记录自身矩形");
+            let time = super::clock_text(msg.date);
+            let mut time_hits = 0;
+            let mut pill = None;
+            for clipped in &output.shapes {
+                match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.job.text.contains(&time) => {
+                        time_hits += 1;
+                        assert!(
+                            media_rect.contains(text.pos),
+                            "{media_type:?} 的时间应在媒体内部：text={:?} media={media_rect:?}",
+                            text.pos
+                        );
+                    }
+                    egui::Shape::Rect(rect)
+                        if rect.fill == egui::Color32::from_black_alpha(64)
+                            && rect.corner_radius == egui::CornerRadius::same(255) =>
+                    {
+                        pill = Some(rect.rect);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(time_hits, 1, "{media_type:?} 只应画一次时间胶囊");
+            let pill = pill.expect("纯媒体内部应画胶囊");
+            assert!(
+                media_rect.contains_rect(pill),
+                "{media_type:?} 的胶囊必须完全落在媒体矩形内"
+            );
+        }
+
+        // 纯媒体即使带回应，也仍走媒体内胶囊（不再退回底部状态行）。
+        let mut with_reaction = text_message(9720, false, 1_700_000_120, String::new());
+        with_reaction.content = MessageContent::Media(crate::store::message::MediaContent {
+            media: crate::store::message::MediaType::Photo,
+            caption: String::new(),
+            width: 640,
+            height: 420,
+            ..Default::default()
+        });
+        with_reaction
+            .reactions
+            .push(crate::store::message::Reaction {
+                emoji: "👍".to_owned(),
+                count: 1,
+                ..Default::default()
+            });
+        egui::__run_test_ui(|ui| {
+            assert!(
+                super::media_status_over_image(ui, &with_reaction, true),
+                "纯图片带回应时仍应把时间放进图片胶囊"
+            );
+        });
     }
 
     /// 本进程里所有 ctx 共用一份临时数据（`Id::unique` 不按 ctx 分），
