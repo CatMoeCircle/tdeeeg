@@ -201,8 +201,17 @@ if [ "$SKIP_BUILD" = 0 ]; then
     exit 1
   }
   echo "==> cargo ndk -t $ABI build --release --lib -p tdeeeg"
-  ANDROID_NDK_HOME="$NDK" ANDROID_HOME="$SDK" \
-    "$CARGO_BIN" ndk -t "$ABI" -P "$API" build --release --lib -p tdeeeg
+  if [ -n "${BINDGEN_EXTRA_CLANG_ARGS:-}" ]; then
+    # cargo-ndk 4.1.2 会写入 BINDGEN_EXTRA_CLANG_ARGS_<下划线 triple>（只有 sysroot + -I，
+    # 不含 Clang 资源头），而 bindgen 优先读目标专属变量，导致 NDK stdint.h 找不到 stddef.h。
+    # 用 env(1) 再传一份连字符 triple 的键：bindgen 查得比下划线键更早，资源头 -isystem 才生效。
+    ANDROID_NDK_HOME="$NDK" ANDROID_HOME="$SDK" \
+      env "BINDGEN_EXTRA_CLANG_ARGS_$TRIPLE=$BINDGEN_EXTRA_CLANG_ARGS" \
+      "$CARGO_BIN" ndk -t "$ABI" -P "$API" build --release --lib -p tdeeeg
+  else
+    ANDROID_NDK_HOME="$NDK" ANDROID_HOME="$SDK" \
+      "$CARGO_BIN" ndk -t "$ABI" -P "$API" build --release --lib -p tdeeeg
+  fi
 fi
 [ -f "$SO_SRC" ] || { echo "缺少 ${SO_SRC}；去掉 --skip-build 重试" >&2; exit 1; }
 
