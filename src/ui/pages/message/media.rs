@@ -1051,11 +1051,12 @@ fn paint_video_download_chip(
     if top_line.is_none() && bottom_line.is_none() {
         return;
     }
-    let pad = 6.0;
-    let icon_side = if compact { 18.0 } else { 22.0 };
-    let gap = 6.0;
-    let top_font = FontId::proportional(if compact { 11.5 } else { 13.0 });
-    let bottom_font = FontId::proportional(if compact { 10.0 } else { 11.0 });
+    // 左上角卡片贴着视频角：内边距 / 图文间距 / 图标都收紧，避免比时长角标大一圈。
+    let pad = 4.0;
+    let icon_side = if compact { 14.0 } else { 16.0 };
+    let gap = 4.0;
+    let top_font = FontId::proportional(if compact { 10.5 } else { 12.0 });
+    let bottom_font = FontId::proportional(if compact { 9.5 } else { 10.5 });
     let top_galley =
         top_line.map(|line| ui.painter().layout_no_wrap(line, top_font, Color32::WHITE));
     let bottom_galley = bottom_line.map(|line| {
@@ -1074,10 +1075,7 @@ fn paint_video_download_chip(
     if let Some(galley) = bottom_galley.as_ref() {
         text_h += galley.size().y;
     }
-    if top_galley.is_some() && bottom_galley.is_some() {
-        text_h += 1.0;
-    }
-    let panel_h = (text_h.max(icon_side) + pad * 2.0).max(30.0);
+    let panel_h = (text_h.max(icon_side) + pad * 2.0).max(24.0);
     let panel_w = pad * 2.0 + icon_side + gap + text_w;
     // 太窄 / 太矮的格子不画卡片：会盖掉大半画面（相册小格）。
     if panel_w > rect.width() - 12.0 || panel_h > rect.height() - 12.0 {
@@ -1094,7 +1092,7 @@ fn paint_video_download_chip(
     let hovered = response.hovered();
     ui.painter().rect_filled(
         panel,
-        CornerRadius::same(10),
+        CornerRadius::same(8),
         Color32::from_black_alpha(if hovered { 180 } else { 150 }),
     );
     let icon_rect = Rect::from_center_size(
@@ -1139,7 +1137,7 @@ fn paint_video_download_chip(
         let height = galley.size().y;
         ui.painter()
             .galley(pos2(text_left, y), galley, Color32::WHITE);
-        y += height + 1.0;
+        y += height;
     }
     if let Some(galley) = bottom_galley {
         ui.painter()

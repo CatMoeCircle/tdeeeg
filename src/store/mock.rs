@@ -1795,6 +1795,10 @@ fn video_msg(
             width,
             height,
             duration,
+            // 样式截图要能画「未下载视频」左上角的下载卡片（有 file_id 才会进入该分支），
+            // 同时给出大小，展示「时长 / 大小」两行。
+            file_id: 900_000 + id as i32,
+            file_size: 24_800_000,
             ..MediaContent::default()
         }),
         date,
