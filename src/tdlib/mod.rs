@@ -265,6 +265,210 @@ pub struct TdlibConfig {
     pub system_language_code: String,
 }
 
+/// 传给 TDLib `setTdlibParameters` 的 `device_model`。
+///
+/// Android：设备名（`ro.product.model`）→ 设备代号（`ro.product.device`）→ `Android`。
+/// 桌面：Windows 读 SMBIOS 的 `SystemProductName`（读不到退回 `BaseBoardProduct`），
+/// Linux 读 DMI 的 `product_name`（读不到退回 `board_name`），macOS 读 `hw.model`；
+/// 都读不到时退回系统名。任何平台都不再把桌面的 `Desktop` 发给 Telegram。
+fn tdlib_device_model() -> String {
+    #[cfg(target_os = "android")]
+    let model = pick_device_model(
+        android_system_property(c"ro.product.model").as_deref(),
+        android_system_property(c"ro.product.device").as_deref(),
+    );
+    #[cfg(not(target_os = "android"))]
+    let model = desktop_device_model();
+    model.unwrap_or_else(|| device_model_os_fallback().to_owned())
+}
+
+/// 设备名完全读不到时的兜底：用系统名，不再回退到 `Desktop`。
+fn device_model_os_fallback() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Windows"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "Linux"
+    }
+    #[cfg(target_os = "android")]
+    {
+        "Android"
+    }
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "android"
+    )))]
+    {
+        std::env::consts::OS
+    }
+}
+
+/// 设备名的选择规则：先取设备名，空白或主板占位符时退回设备代号；都不可用返回 `None`。
+fn pick_device_model(model: Option<&str>, codename: Option<&str>) -> Option<String> {
+    [model, codename]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|value| !value.is_empty() && !is_placeholder_device_name(value))
+        .map(str::to_owned)
+}
+
+/// 主板固件里常见的占位字符串，不能当设备名发给 Telegram。
+fn is_placeholder_device_name(value: &str) -> bool {
+    [
+        "System Product Name",
+        "System Manufacturer",
+        "To be filled by O.E.M.",
+        "Default string",
+        "Not Applicable",
+        "Not Specified",
+    ]
+    .iter()
+    .any(|placeholder| value.eq_ignore_ascii_case(placeholder))
+}
+
+/// 桌面设备名：Windows 读固件写入注册表的 SMBIOS 字符串。
+#[cfg(target_os = "windows")]
+fn desktop_device_model() -> Option<String> {
+    pick_device_model(
+        windows_bios_string("SystemProductName").as_deref(),
+        windows_bios_string("BaseBoardProduct").as_deref(),
+    )
+}
+
+/// 读 `HKLM\HARDWARE\DESCRIPTION\System\BIOS` 下的 SMBIOS 字符串值。
+#[cfg(target_os = "windows")]
+fn windows_bios_string(value: &str) -> Option<String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+
+    let name: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buffer = [0u16; 256];
+    let mut bytes = (buffer.len() * std::mem::size_of::<u16>()) as u32;
+    // SAFETY: `name` 以 NUL 结尾且在本调用期间存活；`buffer` 有 256 个 u16，
+    // `bytes` 是它的字节数；RegGetValueW 只在成功时写入该缓冲区。
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("HARDWARE\\DESCRIPTION\\System\\BIOS"),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    // 注册表字符串以 NUL 结尾，`bytes` 含结尾 NUL。
+    let chars = (bytes as usize / std::mem::size_of::<u16>()).saturating_sub(1);
+    Some(String::from_utf16_lossy(&buffer[..chars.min(buffer.len())]))
+}
+
+/// 桌面设备名：Linux 读 DMI（ARM 板卡没有 DMI 时读 device-tree 的 model）。
+#[cfg(target_os = "linux")]
+fn desktop_device_model() -> Option<String> {
+    fn read(path: &str) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+    pick_device_model(
+        read("/sys/class/dmi/id/product_name").as_deref(),
+        read("/sys/class/dmi/id/board_name").as_deref(),
+    )
+    .or_else(|| {
+        pick_device_model(
+            read("/proc/device-tree/model").as_deref(),
+            read("/sys/firmware/devicetree/base/model").as_deref(),
+        )
+    })
+}
+
+/// 桌面设备名：macOS 读 sysctl 的 `hw.model`。
+#[cfg(target_os = "macos")]
+fn desktop_device_model() -> Option<String> {
+    fn sysctl_string(name: &CStr) -> Option<String> {
+        let mut len = 0usize;
+        // SAFETY: 只查询所需长度：oldp 为 null、oldlenp 指向本函数的 len。
+        let status = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if status != 0 || len == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u8; len];
+        // SAFETY: `buffer` 长度至少为 len 字节，oldlenp 指向同一个 len。
+        let status = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                buffer.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        buffer.truncate(len);
+        String::from_utf8(buffer).ok()
+    }
+    let model = sysctl_string(c"hw.model");
+    pick_device_model(model.as_deref(), None)
+}
+
+/// 未接固件读取的其它桌面系统：返回 `None`，由调用方退回系统名。
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "macos"
+)))]
+fn desktop_device_model() -> Option<String> {
+    None
+}
+
+/// 读 Android 系统属性（`ro.product.model` / `ro.product.device`）。
+///
+/// 用 bionic 一直导出的 `__system_property_get`（NDK r28 仍可用），不依赖 JVM attach，
+/// 避免调用线程不是 UI 线程时拿不到 `JNIEnv`。
+#[cfg(target_os = "android")]
+fn android_system_property(name: &CStr) -> Option<String> {
+    // bionic 的旧式属性读取接口；Android 所有受支持 API 级别都导出。
+    extern "C" {
+        fn __system_property_get(name: *const c_char, value: *mut c_char) -> std::ffi::c_int;
+    }
+    // PROP_VALUE_MAX：系统属性值的最大长度（含结尾 NUL）。
+    const PROP_VALUE_MAX: usize = 92;
+    let mut buf = [0 as c_char; PROP_VALUE_MAX];
+    // SAFETY: `name` 是有效的 C 字符串；`buf` 由本函数独占，长度为 PROP_VALUE_MAX，
+    // bionic 最多写入 PROP_VALUE_MAX 字节并保证以 NUL 结尾。
+    let len = unsafe { __system_property_get(name.as_ptr(), buf.as_mut_ptr()) };
+    if len <= 0 {
+        return None;
+    }
+    // SAFETY: 上面的调用保证 `buf` 以 NUL 结尾，且长度不超过 PROP_VALUE_MAX。
+    let value = unsafe { CStr::from_ptr(buf.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    Some(value)
+}
+
 /// setTdlibParameters 请求体。
 ///
 /// 凭据来源：登录设置里的自定义 API ID / Hash → 构建期注入的 `.env` 凭据。
@@ -332,9 +536,63 @@ pub fn set_tdlib_parameters(
         api_id,
         api_hash,
         system_language_code,
-        "Desktop".to_owned(),
+        tdlib_device_model(),
         std::env::consts::OS.to_owned(),
         env!("CARGO_PKG_VERSION").to_owned(),
     )
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_device_model;
+
+    #[test]
+    fn device_model_prefers_device_name() {
+        assert_eq!(
+            pick_device_model(Some("Pixel 9"), Some("tokay")).as_deref(),
+            Some("Pixel 9")
+        );
+    }
+
+    #[test]
+    fn device_model_falls_back_to_codename() {
+        assert_eq!(
+            pick_device_model(Some(""), Some("tokay")).as_deref(),
+            Some("tokay")
+        );
+        assert_eq!(
+            pick_device_model(Some("   "), Some(" tokay ")).as_deref(),
+            Some("tokay")
+        );
+        assert_eq!(
+            pick_device_model(None, Some("tokay")).as_deref(),
+            Some("tokay")
+        );
+    }
+
+    #[test]
+    fn device_model_handles_missing_properties() {
+        assert_eq!(pick_device_model(None, None), None);
+        assert_eq!(pick_device_model(Some(""), Some("  ")), None);
+    }
+
+    #[test]
+    fn device_model_skips_firmware_placeholders() {
+        assert_eq!(
+            pick_device_model(Some("System Product Name"), Some("B660M")).as_deref(),
+            Some("B660M")
+        );
+        assert_eq!(
+            pick_device_model(Some("To be filled by O.E.M."), None),
+            None
+        );
+    }
+
+    #[test]
+    fn device_model_never_falls_back_to_desktop() {
+        let model = super::tdlib_device_model();
+        assert_ne!(model, "Desktop");
+        assert!(!model.trim().is_empty());
+    }
 }
