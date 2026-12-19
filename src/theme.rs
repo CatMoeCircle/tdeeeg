@@ -1494,7 +1494,9 @@ pub fn medium_font(size: f32) -> eframe::egui::FontId {
 /// 等级徽章数字用的字体面（`ui::components::rating_badge` 从它取字形轮廓）。
 ///
 /// 这里从系统里挑同样粗的一个面
-/// 找不到就依次退到 Medium / Bold / 常规，保证任何平台都能刻出数字。
+/// 找不到就依次退到 Medium / Bold / 常规；连含数字轮廓的系统字体都没有时
+/// （Android 的 fontdb 不认系统字体目录），退到随包的 `assets/fonts/apple.ttf`，
+/// 保证任何平台都能刻出数字。
 ///
 /// 只查一次：字体字节装进 `OnceLock` 后与进程同寿命，所以返回的 `Face<'static>` 一直有效。
 pub fn rating_font_face() -> Option<&'static ttf_parser::Face<'static>> {
@@ -1515,19 +1517,72 @@ pub fn rating_font_face() -> Option<&'static ttf_parser::Face<'static>> {
                 if face.weight != weight {
                     continue;
                 }
+                if !rating_digits_available(&db, id) {
+                    continue;
+                }
                 if let Some(parsed) = leak_face(&db, id) {
                     return Some(parsed);
                 }
             }
         }
-        // 有中文字体但没有对应字重：用常规面刻数字，总比不画好。
-        let id = db
-            .faces()
-            .find(|face| has_cjk(&db, face.id))
-            .map(|face| face.id)?;
-        leak_face(&db, id)
+        // 有中文字体但没有对应字重：用常规面刻数字，总比不画好；先找同时含中文的，
+        // 再找任意含数字轮廓的（符号字体 / Android 上系统字体可能一个都看不到）。
+        let mut chosen = None;
+        for face in db.faces() {
+            if !rating_digits_available(&db, face.id) {
+                continue;
+            }
+            if chosen.is_none() {
+                chosen = Some(face.id);
+            }
+            if has_cjk(&db, face.id) {
+                chosen = Some(face.id);
+                break;
+            }
+        }
+        chosen
+            .and_then(|id| leak_face(&db, id))
+            .or_else(bundled_rating_face)
     })
     .as_ref()
+}
+
+/// 字体面是否真的能画出 0-9 的轮廓（只有 cmap 映射、没有 `glyf`/CFF 轮廓的不算）。
+fn rating_face_has_digits(face: &ttf_parser::Face<'_>) -> bool {
+    struct Probe;
+    impl ttf_parser::OutlineBuilder for Probe {
+        fn move_to(&mut self, _x: f32, _y: f32) {}
+        fn line_to(&mut self, _x: f32, _y: f32) {}
+        fn quad_to(&mut self, _x1: f32, _y1: f32, _x: f32, _y: f32) {}
+        fn curve_to(&mut self, _x1: f32, _y1: f32, _x2: f32, _y2: f32, _x: f32, _y: f32) {}
+        fn close(&mut self) {}
+    }
+    ('0'..='9').all(|ch| {
+        let Some(gid) = face.glyph_index(ch) else {
+            return false;
+        };
+        face.outline_glyph(gid, &mut Probe).is_some()
+    })
+}
+
+/// 不复制字体字节地探测某个系统字体面是否含完整数字轮廓。
+fn rating_digits_available(db: &Database, id: fontdb::ID) -> bool {
+    db.with_face_data(id, |data, index| {
+        ttf_parser::Face::parse(data, index)
+            .map(|face| rating_face_has_digits(&face))
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
+/// 系统字体都不可用时的数字兜底：随包 emoji 字体里有 0-9 的轮廓（无 `!`，由徽章自绘）。
+fn bundled_rating_face() -> Option<ttf_parser::Face<'static>> {
+    let bytes = crate::assets::bytes("assets/fonts/apple.ttf");
+    if bytes.is_empty() {
+        return None;
+    }
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    rating_face_has_digits(&face).then_some(face)
 }
 
 /// 把字体数据解析成 `Face<'static>`。

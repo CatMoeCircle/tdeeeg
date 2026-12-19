@@ -93,6 +93,14 @@ fn transparent_image() -> egui::ColorImage {
 /// 分配失败返回 None（调用方退化成透明贴图）。
 fn rasterize(number: i32, text: Option<&str>, px: u32) -> Option<egui::ColorImage> {
     let scale = px as f32 / VIEWBOX;
+    let glyph = text.and_then(|text| glyph_path(text, scale));
+    rasterize_with_glyph(number, glyph, px)
+}
+
+/// 光栅化的实体部分：形状 + 可选的待镂空轮廓；把字形来源与擦除流程解耦，
+/// 便于单测验证「系统字体不可用时的兜底轮廓」同样能真正挖出数字。
+fn rasterize_with_glyph(number: i32, glyph: Option<Path>, px: u32) -> Option<egui::ColorImage> {
+    let scale = px as f32 / VIEWBOX;
     // 降级：贴图分配失败（内存不足 / 尺寸非法）返回 None，调用方退化成透明贴图。
     let Some(mut pixmap) = Pixmap::new(px, px) else {
         eprintln!("[rating-badge] 等级徽章贴图分配失败（{px}px），本帧不画徽章");
@@ -113,7 +121,7 @@ fn rasterize(number: i32, text: Option<&str>, px: u32) -> Option<egui::ColorImag
             None,
         );
 
-        if let Some(glyph) = text.and_then(|text| glyph_path(text, scale)) {
+        if let Some(glyph) = glyph {
             // 擦除而非覆盖：数字位置留成透明洞，透出徽章后面的背景。
             let erase = Paint {
                 blend_mode: tiny_skia::BlendMode::DestinationOut,
@@ -179,7 +187,21 @@ fn parse_svg_path(d: &str) -> Option<Path> {
 ///
 /// `scale` 是贴图倍率：字形按 viewBox 单位组好，最后整体乘一次，x/y 不用分别换算。
 fn glyph_path(text: &str, scale: f32) -> Option<Path> {
-    let face = crate::theme::rating_font_face()?;
+    if let Some(face) = crate::theme::rating_font_face() {
+        if let Some(path) = glyph_path_with(face, text, scale) {
+            return Some(path);
+        }
+    }
+    // 兜底字体（随包 apple.ttf）没有 ASCII `!`：负等级用自绘的感叹号轮廓，
+    // 不能因为缺一个字形就让整枚徽章退化成实心块。
+    if text == "!" {
+        return fallback_bang_path(scale);
+    }
+    None
+}
+
+/// 用指定字体面排出一段文字的字形轮廓 path（坐标已按 `scale` 放大）。
+fn glyph_path_with(face: &ttf_parser::Face<'_>, text: &str, scale: f32) -> Option<Path> {
     let units = f32::from(face.units_per_em());
     if units <= 0.0 {
         return None;
@@ -211,6 +233,15 @@ fn glyph_path(text: &str, scale: f32) -> Option<Path> {
         .builder
         .finish()?
         .transform(Transform::from_scale(scale, scale))
+}
+
+/// 负等级感叹号的兜底轮廓（72×72 viewBox：竖条 + 圆点，居中）。
+fn fallback_bang_path(scale: f32) -> Option<Path> {
+    let mut d = String::from("M32.6,23.5 H39.4 L38.3,44.5 H33.7 Z ");
+    d.push_str(
+        "M36,47.6 C38.1,47.6 39.8,49.3 39.8,51.4 C39.8,53.5 38.1,55.2 36,55.2 C33.9,55.2 32.2,53.5 32.2,51.4 C32.2,49.3 33.9,47.6 36,47.6 Z",
+    );
+    parse_svg_path(&d)?.transform(Transform::from_scale(scale, scale))
 }
 
 /// 把 ttf-parser 的字形轮廓写进 tiny-skia 的 PathBuilder。
@@ -316,5 +347,48 @@ mod tests {
     #[test]
     fn level_zero_draws_nothing() {
         assert!(crate::data::profile_rating::level_for(0).is_none());
+    }
+
+    /// 系统字体不可用时退到随包字体：0-9 必须都有可解析的轮廓，否则等级数字仍会丢。
+    #[test]
+    fn bundled_fallback_face_draws_every_digit() {
+        let bytes = crate::assets::bytes("assets/fonts/apple.ttf");
+        assert!(!bytes.is_empty(), "随包兜底字体不应为空");
+        let face = ttf_parser::Face::parse(bytes, 0).expect("随包字体可解析");
+        assert!(
+            glyph_path_with(&face, "0123456789", 1.0).is_some(),
+            "兜底字体必须能刻出全部数字"
+        );
+    }
+
+    /// 兜底字体的轮廓进入擦除流程后，必须真的把数字从实心形状里挖掉。
+    #[test]
+    fn bundled_fallback_face_cuts_digits_out_of_badge() {
+        let bytes = crate::assets::bytes("assets/fonts/apple.ttf");
+        let face = ttf_parser::Face::parse(bytes, 0).expect("随包字体可解析");
+        let px = 96u32;
+        let glyph = glyph_path_with(&face, "20", px as f32 / VIEWBOX);
+        let shape_only = rasterize_with_glyph(20, None, px).expect("徽章应能光栅化");
+        let with_glyph = rasterize_with_glyph(20, glyph, px).expect("徽章应能光栅化");
+        let removed = inked(&shape_only).saturating_sub(inked(&with_glyph));
+        assert!(
+            removed > 100,
+            "兜底字体的数字没有挖掉（只少了 {removed} 个像素）"
+        );
+    }
+
+    /// 随包字体没有 `!`：负等级必须由自绘轮廓补上，不能退成实心三角。
+    #[test]
+    fn missing_bang_uses_fallback_outline() {
+        let bytes = crate::assets::bytes("assets/fonts/apple.ttf");
+        let face = ttf_parser::Face::parse(bytes, 0).expect("随包字体可解析");
+        assert!(glyph_path_with(&face, "!", 1.0).is_none());
+        let px = 96u32;
+        let bang = fallback_bang_path(px as f32 / VIEWBOX);
+        assert!(bang.is_some(), "感叹号兜底轮廓应可解析");
+        let shape_only = rasterize_with_glyph(-1, None, px).expect("徽章应能光栅化");
+        let with_bang = rasterize_with_glyph(-1, bang, px).expect("徽章应能光栅化");
+        let removed = inked(&shape_only).saturating_sub(inked(&with_bang));
+        assert!(removed > 20, "感叹号没有挖掉（只少了 {removed} 个像素）");
     }
 }
