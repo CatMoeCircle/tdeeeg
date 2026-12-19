@@ -492,6 +492,8 @@ pub struct UserInfo {
     /// 头像渐变下标：TDLib `profile_accent_color_id` 优先、`accent_color_id` 兜底，
     /// 都无效时按名字哈希（语义同 +）。
     pub accent: u8,
+    /// 回复头 / 链接预览底纹的自定义 emoji id（`background_custom_emoji_id`；0 → None）。
+    pub background_emoji: Option<i64>,
     /// 资料页背景平铺的 custom emoji id（`profile_background_custom_emoji_id`；0 → None）。
     pub profile_background_emoji: Option<i64>,
     /// 是否在线（`userStatusOnline`）。
@@ -723,6 +725,8 @@ impl UserInfo {
                     &str_field(user, "last_name"),
                 ),
             ),
+            background_emoji: int_field(user, "background_custom_emoji_id")
+                .filter(|emoji_id| *emoji_id > 0),
             profile_background_emoji: int_field(user, "profile_background_custom_emoji_id")
                 .filter(|emoji_id| *emoji_id > 0),
             online: online && is_regular,
@@ -963,6 +967,8 @@ pub struct ChatItem {
     /// 头像渐变下标：TDLib `profile_accent_color_id` / `accent_color_id` 映射
     /// （`avatar_accent_index`；无效时按标题哈希）。
     pub accent: u8,
+    /// 回复头 / 链接预览底纹的自定义 emoji id（`background_custom_emoji_id`；0 → None）。
+    pub background_emoji: Option<i64>,
     /// 资料页背景平铺的 custom emoji id（`profile_background_custom_emoji_id`；0 → None）。
     pub profile_background_emoji: Option<i64>,
     /// `chat.has_protected_content`（私聊「保护内容」菜单项的当前状态）。
@@ -1300,6 +1306,8 @@ pub struct MessageView {
     pub reactions_are_tags: bool,
     /// 头像配色序号 0..7，与 ChatItem::accent 同一套色板
     pub accent: u8,
+    /// 发送者回复头 / 链接预览底纹的自定义 emoji id；App 从 users / chats 元信息回填。
+    pub background_emoji: Option<i64>,
     pub channel_post: bool,
     /// egui 兼容贴纸源；新版 UI 应优先读取 MessageContent::Sticker。
     pub sticker: Option<StickerSource>,
@@ -1516,6 +1524,8 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
         last_text_spoilers: preview.text_spoilers,
         // avatarColorId：TDLib 强调色优先（profile_* 优先），都没有才按标题哈希。
         accent: chat_accent_from_json(chat),
+        background_emoji: int_field(chat, "background_custom_emoji_id")
+            .filter(|emoji_id| *emoji_id > 0),
         profile_background_emoji: int_field(chat, "profile_background_custom_emoji_id")
             .filter(|emoji_id| *emoji_id > 0),
         has_protected_content: chat
@@ -3006,6 +3016,7 @@ mod tests {
         assert!(!item.is_mtproto_proxy);
         assert_eq!(item.accent, 0);
         assert!(!item.has_protected_content);
+        assert_eq!(item.background_emoji, None);
         assert_eq!(item.profile_background_emoji, None);
     }
 
@@ -3130,6 +3141,7 @@ mod tests {
         assert_eq!(info.last_seen, Some(1000));
         assert_eq!(info.username.as_deref(), Some("alice"));
         assert_eq!(info.phone.as_deref(), Some("123"));
+        assert_eq!(info.background_emoji, None);
         assert!(info.is_contact);
         assert!(!info.is_mutual_contact);
         // `is_mutual_contact` 是联系人页「互为联系人」指示器的唯一来源，必须逐字段解析。
@@ -3159,6 +3171,55 @@ mod tests {
         assert!(support_info.is_support);
         assert!(!support_info.online);
         assert!(!support_info.shows_online_dot());
+    }
+
+    /// 回复头底纹 `background_custom_emoji_id` 与资料页背景 `profile_background_custom_emoji_id`
+    /// 是两份数据：用户 / 会话都要各自解析，0 表示没有底纹，字符串形态的超长 id 也要兼容。
+    #[test]
+    fn chat_and_user_parse_reply_background_emoji_separately_from_profile() {
+        let user = json!({
+            "@type": "user",
+            "id": 7,
+            "first_name": "A",
+            "type": { "@type": "userTypeRegular" },
+            "accent_color_id": 3,
+            "background_custom_emoji_id": "900008",
+            "profile_background_custom_emoji_id": 77
+        });
+        let info = UserInfo::from_json(&user).expect("user");
+        assert_eq!(info.background_emoji, Some(900_008));
+        assert_eq!(info.profile_background_emoji, Some(77));
+
+        let mut no_pattern = user.clone();
+        no_pattern["background_custom_emoji_id"] = json!(0);
+        assert_eq!(
+            UserInfo::from_json(&no_pattern)
+                .expect("user without pattern")
+                .background_emoji,
+            None
+        );
+
+        let chat = json!({
+            "@type": "chat",
+            "id": -1009,
+            "title": "Channel",
+            "type": { "@type": "chatTypeSupergroup", "supergroup_id": 9, "is_channel": true },
+            "accent_color_id": 4,
+            "background_custom_emoji_id": 900_009i64,
+            "profile_background_custom_emoji_id": 88
+        });
+        let item = chat_from_json(&chat).expect("chat");
+        assert_eq!(item.background_emoji, Some(900_009));
+        assert_eq!(item.profile_background_emoji, Some(88));
+
+        let mut no_chat_pattern = chat.clone();
+        no_chat_pattern["background_custom_emoji_id"] = json!(0);
+        assert_eq!(
+            chat_from_json(&no_chat_pattern)
+                .expect("chat without pattern")
+                .background_emoji,
+            None
+        );
     }
 
     /// 在线绿点只属于普通用户账号：bot / 已注销 / 官方支持账号即使收到

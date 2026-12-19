@@ -695,6 +695,8 @@ pub struct ContactMsg {
     pub photo: Option<AvatarPhoto>,
     /// 联系人用户的头像底色（TDLib 资料强调色；未缓存时为 None，界面按 id 兜底）。
     pub accent: Option<u8>,
+    /// 联系人用户的回复头底纹 emoji（`user.background_custom_emoji_id`；未缓存时 None）。
+    pub background_emoji: Option<i64>,
 }
 
 /// 位置 / 实时位置 / 地点。
@@ -1257,6 +1259,10 @@ pub struct ReplyPreview {
     /// 被引用媒体的缩略图（图片 / 视频封面）：引用块左侧 36×36 小图。
     /// 在同一位置画同一张小图。
     pub photo: Option<super::models::AvatarPhoto>,
+    /// 被引用消息作者的强调色下标（0..7）；目标尚未补全时 None，界面回退主题链接色。
+    pub accent: Option<u8>,
+    /// 被引用消息作者的回复头底纹自定义 emoji id；没有 / 未补全时 None。
+    pub background_emoji: Option<i64>,
     /// 用户**手选一段文字**的引用（TDLib `textQuote.is_manual`）。
     /// 目标消息还没取到：先 的 Loading 模板画引用块，拿到后原位替换。
     pub loading: bool,
@@ -2108,6 +2114,7 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                 // 照片 / 底色在 `message_from_json_with_chat_title` 出口按 users 表补。
                 photo: None,
                 accent: None,
+                background_emoji: None,
             })
         }
         "messageLocation" | "messageLiveLocation" | "messageVenue" => {
@@ -2889,6 +2896,7 @@ fn reply_preview_of(message: &Value) -> Option<ReplyPreview> {
         photo,
         loading,
         quote: manual_quote,
+        ..Default::default()
     })
 }
 
@@ -2974,6 +2982,8 @@ pub fn reply_preview_from_view(view: &MessageView) -> ReplyPreview {
         text: reply_preview_text(view),
         kind: view.content.kind().to_owned(),
         photo: reply_thumbnail_of(view),
+        accent: Some(view.accent),
+        background_emoji: view.background_emoji,
         loading: false,
         // 从目标消息反推的预览永远是「回复」（整条消息），不是手选引用。
         quote: false,
@@ -3418,6 +3428,7 @@ pub fn message_from_json_with_chat_title(
                 contact.deleted = user.deleted;
                 contact.photo = user.photo.clone();
                 contact.accent = Some(user.accent);
+                contact.background_emoji = user.background_emoji;
             }
         }
     }
@@ -3633,6 +3644,7 @@ fn message_from_json_legacy(
             .and_then(Value::as_bool)
             .unwrap_or(false),
         accent: id.rem_euclid(8) as u8,
+        background_emoji: None,
         channel_post,
         sticker: None,
         // 发送者头像：users 表在 getChatHistory 之后才补全，updateUser 到达时会重建行
@@ -5291,6 +5303,60 @@ mod tests {
         assert_eq!(reply_preview_text(&target), "[图片]");
     }
 
+    /// 引用预览的颜色 / 底纹取自目标消息视图；没有底纹时保持 None（界面回退纯 accent）。
+    #[test]
+    fn reply_preview_from_view_carries_target_accent_and_background() {
+        let mut target = text_message(json!({
+            "@type": "messageText",
+            "text": { "@type": "formattedText", "text": "原文", "entities": [] }
+        }));
+        target.accent = 3;
+        target.background_emoji = Some(900_008);
+        let preview = reply_preview_from_view(&target);
+        assert_eq!(preview.accent, Some(3));
+        assert_eq!(preview.background_emoji, Some(900_008));
+        assert_eq!(preview.text, "原文");
+
+        target.accent = 0;
+        target.background_emoji = None;
+        let preview = reply_preview_from_view(&target);
+        assert_eq!(preview.accent, Some(0), "合法下标 0 不能被当成未设置");
+        assert_eq!(preview.background_emoji, None);
+    }
+
+    /// 原始回复对象只有 origin / 引文，没有对端颜色和底纹；留给 App 按 sender_id 回填。
+    #[test]
+    fn raw_reply_preview_leaves_accent_and_background_for_app_resolution() {
+        let message = json!({
+            "@type": "message",
+            "id": 6,
+            "date": 1,
+            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
+            "reply_to": {
+                "@type": "messageReplyToMessage",
+                "chat_id": -100,
+                "message_id": 98i64,
+                "origin": { "@type": "messageOriginUser", "sender_user_id": 8 },
+                "quote": {
+                    "@type": "textQuote",
+                    "text": { "@type": "formattedText", "text": "自动摘的一句", "entities": [] },
+                    "rich_texts": [],
+                    "position": 0,
+                    "is_manual": false
+                }
+            },
+            "content": {
+                "@type": "messageText",
+                "text": { "@type": "formattedText", "text": "嗯", "entities": [] }
+            }
+        });
+        let view = message_from_json_with_chat_title(&message, &empty_users(), None);
+        let reply = view.reply_to.as_ref().expect("引用预览");
+        assert_eq!(reply.sender_id, 8);
+        assert_eq!(reply.accent, None);
+        assert_eq!(reply.background_emoji, None);
+    }
+
     /// 富文本引用只显示第一个顶层块，
     /// 不能把后面的列表 / 表格拼进单行引用。
     #[test]
@@ -5984,6 +6050,55 @@ mod tests {
             panic!("应为名片消息");
         };
         assert!(!contact.deleted, "普通联系人不能误画幽灵头像");
+    }
+
+    /// 名片卡的目标用户有强调色 / 回复底纹时一并带入；未缓存的目标保持 None。
+    #[test]
+    fn contact_card_inherits_target_user_accent_and_background() {
+        let message = |user_id: i64| {
+            json!({
+                "@type": "message",
+                "id": 9,
+                "chat_id": 100,
+                "date": 1_700_000_000,
+                "sender_id": { "@type": "messageSenderUser", "user_id": 1 },
+                "content": {
+                    "@type": "messageContact",
+                    "contact": {
+                        "@type": "contact",
+                        "phone_number": "13800000000",
+                        "first_name": "Alice",
+                        "last_name": "",
+                        "user_id": user_id,
+                        "vcard": ""
+                    }
+                }
+            })
+        };
+        let mut users = HashMap::new();
+        users.insert(
+            8,
+            UserInfo {
+                id: 8,
+                first_name: "Alice".to_owned(),
+                accent: 3,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        let view = message_from_json_with_chat_title(&message(8), &users, None);
+        let MessageContent::Contact(contact) = view.content else {
+            panic!("应为名片消息");
+        };
+        assert_eq!(contact.accent, Some(3));
+        assert_eq!(contact.background_emoji, Some(900_008));
+
+        let view = message_from_json_with_chat_title(&message(9), &users, None);
+        let MessageContent::Contact(contact) = view.content else {
+            panic!("应为名片消息");
+        };
+        assert_eq!(contact.accent, None);
+        assert_eq!(contact.background_emoji, None);
     }
 
     /// updateMessageEdited：只改编辑标记 / 内联键盘，正文由 updateMessageContent 另发。

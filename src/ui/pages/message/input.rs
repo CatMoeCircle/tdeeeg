@@ -14,6 +14,7 @@ use crate::store::models::MessageSenderId;
 use crate::store::permissions::AttachRights;
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::{emoji, peer_accent};
 use crate::ui::pages::message::attachments::menu::{
     self, AttachMenuAction, AttachMenuData, AttachMenuState,
 };
@@ -87,6 +88,10 @@ pub struct InputContext<'a> {
     pub mode: ComposerMode,
     pub message_id: Option<i64>,
     pub preview: String,
+    /// 回复目标的强调色（与消息内回复块同一口径）；未知时 None。
+    pub reply_accent: Option<u8>,
+    /// 回复目标的自定义 emoji 图案 id；None = 不铺底纹。
+    pub reply_background_emoji: Option<i64>,
     /// 编辑横幅数据：编辑媒体说明时带缩略图；None = 回复 / 编辑文本正文。
     pub edit_banner: Option<&'a crate::store::message::EditBanner>,
     /// 待发送附件（数据层的完整模型；托盘只读它渲染）。
@@ -813,7 +818,7 @@ fn draw_mode_banner(ui: &mut Ui, rect: Rect, context: &InputContext<'_>) -> bool
         ComposerMode::Reply => (
             Icon::Reply,
             crate::i18n::tr("Reply", "回复"),
-            theme::brand(),
+            theme::peer_accent_color(context.reply_accent),
         ),
         ComposerMode::Edit => (
             Icon::Pencil,
@@ -822,6 +827,13 @@ fn draw_mode_banner(ui: &mut Ui, rect: Rect, context: &InputContext<'_>) -> bool
         ),
         ComposerMode::Compose => return false,
     };
+    if context.mode == ComposerMode::Reply {
+        // 与 Unigram ChatView.ComposerHeaderReference 复用 MessageReply 同口径：
+        // 10% 对端强调色底 + 右上自定义 emoji 图案；图标 / 标题取对端强调主色。
+        let radius = CornerRadius::same(16);
+        peer_accent::paint_surface(ui, rect, radius, context.reply_accent);
+        let _ = emoji::paint_reply_pattern(ui, context.reply_background_emoji, rect, accent);
+    }
     // 编辑媒体说明：左侧换成媒体缩略图（与回复条同几何，左边显示被编辑消息的小图）；
     // 没有缩略图时仍画图标。
     let thumbnail = context

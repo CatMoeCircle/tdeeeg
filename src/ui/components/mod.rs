@@ -30,6 +30,7 @@ pub mod loaders;
 pub mod mini_thumb;
 pub mod music_cover;
 pub mod page_swipe;
+pub mod peer_accent;
 pub mod platform_icons;
 pub mod qr;
 pub mod rating_badge;

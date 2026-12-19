@@ -335,6 +335,17 @@ impl App {
             .reply_quote
             .as_ref()
             .map(|quote| quote.text.clone());
+        // 输入栏回复头与消息内回复块共用对端强调色 / 底纹（Unigram 同样复用 MessageReply）。
+        // 只取标量，不把 messages 的借用带到后面的可变借用。
+        let (reply_accent, reply_background_emoji) =
+            if mode == ui::pages::message::input::ComposerMode::Reply {
+                message_id
+                    .and_then(|id| self.messages.iter().find(|message| message.id == id))
+                    .map(|message| (Some(message.accent), message.background_emoji))
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
         let preview = editing_message
             .map(|message| {
                 let text = message.content.edit_text();
@@ -379,6 +390,8 @@ impl App {
             mode,
             message_id,
             preview,
+            reply_accent,
+            reply_background_emoji,
             edit_banner: edit_banner.as_ref(),
             // 托盘只读：本帧先用 take 借出，画完还回，不每帧克隆整份附件列表（H11）。
             attachments: &attachments,

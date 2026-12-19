@@ -748,6 +748,12 @@ impl App {
         let view = message_from_json_with_chat_title(update, &self.users, Some(&title));
         let mut preview = crate::store::message::reply_preview_from_view(&view);
         preview.sender = self.reply_author_label_for(&view);
+        if let Some((accent, background_emoji)) =
+            self.accent_meta_for_sender(view.sender_id, view.sender_chat)
+        {
+            preview.accent = Some(accent);
+            preview.background_emoji = background_emoji;
+        }
         let Some(thread) = self.thread.as_mut() else {
             return;
         };
@@ -769,6 +775,12 @@ impl App {
                 }
                 if reply.photo.is_none() {
                     reply.photo = preview.photo.clone();
+                }
+                if reply.accent.is_none() {
+                    reply.accent = preview.accent;
+                }
+                if reply.background_emoji.is_none() {
+                    reply.background_emoji = preview.background_emoji;
                 }
             }
         }
@@ -803,6 +815,12 @@ impl App {
             .map(|message| {
                 let mut preview = crate::store::message::reply_preview_from_view(message);
                 preview.sender = self.reply_author_label_for(message);
+                if let Some((accent, background_emoji)) =
+                    self.accent_meta_for_sender(message.sender_id, message.sender_chat)
+                {
+                    preview.accent = Some(accent);
+                    preview.background_emoji = background_emoji;
+                }
                 (message.id, preview)
             })
             .collect();
@@ -818,11 +836,15 @@ impl App {
                         if let Some(chat) = chats.get(message.sender_id) {
                             message.sender = chat.title.clone();
                             message.sender_photo = chat.photo.clone();
+                            message.accent = chat.accent;
+                            message.background_emoji = chat.background_emoji;
                         }
                     } else if let Some(user) = users.get(&message.sender_id) {
                         message.sender = user.display();
                         message.sender_photo = user.photo.clone();
                         message.sender_deleted = user.deleted;
+                        message.accent = user.accent;
+                        message.background_emoji = user.background_emoji;
                     } else if !missing_users.contains(&message.sender_id) {
                         missing_users.push(message.sender_id);
                     }
@@ -859,6 +881,16 @@ impl App {
                         if let Some(preview) = previews.get(&message.reply_to_id) {
                             reply.photo = preview.photo.clone();
                         }
+                    }
+                    if reply.accent.is_none() {
+                        reply.accent = previews
+                            .get(&message.reply_to_id)
+                            .and_then(|preview| preview.accent);
+                    }
+                    if reply.background_emoji.is_none() {
+                        reply.background_emoji = previews
+                            .get(&message.reply_to_id)
+                            .and_then(|preview| preview.background_emoji);
                     }
                 }
             }
@@ -1530,5 +1562,108 @@ mod tests {
         let checklist = service.checklist.as_ref().expect("应补上兄弟清单");
         assert_eq!(checklist.title.text, "讨论清单");
         assert_eq!(checklist.task_text(1), Some("确认结论"));
+    }
+
+    /// 评论线程的发送者与引用预览同样回填对端强调色 / 底纹，不再显示消息 id 的占位色。
+    #[test]
+    fn thread_meta_fills_sender_and_reply_background() {
+        use crate::store::message::ReplyPreview;
+        use crate::store::models::UserInfo;
+
+        let mut app = app_with_thread();
+        app.mock = false;
+        app.users.insert(
+            7,
+            UserInfo {
+                id: 7,
+                first_name: "阿泽".to_owned(),
+                accent: 5,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        let thread = app.thread.as_mut().expect("线程");
+        thread.comments[0].sender_id = 7;
+        thread.comments[0].text = "原文".to_owned();
+        thread.comments.push(MessageView {
+            id: 201,
+            reply_to_id: 200,
+            reply_to: Some(ReplyPreview {
+                sender_id: 7,
+                text: "原文".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        thread.meta_dirty = true;
+
+        app.refresh_thread_meta();
+
+        let thread = app.thread.as_ref().expect("线程");
+        assert_eq!(thread.comments[0].accent, 5);
+        assert_eq!(thread.comments[0].background_emoji, Some(900_008));
+        let reply = thread.comments[1].reply_to.as_ref().expect("引用预览");
+        assert_eq!(reply.accent, Some(5));
+        assert_eq!(reply.background_emoji, Some(900_008));
+    }
+
+    /// 线程侧 getRepliedMessage 回包：加载态预览被替换、手选引用保留正文但补齐对端字段。
+    #[test]
+    fn thread_reply_preview_fills_accent_and_background() {
+        use crate::store::message::ReplyPreview;
+        use crate::store::models::UserInfo;
+
+        let mut app = app_with_thread();
+        app.mock = false;
+        app.users.insert(
+            7,
+            UserInfo {
+                id: 7,
+                first_name: "阿泽".to_owned(),
+                accent: 5,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        let thread = app.thread.as_mut().expect("线程");
+        thread.comments[0].reply_to_id = 42;
+        thread.comments[0].reply_to = Some(ReplyPreview {
+            loading: true,
+            ..Default::default()
+        });
+        thread.comments.push(MessageView {
+            id: 201,
+            reply_to_id: 42,
+            reply_to: Some(ReplyPreview {
+                sender: "阿泽".to_owned(),
+                text: "手选的原文".to_owned(),
+                quote: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        app.on_thread_reply_preview(&json!({
+            "@type": "message",
+            "id": 42,
+            "chat_id": 20,
+            "date": 1,
+            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
+            "content": {
+                "@type": "messageText",
+                "text": { "@type": "formattedText", "text": "原文", "entities": [] }
+            }
+        }));
+
+        let thread = app.thread.as_ref().expect("线程");
+        let replaced = thread.comments[0].reply_to.as_ref().expect("引用预览");
+        assert_eq!(replaced.sender, "阿泽");
+        assert_eq!(replaced.text, "原文");
+        assert_eq!(replaced.accent, Some(5));
+        assert_eq!(replaced.background_emoji, Some(900_008));
+        let manual = thread.comments[1].reply_to.as_ref().expect("手选引用");
+        assert_eq!(manual.text, "手选的原文");
+        assert_eq!(manual.accent, Some(5));
+        assert_eq!(manual.background_emoji, Some(900_008));
     }
 }

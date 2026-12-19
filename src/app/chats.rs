@@ -75,6 +75,42 @@ impl App {
         self.reply_author_label(view.sender_id, &view.sender)
     }
 
+    /// 按发送者身份取对端强调色与回复头底纹 emoji（`MessageView.background_emoji` 的来源）。
+    ///
+    /// 用户发送者查 users；以群组 / 频道身份发送（含匿名管理员）查 chats。
+    /// 实体尚未缓存时返回 None，调用方保留原有的占位值，等实体到位整表重解析再补。
+    pub(super) fn accent_meta_for_sender(
+        &self,
+        sender_id: i64,
+        sender_chat: bool,
+    ) -> Option<(u8, Option<i64>)> {
+        if sender_id == 0 {
+            return None;
+        }
+        if sender_chat {
+            self.chat_by_id(sender_id)
+                .map(|chat| (chat.accent, chat.background_emoji))
+        } else {
+            self.users
+                .get(&sender_id)
+                .map(|user| (user.accent, user.background_emoji))
+        }
+    }
+
+    /// 回复来源的作者强调色 / 底纹：先按用户，再按会话（与 `reply_author_label` 一致）。
+    fn reply_peer_accent_meta(&self, sender_id: i64) -> Option<(u8, Option<i64>)> {
+        if sender_id == 0 {
+            return None;
+        }
+        self.users
+            .get(&sender_id)
+            .map(|user| (user.accent, user.background_emoji))
+            .or_else(|| {
+                self.chat_by_id(sender_id)
+                    .map(|chat| (chat.accent, chat.background_emoji))
+            })
+    }
+
     /// 历史补页 / 编辑更新会用新解析的 MessageView 覆盖同一条消息；TDLib 的 reply_to
     /// 只带目标 id 时新视图会退回「加载中」占位，不能把已经补好的引用预览冲掉。
     pub(super) fn keep_resolved_reply(existing: &MessageView, incoming: &mut MessageView) {
@@ -754,6 +790,14 @@ impl App {
         // getRepliedMessage 返回的是目标消息本身；出站目标会把它自己的 sender
         // 标成「我」。引用头应显示 origin 的真实作者，这里按 sender id 重新解析。
         preview.sender = self.reply_author_label_for(&view);
+        // 回包是不经过 refresh_message_meta 的原始视图：作者强调色 / 底纹按实体表补全，
+        // 不能用消息 id 哈希出来的占位色。
+        if let Some((accent, background_emoji)) =
+            self.accent_meta_for_sender(view.sender_id, view.sender_chat)
+        {
+            preview.accent = Some(accent);
+            preview.background_emoji = background_emoji;
+        }
         for item in &mut self.messages {
             if item.reply_to_id != target_id {
                 continue;
@@ -772,6 +816,12 @@ impl App {
                 }
                 if reply.photo.is_none() {
                     reply.photo = preview.photo.clone();
+                }
+                if reply.accent.is_none() {
+                    reply.accent = preview.accent;
+                }
+                if reply.background_emoji.is_none() {
+                    reply.background_emoji = preview.background_emoji;
                 }
             }
         }
@@ -1417,6 +1467,13 @@ impl App {
             if message.reply_to_id != 0 {
                 reply_targets.insert(message.reply_to_id);
             }
+            // 名片卡的头像 / 强调色 / 底纹来自卡片指向的用户，不是发送者；
+            // 目标用户还没缓存时和发送者一起请求，实体到位后整表重解析再补。
+            if let crate::store::message::MessageContent::Contact(contact) = &message.content {
+                if contact.user_id > 0 {
+                    sender_users.insert(contact.user_id);
+                }
+            }
             // 名称行附加后缀 / 转发来源头像所需实体，无论消息是否出站 / 在收藏夹里。
             if message.via_bot_user_id > 0 {
                 sender_users.insert(message.via_bot_user_id);
@@ -1457,33 +1514,74 @@ impl App {
                 // 本地消息视图的出站 sender 固定为「我」，不能直接写进引用头；
                 // 按 origin 对应的 sender id 查 users / chats，拿真实作者名。
                 preview.sender = self.reply_author_label_for(message);
+                // 解析时 `accent` 只是占位值、`background_emoji` 也尚未回填；
+                // 目标作者在实体表里时以对端元信息为准（收藏夹转发取原作者）。
+                let (sender_id, sender_chat) = if saved_forward && message.forward.is_some() {
+                    if message.forward_user_id > 0 {
+                        (message.forward_user_id, false)
+                    } else {
+                        (message.forward_chat_id, true)
+                    }
+                } else {
+                    (message.sender_id, message.sender_chat)
+                };
+                if let Some((accent, background_emoji)) =
+                    self.accent_meta_for_sender(sender_id, sender_chat)
+                {
+                    preview.accent = Some(accent);
+                    preview.background_emoji = background_emoji;
+                }
                 previews.insert(message.id, preview);
             }
         }
-        let user_meta: HashMap<i64, (String, Option<AvatarPhoto>, bool, u8)> = sender_users
+        // 原始回复预览只带 origin 的 sender id，没有强调色 / 底纹；先按实体表准备好，
+        // 任何分支（普通回复、手选引用、自动引文）都能补缺。
+        let reply_peer_meta: HashMap<i64, (u8, Option<i64>)> = self
+            .messages
             .iter()
-            .filter_map(|id| {
-                self.users.get(id).map(|user| {
-                    (
-                        *id,
-                        (
-                            user.display(),
-                            user.photo.clone(),
-                            user.deleted,
-                            user.accent,
-                        ),
-                    )
-                })
+            .filter_map(|message| message.reply_to.as_ref())
+            .map(|reply| reply.sender_id)
+            .filter(|sender_id| *sender_id != 0)
+            .filter_map(|sender_id| {
+                self.reply_peer_accent_meta(sender_id)
+                    .map(|meta| (sender_id, meta))
             })
             .collect();
-        let mut chat_meta: HashMap<i64, (String, Option<AvatarPhoto>, u8)> = HashMap::new();
+        let user_meta: HashMap<i64, (String, Option<AvatarPhoto>, bool, u8, Option<i64>)> =
+            sender_users
+                .iter()
+                .filter_map(|id| {
+                    self.users.get(id).map(|user| {
+                        (
+                            *id,
+                            (
+                                user.display(),
+                                user.photo.clone(),
+                                user.deleted,
+                                user.accent,
+                                user.background_emoji,
+                            ),
+                        )
+                    })
+                })
+                .collect();
+        let mut chat_meta: HashMap<i64, (String, Option<AvatarPhoto>, u8, Option<i64>)> =
+            HashMap::new();
         for id in &sender_chats {
             let chat = self
                 .chats
                 .get(*id)
                 .or_else(|| self.archived_chats.iter().find(|chat| chat.id == *id));
             if let Some(chat) = chat {
-                chat_meta.insert(*id, (chat.title.clone(), chat.photo.clone(), chat.accent));
+                chat_meta.insert(
+                    *id,
+                    (
+                        chat.title.clone(),
+                        chat.photo.clone(),
+                        chat.accent,
+                        chat.background_emoji,
+                    ),
+                );
             }
         }
         let mut missing_users: Vec<i64> = Vec::new();
@@ -1500,7 +1598,7 @@ impl App {
                 // 频道 / 群组来源走 chats 表；缺实体就标脏等下一次请求回来。
                 let mut resolved = false;
                 if message.forward_user_id > 0 {
-                    if let Some((name, photo, deleted, accent)) =
+                    if let Some((name, photo, deleted, accent, background_emoji)) =
                         user_meta.get(&message.forward_user_id)
                     {
                         message.sender = name.clone();
@@ -1508,17 +1606,21 @@ impl App {
                         message.sender_deleted = *deleted;
                         message.sender_id = message.forward_user_id;
                         message.accent = *accent;
+                        message.background_emoji = *background_emoji;
                         resolved = true;
                     } else if !missing_users.contains(&message.forward_user_id) {
                         missing_users.push(message.forward_user_id);
                     }
                 } else if message.forward_chat_id != 0 {
-                    if let Some((name, photo, accent)) = chat_meta.get(&message.forward_chat_id) {
+                    if let Some((name, photo, accent, background_emoji)) =
+                        chat_meta.get(&message.forward_chat_id)
+                    {
                         message.sender = name.clone();
                         message.sender_photo = photo.clone();
                         message.sender_deleted = false;
                         message.sender_id = message.forward_chat_id;
                         message.accent = *accent;
+                        message.background_emoji = *background_emoji;
                         resolved = true;
                     } else if !missing_chats.contains(&message.forward_chat_id) {
                         missing_chats.push(message.forward_chat_id);
@@ -1535,20 +1637,41 @@ impl App {
                 message.sender_deleted = false;
             } else if message.sender_chat {
                 message.sender_deleted = false;
-                if let Some((name, photo, accent)) = chat_meta.get(&message.sender_id) {
+                if let Some((name, photo, accent, background_emoji)) =
+                    chat_meta.get(&message.sender_id)
+                {
                     message.sender = name.clone();
                     message.sender_photo = photo.clone();
                     message.accent = *accent;
+                    message.background_emoji = *background_emoji;
                 } else if !message.channel_post && !missing_chats.contains(&message.sender_id) {
                     missing_chats.push(message.sender_id);
                 }
-            } else if let Some((name, photo, deleted, accent)) = user_meta.get(&message.sender_id) {
+            } else if let Some((name, photo, deleted, accent, background_emoji)) =
+                user_meta.get(&message.sender_id)
+            {
                 message.sender = name.clone();
                 message.sender_photo = photo.clone();
                 message.sender_deleted = *deleted;
                 message.accent = *accent;
+                message.background_emoji = *background_emoji;
             } else if message.sender_id > 0 && !missing_users.contains(&message.sender_id) {
                 missing_users.push(message.sender_id);
+            }
+            // 名片卡指向的联系人：头像 / 强调色 / 底纹取目标用户，不取发送者。
+            if let crate::store::message::MessageContent::Contact(contact) = &mut message.content {
+                if contact.user_id > 0 {
+                    if let Some((_name, photo, deleted, accent, background_emoji)) =
+                        user_meta.get(&contact.user_id)
+                    {
+                        contact.deleted = *deleted;
+                        contact.photo = photo.clone();
+                        contact.accent = Some(*accent);
+                        contact.background_emoji = *background_emoji;
+                    } else if !missing_users.contains(&contact.user_id) {
+                        missing_users.push(contact.user_id);
+                    }
+                }
             }
             // 名称行后缀：via bot 显示「通过 @bot」，guest bot 调用者显示「给 调用者」。
             message.via_bot_username = if message.via_bot_user_id > 0 {
@@ -1634,12 +1757,30 @@ impl App {
                         reply.photo = preview.photo.clone();
                     }
                 }
+                // 已有正文的预览（手选引用 / 自动摘录）不会被目标整条替换，但颜色和
+                // 底纹仍要补齐：目标在窗口里就取目标预览，否则看 origin 的 sender id。
+                if reply.accent.is_none() {
+                    reply.accent = quoted.and_then(|preview| preview.accent);
+                }
+                if reply.background_emoji.is_none() {
+                    reply.background_emoji = quoted.and_then(|preview| preview.background_emoji);
+                }
+            }
+            if let Some(reply) = message.reply_to.as_mut() {
+                if let Some((accent, background_emoji)) = reply_peer_meta.get(&reply.sender_id) {
+                    if reply.accent.is_none() {
+                        reply.accent = Some(*accent);
+                    }
+                    if reply.background_emoji.is_none() {
+                        reply.background_emoji = *background_emoji;
+                    }
+                }
             }
             // 转发来源：频道/群组来源按会话标题补，补不到就等下一轮（实体变了会整表重来）。
             if let Some(forward) = message.forward.as_mut() {
                 let mut resolved = false;
                 if message.forward_user_id > 0 {
-                    if let Some((name, photo, deleted, accent)) =
+                    if let Some((name, photo, deleted, accent, _background_emoji)) =
                         user_meta.get(&message.forward_user_id)
                     {
                         if forward.from.trim().is_empty() {
@@ -1653,7 +1794,9 @@ impl App {
                         missing_users.push(message.forward_user_id);
                     }
                 } else if message.forward_chat_id != 0 {
-                    if let Some((name, photo, accent)) = chat_meta.get(&message.forward_chat_id) {
+                    if let Some((name, photo, accent, _background_emoji)) =
+                        chat_meta.get(&message.forward_chat_id)
+                    {
                         if forward.from.trim().is_empty() {
                             forward.from = name.clone();
                         }
@@ -2899,6 +3042,298 @@ mod tests {
         let reply = app.messages[1].reply_to.as_ref().expect("引用预览应已补全");
         assert_eq!(reply.sender, "FY");
         assert_eq!(reply.sender_id, 1);
+    }
+
+    /// 发送者与名片卡的对端强调色 / 底纹由 refresh_message_meta 回填：
+    /// 普通用户取 users、群组 / 频道身份取 chats，名片取卡片指向的用户而不是发送者。
+    #[test]
+    fn refresh_message_meta_fills_sender_and_contact_background_emoji() {
+        use crate::store::message::{ContactMsg, MessageContent};
+        use crate::store::models::{AvatarPhoto, ChatItem, ChatKind, UserInfo};
+
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.selected_chat = Some(1);
+        app.users.insert(
+            777,
+            UserInfo {
+                id: 777,
+                first_name: "Alice".to_owned(),
+                accent: 5,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        app.users.insert(
+            888,
+            UserInfo {
+                id: 888,
+                first_name: "Bob".to_owned(),
+                accent: 2,
+                background_emoji: Some(900_010),
+                photo: Some(AvatarPhoto {
+                    file_id: 88,
+                    ..AvatarPhoto::default()
+                }),
+                ..Default::default()
+            },
+        );
+        app.chats.insert(ChatItem {
+            id: -1009,
+            title: "镜像频道".to_owned(),
+            kind: ChatKind::Channel,
+            accent: 3,
+            background_emoji: Some(900_009),
+            ..Default::default()
+        });
+        // 解析后的初始值是占位 accent + 无底纹，全部靠元信息回填。
+        app.messages.push(MessageView {
+            id: 10,
+            sender_id: 777,
+            accent: 0,
+            ..Default::default()
+        });
+        app.messages.push(MessageView {
+            id: 11,
+            sender_id: -1009,
+            sender_chat: true,
+            ..Default::default()
+        });
+        app.messages.push(MessageView {
+            id: 12,
+            sender_id: 777,
+            content: MessageContent::Contact(ContactMsg {
+                name: "Bob".to_owned(),
+                user_id: 888,
+                deleted: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        app.mark_message_meta_dirty();
+        app.refresh_message_meta();
+
+        assert_eq!(app.messages[0].sender, "Alice");
+        assert_eq!(app.messages[0].accent, 5);
+        assert_eq!(app.messages[0].background_emoji, Some(900_008));
+
+        assert_eq!(app.messages[1].sender, "镜像频道");
+        assert_eq!(app.messages[1].accent, 3);
+        assert_eq!(app.messages[1].background_emoji, Some(900_009));
+
+        let MessageContent::Contact(contact) = &app.messages[2].content else {
+            panic!("第三条是名片消息");
+        };
+        assert_eq!(contact.accent, Some(2));
+        assert_eq!(contact.background_emoji, Some(900_010));
+        assert_eq!(contact.photo.as_ref().map(|photo| photo.file_id), Some(88));
+        assert!(!contact.deleted, "目标用户的删除状态以 users 表为准");
+    }
+
+    /// 引用预览（普通回复 / 手选引用 / 未加载目标的自动摘录）都补作者强调色与底纹；
+    /// 真正还在加载的占位预览保持 None，不伪造颜色。
+    #[test]
+    fn refresh_message_meta_fills_reply_peer_accent_and_background() {
+        use crate::store::models::UserInfo;
+
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.selected_chat = Some(1);
+        app.users.insert(
+            777,
+            UserInfo {
+                id: 777,
+                first_name: "老王".to_owned(),
+                accent: 7,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        app.users.insert(
+            888,
+            UserInfo {
+                id: 888,
+                first_name: "Bob".to_owned(),
+                accent: 2,
+                background_emoji: Some(900_010),
+                ..Default::default()
+            },
+        );
+        // 目标消息本身还没刷新（accent 是占位 0 / 底纹 None）。
+        app.messages.push(MessageView {
+            id: 10,
+            sender_id: 777,
+            accent: 0,
+            text: "原文".to_owned(),
+            ..Default::default()
+        });
+        // TDLib 原始预览：只有 origin sender_id 与正文，两字段都是 None。
+        app.messages.push(MessageView {
+            id: 11,
+            reply_to_id: 10,
+            reply_to: Some(ReplyPreview {
+                sender_id: 777,
+                text: "原文".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        // 手选引用有正文、不会被目标替换，而且 sender_id 未知：从已加载目标预览补。
+        app.messages.push(MessageView {
+            id: 12,
+            reply_to_id: 10,
+            reply_to: Some(ReplyPreview {
+                text: "原文".to_owned(),
+                quote: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        // 自动摘录引用目标不在窗口里：按 origin sender_id 查实体表补。
+        app.messages.push(MessageView {
+            id: 13,
+            reply_to_id: 99,
+            reply_to: Some(ReplyPreview {
+                sender_id: 888,
+                text: "别的消息".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        // 加载中的占位预览没有正文，也没有 origin。
+        app.messages.push(MessageView {
+            id: 14,
+            reply_to_id: 99,
+            reply_to: Some(ReplyPreview {
+                loading: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        app.mark_message_meta_dirty();
+        app.refresh_message_meta();
+
+        assert_eq!(app.messages[0].accent, 7);
+        assert_eq!(app.messages[0].background_emoji, Some(900_008));
+        for index in [1, 2] {
+            let reply = app.messages[index].reply_to.as_ref().expect("引用预览");
+            assert_eq!(reply.accent, Some(7), "message index {index}");
+            assert_eq!(
+                reply.background_emoji,
+                Some(900_008),
+                "message index {index}"
+            );
+        }
+        let reply = app.messages[3].reply_to.as_ref().expect("引用预览");
+        assert_eq!(reply.accent, Some(2));
+        assert_eq!(reply.background_emoji, Some(900_010));
+        let loading = app.messages[4].reply_to.as_ref().expect("加载态预览");
+        assert_eq!(loading.accent, None);
+        assert_eq!(loading.background_emoji, None);
+    }
+
+    /// getRepliedMessage 回包是原始视图：用户作者取 users，频道身份取 chats 的强调色 / 底纹；
+    /// 已有正文的手选引用只补缺，不覆盖正文。
+    #[test]
+    fn on_reply_preview_fills_accent_and_background_from_peer_metadata() {
+        use crate::store::models::{ChatItem, ChatKind, UserInfo};
+
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.selected_chat = Some(1);
+        app.users.insert(
+            3006,
+            UserInfo {
+                id: 3006,
+                first_name: "老王".to_owned(),
+                accent: 7,
+                background_emoji: Some(900_008),
+                ..Default::default()
+            },
+        );
+        app.chats.insert(ChatItem {
+            id: -1009,
+            title: "镜像频道".to_owned(),
+            kind: ChatKind::Channel,
+            accent: 4,
+            background_emoji: Some(900_009),
+            ..Default::default()
+        });
+        app.messages.push(MessageView {
+            id: 20,
+            reply_to_id: 42,
+            reply_to: Some(ReplyPreview {
+                loading: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        app.messages.push(MessageView {
+            id: 21,
+            reply_to_id: 42,
+            reply_to: Some(ReplyPreview {
+                sender: "老王".to_owned(),
+                text: "手选的原文".to_owned(),
+                quote: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        app.messages.push(MessageView {
+            id: 22,
+            reply_to_id: 43,
+            reply_to: Some(ReplyPreview {
+                loading: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        app.on_reply_preview(
+            1,
+            42,
+            &json!({
+                "@type": "message",
+                "id": 42,
+                "chat_id": 1,
+                "date": 1,
+                "sender_id": { "@type": "messageSenderUser", "user_id": 3006 },
+                "content": {
+                    "@type": "messageText",
+                    "text": { "@type": "formattedText", "text": "今晚开黑？", "entities": [] }
+                }
+            }),
+        );
+        let replaced = app.messages[0].reply_to.as_ref().expect("引用预览");
+        assert_eq!(replaced.sender, "老王");
+        assert_eq!(replaced.accent, Some(7));
+        assert_eq!(replaced.background_emoji, Some(900_008));
+        let manual = app.messages[1].reply_to.as_ref().expect("手选引用");
+        assert_eq!(manual.text, "手选的原文");
+        assert_eq!(manual.accent, Some(7));
+        assert_eq!(manual.background_emoji, Some(900_008));
+
+        app.on_reply_preview(
+            1,
+            43,
+            &json!({
+                "@type": "message",
+                "id": 43,
+                "chat_id": -100,
+                "date": 1,
+                "sender_id": { "@type": "messageSenderChat", "chat_id": -1009 },
+                "content": {
+                    "@type": "messageText",
+                    "text": { "@type": "formattedText", "text": "频道贴文", "entities": [] }
+                }
+            }),
+        );
+        let channel = app.messages[2].reply_to.as_ref().expect("引用预览");
+        assert_eq!(channel.sender, "镜像频道");
+        assert_eq!(channel.accent, Some(4));
+        assert_eq!(channel.background_emoji, Some(900_009));
     }
 
     /// 清单服务消息按 `checklist_message_id` 从兄弟消息补上任务文本。

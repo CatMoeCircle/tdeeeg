@@ -14,6 +14,11 @@ use super::models::{ChatItem, ChatKind, ContactItem, MediaKind, MessageView};
 // 话题演示数据集中在 store::mock_topics（三种布局 + 频道私信），这里统一导出。
 pub use super::mock_topics::*;
 
+/// demo 回复头 / 名片底纹使用的自定义 emoji id（`app/init.rs` 注册了本地 TGS 路径）。
+const DEMO_REPLY_PATTERN_EMOJI_ID: i64 = 900_008;
+/// 名片 demo 指向的虚拟用户 id（与 `DEMO_COMMUNITY_ID` 同值但属于 users 表）。
+const DEMO_CONTACT_CARD_USER_ID: i64 = 7001;
+
 /// 主列表演示会话：18 条（含 4 个本项目的官方频道示例），order 严格递减，`ChatStore::sorted()` 排序稳定。
 /// 其中「官方频道」演示文件夹（id 见 `DEMO_OFFICIAL_CHANNELS_FOLDER_ID`）只含 2201–2204 四个软件官方频道。
 ///
@@ -613,16 +618,32 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
     use crate::store::models::UserInfo;
     let mut users: Vec<UserInfo> = mock_contacts()
         .into_iter()
-        .map(|contact| UserInfo {
-            id: contact.id,
-            first_name: contact.name,
-            username: contact.username,
-            accent: contact.accent,
-            online: contact.online,
-            photo: contact.photo,
-            ..Default::default()
+        .map(|contact| {
+            // 回复头底纹样例：老王 / 阿泽 / 林晚的回复、引用与名片都能看到自定义图案；
+            // 其余联系人保持无底纹，便于对照。emoji 路径由 app/init.rs 的 demo 夹具注册。
+            let background_emoji =
+                matches!(contact.id, 3001 | 3003 | 3006).then_some(DEMO_REPLY_PATTERN_EMOJI_ID);
+            UserInfo {
+                id: contact.id,
+                first_name: contact.name,
+                username: contact.username,
+                accent: contact.accent,
+                background_emoji,
+                online: contact.online,
+                photo: contact.photo,
+                ..Default::default()
+            }
         })
         .collect();
+    // 名片 demo（message id 227）指向的 7001：非联系人用户，强调色与旧兜底值一致（1），
+    // 额外带回复头底纹，供 refresh_message_meta 的「名片取目标用户」路径截图验收。
+    users.push(UserInfo {
+        id: DEMO_CONTACT_CARD_USER_ID,
+        first_name: "陈屿".to_owned(),
+        accent: 1,
+        background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
+        ..Default::default()
+    });
     let (own_first, own_username, own_accent) = mock_user();
     users.push(UserInfo {
         id: 1,
@@ -2264,6 +2285,7 @@ fn contact_card(
             deleted: false,
             photo: None,
             accent: None,
+            background_emoji: None,
         }),
         date,
     )
@@ -2832,6 +2854,9 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         sender: "老王".to_owned(),
         text: "今晚开黑？".to_owned(),
         kind: "messageText".to_owned(),
+        // 老王在 mock_contacts 的 accent 是 7；底纹 id 对应 app/init.rs 注册的 demo TGS。
+        accent: Some(7),
+        background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
         ..ReplyPreview::default()
     });
     // 引用块点击要能跳到被引用消息：真实链路里这个 id 来自 TDLib，示例数据手动补上。
@@ -2846,6 +2871,8 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         text: "先把版本发了再上线，别在高峰期动数据库。\n压测基线是周四那版。".to_owned(),
         kind: "messageText".to_owned(),
         quote: true,
+        accent: Some(7),
+        background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
         ..ReplyPreview::default()
     });
     quoted.reply_to_id = 202;
@@ -3063,15 +3090,21 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         "昨晚那个键盘链接发我下",
         today + 240,
     ));
-    views.push(contact_card(
+    let mut contact = contact_card(
         227,
         false,
         "阿泽",
         "陈屿",
         "+86 138 0000 0000",
-        7001,
+        DEMO_CONTACT_CARD_USER_ID,
         today + 320,
-    ));
+    );
+    // 名片指向的用户 7001 在 mock_users 里带同一张底纹；这里直接填好，
+    // 不依赖 App 的元信息帧，单独渲染 mock_messages 也能看到图案。
+    if let MessageContent::Contact(item) = &mut contact.content {
+        item.background_emoji = Some(DEMO_REPLY_PATTERN_EMOJI_ID);
+    }
+    views.push(contact);
     views.push(contact_card(228, false, "栗子", "林晚", "", 0, today + 380));
 
     views.push(place_card(
@@ -3616,6 +3649,56 @@ mod round_video_tests {
 mod tests {
     use super::*;
     use crate::store::message::{ChecklistView, MessageContent};
+
+    /// demo 的回复头 / 名片底纹夹具：用户实体带 900_008，回复(203)与手选引用(208)
+    /// 指向老王时带实际 accent=7 + 同一底纹，名片 227 指向的 7001 也带底纹；
+    /// 没有底纹的用户 / 名片保持 None，方便对照。
+    #[test]
+    fn demo_reply_patterns_cover_users_replies_quotes_and_contact() {
+        let users = mock_users();
+        let user = |id: i64| users.iter().find(|user| user.id == id).expect("demo user");
+        for id in [3001, 3003, 3006, DEMO_CONTACT_CARD_USER_ID] {
+            assert_eq!(
+                user(id).background_emoji,
+                Some(DEMO_REPLY_PATTERN_EMOJI_ID),
+                "user {id}"
+            );
+        }
+        assert_eq!(user(3006).accent, 7, "老王的 accent 以 mock_contacts 为准");
+        assert_eq!(user(7001).accent, 1, "名片用户 accent 与旧兜底值一致");
+        assert_eq!(user(3004).background_emoji, None);
+        assert_eq!(user(1).background_emoji, None);
+
+        let messages = mock_messages(1005);
+        let message = |id: i64| {
+            messages
+                .iter()
+                .find(|message| message.id == id)
+                .expect("demo message")
+        };
+        for id in [203, 208] {
+            let reply = message(id).reply_to.as_ref().expect("reply preview");
+            assert_eq!(reply.sender, "老王");
+            assert_eq!(reply.accent, Some(7), "message {id}");
+            assert_eq!(
+                reply.background_emoji,
+                Some(DEMO_REPLY_PATTERN_EMOJI_ID),
+                "message {id}"
+            );
+        }
+        assert!(message(208).reply_to.as_ref().expect("quote").quote);
+
+        let MessageContent::Contact(contact) = &message(227).content else {
+            panic!("id=227 必须是名片消息");
+        };
+        assert_eq!(contact.user_id, DEMO_CONTACT_CARD_USER_ID);
+        assert_eq!(contact.background_emoji, Some(DEMO_REPLY_PATTERN_EMOJI_ID));
+        let MessageContent::Contact(unknown) = &message(228).content else {
+            panic!("id=228 必须是名片消息");
+        };
+        assert_eq!(unknown.user_id, 0);
+        assert_eq!(unknown.background_emoji, None);
+    }
 
     /// demo 的清单样本必须是真实 TDLib 形状：`ChecklistView::from_content` 能解析出
     /// 标题 + 6 条任务 + 2 条已完成，否则气泡卡片 / 进度条在演示构建里是空的。

@@ -468,7 +468,8 @@ pub fn member_tag_member() -> Color32 {
     )
 }
 
-fn with_alpha(color: Color32, opacity: f32) -> Color32 {
+/// 给任意主题色叠加透明度（`opacity` 0..=1，四舍五入到 0..=255）。
+pub(crate) fn with_alpha(color: Color32, opacity: f32) -> Color32 {
     let [r, g, b, _] = color.to_srgba_unmultiplied();
     let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color32::from_rgba_unmultiplied(r, g, b, alpha)
@@ -1004,6 +1005,28 @@ pub fn avatar_color_index(title: &str) -> usize {
         hash = hash.wrapping_mul(31).wrapping_add(ch as u32);
     }
     (hash % AVATAR_GRADIENTS.len() as u32) as usize
+}
+
+/// 对端强调色（发送者名 / 回复标题 / 引用图标 / 名片文字）的可读主色。
+///
+/// `Some(accent)` 取内置头像色板 [`AVATAR_GRADIENTS`] 的一端：浅色主题取深端（bottom），
+/// 深色主题取亮端（top），越界按色板长度取模（与 [`avatar_gradient`] 同口径）。
+/// `None` 回退消息链接蓝 [`link`]。与旧的名片 / 发送者规则一致，只是收敛到主题层。
+pub fn peer_accent_color(accent: Option<u8>) -> Color32 {
+    let Some(index) = accent else {
+        return link();
+    };
+    peer_accent_palette_color(usize::from(index), is_dark())
+}
+
+/// 纯函数：色板下标 + 主题模式 → 可读强调色（单测可分别验证深浅两套，不碰全局主题）。
+fn peer_accent_palette_color(index: usize, dark: bool) -> Color32 {
+    let (top, bottom) = avatar_gradient(index);
+    if dark {
+        top
+    } else {
+        bottom
+    }
 }
 // ── 亚克力模式（Windows 10+）────────────────────────────────
 // 亚克力是 DWM 在窗口背后合成的材质：窗口自己再铺任何底色都会把模糊挡死。
@@ -1978,5 +2001,33 @@ mod tests {
                 "dark={dark} 换成红色主题后红色分量应上升、蓝色分量应下降"
             );
         }
+    }
+
+    /// 对端强调色：浅色取内置头像色板深端、深色取亮端，越界按色板长度取模，None 回退链接蓝。
+    #[test]
+    fn peer_accent_color_uses_avatar_palette_ends() {
+        for (index, &(top, bottom)) in AVATAR_GRADIENTS.iter().enumerate() {
+            assert_eq!(
+                peer_accent_palette_color(index, false),
+                bottom,
+                "浅色主题 accent {index} 应取深端"
+            );
+            assert_eq!(
+                peer_accent_palette_color(index, true),
+                top,
+                "深色主题 accent {index} 应取亮端"
+            );
+            // 越界取模：u8 传进来最多 255，7 的倍数应回到色板首项。
+            let wrapped = index + AVATAR_GRADIENTS.len();
+            assert_eq!(peer_accent_palette_color(wrapped, false), bottom);
+            assert_eq!(peer_accent_palette_color(wrapped, true), top);
+        }
+        assert_eq!(peer_accent_color(None), link(), "无 accent 应回退 link()");
+        let wrapped = peer_accent_color(Some(250));
+        let (top, bottom) = AVATAR_GRADIENTS[usize::from(250u8) % AVATAR_GRADIENTS.len()];
+        assert!(
+            wrapped == top || wrapped == bottom,
+            "越界 accent 应取模到有效色板项"
+        );
     }
 }

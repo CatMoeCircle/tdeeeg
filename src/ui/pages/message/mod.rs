@@ -70,6 +70,7 @@ use crate::store::message::{MessageContent, MessageView, SendingState, Shape, Te
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::widgets;
+use crate::ui::components::{emoji, peer_accent};
 
 /// 气泡最大宽度（max-w-[460px]）。
 pub const BUBBLE_MAX: f32 = 460.0;
@@ -1835,13 +1836,15 @@ fn indented(ui: &mut Ui, pad: f32, add: impl FnOnce(&mut Ui)) -> egui::Rect {
 
 /// 气泡内发送者名（.msg-sender-name：text-xs font-semibold，点名字开资料）。
 ///
-/// 取色见 [sender_name_color]。群组消息的成员标签挂在同一行右端（16 高、
+/// 取色走 [`theme::peer_accent_color`]（发送者 accent；无 accent 才回退链接蓝）。
+/// 群组消息的成员标签挂在同一行右端（16 高、
 /// 圆角 8、11 号字、左右 4pt 内边距，与名字隔 8pt）。
 fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
+    let name_color = theme::peer_accent_color(Some(msg.accent));
     let rich = RichText::new(sender_display_label(msg, name))
         .size(12.0)
         .strong()
-        .color(sender_name_color());
+        .color(name_color);
     let Some(tag) = msg
         .member_tag
         .as_ref()
@@ -1965,18 +1968,6 @@ fn member_tag_colors(
         MemberTagRank::Admin => (theme::member_tag_admin_bg(), theme::member_tag_admin_text()),
         MemberTagRank::Member => (egui::Color32::TRANSPARENT, theme::member_tag_member()),
     }
-}
-
-/// 发送者名的颜色：固定链接蓝，**不跟用户主题色**（`theme::brand()`）走。
-///
-/// 为什么：
-/// - 发送者名、话题标签 `#生肉`、提及 `@ppx114514`、频道名
-///   `#2611里番` 是**同一条**链接蓝（`#168ACD`）；
-/// - 发送者名不能用 accent 色：同一条消息里
-///   「发送者名蓝 + 标签蓝」必须一致，否则换个绿主题色会看到两种强调色；
-/// - 深色底可读性由 [`theme::link`] 内部提亮处理，这里不重复算。
-fn sender_name_color() -> egui::Color32 {
-    theme::link()
 }
 
 /// 评论条是否出现：消息要是频道帖子且带 reply_info，会话还要有评论区（关联讨论组）。
@@ -2316,11 +2307,15 @@ fn reply_job(
 ///   正文最多 **5 行**，并且右上角多一个引号图标（模板里的 `Quote` 文本块，
 ///   `Icons.QuoteBlockFilled16` = 0xEA01，只在 quote 时点亮）。
 ///
-/// 几何按模板：左侧 3pt 竖条贯穿整块高度、整块圆角 4、最小高 44、整行可点跳回
-/// 被引用消息。探针阶段只报 144 最小宽度，不让引用块把气泡顶到 `BUBBLE_MAX`。
+/// 几何按模板：整块 10% accent 底色、左侧 3pt 斜纹竖条贯穿整块高度、圆角 4、
+/// 最小高 44、整行可点跳回被引用消息；发送者标题与引号图标取对端 accent 色，
+/// 背景铺对端自定义 emoji 回复图案。探针阶段只报 144 最小宽度，不让引用块把气泡
+/// 顶到 `BUBBLE_MAX`。
 fn reply_block(ui: &mut Ui, msg: &MessageView) {
     let Some(reply) = &msg.reply_to else { return };
     let quote = reply.quote;
+    let accent = reply.accent;
+    let accent_color = theme::peer_accent_color(accent);
     let sizing = ui.is_sizing_pass();
     let available = ui.available_width().max(1.0);
     let width = if sizing {
@@ -2342,9 +2337,9 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
         reply.text.clone()
     };
     let rows = reply_body_rows(quote);
-    let title =
-        ui.painter()
-            .layout_job(reply_job(&title_text, theme::brand(), text_width, 1, true));
+    let title = ui
+        .painter()
+        .layout_job(reply_job(&title_text, accent_color, text_width, 1, true));
     let body = ui.painter().layout_job(reply_job(
         &body_text,
         theme::text_muted(),
@@ -2356,23 +2351,17 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
         (REPLY_PAD_TOP + title.size().y + 2.0 + body.size().y + REPLY_PAD_BOTTOM).max(REPLY_MIN_H);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
 
-    // 竖条贯穿整块（模板 `Pill` 的 `Grid.RowSpan="2"`），左侧两角跟块圆角走。
-    ui.painter().rect_filled(
-        egui::Rect::from_min_size(rect.min, egui::vec2(REPLY_BAR_W, rect.height())),
-        egui::CornerRadius {
-            nw: REPLY_RADIUS,
-            sw: REPLY_RADIUS,
-            ..Default::default()
-        },
-        theme::brand(),
-    );
+    // 整块 10% 对端 accent 底色；左下 / 右上角纹理由共用组件绘制。
+    let radius = egui::CornerRadius::same(REPLY_RADIUS);
+    peer_accent::paint_surface(ui, rect, radius, accent);
+    // 对端自定义 emoji 回复底纹：铺在底色之上、文字之下（未缓存时组件自行登记并跳过）。
+    let _ = emoji::paint_reply_pattern(ui, reply.background_emoji, rect, accent_color);
+    // 左侧 3pt 斜纹竖条贯穿整块（模板 `Pill` 的 `Grid.RowSpan="2"`），替代纯色条。
+    peer_accent::paint_striped_bar_rounded(ui, rect, radius, accent);
     let title_h = title.size().y;
     let mut y = rect.top() + REPLY_PAD_TOP;
-    ui.painter().galley(
-        egui::pos2(rect.left() + text_left, y),
-        title,
-        theme::brand(),
-    );
+    ui.painter()
+        .galley(egui::pos2(rect.left() + text_left, y), title, accent_color);
     y += title_h + 2.0;
     ui.painter().galley(
         egui::pos2(rect.left() + text_left, y),
@@ -2388,7 +2377,7 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
                 egui::pos2(rect.right() - icon_space, rect.top() + REPLY_PAD_TOP),
                 egui::vec2(icon_side, icon_side),
             ),
-            theme::brand(),
+            accent_color,
         );
     }
     if response.hovered() {
@@ -2402,7 +2391,7 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
 
 fn forward_block(ui: &mut Ui, msg: &MessageView) {
     let Some(forward) = &msg.forward else { return };
-    let color = theme::brand();
+    let color = theme::peer_accent_color(Some(forward.accent));
     let before = ui.cursor().min.y;
     // 对齐 Unigram MessageForwardHeader：第一行只写「转发自」，第二行
     // 小头像 + 来源名；来源频道 / 匿名管理员署名跟在名称后的括号里。
@@ -3400,6 +3389,8 @@ mod tests {
                     .join("\n"),
                 kind: "messageText".to_owned(),
                 quote,
+                accent: Some(3),
+                background_emoji: Some(900_008),
                 ..Default::default()
             });
             super::reply_block(ui, &msg);
@@ -3428,6 +3419,51 @@ mod tests {
         assert!(quote < 44.0 * 4.0, "引用高度 {quote:.1} 应有 5 行上限");
     }
 
+    /// 回复 / 引用块标题取对端 accent 可读主色；只有 accent 缺失（`None`）才回退链接蓝。
+    #[test]
+    fn reply_block_title_uses_peer_accent() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        for (quote, accent) in [(false, Some(3u8)), (true, Some(5u8)), (true, None)] {
+            let mut msg = text_message(9702, false, 1_700_000_000, String::new());
+            msg.reply_to_id = 700;
+            msg.reply_to = Some(crate::store::message::ReplyPreview {
+                sender: "喵喵".to_string(),
+                text: "引用".to_string(),
+                quote,
+                accent,
+                ..Default::default()
+            });
+            let expected = crate::theme::peer_accent_color(accent);
+            let mut output = ctx.run_ui(input.clone(), |ui| {
+                ui.set_width(300.0);
+                super::reply_block(ui, &msg);
+            });
+            output.textures_delta.clear();
+            assert!(
+                output.shapes.iter().any(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => {
+                        text.galley.job.text.contains("喵喵")
+                            && (text.fallback_color == expected
+                                || text
+                                    .galley
+                                    .job
+                                    .sections
+                                    .iter()
+                                    .any(|section| section.format.color == expected))
+                    }
+                    _ => false,
+                }),
+                "引用块标题应取对端 accent 色（quote={quote}, accent={accent:?}）"
+            );
+        }
+    }
+
     /// 探针阶段引用块只报 144 最小宽度，不把气泡撑到 `BUBBLE_MAX`。
     #[test]
     fn reply_block_does_not_stretch_bubble_in_probe() {
@@ -3437,6 +3473,8 @@ mod tests {
             sender: "喵喵".to_owned(),
             text: "引用".to_owned(),
             quote: true,
+            accent: Some(5),
+            background_emoji: Some(900_008),
             ..Default::default()
         });
         let width = width_incoming(&msg);
@@ -3679,29 +3717,54 @@ mod tests {
         assert_eq!(album_group_id(&file_album), 88);
     }
 
-    /// 发送者名固定用链接蓝，不跟用户主题色走（明暗两主题各断言一次）。
-    ///
-    /// 发送者名与话题标签 / 提及 / 频道名是同一条
-    /// `#168ACD`；如果发送者名跟 `theme::brand()`，用户把主题色换成绿 / 紫之后
-    /// 同一条消息里就会出现两种强调色。默认主题色 `#2aabee` 与链接蓝是两个色值，
-    /// 走 `brand()` 的实现在下面的 `assert_ne!` 就会失败。
+    /// 发送者名跟随对端 accent（`peer_accent_color`），不再固定链接蓝；
+    /// 只有 accent 缺失（`None`）时才回退 `theme::link()`。实际绘制取 `msg.accent`。
     #[test]
-    fn sender_name_uses_fixed_link_blue() {
+    fn sender_name_uses_peer_accent() {
         let previous_dark = crate::theme::is_dark();
         for dark in [false, true] {
             crate::theme::set_dark(dark);
+            let accent = crate::theme::peer_accent_color(Some(3));
             assert_ne!(
-                sender_name_color(),
-                crate::theme::brand(),
-                "发送者名不能跟用户主题色（dark={dark}）"
+                accent,
+                crate::theme::link(),
+                "有 accent 时发送者名不能退回固定链接蓝（dark={dark}）"
             );
             assert_eq!(
-                sender_name_color(),
+                crate::theme::peer_accent_color(None),
                 crate::theme::link(),
-                "发送者名应为固定链接蓝（dark={dark}）"
+                "无 accent 才回退链接蓝（dark={dark}）"
             );
         }
         crate::theme::set_dark(previous_dark);
+
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9701, false, 1_700_000_000, String::new());
+        msg.accent = 3;
+        let expected = crate::theme::peer_accent_color(Some(msg.accent));
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(400.0);
+            super::draw_sender_name(ui, &msg, "阿泽");
+        });
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                text.galley.job.text.contains("阿泽")
+                    && text
+                        .galley
+                        .job
+                        .sections
+                        .iter()
+                        .any(|section| section.format.color == expected)
+            }
+            _ => false,
+        }));
     }
 
     /// 成员标签配色：群主 / 管理员 15% 胶囊 + 暗一档文字，
@@ -3966,6 +4029,31 @@ mod tests {
             "第二行必须是名称 + (署名)：{texts:?}"
         );
         assert!(height >= 30.0, "两行布局高度应至少 30pt，实际 {height}");
+        // 「转发自」与来源名都取来源对端 accent 可读主色。
+        let expected = crate::theme::peer_accent_color(Some(3));
+        let accent_texts = output
+            .shapes
+            .iter()
+            .filter(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    let label = &text.galley.job.text;
+                    (label.contains(&crate::i18n::tr("ForwardedFrom", "转发自"))
+                        || label.contains("XiaoQvan的杂货铺 (喵 喵)"))
+                        && (text.fallback_color == expected
+                            || text
+                                .galley
+                                .job
+                                .sections
+                                .iter()
+                                .any(|section| section.format.color == expected))
+                }
+                _ => false,
+            })
+            .count();
+        assert!(
+            accent_texts >= 2,
+            "「转发自」与来源名都应取对端 accent 色，实际匹配 {accent_texts} 段"
+        );
     }
 
     /// 名称行带「名称 给 调用者 通过 @bot」幽灵消息后缀。

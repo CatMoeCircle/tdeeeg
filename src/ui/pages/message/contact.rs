@@ -1,8 +1,9 @@
 //! 名片（messageContact）。
 //!
-//! 280pt 圆角卡片 = accent 多色渐变底（16s 缓慢循环流动）+
-//! 左侧 3pt 斜纹彩条 + 44pt 头像 + 名字（accent 主色，16pt）/ 电话（14pt）；
-//! 已知用户（user_id > 0）底部再加一条分隔线与「发消息 / 添加联系人」两个品牌色操作
+//! 280pt 圆角卡片 = `theme::card_bg()` 底 + 10% 对端 accent 表面 +
+//! 左侧 3pt 斜纹彩条 + 右上对端自定义 emoji 回复底纹 +
+//! 44pt 头像 + 名字（对端 accent 可读主色，16pt）/ 电话（同色，14pt）；
+//! 已知用户（user_id > 0）底部再加一条分隔线与「发消息 / 添加联系人」两个对端强调色操作
 //! （悬停时略降透明度，纯视觉，点击不做事）。未知用户（user_id <= 0）按
 //! 只显示头像与名字、没有操作行。
 //!
@@ -11,24 +12,20 @@
 //!
 //! 契约见 ui/message/mod.rs 模块文档：命中本部件负责的类型时绘制并返回 true。
 
-use std::f32::consts::TAU;
-
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Pos2, Rect, Sense,
-    Shape, Stroke, Ui, Vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Pos2, Rect, Sense, Ui,
+    Vec2,
 };
 
 use crate::store::message::{ContactMsg, MessageContent, MessageView};
 use crate::tdlib::queue::Priority;
 use crate::theme;
-use crate::ui::components::avatars;
+use crate::ui::components::{avatars, emoji, peer_accent};
 
 /// 卡片期望宽度 280；可用宽度更小时收缩。
 const CARD_W: f32 = 280.0;
 /// 卡片圆角 12。
 const CARD_RADIUS: f32 = 12.0;
-/// 左侧彩条宽度 3。
-const STRIPE_W: f32 = 3.0;
 /// 卡片左内边距 16。
 const PAD_L: f32 = 16.0;
 /// 卡片右内边距 12。
@@ -49,8 +46,10 @@ const NAME_SIZE: f32 = 16.0;
 const PHONE_SIZE: f32 = 14.0;
 /// 操作按钮字号。
 const ACTION_SIZE: f32 = 14.0;
-/// 渐变流动周期 16 秒。
-const CYCLE_SECS: f32 = 16.0;
+/// 右下角回复底纹盒子宽度（与 `emoji::paint_reply_pattern` 的 122×56 图案盒一致）。
+const PATTERN_W: f32 = 122.0;
+/// 右下角回复底纹盒子高度。
+const PATTERN_H: f32 = 56.0;
 
 pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     let MessageContent::Contact(item) = &msg.content else {
@@ -76,6 +75,7 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
             width,
             item.photo.as_ref(),
             item.deleted,
+            item.background_emoji,
         );
     });
     true
@@ -92,6 +92,7 @@ fn card(
     width: f32,
     photo: Option<&crate::store::models::AvatarPhoto>,
     deleted: bool,
+    background_emoji: Option<i64>,
 ) {
     let show_phone = known && !phone.is_empty();
     let header_h = PAD_V * 2.0 + AVATAR;
@@ -101,8 +102,26 @@ fn card(
         return;
     }
 
-    paint_card_bg(ui, rect, accent as usize);
-    paint_stripe(ui.painter(), rect, accent as usize);
+    // 卡片底：气泡卡片底色 + 10% 对端 accent 表面；圆角与卡片一致。
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(CARD_RADIUS as u8),
+        theme::card_bg(),
+    );
+    let radius = CornerRadius::same(CARD_RADIUS as u8);
+    peer_accent::paint_surface(ui, rect, radius, Some(accent));
+    let accent_color = theme::peer_accent_color(Some(accent));
+    // 对端自定义 emoji 回复底纹铺在卡片右上角（底色之上、内容之下），
+    // 与 Unigram ContactContent 的 MessageReplyPattern 对齐。
+    let pattern_w = PATTERN_W.min(rect.width());
+    let pattern_h = PATTERN_H.min(rect.height());
+    let pattern_rect = Rect::from_min_size(
+        Pos2::new(rect.right() - pattern_w, rect.top()),
+        Vec2::new(pattern_w, pattern_h),
+    );
+    let _ = emoji::paint_reply_pattern(ui, background_emoji, pattern_rect, accent_color);
+    // 左侧 3pt 斜纹彩条。
+    peer_accent::paint_striped_bar_rounded(ui, rect, radius, Some(accent));
 
     // 头像：圆角跟「设置 → 外观 → 聊天列表 → 头像圆角角度」保持一致。
     let avatar_rect = Rect::from_min_size(
@@ -124,7 +143,6 @@ fn card(
     // 名字在左、电话在下面，整块在头像高度里垂直居中。
     let text_left = avatar_rect.right() + GAP;
     let text_w = (rect.right() - PAD_R - text_left).max(16.0);
-    let accent_color = accent_text(accent as usize);
     let name_galley = ellipsized(ui, name, FontId::proportional(NAME_SIZE), text_w);
     let phone_galley =
         show_phone.then(|| ellipsized(ui, phone, FontId::proportional(PHONE_SIZE), text_w));
@@ -144,7 +162,7 @@ fn card(
     painter.galley(Pos2::new(text_left, y), name_galley, accent_color);
     y += name_h;
     if let Some(galley) = phone_galley {
-        painter.galley(Pos2::new(text_left, y + 1.0), galley, theme::text_primary());
+        painter.galley(Pos2::new(text_left, y + 1.0), galley, accent_color);
     }
 
     if !known {
@@ -205,112 +223,6 @@ fn card(
     }
 }
 
-/// 卡片底色：多个 accent 色 stop（alpha 0.18）的 120deg 线性渐变，
-/// 渐变范围 240%，再以 16s ease-in-out 来回移动。
-/// egui 用「逐行梯形网格」实现：每行左右顶点的颜色按渐变轴投影取样，位置随 time 缓慢循环。
-fn paint_card_bg(ui: &Ui, rect: Rect, accent: usize) {
-    let (c0, c1) = theme::avatar_gradient(accent);
-    let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(CARD_RADIUS as u8),
-        theme::card_bg(),
-    );
-
-    // 16s ease-in-out 循环（0%/100% 位置 0%，50% 位置 100%）。
-    let time = ui.input(|input| input.time) as f32;
-    let phase = 0.5 - 0.5 * (TAU * time / CYCLE_SECS).cos();
-    // 120deg 线性渐变：方向向量 (sin120, -cos120) = (0.866, 0.5)，屏幕坐标向右下。
-    let dir = Vec2::new(0.866_025_4, 0.5);
-    let max_proj = rect.width() * dir.x + rect.height() * dir.y;
-    if max_proj <= 0.5 {
-        return;
-    }
-
-    let uv = egui::epaint::WHITE_UV;
-    let mut mesh = egui::Mesh::default();
-    let row_h = 1.5;
-    let rows = ((rect.height() / row_h).ceil() as usize).max(1);
-    for index in 0..rows {
-        let y0 = rect.top() + index as f32 * row_h;
-        let y1 = (y0 + row_h).min(rect.bottom());
-        if y1 <= y0 {
-            break;
-        }
-        let inset0 = corner_inset(y0 - rect.top(), rect.height(), CARD_RADIUS);
-        let inset1 = corner_inset(y1 - rect.top(), rect.height(), CARD_RADIUS);
-        let quad = [
-            Pos2::new(rect.left() + inset0, y0),
-            Pos2::new(rect.right() - inset0, y0),
-            Pos2::new(rect.right() - inset1, y1),
-            Pos2::new(rect.left() + inset1, y1),
-        ];
-        let base = mesh.vertices.len() as u32;
-        for pos in quad {
-            let u = ((pos.x - rect.left()) * dir.x + (pos.y - rect.top()) * dir.y) / max_proj;
-            // background-size 240% → 可见窗口只占渐变图 1/2.4；位移范围 (1 - 1/2.4) = 0.5833。
-            let p = u / 2.4 + 0.583_333 * phase;
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos,
-                uv,
-                color: tint_at(p, c0, c1),
-            });
-        }
-        mesh.indices
-            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
-    painter.add(Shape::mesh(mesh));
-}
-
-/// 圆角行内缩：dy 处行跨度要收进 radius 的圆角里（egui 的 Mesh 不能按圆角裁剪）。
-fn corner_inset(dy: f32, height: f32, radius: f32) -> f32 {
-    let d = dy.min(height - dy).max(0.0);
-    if d >= radius {
-        return 0.0;
-    }
-    let dx = radius - d;
-    radius - (radius * radius - dx * dx).max(0.0).sqrt()
-}
-
-/// 渐变取样：accent 两色闭环（c0 → c1 → c0），alpha 0.18 叠在卡片底色上（stop 透明度）。
-fn tint_at(p: f32, c0: Color32, c1: Color32) -> Color32 {
-    let p = p.rem_euclid(1.0);
-    let mix = if p < 0.5 { p * 2.0 } else { (1.0 - p) * 2.0 };
-    let color = theme::blend(c0, c1, mix);
-    let [r, g, b, _] = color.to_srgba_unmultiplied();
-    Color32::from_rgba_unmultiplied(r, g, b, 46)
-}
-
-/// 左侧斜纹彩条：这里用 4pt 斜平行四边形循环。
-fn paint_stripe(painter: &egui::Painter, rect: Rect, accent: usize) {
-    let (c0, c1) = theme::avatar_gradient(accent);
-    let colors = [c0, c1];
-    let top = rect.top() + CARD_RADIUS;
-    let bottom = rect.bottom() - CARD_RADIUS;
-    if bottom <= top {
-        return;
-    }
-    let seg = 4.0;
-    let mut y = top;
-    let mut index = 0usize;
-    while y < bottom {
-        let y1 = (y + seg).min(bottom);
-        let offset = STRIPE_W;
-        painter.add(Shape::convex_polygon(
-            vec![
-                Pos2::new(rect.left(), y),
-                Pos2::new(rect.left() + STRIPE_W, y - offset),
-                Pos2::new(rect.left() + STRIPE_W, y1 - offset),
-                Pos2::new(rect.left(), y1),
-            ],
-            colors[index % colors.len()],
-            Stroke::NONE,
-        ));
-        y = y1;
-        index += 1;
-    }
-}
-
 /// 名字单行截断：超宽时逐字回退并补省略号（egui 没有内置 truncate 的 painter 版本）。
 fn ellipsized(ui: &Ui, text: &str, font: FontId, max_w: f32) -> std::sync::Arc<egui::Galley> {
     let color = Color32::PLACEHOLDER;
@@ -364,13 +276,59 @@ fn accent_index(item: &ContactMsg, msg: &MessageView) -> u8 {
     }
 }
 
-/// 名片文字主色：用 TDLib accent color；这里取内置渐变的两端
-/// 浅色主题用深色端保证对比度，深色主题用亮色端。
-fn accent_text(accent: usize) -> Color32 {
-    let (top, bottom) = theme::avatar_gradient(accent);
-    if theme::is_dark() {
-        top
-    } else {
-        bottom
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 名片走对端 accent：名字 / 电话都用可读主色；带 background_emoji 时绘制不 panic。
+    #[test]
+    fn contact_card_uses_peer_accent_and_pattern_without_panic() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = MessageView {
+            id: 9401,
+            ..MessageView::default()
+        };
+        msg.content = MessageContent::Contact(ContactMsg {
+            name: "Alice".to_string(),
+            phone: "15551234567".to_string(),
+            user_id: 7001,
+            accent: Some(3),
+            background_emoji: Some(900_008),
+            ..ContactMsg::default()
+        });
+        let expected = theme::peer_accent_color(Some(3));
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(400.0);
+            assert!(draw(ui, &msg), "名片应命中 Contact 内容并绘制");
+        });
+        output.textures_delta.clear();
+        let accent_texts = output
+            .shapes
+            .iter()
+            .filter(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    let label = &text.galley.job.text;
+                    (label.contains("Alice") || label.contains("+15551234567"))
+                        && (text.fallback_color == expected
+                            || text
+                                .galley
+                                .job
+                                .sections
+                                .iter()
+                                .any(|section| section.format.color == expected))
+                }
+                _ => false,
+            })
+            .count();
+        assert!(
+            accent_texts >= 2,
+            "名字与电话都应以对端 accent 主色绘制，实际匹配 {accent_texts} 段"
+        );
     }
 }

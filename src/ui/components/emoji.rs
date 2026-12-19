@@ -936,6 +936,96 @@ pub fn paint_tiled(ui: &Ui, id: i64, rect: Rect, tile_px: f32, alpha: f32) -> bo
     })
 }
 
+/// Unigram `MessageReplyPattern._clones`：(x, y, 边长, 不透明度)。
+///
+/// 8 个固定克隆共用同一个 custom emoji 源；坐标是相对 122pt 宽图案盒左上角的
+/// 逻辑像素（与 Unigram 模板 `Grid Width="122"` 同口径）。
+const REPLY_PATTERN_CLONES: [(f32, f32, f32, f32); 8] = [
+    (9.0, 5.0, 20.0, 0.1),
+    (41.0, 12.0, 19.0, 0.2),
+    (64.0, 0.0, 13.0, 0.2),
+    (77.0, 18.0, 15.0, 0.3),
+    (103.0, 7.0, 19.0, 0.4),
+    (23.0, 33.0, 13.0, 0.2),
+    (58.0, 37.0, 19.0, 0.3),
+    (99.0, 34.0, 15.0, 0.4),
+];
+
+/// 图案盒宽度：最右克隆 103 + 19 = 122（Unigram `MessageReplyPattern` 的 Grid 宽度）。
+const REPLY_PATTERN_WIDTH: f32 = 122.0;
+
+/// 纯函数：8 个克隆在 `rect` 里的矩形与不透明度。
+///
+/// 图案盒以 `rect` 的**右上角**对齐（origin = `(rect.right() - 122, rect.top())`），
+/// 所以图案占 `rect` 右上 122×56 的区域；超出 `rect` 的部分由绘制时裁剪。
+fn reply_pattern_layout(rect: Rect) -> [(Rect, f32); REPLY_PATTERN_CLONES.len()] {
+    let origin_x = rect.right() - REPLY_PATTERN_WIDTH;
+    let origin_y = rect.top();
+    REPLY_PATTERN_CLONES.map(|(x, y, size, alpha)| {
+        (
+            Rect::from_min_size(Pos2::new(origin_x + x, origin_y + y), Vec2::splat(size)),
+            alpha,
+        )
+    })
+}
+
+/// 画回复块右上角的对端 custom emoji 背景图案（Unigram `MessageReplyPattern`）。
+///
+/// 按 8 个固定克隆位置（见 [`REPLY_PATTERN_CLONES`]）把同一个已缓存 custom emoji
+/// 以 `tint` × 各自不透明度画成低透明图案；图案盒贴 `rect` 右上角并整体裁剪在
+/// `rect` 内（同时尊重父级 clip）。
+///
+/// - `id` 为 `None` / `<= 0`：直接返回 `false`，不登记 missing；
+/// - 未缓存：通过 [`CustomEmojiPaintCache`] 登记 missing 并返回 `false`，
+///   不画任何替代字形，由宿主下一帧补拉；
+/// - 已缓存并成功画出至少一个克隆：返回 `true`。
+pub fn paint_reply_pattern(ui: &Ui, id: Option<i64>, rect: Rect, tint: Color32) -> bool {
+    let Some(id) = id.filter(|id| *id > 0) else {
+        return false;
+    };
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let layout = reply_pattern_layout(rect);
+    CUSTOM_EMOJI_PAINT.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let Some(path) = cache.path(id) else {
+            return false;
+        };
+        let renderer = &cache.renderer;
+        // 父级 clip 与 rect 求交：set_clip_rect 是替换语义，必须先交集。
+        let clip = rect.intersect(ui.clip_rect());
+        let mut painted = false;
+        if clip.width() > 0.0 && clip.height() > 0.0 {
+            // 本函数签名固定为 `&Ui`（UI 组按约定调用），而 `Ui::new_child` 需要
+            // `&mut Ui`：用同一 ctx / 图层 / style 建一个只用于这段绘制的子 Ui，
+            // 再把它自己的 clip 设为 rect ∩ 父级 clip。
+            let mut child = Ui::new(
+                ui.ctx().clone(),
+                ui.scope_id().with(("reply_pattern", id)),
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layer_id(ui.layer_id())
+                    .style(ui.style().clone()),
+            );
+            child.set_clip_rect(clip);
+            for (clone_rect, opacity) in layout {
+                if !clone_rect.intersects(clip) {
+                    continue;
+                }
+                // Unigram 用 ReplacementColor 把图案压成单色再乘 0.1..0.4；这里的
+                // MediaAssetRenderer 只做纹理着色，保留 TGS 原色，直接照搬亮度会
+                // 盖过回复文字，因此再降一档透明度。
+                let clone_tint = tint.gamma_multiply(opacity * 0.5);
+                if renderer.paint_path_tinted(&child, &path, clone_rect, clone_tint) {
+                    painted = true;
+                }
+            }
+        }
+        painted
+    })
+}
+
 /// 取走本帧画到但未缓存的 custom emoji id（宿主请求下载用，取走后可重新登记）。
 pub fn take_missing_custom_emojis() -> Vec<i64> {
     CUSTOM_EMOJI_PAINT.with(|cache| {
@@ -1252,5 +1342,140 @@ mod tests {
         assert!(overlay_needed(false, '😀'), "系统单色 emoji 才需要覆盖");
         assert!(!overlay_needed(false, 'a'));
         assert!(!overlay_needed(true, 'a'));
+    }
+
+    /// 纯几何：8 个克隆的位置 / 边长 / 不透明度与 Unigram `_clones` 完全一致，
+    /// 图案盒（122×56）贴 rect 右上角对齐。
+    #[test]
+    fn reply_pattern_layout_matches_unigram_clones_top_right() {
+        let rect = Rect::from_min_size(Pos2::new(40.0, 70.0), Vec2::new(300.0, 90.0));
+        let layout = reply_pattern_layout(rect);
+        assert_eq!(layout.len(), 8);
+        let expected: [(f32, f32, f32, f32); 8] = [
+            (9.0, 5.0, 20.0, 0.1),
+            (41.0, 12.0, 19.0, 0.2),
+            (64.0, 0.0, 13.0, 0.2),
+            (77.0, 18.0, 15.0, 0.3),
+            (103.0, 7.0, 19.0, 0.4),
+            (23.0, 33.0, 13.0, 0.2),
+            (58.0, 37.0, 19.0, 0.3),
+            (99.0, 34.0, 15.0, 0.4),
+        ];
+        let mut max_right = f32::NEG_INFINITY;
+        let mut min_top = f32::INFINITY;
+        let mut max_bottom = f32::NEG_INFINITY;
+        let mut min_left = f32::INFINITY;
+        for ((clone_rect, alpha), (x, y, size, expected_alpha)) in
+            layout.iter().zip(expected.iter())
+        {
+            let expected_min = Pos2::new(rect.right() - 122.0 + x, rect.top() + y);
+            assert!(
+                (clone_rect.min.x - expected_min.x).abs() < 1e-3
+                    && (clone_rect.min.y - expected_min.y).abs() < 1e-3,
+                "克隆位置应为 ({x},{y})，实际 {:?}",
+                clone_rect.min
+            );
+            assert_eq!(clone_rect.size(), Vec2::splat(*size));
+            assert_eq!(*alpha, *expected_alpha);
+            max_right = max_right.max(clone_rect.right());
+            min_top = min_top.min(clone_rect.top());
+            max_bottom = max_bottom.max(clone_rect.bottom());
+            min_left = min_left.min(clone_rect.left());
+        }
+        assert!(
+            (max_right - rect.right()).abs() < 1e-3,
+            "最右克隆的右缘应贴 rect 右边（图案盒宽 122）"
+        );
+        assert!(
+            (min_top - rect.top()).abs() < 1e-3,
+            "最上克隆顶缘应贴 rect 顶边"
+        );
+        assert!(
+            (max_bottom - min_top - 56.0).abs() < 1e-3,
+            "图案盒高应为 56"
+        );
+        assert!(
+            (max_right - min_left - 113.0).abs() < 1e-3,
+            "克隆的横向跨度应为 122 - 9 = 113（最左克隆 x=9，最右右缘 x=122）"
+        );
+        assert!(
+            (min_left - (rect.right() - 122.0) - 9.0).abs() < 1e-3,
+            "最左克隆应落在图案盒 x=9，图案盒宽 122 贴 rect 右边"
+        );
+    }
+
+    /// 窄 rect：图案盒仍以 rect 右边为锚点，左侧克隆会伸到 rect 外 —— 必须靠裁剪
+    /// 限制在 rect 内；最右克隆完整落在 rect 内。
+    #[test]
+    fn reply_pattern_layout_on_narrow_rect_needs_clipping() {
+        let rect = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(100.0, 44.0));
+        let layout = reply_pattern_layout(rect);
+        // origin_x = 100 - 122 = -22；克隆 0（x=9,size=20）占 [-13, 7]，左半在 rect 外。
+        assert!(
+            layout[0].0.left() < rect.left(),
+            "窄 rect 下左侧克隆应伸出 rect"
+        );
+        assert!(layout[0].0.intersects(rect), "但仍有一部分在 rect 内可见");
+        let clipped = layout[0].0.intersect(rect);
+        assert!((clipped.left() - 0.0).abs() < 1e-3);
+        assert!((clipped.width() - 7.0).abs() < 1e-3);
+        // 最右克隆（x=103, size=19）右缘正好是 rect.right()。
+        assert!((layout[4].0.right() - rect.right()).abs() < 1e-3);
+        assert!(layout[4].0.intersects(rect));
+    }
+
+    /// 非法 / 缺失 id：直接 false，不画替代字形；未缓存的正 id 登记 missing 后返回 false。
+    #[test]
+    fn paint_reply_pattern_rejects_invalid_ids_and_registers_missing() {
+        clear_custom_emoji_cache();
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(200.0, 80.0));
+        let mut results = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            results.push(paint_reply_pattern(ui, None, rect, Color32::WHITE));
+            results.push(paint_reply_pattern(ui, Some(0), rect, Color32::WHITE));
+            results.push(paint_reply_pattern(ui, Some(-7), rect, Color32::WHITE));
+            results.push(paint_reply_pattern(
+                ui,
+                Some(424_242),
+                rect,
+                Color32::from_rgb(0x40, 0x8a, 0xcf),
+            ));
+        });
+        output.textures_delta.clear();
+        assert_eq!(results, [false, false, false, false]);
+        assert!(
+            output.shapes.is_empty(),
+            "未缓存 / 非法 id 不得画任何替代字形或形状"
+        );
+        let missing = take_missing_custom_emojis();
+        assert_eq!(missing, [424_242], "未缓存的正 id 应恰好登记一次 missing");
+        clear_custom_emoji_cache();
+    }
+
+    /// 空 / 负尺寸 rect：即使 id 合法也不登记、不绘制。
+    #[test]
+    fn paint_reply_pattern_rejects_empty_rect() {
+        clear_custom_emoji_cache();
+        let ctx = egui::Context::default();
+        let mut results = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            results.push(paint_reply_pattern(
+                ui,
+                Some(313_131),
+                Rect::from_min_size(Pos2::new(4.0, 4.0), Vec2::new(0.0, 20.0)),
+                Color32::WHITE,
+            ));
+            results.push(paint_reply_pattern(
+                ui,
+                Some(313_131),
+                Rect::from_min_size(Pos2::new(4.0, 4.0), Vec2::new(20.0, -1.0)),
+                Color32::WHITE,
+            ));
+        });
+        output.textures_delta.clear();
+        assert_eq!(results, [false, false]);
+        assert!(take_missing_custom_emojis().is_empty());
+        clear_custom_emoji_cache();
     }
 }
