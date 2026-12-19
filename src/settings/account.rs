@@ -299,6 +299,30 @@ impl AccountExtra {
         self.draft_phase = DraftPhase::Hydrated;
         true
     }
+
+    /// 服务端 `usernames` 投影 → 弹窗里的用户名列表。
+    ///
+    /// TDLib 的 `active_usernames` 包含主用户名（`editable_username`），而弹窗把主用户名
+    /// 固定画在最上面并禁止移动；其它活跃用户名必须排除主用户名，否则它会同时出现在
+    /// 下方的可排序列表里，活跃计数也会多算一个。已停用列表同理做防御性过滤。
+    pub fn set_usernames(&mut self, primary: &str, active: &[String], disabled: &[String]) {
+        let primary = primary.trim().trim_start_matches('@');
+        let extra = |names: &[String]| -> Vec<String> {
+            let mut out: Vec<String> = Vec::with_capacity(names.len());
+            for name in names {
+                let name = name.trim().trim_start_matches('@');
+                if name.is_empty() || (!primary.is_empty() && name == primary) {
+                    continue;
+                }
+                if !out.iter().any(|existing| existing == name) {
+                    out.push(name.to_owned());
+                }
+            }
+            out
+        };
+        self.extra_usernames = extra(active);
+        self.disabled_usernames = extra(disabled);
+    }
 }
 
 #[cfg(test)]
@@ -464,5 +488,28 @@ mod draft_tests {
         assert!(!extra.hydrate_draft(draft("服务端又改了")));
         assert_eq!(extra.draft.clone().unwrap_or_default().bio, "用户正在输入");
         assert_eq!(extra.draft_phase, DraftPhase::Dirty);
+    }
+
+    #[test]
+    fn primary_username_is_not_listed_as_extra() {
+        let mut extra = AccountExtra::default();
+        let active = vec![
+            "main".to_owned(),
+            "second".to_owned(),
+            "second".to_owned(),
+            "third".to_owned(),
+        ];
+        let disabled = vec!["sleeping".to_owned(), "main".to_owned()];
+        extra.set_usernames("@main", &active, &disabled);
+        assert_eq!(extra.extra_usernames, vec!["second", "third"]);
+        assert_eq!(extra.disabled_usernames, vec!["sleeping"]);
+
+        // 没有主用户名时，全部活跃用户名都归入下方列表。
+        extra.set_usernames("", &active, &disabled);
+        assert_eq!(
+            extra.extra_usernames,
+            vec!["main", "second", "third"],
+            "没有主用户名也不能把活跃用户名吞掉"
+        );
     }
 }

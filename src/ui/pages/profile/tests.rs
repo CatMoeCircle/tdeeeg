@@ -5,7 +5,7 @@ use super::dialogs::{
     protected_content_target, secret_ttl_title, ttl_options, ttl_unit,
 };
 use super::hero::{actions_for, handle_action, hero_height, shows_secret_lock, ProfileAction};
-use super::info_card::{copy_text, info_rows, InfoRowKind, InfoRowTrailing};
+use super::info_card::{copy_text, info_row_menu_entries, info_rows, InfoRowKind, InfoRowTrailing};
 use super::menu::{
     more_menu_placement, more_menu_rows, more_menu_size, request_shared_menu, MoreMenuAction,
 };
@@ -322,10 +322,14 @@ fn info_rows_expose_phone_username_and_id_copy_targets() {
     assert_eq!(phone.copy_value.as_deref(), Some(phone.value.as_str()));
     let username = rows
         .iter()
-        .find(|row| row.bold && row.value == "@alice")
+        .find(|row| row.bold && row.value == "alice")
         .expect("用户名行应存在");
     assert_eq!(username.copy_value.as_deref(), Some("@alice"));
     assert_eq!(username.extra_usernames, vec!["@alice2".to_owned()]);
+    // 行首已有 @ 图标，文字不带 @；右键菜单复制仍给完整「@alice」和链接。
+    let menu = info_row_menu_entries(username);
+    let values: Vec<&str> = menu.iter().map(|entry| entry.value.as_str()).collect();
+    assert_eq!(values, vec!["@alice", "https://t.me/alice"]);
     let id = rows
         .iter()
         .find(|row| row.label == "ID")

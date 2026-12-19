@@ -1647,6 +1647,18 @@ fn username_manager(
     note: &mut Option<String>,
     commands: &mut Vec<SettingsCommand>,
 ) {
+    // 主用户名固定画在最上面、不可移动：下方列表和计数都必须排除它。
+    // 服务端投影已经过滤过一遍，这里再兜底旧状态 / 草稿变化带来的重复。
+    let primary = extra
+        .draft
+        .as_ref()
+        .map(|draft| draft.username.trim().trim_start_matches('@').to_owned())
+        .unwrap_or_default();
+    if !primary.is_empty() {
+        extra.extra_usernames.retain(|name| name != &primary);
+        extra.disabled_usernames.retain(|name| name != &primary);
+    }
+
     // 主用户名：输入框 + 保存。
     {
         let draft = draft_mut(extra);
@@ -1681,17 +1693,12 @@ fn username_manager(
     kit::divider(ui);
 
     // 主用户名（不可移动）。
-    let primary = extra
-        .draft
-        .as_ref()
-        .map(|draft| draft.username.trim().trim_start_matches('@').to_owned())
-        .unwrap_or_default();
     if !primary.is_empty() {
         widgets::settings_row(
             ui,
             Some(Icon::AtSign),
             None,
-            &format!("@{primary}"),
+            &primary,
             Some(crate::i18n::tr_own("主用户名").as_str()),
             false,
             false,
@@ -1714,7 +1721,7 @@ fn username_manager(
             ui,
             Some(Icon::AtSign),
             None,
-            &format!("@{name}"),
+            &name,
             Some(crate::i18n::tr_own("活跃用户名").as_str()),
             false,
             false,
@@ -1765,7 +1772,7 @@ fn username_manager(
             ui,
             Some(Icon::AtSign),
             None,
-            &format!("@{name}"),
+            &name,
             Some(crate::i18n::tr_own("已停用用户名").as_str()),
             false,
             false,
@@ -1803,7 +1810,8 @@ fn username_manager(
             let new_name = extra.username_new.trim().trim_start_matches('@').to_owned();
             if new_name.is_empty() {
                 *note = Some(crate::i18n::tr_text("请先输入用户名"));
-            } else if extra.extra_usernames.iter().any(|u| *u == new_name)
+            } else if new_name == primary
+                || extra.extra_usernames.iter().any(|u| *u == new_name)
                 || extra.disabled_usernames.iter().any(|u| *u == new_name)
             {
                 *note = Some(crate::i18n::tr_text("该用户名已存在"));

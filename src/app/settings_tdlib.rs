@@ -1696,8 +1696,9 @@ impl App {
             self.settings.account_extra.birthday = birthday.to_text();
             self.settings.account_extra.birthday_hide_year = birthday.year == 0;
         }
-        self.settings.account_extra.extra_usernames = p.active_usernames.clone();
-        self.settings.account_extra.disabled_usernames = p.disabled_usernames.clone();
+        self.settings
+            .account_extra
+            .set_usernames(&p.username, &p.active_usernames, &p.disabled_usernames);
         // 手机号展示：服务端格式化结果优先，没拿到时界面回落原始号码（先显示原值，
         // 格式化结果随后替换）。
         self.settings.account_extra.phone_display = p

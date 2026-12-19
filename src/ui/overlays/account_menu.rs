@@ -638,10 +638,11 @@ pub fn show_sender_card(
             let mut x = text_x;
             let mut ident_clicked = false;
             if !data.username.trim().is_empty() {
-                let username = format!("@{}", data.username.trim_start_matches('@'));
+                // 左侧已有 @ 图标：文字只画用户名，点击复制仍带 @。
+                let username = data.username.trim_start_matches('@');
                 let galley = fit_text(
                     area_ui,
-                    &username,
+                    username,
                     egui::FontId::proportional(12.0),
                     theme::brand(),
                     (text_x + text_max - x - 14.0).max(30.0),

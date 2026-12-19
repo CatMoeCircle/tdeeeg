@@ -99,17 +99,19 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         rows.push(row);
     }
     if let Some(username) = &data.username {
-        let value = format!("@{username}");
+        // 行首已经有 @ 图标：正文只画用户名，复制值仍保留完整的「@用户名」。
+        let username = username.trim().trim_start_matches('@');
+        let value = username.to_owned();
         rows.push(InfoRow {
             icon: Icon::AtSign,
-            copy_value: Some(value.clone()),
+            copy_value: Some(format!("@{username}")),
             value,
             label: crate::i18n::tr("Username", "用户名"),
             bold: true,
             extra_usernames: data
                 .extra_usernames
                 .iter()
-                .map(|u| format!("@{u}"))
+                .map(|u| format!("@{}", u.trim_start_matches('@')))
                 .collect(),
             entities: Vec::new(),
             rich: false,
@@ -372,7 +374,9 @@ pub(super) fn info_card(
         if !row.extra_usernames.is_empty() {
             let mut x = text_x;
             for (extra_index, username) in row.extra_usernames.iter().enumerate() {
-                let w = galley_w(ui, username, 12.0);
+                // 同主用户名：图标已经表达 @，文字只画用户名；点击复制仍是完整账号。
+                let display = username.trim_start_matches('@');
+                let w = galley_w(ui, display, 12.0);
                 if x + w > text_x + max_w {
                     break;
                 }
@@ -381,7 +385,7 @@ pub(super) fn info_card(
                 paint_text(
                     ui,
                     Pos2::new(x, label_y),
-                    username,
+                    display,
                     12.0,
                     theme::brand(),
                     w + 1.0,
@@ -577,10 +581,14 @@ pub(super) fn info_card(
 /// - 有 copy_value 的行（手机号 / 链接等）：复制格式化后的可复制文本；
 /// - 其它有文本的行（简介 / 生日 / 位置 / 群组信息）：复制原文；
 /// - 空行不给条目（菜单不弹）。
-fn info_row_menu_entries(row: &InfoRow) -> Vec<super::state::InfoMenuEntry> {
+pub(super) fn info_row_menu_entries(row: &InfoRow) -> Vec<super::state::InfoMenuEntry> {
     let mut items = Vec::new();
     let trimmed = row.value.trim();
-    if let Some(username) = trimmed.strip_prefix('@') {
+    if let Some(username) = row
+        .copy_value
+        .as_deref()
+        .and_then(|value| value.trim().strip_prefix('@'))
+    {
         let is_username = !username.is_empty()
             && username
                 .chars()
@@ -588,7 +596,7 @@ fn info_row_menu_entries(row: &InfoRow) -> Vec<super::state::InfoMenuEntry> {
         if is_username {
             items.push(super::state::InfoMenuEntry {
                 label: crate::i18n::tr("CopyUsername", "复制用户名"),
-                value: trimmed.to_string(),
+                value: format!("@{username}"),
             });
             items.push(super::state::InfoMenuEntry {
                 label: crate::i18n::tr("CopyLink", "复制链接"),
