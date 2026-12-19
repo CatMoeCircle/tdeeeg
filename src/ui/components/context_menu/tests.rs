@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use eframe::egui::{Context, Pos2, Rect, Vec2};
+use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 
 use super::host::{
     close_submenu, item_at, jump_selection, move_selection, open_submenu, ContextMenu, OpenMenu,
@@ -310,4 +310,159 @@ fn controller_ignores_empty_menu_and_can_close() {
     assert!(controller.is_open());
     controller.close();
     assert!(!controller.is_open());
+}
+
+fn viewport() -> Rect {
+    rect(0.0, 0.0, 800.0, 600.0)
+}
+
+fn empty_raw(events: Vec<Event>) -> RawInput {
+    RawInput {
+        screen_rect: Some(viewport()),
+        events,
+        ..Default::default()
+    }
+}
+
+fn wheel(delta: f32) -> Event {
+    Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, delta),
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn touch(phase: eframe::egui::TouchPhase, pos: Pos2) -> Event {
+    Event::Touch {
+        device_id: eframe::egui::TouchDeviceId(0),
+        id: eframe::egui::TouchId(0),
+        phase,
+        pos,
+        force: None,
+    }
+}
+
+fn primary(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn open_test_menu(ctx: &Context, menu: &mut ContextMenu) {
+    let events = vec![Event::PointerMoved(pos2(600.0, 500.0))];
+    let mut output = ctx.run_ui(empty_raw(events), |ui| {
+        menu.open_at(
+            ui.ctx(),
+            Menu::new().item(item("one")).item(item("two")),
+            pos2(100.0, 100.0),
+        );
+        let _ = menu.show(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(menu.is_open(), "菜单应已打开");
+}
+
+fn open_scrollable_test_menu(ctx: &Context, menu: &mut ContextMenu) {
+    let events = vec![Event::PointerMoved(pos2(600.0, 500.0))];
+    let mut output = ctx.run_ui(empty_raw(events), |ui| {
+        let mut model = Menu::new().max_height(100.0);
+        for index in 0..8 {
+            model = model.item(item(&format!("row {index}")));
+        }
+        menu.open_at(ui.ctx(), model, pos2(100.0, 100.0));
+        let _ = menu.show(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(menu.is_open(), "超长菜单应已打开");
+}
+
+/// 滚轮在普通菜单上任何位置都应关闭菜单；只有内容溢出的面板内滚轮留给它自己的 ScrollArea。
+#[test]
+fn scroll_or_drag_outside_menu_dismisses_it() {
+    let ctx = Context::default();
+    let mut menu = ContextMenu::new();
+    open_test_menu(&ctx, &mut menu);
+
+    // 指针就在刚打开菜单的面板上（右键后指针通常仍停在菜单上）：滚轮同样关闭。
+    let mut output = ctx.run_ui(
+        empty_raw(vec![Event::PointerMoved(pos2(150.0, 140.0)), wheel(-40.0)]),
+        |ui| {
+            assert!(menu.show(ui.ctx()).closed);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(!menu.is_open(), "面板内（内容未溢出）的滚轮也应关闭菜单");
+
+    // 指针在菜单面板外滚轮：关闭。
+    open_test_menu(&ctx, &mut menu);
+    let mut output = ctx.run_ui(
+        empty_raw(vec![Event::PointerMoved(pos2(600.0, 500.0)), wheel(-40.0)]),
+        |ui| {
+            assert!(menu.show(ui.ctx()).closed);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(!menu.is_open(), "面板外滚轮应关闭菜单");
+
+    // 内容溢出的菜单：面板内滚轮留给 ScrollArea，不关闭。
+    open_scrollable_test_menu(&ctx, &mut menu);
+    let mut output = ctx.run_ui(
+        empty_raw(vec![Event::PointerMoved(pos2(150.0, 140.0)), wheel(-40.0)]),
+        |ui| {
+            assert!(!menu.show(ui.ctx()).closed);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(menu.is_open(), "超长面板内部的滚轮应留给菜单自己滚动");
+    menu.close();
+
+    // 从面板外按住拖动超过阈值：关闭。
+    open_test_menu(&ctx, &mut menu);
+    let start = pos2(600.0, 500.0);
+    let mut output = ctx.run_ui(
+        empty_raw(vec![
+            touch(eframe::egui::TouchPhase::Start, start),
+            Event::PointerMoved(start),
+            primary(start, true),
+        ]),
+        |ui| {
+            assert!(!menu.show(ui.ctx()).closed, "刚按下不应关闭菜单");
+        },
+    );
+    output.textures_delta.clear();
+    assert!(menu.is_open());
+    let moved = pos2(600.0, 470.0);
+    let mut output = ctx.run_ui(
+        empty_raw(vec![
+            touch(eframe::egui::TouchPhase::Move, moved),
+            Event::PointerMoved(moved),
+        ]),
+        |ui| {
+            assert!(menu.show(ui.ctx()).closed);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(!menu.is_open(), "面板外的触摸拖动应关闭菜单");
+
+    // 从面板内按住拖动：不是滚动面板外内容，保留菜单。
+    open_test_menu(&ctx, &mut menu);
+    let inside = pos2(150.0, 140.0);
+    let inside_moved = pos2(190.0, 150.0);
+    let mut output = ctx.run_ui(
+        empty_raw(vec![
+            Event::PointerMoved(inside),
+            primary(inside, true),
+            Event::PointerMoved(inside_moved),
+        ]),
+        |ui| {
+            assert!(!menu.show(ui.ctx()).closed);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(menu.is_open(), "面板内拖动不能关闭菜单");
 }

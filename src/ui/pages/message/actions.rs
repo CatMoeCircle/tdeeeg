@@ -567,30 +567,23 @@ impl MessageMenuController {
         if !selection_empty {
             return false;
         }
-        // 触控：轻点 = 右键菜单（长按选词后的抬手不算轻点），长按正文归文本选择；
+        // 触控只认轻点 = 右键菜单（长按选词后的抬手不算轻点）；长按不再弹消息菜单。
         // 消息覆盖层只有 hover sense，egui 的 secondary_clicked 到不了这里，
-        // 需要自己的轻点 / 长按状态机；鼠标右键仍走原来的 secondary_clicked 分支。
+        // 需要自己的轻点判定；鼠标右键仍走原来的 secondary_clicked 分支。
         let touch = crate::ui::components::touch::touch_in_frame(ctx);
         let touch_tap = if touch && !super::text_selection::suppress_tap_menu(ctx) {
             crate::ui::components::touch::tap_in_rect(ctx, response.rect, response.layer_id)
         } else {
             None
         };
-        // 文本选区激活 / 拖手柄 / 刚取消选区时，行级长按菜单同样让位。
-        let long_press = if touch && super::text_selection::row_menu_blocked(ctx) {
-            None
-        } else {
-            crate::ui::components::touch::long_press(ctx, response)
-        };
         let mouse_secondary = !touch && response.secondary_clicked();
-        if touch_tap.is_none() && long_press.is_none() && !mouse_secondary {
+        if touch_tap.is_none() && !mouse_secondary {
             return false;
         }
         // 点击位置优先用响应自己的指针位置；`interact_pointer_pos` 在指针移出控件
         // 时为 None，此时退到指针的 `interact_pos`，最后才是行中心——
         // 不能退回 (0,0)：没有有效位置时改用行中心，否则菜单会跑到窗口左上角。
         let position = touch_tap
-            .or(long_press)
             .or_else(|| response.interact_pointer_pos())
             .or_else(|| ctx.input(|input| input.pointer.interact_pos()))
             .unwrap_or_else(|| response.rect.center());
@@ -1366,5 +1359,56 @@ third"
                 ..
             }
         )));
+    }
+
+    /// 消息右键菜单打开后，面板外滚动应让菜单消失。
+    #[test]
+    fn message_menu_closes_when_scrolling_outside() {
+        let ctx = egui::Context::default();
+        let msg = message(7, "hello", false);
+        let mut menu = MessageMenuController::default();
+        menu.open(
+            &ctx,
+            &msg,
+            ChatKind::Private,
+            false,
+            Some(1),
+            false,
+            MessageMenuRights::default(),
+            Pos2::new(100.0, 100.0),
+        );
+        assert!(menu.is_open(), "右键菜单应已打开");
+
+        let raw = |events: Vec<egui::Event>| egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(
+            raw(vec![egui::Event::PointerMoved(Pos2::new(600.0, 500.0))]),
+            |ui| {
+                assert!(menu.show(ui.ctx()).is_none());
+                assert!(menu.is_open());
+            },
+        );
+        output.textures_delta.clear();
+
+        let mut output = ctx.run_ui(
+            raw(vec![
+                egui::Event::PointerMoved(Pos2::new(600.0, 500.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]),
+            |ui| {
+                assert!(menu.show(ui.ctx()).is_none());
+            },
+        );
+        output.textures_delta.clear();
+        assert!(!menu.is_open(), "消息右键菜单在面板外滚动时应关闭");
     }
 }

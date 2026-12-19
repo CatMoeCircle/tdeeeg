@@ -949,21 +949,12 @@ fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<e
         return None;
     }
     if crate::ui::components::touch::touch_in_frame(ctx) {
-        // 触控轻点 = 右键菜单；长按选词后的那一下抬手不算轻点。
-        if !text_selection::suppress_tap_menu(ctx) {
-            if let Some(pos) =
-                crate::ui::components::touch::tap_in_rect(ctx, rect, response.layer_id)
-            {
-                return Some(pos);
-            }
-        }
-        // 文本选区激活 / 正拖手柄 / 刚长按选词 / 刚点空白取消选区：行级长按菜单一律让位。
-        if text_selection::row_menu_blocked(ctx) {
+        // 触控只认轻点：长按不再弹消息菜单（正文长按仍归 text_selection 选词）。
+        // 长按选词后的那一下抬手不算轻点。
+        if text_selection::suppress_tap_menu(ctx) {
             return None;
         }
-        // 长按：正文由 text_selection 选词（调用方用 swallows_touch_context 过滤），
-        // 非正文区域保留原长按菜单。
-        return crate::ui::components::touch::long_press(ctx, response);
+        return crate::ui::components::touch::tap_in_rect(ctx, rect, response.layer_id);
     }
     secondary_click_pos(ui, rect)?;
     Some(pointer_pos.unwrap_or_else(|| rect.center()))
@@ -4819,6 +4810,80 @@ mod tests {
             1,
             "取消选区后的下一次轻点应正常弹菜单：{fired:?}"
         );
+        assert_eq!(fired[0].0, other.id);
+
+        // 消息行非正文区域：长按也不再弹菜单（旧行为是整行任意处长按都弹）。
+        fired.clear();
+        run(Vec::new(), 2.9, &mut fired);
+        let bubble = super::motion::take_bubble_rect(&ctx, other.id).expect("应登记气泡矩形");
+        // 气泡右侧的时间戳区域：在行命中区内、正文触控命中区（body 外扩 8×6）之外。
+        let blank = egui::pos2(bubble.right() - 6.0, bubble.center().y);
+        assert!(bubble.contains(blank), "点应在气泡内：bubble={bubble:?}");
+        assert!(
+            blank.x < screen.right() - 16.0,
+            "空白点应在消息行命中区内：blank={blank:?}"
+        );
+        assert!(
+            !other_body.expand(8.0).contains(blank),
+            "空白点应在正文气泡之外：body={other_body:?} blank={blank:?}"
+        );
+        run(
+            vec![
+                touch(egui::TouchPhase::Start, blank),
+                egui::Event::PointerMoved(blank),
+                press(blank),
+            ],
+            3.0,
+            &mut fired,
+        );
+        for t in [3.1_f64, 3.4, 3.8, 4.0, 4.1] {
+            run(
+                vec![
+                    touch(egui::TouchPhase::Move, blank),
+                    egui::Event::PointerMoved(blank),
+                ],
+                t,
+                &mut fired,
+            );
+        }
+        assert!(
+            fired.is_empty(),
+            "长按消息非正文区域不应再弹消息菜单：{fired:?}"
+        );
+        run(
+            vec![
+                touch(egui::TouchPhase::End, blank),
+                release(blank),
+                egui::Event::PointerGone,
+            ],
+            4.2,
+            &mut fired,
+        );
+        assert!(
+            fired.is_empty(),
+            "长按消息非正文区域松手后也不应弹菜单：{fired:?}"
+        );
+        // 轻点同一空白区域仍应弹出一次菜单。
+        run(Vec::new(), 4.3, &mut fired);
+        run(
+            vec![
+                touch(egui::TouchPhase::Start, blank),
+                egui::Event::PointerMoved(blank),
+                press(blank),
+            ],
+            4.4,
+            &mut fired,
+        );
+        run(
+            vec![
+                touch(egui::TouchPhase::End, blank),
+                release(blank),
+                egui::Event::PointerGone,
+            ],
+            4.5,
+            &mut fired,
+        );
+        assert_eq!(fired.len(), 1, "轻点消息非正文区域应弹一次菜单：{fired:?}");
         assert_eq!(fired[0].0, other.id);
     }
 }

@@ -1266,6 +1266,69 @@ mod menu_tests {
             "Esc 之后菜单宿主应该清空"
         );
     }
+
+    #[test]
+    fn context_menu_host_closes_on_wheel_scroll() {
+        let folders: [TdFolder; 0] = [];
+        let input = ChatListMenuInput {
+            source: FolderSource::Main,
+            folders: &folders,
+            copy_json: false,
+        };
+        let ctx = egui::Context::default();
+        CHAT_MENU_REQUEST.with(|pending| {
+            *pending.borrow_mut() = Some(ChatMenuRequest {
+                chat: chat(ChatKind::Private),
+                position: Pos2::new(40.0, 40.0),
+            });
+        });
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|ui| {
+                    assert!(show_chat_context_menu(ui, &input).is_none());
+                });
+            },
+        );
+        output.textures_delta.clear();
+        assert!(
+            CHAT_MENU_HOST.with(|host| host
+                .borrow()
+                .as_ref()
+                .is_some_and(|host| host.menu.is_open())),
+            "右键请求应该打开会话列表菜单"
+        );
+
+        let mut raw = egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::PointerMoved(Pos2::new(700.0, 500.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        };
+        raw.screen_rect = Some(screen);
+        let mut output = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|ui| {
+                assert!(show_chat_context_menu(ui, &input).is_none());
+            });
+        });
+        output.textures_delta.clear();
+        assert!(
+            CHAT_MENU_HOST.with(|host| host.borrow().is_none()),
+            "滚动时对话列表右键菜单应关闭并清空宿主"
+        );
+    }
 }
 
 mod row_tests {

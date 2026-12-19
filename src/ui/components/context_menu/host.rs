@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use eframe::egui::{Context, Id, Key, LayerId, Modifiers, Pos2, Rect, Vec2};
+use eframe::egui::{Context, Event, Id, Key, LayerId, Modifiers, Pos2, Rect, Vec2};
 
 use super::model::{Menu, MenuAction, MenuAnchor, MenuEntry, MenuItem};
 use super::paint::{animation_progress, pop_freeze, render_panel, PanelEvent};
@@ -49,6 +49,47 @@ pub(super) struct OpenMenu {
     pub(super) suppress_outside_click: bool,
     /// 键盘关闭子菜单后，静止的鼠标不要立刻通过 hover 再打开。
     pub(super) suppress_hover_submenu: bool,
+}
+
+/// 从菜单面板外发起的拖动超过这个距离就视为滚动 / 拖选背后的内容，关闭菜单。
+const DISMISS_DRAG_DISTANCE: f32 = 8.0;
+
+/// 菜单打开期间，滚轮滚动或面板外的拖动应关闭菜单。
+///
+/// 全屏点击层在 Foreground，会挡住背后列表的滚轮与触摸滑动；必须在它吞掉输入之前
+/// 关闭菜单，把这次滚动交还给列表。只有内容确实溢出、指针又在对应面板内时，
+/// 才把滚轮留给菜单自己的 ScrollArea。
+fn scrolling_outside_menu(ctx: &Context, open: &OpenMenu) -> bool {
+    let viewport = ctx.viewport_rect();
+    let over_panel = |pos: Pos2| open.panels.iter().any(|panel| panel.rect.contains(pos));
+    let wheel_over_scrollable_panel = |pos: Pos2| {
+        open.panels.iter().any(|panel| {
+            panel.rect.contains(pos)
+                && panel.menu.rows_height() + super::PAD * 2.0
+                    > panel.menu.panel_size(viewport).y + 0.5
+        })
+    };
+    ctx.input(|input| {
+        let pointer = input
+            .pointer
+            .interact_pos()
+            .or_else(|| input.pointer.latest_pos());
+        let wheel_outside =
+            input.events.iter().any(
+                |event| matches!(event, Event::MouseWheel { delta, .. } if *delta != Vec2::ZERO),
+            ) && pointer.is_none_or(|pos| !wheel_over_scrollable_panel(pos));
+        let drag_outside = input.pointer.primary_down()
+            && input
+                .pointer
+                .press_origin()
+                .is_some_and(|origin| !over_panel(origin))
+            && input
+                .pointer
+                .press_origin()
+                .zip(pointer)
+                .is_some_and(|(origin, pos)| origin.distance(pos) > DISMISS_DRAG_DISTANCE);
+        wheel_outside || drag_outside
+    })
 }
 
 /// 一帧的菜单交互结果。动作通过 ContextMenu::take_action 取走。
@@ -180,6 +221,13 @@ impl ContextMenu {
             };
         };
         let mut response = MenuResponse::default();
+
+        // 滚动 / 拖动背后的内容：菜单先收起，本帧不画全屏点击层，让列表接住这次滚动。
+        if scrolling_outside_menu(ctx, &open) {
+            response.closed = true;
+            response.has_action = self.action.is_some();
+            return response;
+        }
 
         if open.suppress_outside_click {
             let still_opening_click =

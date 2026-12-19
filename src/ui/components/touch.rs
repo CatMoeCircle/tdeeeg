@@ -631,6 +631,27 @@ mod tests {
         assert_eq!(out[6], None);
     }
 
+    /// 对话列表仍走 `secondary_or_long_press`：触摸长按必须继续弹菜单。
+    #[test]
+    fn combined_touch_long_press_still_fires_for_chat_list() {
+        let ctx = Context::default();
+        let p = at();
+        let mut out = Vec::new();
+        let mut clicked = Vec::new();
+        drive(
+            &ctx,
+            0.0,
+            vec![Event::PointerMoved(p)],
+            true,
+            &mut out,
+            &mut clicked,
+        );
+        drive(&ctx, 0.01, touch_start(p), true, &mut out, &mut clicked);
+        drive(&ctx, 0.82, Vec::new(), true, &mut out, &mut clicked);
+        assert_eq!(out[4], Some(p), "触摸长按应触发对话列表菜单");
+        assert_eq!(out[5], None, "同一次长按只触发一次");
+    }
+
     #[test]
     fn touch_tap_on_hover_only_row_is_reported_once() {
         let ctx = Context::default();
