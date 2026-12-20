@@ -39,7 +39,7 @@ tdeeeg（Telegram 桌面客户端）的 **Rust + egui 版**：eframe/egui 直接
 | `src/ui/` | egui 绘制层，四级拆分（见下表） |
 | `src/data/` | 框架无关数据：图标 path、设置页路由、文案反查表、登录与分组标签常量 |
 | `src/tdlib/` | tdjson FFI、请求队列与优先级、下载与文件流、trace；`api/` 是 `td_api.tl` 生成的类型层 |
-| `src/store/` | TDLib JSON → 视图模型、`ChatStore`、`profile` 资料模型、`mock`（仅 demo/test） |
+| `src/store/` | TDLib JSON → 视图模型、`ChatStore`、`profile` 资料模型、`mock`（仅 demo） |
 | `src/ai/` | AI 供应商（OpenAI/Anthropic）、引擎、工具调用、takeover |
 | `src/settings/` | `Settings` 单一状态源（`mod.rs` + 按页拆分的子结构）与 `persist.rs` |
 | `src/i18n.rs` | 本地化入口（`tr` / `tr_own` / `web`），语言包优先级见 §7.3 |
@@ -56,7 +56,6 @@ tdeeeg（Telegram 桌面客户端）的 **Rust + egui 版**：eframe/egui 直接
 | `crates/` | `lottie-player`、`langdetect`、`tdeeeg-ipc`、`tdeeeg-shm`（后两者是独立 workspace） |
 | `packaging/` | 三平台打包脚本，布局见 `packaging/README.md` |
 | `scripts/` | 截图 / 点击 / 滚轮、egui-mcp 启动、图标生成器、lint 抑制扫描、语言包抓取 |
-| `tests/ipc_smoke.rs` | 双进程跨进程冒烟（`--features dual-process`） |
 | `docs/` | 内部文档与改动历史，**不入库**（写作规则见 `docs/README.md`） |
 | `tools/tgs-render` | 离线 TGS 渲染验证工具 |
 
@@ -83,12 +82,6 @@ cargo build --features inspection         # TDLib 环境 + egui_inspection 调�
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/egui-mcp-app.ps1
 # 之后 attach → widget_tree / screenshot → click / type_text / press_key / scroll / drag
 
-cargo test                                # 库单测（含字体自动发现）
-cargo test --features dual-process --lib
-cargo test --features dual-process --test ipc_smoke
-cargo test --manifest-path crates/tdeeeg-ipc/Cargo.toml
-cargo test --manifest-path crates/tdeeeg-shm/Cargo.toml
-
 bash scripts/check-lint-suppressions.sh --changed   # 提交前（H2）
 cargo check --all-targets                           # 与 CI 一致（.github/workflows/ci.yml）
 ```
@@ -100,8 +93,8 @@ cargo check --all-targets                           # 与 CI 一致（.github/wo
 ## 4. 数据源与环境（唯一出处）
 
 - **编译期二选一**：默认构建永远走 TDLib 真实数据；只有 `cargo demo`（`--features demo`）才编译 `src/store/mock.rs`。运行时**没有**切换数据源的环境变量。
-- **demo 使用边界（H3）**：demo 只用于**界面样式截图**（新增或改版页面都可以）。验证数据、交互、回归、性能、发布，一律用 TDLib 构建（`cargo run` / `cargo build --features inspection`）；禁止 demo / 示例数据注入，也不许拿 demo 单测当性能结论。
-- `store::mock` 的模块与调用点由 `#[cfg(any(feature = "demo", test))]` / `#[cfg(feature = "demo")]` 隔离，release 二进制里没有虚构会话。
+- **demo 使用边界（H3）**：demo 只用于**界面样式截图**（新增或改版页面都可以）。验证数据、交互、回归、性能、发布，一律用 TDLib 构建（`cargo run` / `cargo build --features inspection`）；禁止 demo / 示例数据注入，也不许拿 demo 构建当性能结论。
+- `store::mock` 的模块与调用点由 `#[cfg(feature = "demo")]` 隔离，release 二进制里没有虚构会话。
 - demo 构建启动会故意停 ~2.8s 开屏（`DEMO_SPLASH`）；`TD_VIEW=...` 直达页面时不插开屏。demo 用独立数据目录 `run-data-demo/`，语言包不共享：截语言页前先 `python scripts/fetch-langpack.py --out run-data-demo/langpack`。
 - **数据目录便携**：开发构建 `run-data/`，发布构建 `<exe>/data`。exe 目录不可写时降级到 `%APPDATA%/tdeeeg`。自定义位置写 exe 同级 `tdeeeg-data-location.txt`（demo 是 `-demo` 后缀），由登录设置 / 数据与存储页修改，重启生效。**不要新增数据目录环境变量。**
 - **单实例**：同一数据目录只允许一个 UI 实例（`src/instance.rs`，进程锁 + 激活转发），第二次启动不会拉起第二套 core / TDLib。迁移期也不能让新旧两个客户端同时读同一个 TDLib 目录。
@@ -255,7 +248,7 @@ cargo check --all-targets                           # 与 CI 一致（.github/wo
 
 ## 8. 交互红线（逐条对应已修 bug）
 
-- **V1 入口可见性 = 权限判定**：编辑 / 管理 / 删除 / 邀请 / 置顶 / 撤销类入口，必须由数据层的**单一判定函数**（如 `profile::can_edit_info(&data)`）给出布尔值，UI 只在为真时渲染；不许用 `chat.kind == Group` / 字段非 None 之类的近似条件，也不许只置灰。判定依据 TDLib 真实权限（`chat_permissions.can_change_info`、管理员位、`is_creator`、`restriction_reason`、会话类型 / 机器人）。**第二层防御**：直达路由 / 命令处理端再判一次，不合法就 toast 拒绝。判定函数要有单测（群主 / 管理员 / 普通成员 / 频道 / 私聊 / 机器人）。
+- **V1 入口可见性 = 权限判定**：编辑 / 管理 / 删除 / 邀请 / 置顶 / 撤销类入口，必须由数据层的**单一判定函数**（如 `profile::can_edit_info(&data)`）给出布尔值，UI 只在为真时渲染；不许用 `chat.kind == Group` / 字段非 None 之类的近似条件，也不许只置灰。判定依据 TDLib 真实权限（`chat_permissions.can_change_info`、管理员位、`is_creator`、`restriction_reason`、会话类型 / 机器人）。**第二层防御**：直达路由 / 命令处理端再判一次，不合法就 toast 拒绝。
 - **V2 工具条按钮必须是自身功能**：顶栏 / 标题栏 / 工具栏的按钮做它名字说的事（「更多」= 菜单，「搜索」= 搜索），不许拿「跳到别的页面」占位、不许空实现；菜单条目按会话类型 / 权限 / 状态动态决定，接不上 TDLib 的不显示，不画点了没反应的假按钮。
 - **V3 每个动作必须有可见结果**：点击后至少「进行中指示 / 结果 / toast 错误 + 日志」三者之一，**禁止静默 return**（例如「没配 AI Key 就什么都不做」）。外部依赖失败（网络、TDLib 拒绝、需要 Premium）一律 `toast::error` + 日志。
 - **V4 翻译走官方接口**：右键翻译默认 TDLib `translateText`；AI 供应商只能是用户在「设置 → 翻译」里显式选择的备用提供方。三种展示模式（0 弹窗 / 1 气泡内附加 / 2 原位替换）都要实现，默认 0，弹窗按 V5 的信息型弹窗规格实现。新增 TDLib 请求必须同时接响应（`src/tdlib/queue.rs` 的 key + `on_p0_response`）。
@@ -308,21 +301,21 @@ cargo check --all-targets                           # 与 CI 一致（.github/wo
 
 ### 9.4 验收证据
 
-见 H4 与 V8：逻辑改动留单测（允许 / 拒绝两侧），视觉改动留改前改后截图 + `docs/changes/` 的「改前现象 → 改后现象」。没有证据不算修好。
+见 H4 与 V8：逻辑改动留允许 / 拒绝两侧的验证记录（可复现步骤、日志或界面证据），视觉改动留改前改后截图 + `docs/changes/` 的「改前现象 → 改后现象」。没有证据不算修好。
 
 ## 10. 发布与打包
 
 - 布局固定为 **exe + `assets/` + `bin/`**：资源（图标 / 字体 / TGS / shader / 模型 / 语言包）由打包脚本整份拷成 `<exe>/assets/`（macOS 是 `Contents/Resources/assets/`，Android 打进 APK 的 `assets/`），运行时由 `src/assets.rs` 读取（规则见 §6.9）；Windows 的 FFmpeg 运行时是主程序旁的 `avcodec-*` / `avformat-*` / `avfilter-*` / `avutil-*` / `swresample-*` / `swscale-*` DLL（exe 的导入表依赖，必须在 exe 同级）；其它原生依赖（tdjson / TFLite）放 `<exe>/bin/`，查找走 `src/paths.rs::native_file`；Windows 启动时 `SetDllDirectoryW(<exe>/bin)`。
 - **不再分发 / 调用 `ffmpeg.exe`**：主播放、视频壁纸软解兜底与 WebM 视频贴纸 alpha 全部进程内解码。Windows 的共享 DLL 构建与 Android 的静态库都带 `libvpx-vp9`；Linux / macOS 的 `build-host.sh` 尚未启用 `--enable-libvpx`，贴纸会退回缩略图（未在目标平台验证）。
 - 新增原生依赖：三个打包脚本（`package.ps1` / `package-linux.sh` / `package-macos.sh`）各加一条收集规则，并更新 `packaging/README.md` 的布局表；`assets/` 由脚本整份拷贝（Android 走 aapt2 `-A <stage>/assets`），新增资源不用改脚本，但**改布局**要五处一起改：三个桌面脚本 + `package-android.sh` + `packaging/windows/tdeeeg.nsi`。
-- CI（`.github/workflows/ci.yml`）只做三平台 check / build / test + lint 扫描 + IPC 单测；不打包、不跑 fmt / clippy（存量未清，见 H2；本地交付口径见 H13）。
+- CI（`.github/workflows/ci.yml`）只做三平台 FFmpeg 准备 + `cargo check --all-targets`（默认特性与 `dual-process`）；不打包、不跑 fmt / clippy（存量未清，见 H2；本地交付口径见 H13）。
 
 ## 11. 硬性规则
 
 - **H1 规则文件修改需授权**：未经用户明确许可，不得修改 `AGENTS.md`（新增 / 删除 / 改写都算）；只能在授权范围内改。
-- **H2 禁止用抑制属性压检查**：不得用 `#[allow(...)]` / `#![allow(...)]` / `#[ignore]` / `--no-verify` / `--cap-lints allow` 消警告或绕过检查；问题必须解决（没人用的代码就删，没接完的接线删掉，平台 / feature 差异用 `#[cfg]`，生成代码改生成器）。确实无法消除时（FFI、生成数据表、平台占位）只允许**最小作用域** `#[expect(lint, reason = "…")]`（lint 不再触发会报错，避免过期抑制）；`#[allow]` 仅在 `#[expect]` 不可用时且同行写清原因；**禁止 crate / 模块级 `#![allow]`**。构建 / clippy / test 的新警告必须清零再交付；存量按 `bash scripts/check-lint-suppressions.sh` 逐项清，改动过的文件不得新增，提交前跑 `--changed`。
+- **H2 禁止用抑制属性压检查**：不得用 `#[allow(...)]` / `#![allow(...)]` / `#[ignore]` / `--no-verify` / `--cap-lints allow` 消警告或绕过检查；问题必须解决（没人用的代码就删，没接完的接线删掉，平台 / feature 差异用 `#[cfg]`，生成代码改生成器）。确实无法消除时（FFI、生成数据表、平台占位）只允许**最小作用域** `#[expect(lint, reason = "…")]`（lint 不再触发会报错，避免过期抑制）；`#[allow]` 仅在 `#[expect]` 不可用时且同行写清原因；**禁止 crate / 模块级 `#![allow]`**。构建 / clippy 的新警告必须清零再交付；存量按 `bash scripts/check-lint-suppressions.sh` 逐项清，改动过的文件不得新增，提交前跑 `--changed`。
 - **H3 无 UI 改动禁用 demo**：没有 UI 改动时，bug 复现 / 修复验证、回归、实际数据与交互测试全部用 TDLib 构建（`cargo build` / `cargo run` / `--features inspection`）。demo 只用于界面样式截图，且不得据此宣称 bug 已修复（详见 §4）。
-- **H4 修复必须留证据**：权限 / 可见性 / 菜单条目类逻辑改动手写单测（允许与拒绝两侧）；视觉 / 弹窗 / 遮罩类改动留截图，并在 `docs/changes/` 写「改前现象 → 改后现象」。
+- **H4 修复必须留证据**：权限 / 可见性 / 菜单条目类逻辑改动要留下允许与拒绝两侧的验证记录（可复现步骤、日志或界面证据）；视觉 / 弹窗 / 遮罩类改动留截图，并在 `docs/changes/` 写「改前现象 → 改后现象」。
 - **H5 改动历史**：写在 `docs/changes/`（规则见 `docs/README.md`）。
 - **H6 架构同步**：改架构时同步本文 §2 的仓库结构表（旧 `MIGRATION.md` 已于 2026-12 移除，结构以本节为准）。
 - **H7 未验证要标注**：没在真机验证的能力必须标「未验证」，不要写成已支持。
@@ -340,14 +333,14 @@ cargo check --all-targets                           # 与 CI 一致（.github/wo
   允许 clone 且必须在调用点写一行注释说明理由的情况只有三种：类型是 `Copy`；跨线程 / 跨帧确实需要拥有数据；
   公开 API 本来就要把所有权交给调用方。**禁止**：循环里 clone 大集合、clone 完立刻 `mut` 再写回、为绕开借用错误
   整份复制 `ChatStore` / 消息列表 / `Settings` / 大 `Vec`。
-- **H12 生产代码禁 `unwrap()` / `expect()` 兜外部数据**：`src/**` 的 `#[cfg(test)]` 之外，处理 TDLib JSON 与 update、
+- **H12 生产代码禁 `unwrap()` / `expect()` 兜外部数据**：`src/**` 处理 TDLib JSON 与 update、
   文件 / 网络 / FFI、`HashMap` / `Vec` 取值、可空字段时不得 `unwrap()` / `expect()`；改用 `?`（函数返回 `Result`）、
   `ok_or_else` + `toast::error` + 日志（见 V3）、`unwrap_or` / `unwrap_or_default`、`if let` / `let else`。
-  只允许三种例外，`expect` 必须写清失败含义：编译期可证明恒成立的常量解析、锁 poisoning（注释说明为何宁可崩）、
-  测试代码。存量不要求一次清完，但**改动路径不得新增**，触碰到的函数顺手收敛（口径同 H2 的 `--changed`）。
-- **H13 没跑就不许说「通过」**：宣称「测试通过 / 编译通过 / 已修复 / 无警告」前必须真的执行过对应命令并看过输出，
-  结论里写清跑了什么、结果如何。禁止用 `cargo build` 代替测试、用 demo 构建代替真实链路（见 H3）、用「看着没问题」
-  代替运行。改完 Rust 的最低验证集：`cargo check --all-targets`、`cargo test`（或说明为何不相关）、`rustfmt` 只作用于
+  只允许两种例外，`expect` 必须写清失败含义：编译期可证明恒成立的常量解析、锁 poisoning（注释说明为何宁可崩）。
+  存量不要求一次清完，但**改动路径不得新增**，触碰到的函数顺手收敛（口径同 H2 的 `--changed`）。
+- **H13 没跑就不许说「通过」**：宣称「编译通过 / 已修复 / 无警告」前必须真的执行过对应命令并看过输出，
+  结论里写清跑了什么、结果如何。禁止用 demo 构建代替真实链路（见 H3）、用「看着没问题」代替运行。
+  改完 Rust 的最低验证集：`cargo check --all-targets`（涉及 feature 时补对应 `--features` 检查）、`rustfmt` 只作用于
   改动文件（整文件会带入大量无关重排时，只格式化本次改动的块并说明）、`bash scripts/check-lint-suppressions.sh --changed`；
   跑了 clippy 就写结果。跳过任一项必须在结论里逐条写「未运行：<命令>（原因）」并按 H7 标「未验证」；
   fmt / clippy 的存量问题不算本次失败（见 §10 / H2），新增警告必须为零。
