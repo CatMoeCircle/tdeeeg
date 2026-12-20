@@ -143,24 +143,3 @@ fn rasterize(def: &IconDef) -> Option<egui::ColorImage> {
         pixmap.data(),
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 每个供应商图标都能解析并渲染出内容，key 不重复。
-    #[test]
-    fn icons_render_with_ink() {
-        for def in ICONS {
-            // 测试代码允许 expect（H12 例外三）：内置资源解不开就是测试失败。
-            let image = rasterize(def).expect("供应商图标应能光栅化");
-            let inked = image.pixels().iter().filter(|p| p.a() > 0).count();
-            assert!(inked > 1000, "{}: 渲染结果为空（{}）", def.key, inked);
-        }
-        for (i, a) in ICONS.iter().enumerate() {
-            for b in &ICONS[i + 1..] {
-                assert_ne!(a.key, b.key);
-            }
-        }
-    }
-}

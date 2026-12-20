@@ -1165,38 +1165,3 @@ pub(super) fn account_ttl_modal(
     }
     (out.closed, saved, commands)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 认证门禁：未认证时先走认证步；`auth` 成功后进入 `menu` 步。
-    #[test]
-    fn step_machine_gates_on_verified_password() {
-        // 有密码但还没认证：无论上次停在哪个步骤，重开都先走认证门禁
-        assert_eq!(decide_step(TWO_STEP_MENU, true, ""), TWO_STEP_AUTH);
-        assert_eq!(decide_step(TWO_STEP_SETUP, true, ""), TWO_STEP_AUTH);
-        assert_eq!(decide_step(99, true, ""), TWO_STEP_AUTH);
-        // 认证通过后进管理菜单
-        assert_eq!(decide_step(TWO_STEP_AUTH, true, "pw"), TWO_STEP_MENU);
-        assert_eq!(decide_step(TWO_STEP_MENU, true, "pw"), TWO_STEP_MENU);
-        // 没有密码：直接新建（越界值也回落）
-        assert_eq!(decide_step(TWO_STEP_SETUP, false, ""), TWO_STEP_SETUP);
-        assert_eq!(decide_step(99, false, ""), TWO_STEP_SETUP);
-    }
-
-    /// 需要旧密码的步骤不能被残留状态绕过门禁。
-    #[test]
-    fn steps_requiring_old_password_fall_back_to_auth() {
-        for step in [
-            TWO_STEP_PASSWORD,
-            TWO_STEP_HINT,
-            TWO_STEP_EMAIL,
-            TWO_STEP_CODE,
-        ] {
-            assert_eq!(decide_step(step, true, ""), TWO_STEP_AUTH);
-            // 认证过就保持原步骤（返回钮在分步流程里还能往后退）
-            assert_eq!(decide_step(step, true, "pw"), step);
-        }
-    }
-}

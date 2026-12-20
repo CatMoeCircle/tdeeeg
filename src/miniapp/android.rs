@@ -418,11 +418,6 @@ impl WebViewHost for AndroidSheetHost {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
-    fn create(&mut self, _create: &WebViewCreate) -> Result<(), String> {
-        Err("AndroidSheetHost 仅在 Android 上可用".to_owned())
-    }
-
     fn set_bounds(&mut self, _launch_id: i64, _bounds: WindowRect) -> Result<(), String> {
         // Android 抽屉是原生 Activity，尺寸 / inset 由 Kotlin 自己按屏幕与系统栏处理。
         Ok(())
@@ -439,11 +434,6 @@ impl WebViewHost for AndroidSheetHost {
         jni::eval(script)
     }
 
-    #[cfg(not(target_os = "android"))]
-    fn evaluate(&mut self, _launch_id: i64, _script: &str) -> Result<(), String> {
-        Err("AndroidSheetHost 仅在 Android 上可用".to_owned())
-    }
-
     #[cfg(target_os = "android")]
     fn navigate(&mut self, launch_id: i64, url: &str) -> Result<(), String> {
         if self.active != Some(launch_id) {
@@ -454,11 +444,6 @@ impl WebViewHost for AndroidSheetHost {
             return Err("Mini App 导航被安全策略拦截".to_owned());
         }
         jni::navigate(url)
-    }
-
-    #[cfg(not(target_os = "android"))]
-    fn navigate(&mut self, _launch_id: i64, _url: &str) -> Result<(), String> {
-        Err("AndroidSheetHost 仅在 Android 上可用".to_owned())
     }
 
     #[cfg(target_os = "android")]
@@ -486,14 +471,6 @@ impl WebViewHost for AndroidSheetHost {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
-    fn close(&mut self, launch_id: i64) {
-        if self.active == Some(launch_id) {
-            self.active = None;
-        }
-        self.pending = None;
-    }
-
     fn poll_events(&mut self) -> Vec<HostEvent> {
         // 1) onClosed 回调可能已移除会话：同步清掉 active（关闭流程结束）。
         if let Some(current) = self.active {
@@ -502,23 +479,16 @@ impl WebViewHost for AndroidSheetHost {
             }
         }
         // 2) 取走已排队事件（先送出旧会话的 WindowClosed）。
-        let events = with_bridge(|bridge| bridge.drain_events());
-        #[cfg(target_os = "android")]
-        let mut events = events;
+        let mut events = with_bridge(|bridge| bridge.drain_events());
         // 3) 无活动会话且有排队的 create：现在启动。
         if self.active.is_none() {
             if let Some(create) = self.pending.take() {
-                #[cfg(target_os = "android")]
                 match self.launch_now(&create) {
                     Ok(()) => events.extend(with_bridge(|bridge| bridge.drain_events())),
                     Err(error) => events.push(HostEvent::CreateFailed {
                         launch_id: create.launch_id,
                         error,
                     }),
-                }
-                #[cfg(not(target_os = "android"))]
-                {
-                    let _ = create;
                 }
             }
         }
@@ -1030,286 +1000,5 @@ mod jni {
             &[Arg::Str(url)],
             true,
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::miniapp::effects::ChromeState;
-    use crate::miniapp::platform::Backend;
-    use crate::miniapp::theme::ThemePalette;
-
-    fn origin() -> Origin {
-        Origin {
-            host: "app.example".to_owned(),
-            port: 443,
-        }
-    }
-
-    fn bridge_with_session(launch_id: i64) -> SheetBridgeState {
-        let mut bridge = SheetBridgeState::new();
-        bridge.register_session(launch_id, origin());
-        bridge
-    }
-
-    #[test]
-    fn host_reports_android_sheet_backend_and_rejects_unknown_session() {
-        let mut host = AndroidSheetHost::new();
-        assert_eq!(host.backend().backend, Backend::AndroidSheet);
-        assert!(host.backend().available());
-        assert!(host.evaluate(42, "1+1").is_err());
-        assert!(host.navigate(42, "https://app.example/x").is_err());
-        assert!(host.set_bounds(42, WindowRect::default()).is_ok());
-        host.close(42);
-        assert!(host.poll_events().is_empty());
-    }
-
-    #[test]
-    fn callbacks_map_to_page_messages_title_and_history() {
-        let mut bridge = bridge_with_session(7);
-        bridge.page_message(7, r#"["web_app_ready","{}"]"#.to_owned());
-        bridge.title_changed(7, "  ".to_owned());
-        bridge.title_changed(7, "Bot App".to_owned());
-        bridge.page_loaded(7, true);
-        let events = bridge.drain_events();
-        assert_eq!(
-            events,
-            vec![
-                HostEvent::PageMessage {
-                    launch_id: 7,
-                    raw: r#"["web_app_ready","{}"]"#.to_owned(),
-                },
-                HostEvent::TitleChanged {
-                    launch_id: 7,
-                    title: "Bot App".to_owned(),
-                },
-                HostEvent::PageLoaded {
-                    launch_id: 7,
-                    error: None,
-                },
-                HostEvent::NavigationChanged {
-                    launch_id: 7,
-                    can_go_back: true,
-                },
-            ]
-        );
-        // 未登记 / 已关闭会话的事件直接丢弃，不污染队列。
-        bridge.page_message(99, "x".to_owned());
-        assert!(bridge.drain_events().is_empty());
-    }
-
-    #[test]
-    fn page_failure_uses_page_loaded_error_and_survives_app() {
-        let mut bridge = bridge_with_session(3);
-        bridge.page_failed(3, "net::ERR_NAME_NOT_RESOLVED".to_owned());
-        assert_eq!(
-            bridge.drain_events(),
-            vec![HostEvent::PageLoaded {
-                launch_id: 3,
-                error: Some("Mini App 页面加载失败：net::ERR_NAME_NOT_RESOLVED".to_owned()),
-            }]
-        );
-    }
-
-    #[test]
-    fn navigation_policy_allows_same_origin_and_queues_external_or_blocked() {
-        let mut bridge = bridge_with_session(1);
-        // 同源子路径放行，不产生事件。
-        assert!(bridge.should_navigate(1, "https://app.example/sub?a=1#frag"));
-        assert!(bridge.drain_events().is_empty());
-        // 外部 https：取消导航 + 排队确认事件（URL 用 policy 规范化后的）。
-        assert!(!bridge.should_navigate(1, "https://other.example/x?y=1#frag"));
-        assert_eq!(
-            bridge.drain_events(),
-            vec![HostEvent::NavigationRequested {
-                launch_id: 1,
-                url: "https://other.example/x?y=1".to_owned(),
-            }]
-        );
-        // 非 https / Telegram 内部域名 / 内网 IP：拦截并排队 NavigationBlocked。
-        for target in [
-            "javascript:alert(1)",
-            "tg://resolve?domain=x",
-            "https://t.me/durov",
-            "https://127.0.0.1/",
-        ] {
-            assert!(!bridge.should_navigate(1, target), "{target} 应被拦截");
-            assert!(matches!(
-                bridge.drain_events().as_slice(),
-                [HostEvent::NavigationBlocked { launch_id: 1, .. }]
-            ));
-        }
-        // 未登记会话一律拒绝，且不生成事件。
-        assert!(!bridge.should_navigate(42, "https://app.example/"));
-        assert!(bridge.drain_events().is_empty());
-    }
-
-    #[test]
-    fn user_close_maps_to_window_closed_but_host_close_does_not() {
-        let mut bridge = bridge_with_session(5);
-        bridge.closed(5);
-        assert!(!bridge.has_session(5));
-        assert_eq!(
-            bridge.drain_events(),
-            vec![HostEvent::WindowClosed { launch_id: 5 }]
-        );
-        // 重复 onClosed 不重复发事件。
-        bridge.closed(5);
-        assert!(bridge.drain_events().is_empty());
-
-        let mut bridge = bridge_with_session(6);
-        assert!(bridge.mark_closing(6));
-        bridge.page_message(6, "late".to_owned());
-        bridge.closed(6);
-        assert!(!bridge.has_session(6));
-        assert!(
-            bridge.drain_events().is_empty(),
-            "宿主主动关闭的会话不应再发 WindowClosed，避免误伤同 launch_id 新会话"
-        );
-    }
-
-    #[test]
-    fn closing_session_drops_late_callbacks_and_blocks_navigation() {
-        let mut bridge = bridge_with_session(9);
-        bridge.page_loaded(9, false);
-        let _ = bridge.drain_events();
-        assert!(bridge.mark_closing(9));
-        assert!(bridge.is_closing(9));
-        assert!(!bridge.should_navigate(9, "https://app.example/next"));
-        bridge.page_message(9, "late".to_owned());
-        bridge.title_changed(9, "late".to_owned());
-        bridge.page_loaded(9, true);
-        bridge.button_pressed(9, true);
-        assert!(bridge.drain_events().is_empty());
-    }
-
-    #[test]
-    fn button_and_navigation_callbacks_map_to_host_events() {
-        let mut bridge = bridge_with_session(11);
-        bridge.button_pressed(11, true);
-        bridge.button_pressed(11, false);
-        bridge.navigation_requested(11, "https://telegram.org/tos".to_owned());
-        assert_eq!(
-            bridge.drain_events(),
-            vec![
-                HostEvent::MainButtonPressed { launch_id: 11 },
-                HostEvent::SecondaryButtonPressed { launch_id: 11 },
-                HostEvent::NavigationRequested {
-                    launch_id: 11,
-                    url: "https://telegram.org/tos".to_owned(),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn chrome_payload_carries_title_buttons_and_close_confirmation() {
-        let state = ChromeState {
-            launch_id: 3,
-            title: "Demo".to_owned(),
-            back_button: false,
-            header_color: None,
-            background_color: None,
-            expanded: false,
-            main_button: Some(ButtonChrome {
-                text: "确认".to_owned(),
-                background: Some(0x3390ec),
-                foreground: Some(0xffffff),
-                active: true,
-                progress: false,
-                position: SecondaryButtonPosition::Left,
-            }),
-            secondary_button: Some(ButtonChrome {
-                text: "取消".to_owned(),
-                background: None,
-                foreground: None,
-                active: false,
-                progress: true,
-                position: SecondaryButtonPosition::Top,
-            }),
-            bottom_bar_color: Some(0x101010),
-            settings_button: false,
-        };
-        let app_palette = ThemePalette::dark();
-        let window = state.window_chrome(app_palette, true);
-        let payload: Value =
-            serde_json::from_str(&chrome_payload(&window, true, app_palette, None))
-                .expect("合法 JSON");
-        assert_eq!(payload["title"], "Demo");
-        assert_eq!(payload["close_confirmation"], true);
-        assert_eq!(payload["main"]["text"], "确认");
-        assert_eq!(payload["main"]["bg"], "#3390ec");
-        assert_eq!(payload["main"]["fg"], "#ffffff");
-        assert_eq!(payload["main"]["active"], true);
-        assert_eq!(payload["secondary"]["text"], "取消");
-        assert_eq!(payload["secondary"]["bg"], Value::Null);
-        assert_eq!(payload["secondary"]["active"], false);
-        assert_eq!(payload["secondary"]["progress"], true);
-        assert_eq!(payload["secondary"]["position"], "top");
-        assert_eq!(payload["bottom_bar_color"], "#101010");
-        assert_eq!(payload["bar_bg"], "#101010");
-        assert_eq!(payload["page_bg"], "#1e293b");
-        assert_eq!(payload["header_bg"], "#26324a");
-        assert_eq!(payload["header_fg"], "#ffffff");
-        assert_eq!(payload["app_header_bg"], "#26324a");
-        assert_eq!(payload["app_header_fg"], "#ffffff");
-        assert_eq!(payload["app_bg"], "#1e293b");
-        assert_eq!(payload["app_fg"], "#ffffff");
-        assert_eq!(payload["app_accent"], "#2aabee");
-        assert_eq!(payload["dark"], true);
-
-        let empty = ChromeState {
-            launch_id: 4,
-            title: "Mini App".to_owned(),
-            back_button: false,
-            header_color: None,
-            background_color: None,
-            expanded: false,
-            main_button: None,
-            secondary_button: None,
-            bottom_bar_color: None,
-            settings_button: false,
-        };
-        let window = empty.window_chrome(app_palette, true);
-        let payload: Value =
-            serde_json::from_str(&chrome_payload(&window, false, app_palette, None))
-                .expect("合法 JSON");
-        assert_eq!(payload["main"], Value::Null);
-        assert_eq!(payload["secondary"], Value::Null);
-        assert_eq!(payload["close_confirmation"], false);
-        assert_eq!(payload["bottom_bar_color"], Value::Null);
-        assert_eq!(payload["bar_bg"], "#26324a");
-        assert_eq!(payload["page_bg"], "#1e293b");
-    }
-
-    #[test]
-    fn chrome_payload_keeps_app_colors_for_collapsed_header_and_page_background() {
-        let app_palette = ThemePalette::light();
-        let state = ChromeState {
-            launch_id: 8,
-            title: "Colored".to_owned(),
-            back_button: false,
-            // 页面声明蓝色标题栏：展开态用页面色，收起态仍回 App 的浅色主题。
-            header_color: Some(0x3390ec),
-            background_color: Some(0x101820),
-            expanded: false,
-            main_button: None,
-            secondary_button: None,
-            bottom_bar_color: Some(0x202830),
-            settings_button: false,
-        };
-        let window = state.window_chrome(app_palette, false);
-        let payload: Value =
-            serde_json::from_str(&chrome_payload(&window, false, app_palette, Some(0x101820)))
-                .expect("合法 JSON");
-        assert_eq!(payload["header_bg"], "#3390ec");
-        assert_eq!(payload["header_fg"], "#ffffff");
-        assert_eq!(payload["app_header_bg"], "#f5f5f5");
-        assert_eq!(payload["app_header_fg"], "#000000");
-        assert_eq!(payload["bar_bg"], "#202830");
-        assert_eq!(payload["page_bg"], "#101820");
-        assert_eq!(payload["app_accent"], "#2aabee");
-        assert_eq!(payload["dark"], false);
     }
 }

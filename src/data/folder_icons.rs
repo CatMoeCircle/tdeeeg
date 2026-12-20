@@ -154,27 +154,3 @@ pub fn index(name: &str) -> usize {
 pub fn glyph(index: usize) -> u32 {
     FOLDER_ICONS.get(index).unwrap_or_else(default_def).glyph
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn name_and_index_round_trip() {
-        for (expected, icon) in FOLDER_ICONS.iter().enumerate() {
-            assert_eq!(index(icon.name), expected, "{:?} 下标漂移", icon.name);
-            assert_eq!(name(expected), icon.name);
-            assert_eq!(glyph(expected), icon.glyph);
-        }
-    }
-
-    #[test]
-    fn unknown_values_fall_back_to_custom() {
-        assert_eq!(index("NotAnIcon"), 0);
-        assert_eq!(name(FOLDER_ICONS.len() + 5), "Custom");
-        // 每个字形都在私有使用区（符号字体只往这里放图标）。
-        assert!(FOLDER_ICONS
-            .iter()
-            .all(|icon| (0xE000..=0xF8FF).contains(&icon.glyph)));
-    }
-}

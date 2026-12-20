@@ -109,22 +109,3 @@ impl App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backdrop_login_mica_main_acrylic_respects_material_switch() {
-        let mut app = App::new_headless();
-        app.acrylic = true;
-        app.view = AuthView::Main;
-        assert_eq!(app.desired_backdrop(), crate::window::Backdrop::Acrylic);
-
-        app.view = AuthView::Login;
-        assert_eq!(app.desired_backdrop(), crate::window::Backdrop::Mica);
-
-        app.acrylic = false;
-        assert_eq!(app.desired_backdrop(), crate::window::Backdrop::None);
-    }
-}

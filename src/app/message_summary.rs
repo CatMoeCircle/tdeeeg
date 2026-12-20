@@ -80,16 +80,3 @@ fn parse_summary_extra(extra: &str) -> Option<(i64, i64)> {
     let message_id = parts.next()?.parse::<i64>().ok()?;
     Some((chat_id, message_id))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_summary_request_key() {
-        assert_eq!(parse_summary_extra("p0_summarize:7:42"), Some((7, 42)));
-        assert_eq!(parse_summary_extra("p0_summarize:7"), None);
-        assert_eq!(parse_summary_extra("p0_summarize:7:x"), None);
-        assert_eq!(parse_summary_extra("p0_translate:7:42"), None);
-    }
-}

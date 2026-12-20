@@ -24,7 +24,6 @@
 ```bash
 python scripts/check-i18n-keys.py            # 全部
 python scripts/check-i18n-keys.py --area message
-cargo test --lib extra_key_shards_reference_real_unigram_keys
 ```
 
-脚本与单测都会拒绝「不在语言包英文语言包里的 key」「空 own 英文」「同一中文映射到两个不同值」。
+脚本会拒绝「不在语言包英文语言包里的 key」「空 own 英文」「同一中文映射到两个不同值」。

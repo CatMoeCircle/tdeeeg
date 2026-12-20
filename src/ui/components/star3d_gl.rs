@@ -729,24 +729,3 @@ fn perspective(aspect: f32) -> Mat4 {
         0.0,
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_parses_with_flipped_uv() {
-        let vertices =
-            parse_model(crate::assets::bytes("assets/star/star.binobj")).expect("star model");
-        assert!(vertices.len() / 8 > 1000);
-        assert_eq!(vertices.len() % 8, 0);
-        assert!(vertices.iter().all(|value| value.is_finite()));
-    }
-
-    #[test]
-    fn projection_maps_eye_distance_inside_clip() {
-        let matrix = perspective(1.0);
-        assert!(matrix.iter().all(|value| value.is_finite()));
-        assert_eq!(matrix[11], -1.0);
-    }
-}

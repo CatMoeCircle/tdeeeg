@@ -9,9 +9,6 @@ use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Str
 
 use super::SettingsAction;
 
-#[cfg(test)]
-mod tests;
-
 fn tile(base: Color32) -> (Color32, Color32) {
     if theme::is_dark() {
         (

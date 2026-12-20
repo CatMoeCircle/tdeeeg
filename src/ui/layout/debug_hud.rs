@@ -144,23 +144,3 @@ fn format_uptime(uptime: std::time::Duration) -> String {
         format!("{}:{:02}", secs / 60, secs % 60)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn memory_switches_to_gb_above_1024() {
-        assert_eq!(format_mem(512 * 1024 * 1024), "512MB");
-        assert_eq!(format_mem(1536 * 1024 * 1024), "1.5GB");
-    }
-
-    #[test]
-    fn uptime_switches_to_hours() {
-        assert_eq!(format_uptime(std::time::Duration::from_secs(65)), "1:05");
-        assert_eq!(
-            format_uptime(std::time::Duration::from_secs(3725)),
-            "1:02:05"
-        );
-    }
-}

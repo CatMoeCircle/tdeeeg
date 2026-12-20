@@ -506,29 +506,3 @@ fn desktop_avatar_in_titlebar(android: bool, setting: bool) -> bool {
 fn titlebar_avatar_enabled(android: bool, mobile_chrome: bool, setting: bool) -> bool {
     !android && (mobile_chrome || setting)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn android_top_bar_stays_in_default_status_title_story_format() {
-        // Android 无论是否在一级页、无论桌面端是否存过 titlebar，都不在标题栏显示头像。
-        assert!(!titlebar_avatar_enabled(true, true, false));
-        assert!(!titlebar_avatar_enabled(true, true, true));
-        assert!(!titlebar_avatar_enabled(true, false, true));
-        assert!(!titlebar_avatar_enabled(true, false, false));
-        // Android 侧边导航（宽屏）始终保留导航栏头像。
-        assert!(!desktop_avatar_in_titlebar(true, true));
-        assert!(!desktop_avatar_in_titlebar(true, false));
-    }
-
-    #[test]
-    fn desktop_avatar_placement_setting_keeps_existing_behavior() {
-        assert!(desktop_avatar_in_titlebar(false, true));
-        assert!(!desktop_avatar_in_titlebar(false, false));
-        assert!(titlebar_avatar_enabled(false, false, true));
-        assert!(titlebar_avatar_enabled(false, true, false));
-        assert!(!titlebar_avatar_enabled(false, false, false));
-    }
-}

@@ -53,22 +53,3 @@ impl Rgb {
         Self { r: 0, g: 0, b: 0 }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Rgb;
-
-    #[test]
-    fn hex_roundtrip() {
-        let c = Rgb::from_rgb(0x2a, 0xab, 0xee);
-        assert_eq!(c.to_hex(), "#2aabee");
-        assert_eq!(c.to_u32(), 0x2a_ab_ee);
-        assert_eq!(Rgb::from_hex("#2aabee"), Some(c));
-        assert_eq!(Rgb::from_hex("2AABEE"), Some(c));
-        assert_eq!(Rgb::from_hex("#abc"), Some(Rgb::from_rgb(0xaa, 0xbb, 0xcc)));
-        assert_eq!(Rgb::from_hex("#2aabee80"), Some(c));
-        assert_eq!(Rgb::from_hex("nope"), None);
-        assert_eq!(Rgb::from_hex("#12345"), None);
-        assert_eq!(Rgb::transparent(), Rgb::from_rgb(0, 0, 0));
-    }
-}

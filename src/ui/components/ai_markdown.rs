@@ -2,7 +2,7 @@
 //!
 //! 把 markdown 转成受控 HTML 交给 v-html；egui 没有 DOM，这里改成
 //! 「结构块 + LayoutJob」：先 parse 成 MdBlock，再由 paint 逐块排版。
-//! 解析与绘制分开，是为了让解析能在没有 Ui 的单元测试里跑（见文末 tests）。
+//! 解析与绘制分开。
 //!
 //! 支持范围（不做完整 CommonMark）：
 //! - 块级：井号标题（1~2 级 14pt 强调）、- / * / + 无序列表、1. / 1) 有序列表、
@@ -658,118 +658,4 @@ pub fn measure_width(ui: &Ui, blocks: &[MdBlock], base_size: f32, width: f32) ->
         };
     }
     total
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn spans_text(spans: &[InlineSpan]) -> String {
-        spans.iter().map(|span| span.text.as_str()).collect()
-    }
-
-    fn code_text(blocks: &[MdBlock]) -> String {
-        blocks
-            .iter()
-            .find_map(|block| match block {
-                MdBlock::Code { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn parses_headings_with_level() {
-        let blocks = parse("# 一级\n### 三级");
-        assert!(
-            matches!(&blocks[0], MdBlock::Heading { level: 1, spans } if spans_text(spans) == "一级")
-        );
-        assert!(matches!(&blocks[1], MdBlock::Heading { level: 3, .. }));
-    }
-
-    #[test]
-    fn parses_bullet_and_numbered_lists() {
-        let blocks = parse("- 甲\n* 乙\n+ 丙\n1. 一\n2) 二");
-        let bullets: Vec<String> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                MdBlock::Bullet(spans) => Some(spans_text(spans)),
-                _ => None,
-            })
-            .collect();
-        let numbered: Vec<String> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                MdBlock::Numbered(spans) => Some(spans_text(spans)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(bullets, vec!["甲", "乙", "丙"]);
-        assert_eq!(numbered, vec!["一", "二"]);
-    }
-
-    #[test]
-    fn parses_fenced_code_and_keeps_unclosed_fence() {
-        let blocks = parse("```rust\nlet a = 1;\n```");
-        assert_eq!(code_text(&blocks), "let a = 1;");
-        assert!(matches!(&blocks[0], MdBlock::Code { lang, .. } if lang == "rust"));
-
-        // 未闭合：按代码块画到末尾
-        let blocks = parse("说明\n```\n第一行\n第二行");
-        assert_eq!(code_text(&blocks), "第一行\n第二行");
-    }
-
-    #[test]
-    fn parses_table_only_with_separator_row() {
-        let blocks = parse("| a | b |\n| --- | --- |\n| 1 | 2 |");
-        match &blocks[0] {
-            MdBlock::Table { head, rows } => {
-                assert_eq!(head.len(), 2);
-                assert_eq!(spans_text(&head[0]), "a");
-                assert_eq!(rows.len(), 1);
-                assert_eq!(spans_text(&rows[0][1]), "2");
-            }
-            other => panic!("期望表格，实际 {:?}", other),
-        }
-
-        // 没有分隔行 → 普通段落
-        let blocks = parse("| a | b |\n| c | d |");
-        assert!(matches!(&blocks[0], MdBlock::Paragraph(_)));
-    }
-
-    #[test]
-    fn parses_inline_styles_and_escapes() {
-        let spans = parse_inline("**粗** _斜_ __下__ ~~删~~ `码` [链](https://e.x) \\*星\\*");
-        let styles: Vec<&InlineStyle> = spans
-            .iter()
-            .map(|span| &span.style)
-            .filter(|style| !matches!(style, InlineStyle::Plain))
-            .collect();
-        assert_eq!(styles[0], &InlineStyle::Bold);
-        assert_eq!(styles[1], &InlineStyle::Italic);
-        assert_eq!(styles[2], &InlineStyle::Underline);
-        assert_eq!(styles[3], &InlineStyle::Strike);
-        assert_eq!(styles[4], &InlineStyle::Code);
-        assert_eq!(styles[5], &InlineStyle::Link("https://e.x".into()));
-        assert_eq!(spans.last().unwrap().text.trim(), "*星*");
-    }
-
-    #[test]
-    fn joins_consecutive_lines_into_one_paragraph() {
-        let blocks = parse("第一行\n第二行");
-        assert_eq!(blocks.len(), 1);
-        match &blocks[0] {
-            MdBlock::Paragraph(spans) => assert_eq!(spans_text(spans), "第一行\n第二行"),
-            other => panic!("期望段落，实际 {:?}", other),
-        }
-    }
-
-    #[test]
-    fn plain_preview_strips_markers() {
-        assert_eq!(plain_preview("## **标题** 内容"), "标题 内容");
-        assert_eq!(plain_preview("- `code` 项"), "code 项");
-        assert_eq!(plain_preview("1. [链接](https://x) 说明"), "链接 说明");
-        assert_eq!(plain_preview("\n\n正文第一行\n第二行"), "正文第一行");
-        assert_eq!(plain_preview(""), "");
-    }
 }

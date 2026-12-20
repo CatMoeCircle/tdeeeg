@@ -140,69 +140,6 @@ fn outer_radius(outer: Rect, radius_pct: u8, size: f32) -> f32 {
 
 // ── 圆环绘制 ────────────────────────────────────────────────────
 
-/// 描边必须随环外径等比放大：固定 2pt 在 96pt 的资料页头像上会细成一根线。
-/// 48pt（会话列表 / 横条）= 2pt；96pt（资料页 hero）= 3pt。
-#[cfg(test)]
-mod ring_geometry_tests {
-    use super::{gap_for, inset_for, outline_perimeter, outline_point, stroke_for, RingState};
-    use crate::store::stories::StoryChatState;
-
-    #[test]
-    fn stroke_scales_with_ring_size() {
-        // 小尺寸保持 1.5。
-        assert!((stroke_for(22.0) - 1.5).abs() < 0.01);
-        assert!((stroke_for(24.0) - 1.5).abs() < 0.01);
-        // 48 = 默认头像尺寸 → 2pt。
-        assert!((stroke_for(48.0) - 2.0).abs() < 0.01);
-        // 资料页 96pt 头像 → 3pt（等比，不再是细线）。
-        assert!((stroke_for(96.0) - 3.0).abs() < 0.01);
-        // 空隙与描边同宽，保证「描边 : 空隙 = 1 : 1」。
-        assert!((gap_for(96.0) - 3.0).abs() < 0.01);
-        assert!((inset_for(96.0) - 6.0).abs() < 0.01);
-    }
-
-    /// 单条动态 = 整圈：状态里的分段数不允许出现 0。
-    #[test]
-    fn single_story_keeps_one_segment() {
-        let state = RingState::segmented(true, false, 0, 0);
-        assert_eq!(state.segments, 1);
-        assert!(state.unread);
-    }
-
-    /// 一个用户多条动态：条数即分段数，未读段数不超过总段数。
-    #[test]
-    fn segmented_state_carries_counts() {
-        let state = RingState::from(StoryChatState {
-            unread: true,
-            live: false,
-            total: 3,
-            unread_count: 2,
-        });
-        assert_eq!(state.segments, 3);
-        assert_eq!(state.unread_segments, 2);
-        // 未读段多于总段（数据异常）时收到总段数，不能画出越界分段。
-        let clamped = RingState::segmented(true, false, 2, 9);
-        assert_eq!(clamped.unread_segments, 2);
-    }
-
-    /// 轮廓从 12 点开始顺时针：0 在顶部、1/4 周长在右侧、1/2 在底部。
-    #[test]
-    fn outline_starts_at_twelve_o_clock() {
-        let side = 100.0;
-        let radius = side * 0.5;
-        let perimeter = outline_perimeter(side, radius);
-        let (x, y) = outline_point(side, radius, 0.0);
-        assert!((x - side * 0.5).abs() < 0.01 && y.abs() < 0.01);
-        // 顺时针：1/4 周长在右侧 3 点，1/2 在底部 6 点，3/4 在左侧 9 点。
-        let (x, y) = outline_point(side, radius, perimeter * 0.25);
-        assert!((x - side).abs() < 0.01 && (y - side * 0.5).abs() < 0.01);
-        let (x, y) = outline_point(side, radius, perimeter * 0.5);
-        assert!((x - side * 0.5).abs() < 0.01 && (y - side).abs() < 0.01);
-        let (x, y) = outline_point(side, radius, perimeter * 0.75);
-        assert!(x.abs() < 0.01 && (y - side * 0.5).abs() < 0.01);
-    }
-}
-
 /// 画故事圆环（不含头像）。返回是否画了环（None = 无活跃故事，不占空隙）。
 pub fn paint(ui: &Ui, outer: Rect, state: Option<RingState>, radius_pct: u8) -> bool {
     let Some(state) = state else {

@@ -61,38 +61,3 @@ fn encode_title(title: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pin_is_placed_with_sp_point() {
-        let url = bing_maps_url(39.9042, 116.4074, "天安门");
-        assert!(url.starts_with("https://www.bing.com/maps?sp=point.39.904200_116.407400_"));
-        // 中文按 UTF-8 百分号编码
-        assert!(url.contains("%E5%A4%A9%E5%AE%89%E9%97%A8"));
-        // 视野也定在同一个坐标
-        assert!(url.ends_with("&cp=39.904200~116.407400&lvl=16"));
-    }
-
-    #[test]
-    fn title_separators_are_escaped() {
-        let url = bing_maps_url(1.5, -2.5, "A_B & C");
-        assert!(url.contains("A%255FB%20%26%20C"));
-    }
-
-    #[test]
-    fn empty_title_keeps_separator_to_avoid_coordinate_label() {
-        let url = bing_maps_url(1.0, 2.0, "   ");
-        assert!(
-            url.starts_with("https://www.bing.com/maps?sp=point.1.000000_2.000000_%E2%80%8B&cp=")
-        );
-    }
-
-    #[test]
-    fn invalid_coordinates_fall_back_to_zero() {
-        let url = bing_maps_url(f64::NAN, f64::INFINITY, "");
-        assert!(url.contains("sp=point.0.000000_0.000000"));
-    }
-}

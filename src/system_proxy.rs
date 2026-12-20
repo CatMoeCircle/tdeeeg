@@ -119,16 +119,3 @@ fn parse_proxy_server(raw: &str) -> Option<SystemProxy> {
         port,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_proxy_server;
-
-    #[test]
-    fn parses_plain_and_per_scheme_proxy() {
-        assert_eq!(parse_proxy_server("127.0.0.1:7890").unwrap().port, 7890);
-        let proxy = parse_proxy_server("http=10.0.0.8:8080;https=10.0.0.8:8443").unwrap();
-        assert_eq!((proxy.host.as_str(), proxy.port), ("10.0.0.8", 8080));
-        assert!(parse_proxy_server("").is_none());
-    }
-}

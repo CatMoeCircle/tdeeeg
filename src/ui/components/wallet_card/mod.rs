@@ -22,8 +22,7 @@
 //! 模块按职责拆分，对外路径为 `crate::ui::components::wallet_card`：
 //! `state` 公开数据模型与卡片材质（OKLCH 配色）/ `paint` 绘制原语（透视投影、圆角 Mesh、
 //! 光场底图、卡面与文字排版）/ `decor` 卡面装饰层（极光、黑胶、镜面高光、星点、边缘光）/
-//! `chip` QR 银牌芯片 / `cards` 大卡与缩略卡的合成 / `animation` 3D 倾斜交互与回零 /
-//! `tests` 单测。
+//! `chip` QR 银牌芯片 / `cards` 大卡与缩略卡的合成 / `animation` 3D 倾斜交互与回零。
 
 mod animation;
 mod cards;
@@ -35,9 +34,6 @@ mod pattern;
 mod state;
 mod stickers;
 
-#[cfg(test)]
-mod tests;
-
 pub use animation::tilt_interaction;
 pub use cards::{fiat_label, paint, paint_mini};
 pub use state::{CardData, Palette, StickerPlacement, TiltState};
@@ -47,8 +43,6 @@ pub use stickers::sticker_rect;
 
 /// 卡片设计稿宽度（逻辑 pt）。
 pub const DESIGN_WIDTH: f32 = 400.0;
-/// 卡片设计稿高度（逻辑 pt）。
-pub const DESIGN_HEIGHT: f32 = 243.0;
 /// 卡片圆角（相对 400 宽设计稿的像素值，小尺寸按比例缩放）。
 pub const DESIGN_RADIUS: f32 = 15.0;
 

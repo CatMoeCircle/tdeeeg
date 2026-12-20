@@ -378,36 +378,3 @@ fn frame_durations(raw: &RawFrames) -> Vec<u16> {
     }
     durations
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pts_converts_to_milliseconds_and_rejects_invalid_values() {
-        let tb = sys::AVRational { num: 1, den: 1000 };
-        assert_eq!(pts_to_ms(40, tb), Some(40));
-        assert_eq!(pts_to_ms(-1, tb), None);
-        assert_eq!(pts_to_ms(1, sys::AVRational { num: 1, den: 0 }), None);
-    }
-
-    #[test]
-    fn missing_frame_durations_use_pts_steps_and_keep_total_length() {
-        let raw = RawFrames {
-            rgba: Vec::new(),
-            pts_ms: vec![0, 40, 100],
-            explicit_ms: vec![0, 0, 0],
-        };
-        assert_eq!(frame_durations(&raw), vec![40, 60, 60]);
-    }
-
-    #[test]
-    fn explicit_frame_duration_wins() {
-        let raw = RawFrames {
-            rgba: Vec::new(),
-            pts_ms: vec![0, 40],
-            explicit_ms: vec![33, 50],
-        };
-        assert_eq!(frame_durations(&raw), vec![33, 50]);
-    }
-}

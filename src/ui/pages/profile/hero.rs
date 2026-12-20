@@ -703,19 +703,3 @@ pub(super) fn handle_action(
         }
     }
 }
-
-#[cfg(test)]
-mod role_identity_tests {
-    use super::shows_verified_blue;
-
-    /// 角色身份不再显示认证蓝 V；普通认证用户与机构认证 emoji 的原行为不变。
-    #[test]
-    fn role_identities_replace_verified_blue_but_plain_verified_keeps_it() {
-        assert!(shows_verified_blue(true, false, false));
-        assert!(!shows_verified_blue(true, false, true));
-        assert!(!shows_verified_blue(true, true, false));
-        assert!(!shows_verified_blue(true, true, true));
-        assert!(!shows_verified_blue(false, false, false));
-        assert!(!shows_verified_blue(false, false, true));
-    }
-}

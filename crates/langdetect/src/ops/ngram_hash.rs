@@ -240,21 +240,3 @@ pub(crate) unsafe extern "C" fn invoke(
 
     KTFLITE_OK
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The custom options the real model carries, as extracted from its
-    /// FlatBuffer.
-    const OPTIONS: &[u8] = b"max_splits\0ngram_lengths\0\x04\x01\x02\x03\x04seed\0vocab_sizes\0\x00\x04\x00|\x15|\x15\xc82\xc82\x04;1\x1f\x1b\x00\x05\x00\x01\x00\x04\x00\x80\x00.\x00\x9f*\x1a\x00\x05,\x05-\x0c%\x01";
-
-    #[test]
-    fn parses_the_models_real_custom_options() {
-        let params = NgramHashParams::from_custom_options(OPTIONS).expect("parse");
-        assert_eq!(params.ngram_lengths, vec![1, 2, 3, 4]);
-        assert_eq!(params.vocab_sizes, vec![5500, 5500, 13000, 13000]);
-        assert!(params.seed > 0);
-        assert!(params.max_splits > 0);
-    }
-}

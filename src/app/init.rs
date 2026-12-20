@@ -67,20 +67,12 @@ impl App {
         if lang_packs.is_empty() {
             lang_packs = crate::i18n::builtin_packs(&data_dir);
         }
-        let i18n = crate::i18n::I18n::new();
-        // 测试环境不把本地语言包灌进 i18n 全局状态：tr / tr_own 读的是进程级
-        // RwLock，i18n::tests 假设它是干净的（空包 → 打包英文兜底）。这里一旦
-        // 在测试里加载 zh-hans，中文标签断言就会随机失败（取决于哪个测试先跑）。
-        #[cfg(not(test))]
-        let mut i18n = i18n;
-        #[cfg(not(test))]
-        {
-            let startup_pack = settings.language.effective_pack_id();
-            if let Some(strings) = crate::i18n::load_pack(&data_dir, &startup_pack) {
-                i18n.set_pack_strings(strings);
-            }
-            i18n.set_pack_locale(&startup_pack);
+        let mut i18n = crate::i18n::I18n::new();
+        let startup_pack = settings.language.effective_pack_id();
+        if let Some(strings) = crate::i18n::load_pack(&data_dir, &startup_pack) {
+            i18n.set_pack_strings(strings);
         }
+        i18n.set_pack_locale(&startup_pack);
 
         // 话题标签栏位置从外观设置恢复（会话内切换后写回 settings，由 autosave 落盘）。
         let topics_state = super::topics::TopicsState {

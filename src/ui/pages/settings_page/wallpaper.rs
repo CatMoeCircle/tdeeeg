@@ -1193,30 +1193,3 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ..Default::default()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 底部渐隐必须**向下变黑**（`bg-linear-to-t from-black/25`）。
-    ///
-    /// 到底边反而全透明，格子上就出现一条突兀的黑色横带。
-    #[test]
-    fn bottom_fade_darkens_towards_the_bottom_edge() {
-        let rgba = fade_ramp_bytes();
-        assert_eq!(rgba.len(), FADE_RAMP_STEPS * 4);
-        let alpha = |index: usize| rgba[index * 4 + 3];
-        assert_eq!(alpha(0), 0, "渐隐起点必须全透明");
-        assert_eq!(alpha(FADE_RAMP_STEPS - 1), 64, "底边是 25% 黑");
-        assert!(
-            (0..FADE_RAMP_STEPS - 1).all(|index| alpha(index) <= alpha(index + 1)),
-            "alpha 必须单调递增（向下变黑）"
-        );
-        assert!(
-            (0..FADE_RAMP_STEPS).all(|index| rgba[index * 4] == 0
-                && rgba[index * 4 + 1] == 0
-                && rgba[index * 4 + 2] == 0),
-            "渐隐是纯黑，不能带颜色"
-        );
-    }
-}

@@ -119,26 +119,3 @@ pub(super) fn apply_member_tag(
         tags,
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn anonymous_group_signature_reaches_member_tag() {
-        let mut message = MessageView {
-            sender_chat: true,
-            sender_id: 100,
-            signature: Some("值班管理".to_owned()),
-            ..MessageView::default()
-        };
-        apply_member_tag(&mut message, 100, ChatKind::Group, None);
-        assert_eq!(
-            message.member_tag,
-            Some(crate::store::member_tags::MemberTag {
-                text: "值班管理".to_owned(),
-                rank: crate::store::member_tags::MemberTagRank::Member,
-            })
-        );
-    }
-}

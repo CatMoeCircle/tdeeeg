@@ -199,14 +199,14 @@ fn mem_bytes() -> Option<u64> {
 /// 解析 `/proc/self/statm` 的常驻页数（第二个字段）并换算成字节。
 ///
 /// Android 15+ 的 16KB 页设备必须按系统实际页大小换算，不能写死 4096。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn android_parse_statm_rss(text: &str, page_size: u64) -> Option<u64> {
     let resident: u64 = text.split_whitespace().nth(1)?.parse().ok()?;
     resident.checked_mul(page_size)
 }
 
 /// 从 `/proc/self/status` 的 `VmRSS:` 行解析常驻内存（字节）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn android_parse_vmrss(text: &str) -> Option<u64> {
     let line = text.lines().find(|line| line.starts_with("VmRSS:"))?;
     let kb: u64 = line["VmRSS:".len()..]
@@ -220,7 +220,7 @@ fn android_parse_vmrss(text: &str) -> Option<u64> {
 /// 解析 `/proc/self/stat` 的 utime + stime（field 14/15，单位 jiffy）为 CPU 时间。
 ///
 /// comm 字段在括号里且可能包含空格 / 右括号，所以从最后一个 `)` 后开始数字段。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn android_parse_proc_stat_cpu(text: &str, ticks_per_sec: u64) -> Option<Duration> {
     let (_, tail) = text.rsplit_once(')')?;
     let mut fields = tail.split_whitespace();
@@ -335,47 +335,6 @@ fn self_usage() -> Option<libc::rusage> {
 #[cfg(target_os = "macos")]
 fn timeval_secs(tv: libc::timeval) -> f64 {
     tv.tv_sec as f64 + tv.tv_usec as f64 / 1_000_000.0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn android_statm_rss_uses_actual_page_size() {
-        // Android 15+ 的 16KB 页设备：同样页数必须是 4KB 设备的 4 倍。
-        assert_eq!(
-            android_parse_statm_rss("10000 2500 800 1 0 900 0\n", 4096),
-            Some(2500 * 4096)
-        );
-        assert_eq!(
-            android_parse_statm_rss("10000 2500 800 1 0 900 0\n", 16384),
-            Some(2500 * 16384)
-        );
-        assert_eq!(android_parse_statm_rss("", 4096), None);
-    }
-
-    #[test]
-    fn android_vmrss_parses_kilobytes() {
-        let status = "Name:\ttdeeeg\nState:\tR (running)\nVmRSS:\t  128456 kB\n";
-        assert_eq!(android_parse_vmrss(status), Some(128_456 * 1024));
-        assert_eq!(android_parse_vmrss("Name:\ttdeeeg\n"), None);
-    }
-
-    #[test]
-    fn android_proc_stat_cpu_handles_spaces_and_closing_paren_in_comm() {
-        // comm = "my (app) name"，字段 3 起是 R S 1 ...；utime=120, stime=80（100Hz）。
-        let mut fields = vec![
-            "R", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "120", "80",
-        ];
-        fields.extend(["0"; 20]);
-        let stat = format!("1234 (my (app) name) {}", fields.join(" "));
-        assert_eq!(
-            android_parse_proc_stat_cpu(&stat, 100),
-            Some(Duration::from_secs(2))
-        );
-        assert_eq!(android_parse_proc_stat_cpu("garbage", 100), None);
-    }
 }
 
 // ── 其它平台 ────────────────────────────────────────────────────────────

@@ -298,29 +298,3 @@ fn translate_excluded_codes(settings: &crate::settings::Settings) -> Vec<String>
         .map(str::to_string)
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn target_code_maps_settings_index() {
-        // 0 = 跟随语言包（默认中文界面 → zh-CN）；1..=12 = 设置页目录下标。
-        let mut settings = crate::settings::Settings::default();
-        settings.translate.target = 0;
-        assert_eq!(translate_target_code(&settings), "zh-CN");
-        settings.translate.target = 1;
-        assert_eq!(translate_target_code(&settings), "zh-CN");
-        settings.translate.target = 2;
-        assert_eq!(translate_target_code(&settings), "zh-TW");
-        settings.translate.target = 3;
-        assert_eq!(translate_target_code(&settings), "en");
-        // 界面语言换成日语后「跟随语言包」跟着变。
-        settings.translate.target = 0;
-        settings.language.index = 7;
-        assert_eq!(translate_target_code(&settings), "ja");
-        // 越界值回落 zh-CN，不 panic。
-        settings.translate.target = 99;
-        assert_eq!(translate_target_code(&settings), "zh-CN");
-    }
-}

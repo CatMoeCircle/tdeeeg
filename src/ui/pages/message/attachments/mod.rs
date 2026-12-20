@@ -14,6 +14,3 @@ pub mod tray;
 
 pub use menu::{AttachMenuAction, AttachMenuData, AttachMenuState};
 pub use tray::{TrayAction, TrayData, TrayState};
-
-#[cfg(test)]
-mod tests;

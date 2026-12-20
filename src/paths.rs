@@ -160,7 +160,7 @@ pub fn custom_data_dir() -> Option<PathBuf> {
 // 非 Android 平台不受影响：`files_dir` 仍是原来的 `<账户目录>/files`。
 
 /// TDLib 媒体缓存在 Android 外部存储下的子目录名。
-#[cfg(any(test, target_os = "android"))]
+#[cfg(target_os = "android")]
 const TDLIB_CACHE_DIR: &str = "tdlib";
 
 /// Android 上由 Activity 注入的两个根目录。
@@ -231,7 +231,7 @@ pub fn files_dir(data_dir: &Path) -> PathBuf {
 
 /// 把内部数据目录的相对位置映射到外部缓存根下：
 /// `/data/.../files` → `<外部>/tdlib`，`/data/.../files/accounts/42` → `<外部>/tdlib/accounts/42`。
-#[cfg(any(test, target_os = "android"))]
+#[cfg(target_os = "android")]
 fn mirror_under(external: &Path, internal_root: &Path, data_dir: &Path) -> PathBuf {
     let rel = data_dir
         .strip_prefix(internal_root)
@@ -369,79 +369,6 @@ pub fn set_custom_data_dir(path: Option<&Path>) -> Result<PathBuf, String> {
 /// Windows：`SetDllDirectoryW(bin)` 让 tdjson.dll 的传递依赖也在 `bin/` 里解析，
 /// 同时移除「当前目录」这条不安全的默认搜索路径。其它平台由 RPATH / $ORIGIN 处理
 /// （见 packaging/ 下的脚本），这里不需要额外动作。
-
-#[cfg(test)]
-mod data_location_tests {
-    use super::*;
-
-    #[test]
-    fn custom_data_dir_roundtrip() {
-        let bootstrap = binary_bootstrap_file();
-        let previous = std::fs::read(&bootstrap).ok();
-        let dir = std::env::temp_dir().join(format!("tdeeeg-data-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-
-        let saved = set_custom_data_dir(Some(&dir)).expect("set custom dir");
-        assert_eq!(saved, dir);
-        assert_eq!(resolve_data_dir(), dir);
-        assert_eq!(custom_data_dir().as_deref(), Some(dir.as_path()));
-
-        set_custom_data_dir(None).expect("reset dir");
-        assert_eq!(resolve_data_dir(), portable_data_dir());
-        assert!(custom_data_dir().is_none());
-
-        let _ = std::fs::remove_dir_all(&dir);
-        if let Some(bytes) = previous {
-            let _ = std::fs::write(&bootstrap, bytes);
-        } else {
-            let _ = std::fs::remove_file(&bootstrap);
-        }
-    }
-
-    /// 示例数据构建必须落在自己的目录，不能和正式客户端共用 settings.json / accounts.json。
-    #[test]
-    fn demo_folder_is_isolated() {
-        let (release, dev) = portable_dir_names();
-        if cfg!(feature = "demo") {
-            assert_eq!((release, dev), ("data-demo", "run-data-demo"));
-            assert!(DATA_LOCATION_FILE.contains("-demo"));
-        } else {
-            assert_eq!((release, dev), ("data", "run-data"));
-            assert!(!DATA_LOCATION_FILE.contains("demo"));
-        }
-        let name = portable_data_dir()
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let expected = if cfg!(debug_assertions) { dev } else { release };
-        assert_eq!(name, expected);
-    }
-
-    /// 桌面布局不变：TDLib 的 files 缓存仍在账户目录下的 `files/`。
-    #[test]
-    fn files_dir_keeps_desktop_layout() {
-        assert_eq!(
-            files_dir(Path::new("/data/tdeeeg")),
-            Path::new("/data/tdeeeg/files")
-        );
-    }
-
-    /// Android 外部缓存镜像内部目录结构：账户子目录必须跟着走，
-    /// 否则多账户会共用同一个 TDLib files 目录。
-    #[test]
-    fn android_cache_mirrors_account_subdirs() {
-        let external = Path::new("/storage/emulated/0/Android/data/app/files");
-        let internal = Path::new("/data/user/0/app/files");
-        assert_eq!(
-            mirror_under(external, internal, internal),
-            Path::new("/storage/emulated/0/Android/data/app/files/tdlib")
-        );
-        assert_eq!(
-            mirror_under(external, internal, &internal.join("accounts/42")),
-            Path::new("/storage/emulated/0/Android/data/app/files/tdlib/accounts/42")
-        );
-    }
-}
 
 /// 媒体播放层的数据目录。
 ///

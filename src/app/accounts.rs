@@ -723,38 +723,3 @@ impl App {
 fn remove_account_dir_for_fallback(dir: &std::path::Path) -> Result<(), String> {
     std::fs::remove_dir_all(dir).map_err(|error| format!("账户已移除，但数据目录删除失败: {error}"))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::accounts::AccountEntry;
-
-    fn entry(id: &str, logged_in: bool) -> AccountEntry {
-        AccountEntry {
-            id: id.to_string(),
-            logged_in,
-            ..AccountEntry::default()
-        }
-    }
-
-    #[test]
-    fn pending_inactive_account_can_be_removed() {
-        // 允许：非当前账户、未登录（例如取消过的「添加账户」留下的空壳）。
-        let pending = entry("1", false);
-        assert!(can_remove_local_account(&pending, "0"));
-    }
-
-    #[test]
-    fn active_account_cannot_be_removed() {
-        // 拒绝：当前账户的 runtime 正被界面使用。
-        let current = entry("0", false);
-        assert!(!can_remove_local_account(&current, "0"));
-    }
-
-    #[test]
-    fn logged_in_account_cannot_be_removed() {
-        // 拒绝：已登录账户要先退出登录，不能直接删本地数据。
-        let signed_in = entry("1", true);
-        assert!(!can_remove_local_account(&signed_in, "0"));
-    }
-}

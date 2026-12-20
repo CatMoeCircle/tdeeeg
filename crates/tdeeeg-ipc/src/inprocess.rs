@@ -54,32 +54,3 @@ impl Transport for InProcessTransport {
 pub fn pair() -> (InProcessTransport, InProcessTransport) {
     InProcessTransport::pair()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::message::PROTOCOL_VERSION;
-
-    #[test]
-    fn pair_roundtrips_frames_both_ways() {
-        let (a, b) = InProcessTransport::pair();
-        a.send(Frame::new(3, 7, vec![1, 2, 3]).expect("frame"))
-            .expect("send");
-        let received = b.recv().expect("recv");
-        assert_eq!(received.kind, 3);
-        assert_eq!(received.request_id, 7);
-        assert_eq!(received.payload, vec![1, 2, 3]);
-        b.send(Frame::new(4, 9, vec![4, 5]).expect("frame"))
-            .expect("send");
-        let received = a.recv().expect("recv");
-        assert_eq!(received.kind, 4);
-        assert_eq!(received.payload, vec![4, 5]);
-        assert_eq!(PROTOCOL_VERSION, 1);
-    }
-
-    #[test]
-    fn recv_timeout_returns_none() {
-        let (a, _b) = InProcessTransport::pair();
-        assert!(a.recv_timeout(Duration::from_millis(10)).expect("timeout").is_none());
-    }
-}

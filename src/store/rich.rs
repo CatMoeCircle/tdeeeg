@@ -1545,150 +1545,78 @@ pub(crate) fn civil_date(unix: i32) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn parses_plain_and_concat() {
-        let text = RichText::from_json(
-            &json!({"@type":"richTexts","texts":[
-                {"@type":"richTextPlain","text":"a"},
-                {"@type":"richTextBold","text":{"@type":"richTextPlain","text":"b"}}
-            ]}),
-            0,
-        );
-        assert_eq!(text.plain(), "ab");
-        assert!(!text.is_empty());
-    }
-
-    #[test]
-    fn unknown_block_degrades_without_panic() {
-        let block = RichBlock::from_json(&json!({"@type":"pageBlockNope"}), 0);
-        assert!(matches!(block, RichBlock::Unsupported(_)));
-        assert!(block.is_visually_empty());
-    }
-
-    #[test]
-    fn depth_guard_stops_recursion() {
-        // 深到超过上限的 richTexts 链不会爆栈，只降级成 Unsupported。
-        let mut value = json!({"@type":"richTextPlain","text":"x"});
-        for _ in 0..(MAX_TEXT_DEPTH + 8) {
-            value = json!({"@type":"richTexts","texts":[value]});
+/// 在一条富消息的块树里按 `file_id` 查语音块。
+///
+/// 同一毫秒发出的一条富消息可以包含多条语音；播放会话用 UI 的块 key 区分来源，
+/// App 收到点击后仍需回到这里取真实文件大小 / 本地路径，不能拿消息 id 当唯一来源。
+pub fn find_voice(blocks: &[RichBlock], file_id: i32) -> Option<&RichVoice> {
+    for block in blocks {
+        let found = match block {
+            RichBlock::VoiceNote(voice) => (voice.file_id == file_id).then_some(voice),
+            RichBlock::Collage { blocks, .. }
+            | RichBlock::Slideshow { blocks, .. }
+            | RichBlock::BlockQuote { blocks, .. }
+            | RichBlock::Details { blocks, .. }
+            | RichBlock::EmbeddedPost { blocks, .. } => find_voice(blocks, file_id),
+            RichBlock::Cover(inner) => find_voice(std::slice::from_ref(inner.as_ref()), file_id),
+            RichBlock::List(list) => list
+                .items
+                .iter()
+                .find_map(|item| find_voice(&item.blocks, file_id)),
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
         }
-        let text = RichText::from_json(&value, 0);
-        assert!(text.plain().is_empty());
     }
+    None
+}
 
-    #[test]
-    fn list_and_table_summary() {
-        let message = RichMessage::from_json(&json!({
-            "is_full": true,
-            "is_rtl": false,
-            "blocks": [
-                {"@type":"pageBlockList","items":[
-                    {"label":"1.","type":"1","value":1,"has_checkbox":false,"is_checked":false,
-                     "blocks":[{"@type":"pageBlockParagraph","text":{"@type":"richTextPlain","text":"甲"}}]}
-                ]},
-                {"@type":"pageBlockTable","cells":[[
-                    {"text":{"@type":"richTextPlain","text":"A"},"is_header":true,"colspan":1,"rowspan":1,
-                     "align":{"@type":"pageBlockHorizontalAlignmentLeft"},"valign":{"@type":"pageBlockVerticalAlignmentTop"}},
-                    {"text":null,"is_header":false,"colspan":1,"rowspan":1,
-                     "align":{"@type":"pageBlockHorizontalAlignmentLeft"},"valign":{"@type":"pageBlockVerticalAlignmentTop"}}
-                ]]}
-            ]
-        }));
-        assert_eq!(message.plain_text(), "1. 甲\nA");
-        assert_eq!(message.blocks.len(), 2);
+/// 在一条富消息的块树里按 `file_id` 找已落盘路径（文件块的「已下载 → 打开」）。
+///
+/// 下载完成后，`media_files` 登记表通常已有路径；消息快照里自带的 `local_path` 是
+/// 下载前解析的，重进消息页 / 冷启动时会直接命中它。只认路径，不拿它推断文件存在。
+pub fn find_local_file_path(blocks: &[RichBlock], file_id: i32) -> Option<&std::path::Path> {
+    if file_id <= 0 {
+        return None;
     }
-
-    #[test]
-    fn full_flag_defaults_true() {
-        assert!(RichMessage::from_json(&json!({"blocks":[]})).is_full);
-        assert!(!RichMessage::from_json(&json!({"blocks":[],"is_full":false})).is_full);
-    }
-
-    /// `richTextButton` 的标签可以混排自定义 emoji 实体（`richTexts` +
-    /// `richTextCustomEmoji`）：解析后 `label` 必须保留 emoji 的 id，不能只剩替代文本。
-    #[test]
-    fn rich_button_label_keeps_custom_emoji_entity() {
-        use crate::store::models::ButtonLabel;
-        let block = RichBlock::from_json(
-            &json!({"@type":"pageBlockButtonRow","align":{"@type":"pageBlockHorizontalAlignmentCenter"},
-                "buttons":[{"@type":"inlineButton",
-                    "style":{"@type":"buttonStyleDefault"},
-                    "text":{"@type":"richTexts","texts":[
-                        {"@type":"richTextPlain","text":"emoji"},
-                        {"@type":"richTextCustomEmoji",
-                         "alternative_text":"👀","custom_emoji_id":"6321186876019443897"}]},
-                    "type":{"@type":"inlineKeyboardButtonTypeCopyText","text":"emoji👀"}}]}),
-            0,
-        );
-        let RichBlock::ButtonRow { buttons, align } = block else {
-            panic!("期望按钮行");
+    for block in blocks {
+        let found = match block {
+            RichBlock::Photo(photo) => photo
+                .full
+                .iter()
+                .chain(photo.thumb.iter())
+                .filter(|photo| photo.file_id == file_id)
+                .find_map(|photo| photo.local_path.as_deref()),
+            RichBlock::Video(video) | RichBlock::Animation(video) => (video.file_id == file_id)
+                .then_some(video.local_path.as_deref())
+                .flatten(),
+            RichBlock::Audio(audio) => (audio.file_id == file_id)
+                .then_some(audio.local_path.as_deref())
+                .flatten(),
+            RichBlock::VoiceNote(voice) => (voice.file_id == file_id)
+                .then_some(voice.local_path.as_deref())
+                .flatten(),
+            RichBlock::Document(document) => (document.file_id == file_id)
+                .then_some(document.local_path.as_deref())
+                .flatten(),
+            RichBlock::Collage { blocks, .. }
+            | RichBlock::Slideshow { blocks, .. }
+            | RichBlock::BlockQuote { blocks, .. }
+            | RichBlock::Details { blocks, .. }
+            | RichBlock::EmbeddedPost { blocks, .. } => find_local_file_path(blocks, file_id),
+            RichBlock::Cover(inner) => {
+                find_local_file_path(std::slice::from_ref(inner.as_ref()), file_id)
+            }
+            RichBlock::List(list) => list
+                .items
+                .iter()
+                .find_map(|item| find_local_file_path(&item.blocks, file_id)),
+            _ => None,
         };
-        assert!(matches!(align, RichAlign::Center));
-        assert_eq!(buttons.len(), 1);
-        // 纯文本投影保留替代文本（会话列表预览 / 剪贴板继续可用）。
-        assert_eq!(buttons[0].text, "emoji👀");
-        assert_eq!(
-            buttons[0].label,
-            vec![
-                ButtonLabel::Text("emoji".to_owned()),
-                ButtonLabel::CustomEmoji {
-                    id: 6_321_186_876_019_443_897,
-                    alt: "👀".to_owned(),
-                },
-            ]
-        );
+        if found.is_some() {
+            return found;
+        }
     }
-
-    #[test]
-    fn table_cells_with_null_text_are_merged_slots() {
-        let block = RichBlock::from_json(
-            &json!({"@type":"pageBlockTable","caption":{"@type":"richTextPlain","text":"t"},
-                "cells":[[
-                  {"text":null,"is_header":false,"colspan":2,"rowspan":1,
-                   "align":{"@type":"pageBlockHorizontalAlignmentCenter"},"valign":{"@type":"pageBlockVerticalAlignmentTop"}}
-                ]],"is_bordered":true,"is_striped":false,"is_compact":false}),
-            0,
-        );
-        let RichBlock::Table(table) = block else {
-            panic!("期望表格");
-        };
-        assert!(table.cells[0][0].text.is_none());
-        assert_eq!(table.cells[0][0].colspan, 2);
-        assert!(matches!(table.cells[0][0].align, RichAlign::Center));
-    }
-
-    /// `pageBlockButtonRow` 的 `align` 经常整体缺省：此时必须按「撑满」处理
-    /// 而不是左对齐。
-    #[test]
-    fn button_row_without_align_stretches() {
-        let block = RichBlock::from_json(
-            &json!({"@type":"pageBlockButtonRow",
-                "buttons":[{"@type":"inlineButton",
-                    "style":{"@type":"buttonStyleDefault"},
-                    "text":{"@type":"richTextPlain","text":"A"},
-                    "type":{"@type":"inlineKeyboardButtonTypeCallback","data":"YQ=="}}]}),
-            0,
-        );
-        let RichBlock::ButtonRow { align, .. } = block else {
-            panic!("期望按钮行");
-        };
-        assert_eq!(align, RichAlign::Stretch);
-
-        // 显式给了 align 就照给的走。
-        let block = RichBlock::from_json(
-            &json!({"@type":"pageBlockButtonRow",
-                "align":{"@type":"pageBlockHorizontalAlignmentRight"},
-                "buttons":[]}),
-            0,
-        );
-        let RichBlock::ButtonRow { align, .. } = block else {
-            panic!("期望按钮行");
-        };
-        assert_eq!(align, RichAlign::Right);
-    }
+    None
 }

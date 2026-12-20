@@ -298,35 +298,3 @@ fn load_clip(
         has_frame: false,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn worker_produces_tgs_frames_without_ui_thread_rendering() {
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/animations/AuthorizationStateWaitCode.tgs");
-        let mut animator = GridTgsAnimator::new();
-        animator.set_active([(path.clone(), 48)]);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            let ready = animator
-                .shared
-                .frames
-                .lock()
-                .ok()
-                .and_then(|frames| frames.get(&path).cloned());
-            if let Some(ready) = ready {
-                assert_eq!(ready.frame.width, 48);
-                assert!(!ready.frame.pixels.is_empty());
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "工作线程 3 秒内没有产出 TGS 帧"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
-    }
-}

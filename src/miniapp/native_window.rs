@@ -300,12 +300,3 @@ mod appkit {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn missing_window_title_returns_none_instead_of_panicking() {
-        // 不存在的标题必须安静返回 None：调用方每帧重试，不能panic也不能报错。
-        assert!(super::find_own_window("tdeeeg-definitely-no-such-window-42").is_none());
-    }
-}

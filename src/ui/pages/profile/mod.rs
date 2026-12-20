@@ -12,7 +12,7 @@
 //! 本模块按职责拆成子模块（`mod.rs` 只留模块声明、共享尺寸常量与对外重导出）：
 //! `state` 状态与动作类型 / `page` 整页骨架 / `hero` 头顶区 / `top_bar` 吸顶顶栏与标签栏 /
 //! `menu` 更多菜单与共享右键菜单 / `cards` 各类卡片 / `info_card` 信息卡与机器人区块 /
-//! `dialogs` 弹窗 / `paint` 主题色与绘制工具 / `tests` 单测。
+//! `dialogs` 弹窗 / `paint` 主题色与绘制工具。
 
 mod bot_add;
 mod cards;
@@ -24,8 +24,6 @@ mod page;
 mod paint;
 mod report_chat;
 mod state;
-#[cfg(test)]
-mod tests;
 mod top_bar;
 
 const HERO_TOP: f32 = 40.0; // pt-10

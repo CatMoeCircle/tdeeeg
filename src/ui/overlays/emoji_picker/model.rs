@@ -98,12 +98,6 @@ impl ScrollAnim {
         let (offset, done) = self.motion.sample(elapsed);
         (offset, !done)
     }
-
-    /// 本次缓动的实际时长（距离自适应）。
-    #[cfg(test)]
-    pub(super) fn duration(&self) -> Duration {
-        Duration::from_secs_f32(self.motion.duration())
-    }
 }
 
 /// 展开动画：选择器从胶囊矩形长到最终面板。
@@ -316,26 +310,6 @@ impl PickerState {
 
     pub fn set_loading(&mut self, loading: bool) {
         self.loading = loading;
-    }
-
-    pub fn set_query(&mut self, query: impl Into<String>) {
-        let query = query.into();
-        if self.query == query {
-            return;
-        }
-        self.query = query;
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.query_changed_at = (!self.query.trim().is_empty()).then(Instant::now);
-        self.search_results = None;
-        self.skin_popover = None;
-        self.scroll_offset = 0.0;
-        self.pending_scroll = Some(0.0);
-    }
-
-    pub fn apply_search_results(&mut self, results: SearchResults) {
-        if results.generation == self.generation {
-            self.search_results = Some(results);
-        }
     }
 
     pub fn clear_search_results(&mut self) {

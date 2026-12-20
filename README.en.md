@@ -104,7 +104,6 @@ cargo demo            # same as cargo run --features demo
 # Debug and validation
 cargo build --features demo,inspection   # style screenshots + egui-mcp bridge
 cargo build --features inspection        # real data + debug bridge
-cargo test
 cargo check --all-targets
 ```
 

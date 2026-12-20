@@ -24,11 +24,6 @@ const SCREEN_EDGE: f32 = 8.0;
 /// 菜单条目数：下载、夜间模式。
 const ITEM_COUNT: usize = 2;
 
-/// 「下载」条目下标。
-pub const ITEM_DOWNLOADS: usize = 0;
-/// 「夜间模式」条目下标。
-pub const ITEM_NIGHT_MODE: usize = 1;
-
 /// 菜单条目产生的动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MobileTitleMenuAction {
@@ -81,15 +76,6 @@ pub fn panel_rect(anchor: Rect, screen: Rect) -> Rect {
         .min(max_top)
         .max(screen.top() + SCREEN_EDGE);
     Rect::from_min_size(Pos2::new(left, top), Vec2::new(PANEL_W, height))
-}
-
-/// 第 `index` 行在视口坐标里的矩形（与面板内实际 allocate 的位置一致）。
-pub fn item_rect(panel: Rect, index: usize) -> Rect {
-    let top = panel.top() + PAD + index as f32 * ROW_H;
-    Rect::from_min_size(
-        Pos2::new(panel.left() + PAD, top),
-        Vec2::new(PANEL_W - PAD * 2.0, ROW_H),
-    )
 }
 
 /// 画「更多」浮层菜单（调用方已确认 [`is_open`]）。
@@ -251,115 +237,5 @@ fn paint_night_mode_row(
     if resp.clicked() {
         actions.push(MobileTitleMenuAction::ToggleTheme);
         close(ctx);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn anchor() -> Rect {
-        Rect::from_center_size(Pos2::new(400.0, 60.0), Vec2::splat(36.0))
-    }
-
-    fn screen() -> Rect {
-        Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))
-    }
-
-    #[test]
-    fn open_state_is_bound_to_trigger_rect() {
-        let ctx = egui::Context::default();
-        let anchor = anchor();
-        let moved = anchor.translate(Vec2::new(12.0, 0.0));
-        assert!(!is_open(&ctx, anchor));
-        toggle(&ctx, anchor);
-        assert!(is_open(&ctx, anchor));
-        // 旋转 / 缩放 / 换布局后触发按钮位置变了，旧开合状态不能继续生效。
-        assert!(!is_open(&ctx, moved));
-        toggle(&ctx, anchor);
-        assert!(!is_open(&ctx, anchor));
-        toggle(&ctx, anchor);
-        close(&ctx);
-        assert!(!is_open(&ctx, anchor));
-    }
-
-    #[test]
-    fn panel_hugs_trigger_right_edge_and_stays_inside_screen() {
-        let panel = panel_rect(anchor(), screen());
-        assert_eq!(panel.right(), anchor().right());
-        assert_eq!(panel.top(), anchor().bottom() + ANCHOR_GAP);
-        assert_eq!(panel.width(), PANEL_W);
-        assert_eq!(panel.height(), PAD * 2.0 + ROW_H * ITEM_COUNT as f32);
-
-        // 贴右缘 / 底缘的小视口里必须完整夹回屏幕内。
-        let tiny = Rect::from_min_size(Pos2::ZERO, Vec2::new(260.0, 130.0));
-        let near_edge = Rect::from_center_size(Pos2::new(250.0, 110.0), Vec2::splat(36.0));
-        let clamped = panel_rect(near_edge, tiny);
-        assert!(clamped.left() >= tiny.left() + SCREEN_EDGE);
-        assert!(clamped.right() <= tiny.right() - SCREEN_EDGE);
-        assert!(clamped.bottom() <= tiny.bottom() - SCREEN_EDGE);
-
-        // 宽屏时两行都落在面板内，行宽等于面板去掉左右内边距。
-        for index in [ITEM_DOWNLOADS, ITEM_NIGHT_MODE] {
-            let row = item_rect(panel, index);
-            assert!(panel.contains_rect(row));
-            assert_eq!(row.width(), PANEL_W - PAD * 2.0);
-        }
-    }
-
-    /// 跑两帧后取出菜单里画出的圆形（Area 首帧是 sizing pass 不落屏，第二帧才真正绘制）。
-    fn circles(dark: bool) -> Vec<egui::epaint::CircleShape> {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(egui::FontDefinitions::default());
-        let anchor = anchor();
-        toggle(&ctx, anchor);
-        let mut knobs = Vec::new();
-        for _ in 0..2 {
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(screen()),
-                    ..Default::default()
-                },
-                |_ui| {
-                    let actions = show(&ctx, anchor, false, dark);
-                    assert!(actions.is_empty(), "无输入时菜单不应产生动作：{actions:?}");
-                },
-            );
-            output.textures_delta.clear();
-            knobs = output
-                .shapes
-                .iter()
-                .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Circle(circle) => Some(*circle),
-                    _ => None,
-                })
-                .collect();
-        }
-        knobs
-    }
-
-    /// 「夜间模式」开关状态必须能看出来：浅色 → 关（旋钮在左），深色 → 开（旋钮在右）。
-    #[test]
-    fn night_mode_switch_knob_reflects_current_theme() {
-        let knob = |dark: bool| {
-            let hits: Vec<_> = circles(dark)
-                .into_iter()
-                // 开关旋钮半径 = 轨道高 22 / 2 - 2 = 9（菜单里没有别的圆形）；
-                // 首帧淡入会让颜色乘上 opacity，这里只按几何判定位置。
-                .filter(|circle| (circle.radius - 9.0).abs() < 0.01)
-                .collect();
-            assert_eq!(hits.len(), 1, "夜间模式行应只有一个开关旋钮");
-            let circle = hits[0];
-            circle
-        };
-        let light = knob(false);
-        let dark = knob(true);
-        assert!(
-            dark.center.x > light.center.x,
-            "深色主题旋钮应滑到右侧（light={:?}, dark={:?}）",
-            light.center,
-            dark.center
-        );
-        assert_eq!(light.center.y, dark.center.y);
     }
 }

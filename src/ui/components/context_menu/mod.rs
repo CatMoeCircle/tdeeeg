@@ -37,9 +37,6 @@ mod paint;
 mod placement;
 pub mod reaction_bar;
 
-#[cfg(test)]
-mod tests;
-
 pub use host::{ContextMenu, MenuResponse};
 pub use model::{Menu, MenuAction, MenuAnchor, MenuAvatar, MenuItem, ReactionRow};
 

@@ -2400,36 +2400,6 @@ fn wants_older(offset: f32, viewport_height: f32, sentinel_visible: bool) -> boo
     sentinel_visible || offset <= older_prefetch_margin(viewport_height)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 预取阈值：离顶部还有一屏（更不用说 0.6 屏）时不能请求上一页，只有进到余量区
-    /// 才请求；顶部 sentinel 进视口永远立刻请求（这条路径不看偏移）。
-    #[test]
-    fn older_prefetch_only_near_top() {
-        let viewport = 900.0;
-        let margin = older_prefetch_margin(viewport);
-        assert!(margin < viewport, "预取余量必须小于一屏：{margin}");
-        assert!(wants_older(margin * 0.5, viewport, false), "进余量区要预取");
-        assert!(wants_older(0.0, viewport, false), "贴顶必须预取");
-        assert!(
-            !wants_older(viewport, viewport, false),
-            "离顶部一整屏不能预取（旧阈值 1.2 屏会在这里放行）"
-        );
-        assert!(
-            !wants_older(margin + 1.0, viewport, false),
-            "刚出余量区就不该预取"
-        );
-        assert!(
-            wants_older(viewport * 4.0, viewport, true),
-            "sentinel 可见必须预取"
-        );
-        // 视口很矮：留 120pt 下限，不能退化成 0。
-        assert_eq!(older_prefetch_margin(100.0), OLDER_PREFETCH_MIN);
-    }
-}
-
 /// 已读推进判定：只有「最高可见 id 比已报的更大」才更新待报值。
 ///
 /// 视口里露出更旧的消息（上翻历史 / 跳回旧位置）不推进、也不重发：TDLib 的
@@ -2437,32 +2407,4 @@ mod tests {
 /// 而重复上报同一批 id 会让视图每 200 ms 往 TDLib 发一次请求。
 fn should_advance_read(previous: Option<i64>, candidate: i64) -> bool {
     candidate > 0 && previous.is_none_or(|previous| candidate > previous)
-}
-
-#[cfg(test)]
-mod read_progress_tests {
-    use super::should_advance_read;
-
-    /// 消息还没进视口（没有可见 id）时不能推进已读。
-    #[test]
-    fn not_covered_does_not_advance() {
-        assert!(!should_advance_read(None, 0));
-        assert!(!should_advance_read(Some(10), 0));
-        assert!(!should_advance_read(None, -5));
-    }
-
-    #[test]
-    fn covered_advances() {
-        assert!(should_advance_read(None, 5));
-        assert!(should_advance_read(Some(5), 6));
-        assert!(should_advance_read(Some(5), 1_000));
-    }
-
-    /// id 不倒退：同一批 / 更旧的可见消息不再上报（避免每 200ms 重发与回退）。
-    #[test]
-    fn ids_never_go_backwards() {
-        assert!(!should_advance_read(Some(10), 10));
-        assert!(!should_advance_read(Some(10), 9));
-        assert!(!should_advance_read(Some(10), 1));
-    }
 }

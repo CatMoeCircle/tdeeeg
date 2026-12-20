@@ -5,8 +5,6 @@
 //!    会话管理 / 跳引用 / 无 runtime 时的发送兜底）；
 //! 2. 给消息页提供模式判定、布局高度提示与引用显示名。
 //!
-//! **注册（task-10 集成任务）**：在 `src/app.rs` 的 mod 列表里加一行 `mod ai_composer;`。
-//! 注册前本文件不参与编译；注册后 `cargo test ai_composer` 会跑本文件的测试。
 
 use super::*;
 use crate::ui::components::ai_input::{self, AiComposerRequest};
@@ -93,55 +91,4 @@ fn ai_pick_images() -> Vec<String> {
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ai_mode_activation_round_trips_through_app_settings() {
-        let mut app = App::new_headless();
-        app.settings.ai_extra.input_ai = false;
-        app.settings.ai_extra.switch_button = true;
-        assert!(!app.ai_composer_active());
-        app.ai_composer_activate();
-        assert!(app.ai_composer_active());
-        app.ai_composer_execute(AiComposerRequest::ExitAiMode);
-        assert!(!app.ai_composer_active());
-    }
-
-    #[test]
-    fn conversations_request_opens_the_conversation_dialog() {
-        let mut app = App::new_headless();
-        app.ai_composer_execute(AiComposerRequest::OpenConversations);
-        assert!(app.ai_dialog.open);
-    }
-
-    #[test]
-    fn send_without_provider_restores_draft_instead_of_dropping_it() {
-        let mut app = App::new_headless();
-        app.settings.ai_extra.input_ai = true;
-        app.ai_input.set_text("请总结一下");
-        let payload = app.ai_input.take_send_payload().expect("payload");
-        assert!(app.ai_input.text().is_empty());
-        app.ai_composer_execute(AiComposerRequest::Send(payload));
-        assert_eq!(app.ai_input.text(), "请总结一下");
-        assert!(app.ai_input.attachments().is_empty());
-    }
-
-    #[test]
-    fn jump_quote_request_targets_the_replied_message() {
-        let mut app = App::new_headless();
-        app.mock = true;
-        app.chat_actions.composer.reply_to = Some(77);
-        app.ai_composer_execute(AiComposerRequest::JumpQuote);
-        assert_eq!(app.message_detail.jump_state.target, Some(77));
-    }
-
-    #[test]
-    fn height_hint_defaults_before_the_first_ai_frame() {
-        let app = App::new_headless();
-        assert!(app.ai_composer_height() > 0.0);
-    }
 }

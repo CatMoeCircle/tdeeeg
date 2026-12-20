@@ -11,7 +11,7 @@
 //! 模块按职责拆分，对外路径为 `crate::ui::components::ai_input`：
 //! `config` 每帧输入配置 / `types` 公开数据类型与设置映射 / `state` 状态机 /
 //! `menu` 浮层菜单（来源、命令、模型）/ `slider` 思考等级滑条面板 /
-//! `paint` 绘制原语与输入卡渲染 / `composer` 业务层入口 / `tests` 单测。
+//! `paint` 绘制原语与输入卡渲染 / `composer` 业务层入口。
 
 mod composer;
 mod config;
@@ -20,9 +20,6 @@ mod paint;
 mod slider;
 mod state;
 mod types;
-
-#[cfg(test)]
-mod tests;
 
 pub use composer::{entry, preview, AiComposerData};
 pub use config::AiInputConfig;

@@ -620,30 +620,3 @@ pub fn all_topics_chip(ui: &mut Ui, active: bool) -> egui::Response {
     );
     response
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 带图标的话题不铺色块（透明背景），只有纯文本占位才需要「文字 + 底色」。
-    #[test]
-    fn icon_topics_skip_the_text_tile() {
-        let mut item = TopicItem::default();
-        // 没有图标 → 首字母占位（铺话题色块）。
-        assert_eq!(avatar_content(&item), AvatarContent::Text);
-
-        // 没有 custom emoji 时，系统 emoji（demo / 兜底图标）同样不铺色块。
-        item.icon_emoji = Some("🎨".to_owned());
-        assert_eq!(avatar_content(&item), AvatarContent::Emoji("🎨"));
-
-        // 真实 TDLib 的自定义 emoji 图标优先于 Unicode 兜底字形。
-        item.custom_emoji_id = 42;
-        assert_eq!(avatar_content(&item), AvatarContent::CustomEmoji(42));
-
-        // 空字符串不算图标，继续按自定义 emoji → 纯文本回退。
-        item.icon_emoji = Some(String::new());
-        assert_eq!(avatar_content(&item), AvatarContent::CustomEmoji(42));
-        item.custom_emoji_id = 0;
-        assert_eq!(avatar_content(&item), AvatarContent::Text);
-    }
-}

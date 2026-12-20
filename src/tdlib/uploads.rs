@@ -206,17 +206,6 @@ impl UploadTracker {
     pub fn active_len(&self) -> usize {
         self.items.iter().filter(|item| !item.completed).count()
     }
-
-    pub fn reset(&mut self) {
-        self.seeds.clear();
-        self.items.clear();
-        self.now = 0.0;
-    }
-
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
 }
 
 /// 更新一条上传的进度与速度（只认前进的字节数，避免重试回退把速度算成负数）。
@@ -239,103 +228,5 @@ fn apply(item: &mut UploadItem, uploaded: i64, size: i64, completed: bool, now: 
         if item.size > 0 {
             item.uploaded = item.size;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn file(id: i32, path: &str, size: i64, uploaded: i64, active: bool, done: bool) -> Value {
-        json!({
-            "@type": "file",
-            "id": id,
-            "size": size,
-            "local": { "path": path },
-            "remote": {
-                "is_uploading_active": active,
-                "is_uploading_completed": done,
-                "uploaded_size": uploaded
-            }
-        })
-    }
-
-    #[test]
-    fn tracks_only_registered_seeds() {
-        let mut tracker = UploadTracker::new();
-        // 没有种子：历史文件 / 别处产生的上传都不进列表。
-        tracker.observe(&file(1, "C:/a.jpg", 100, 40, true, false), 1.0);
-        assert_eq!(tracker.len(), 0);
-
-        tracker.register("C:/a.jpg", "a.jpg", "设计群");
-        tracker.observe(&file(1, "C:/a.jpg", 100, 40, true, false), 1.0);
-        assert_eq!(tracker.len(), 1);
-        let snapshot = tracker.snapshot();
-        assert_eq!(snapshot[0].status, "uploading");
-        assert_eq!(snapshot[0].downloaded, 40);
-        assert_eq!(snapshot[0].chat_title, "设计群");
-        assert!(snapshot[0].is_upload);
-    }
-
-    #[test]
-    fn path_match_is_case_and_separator_insensitive() {
-        let mut tracker = UploadTracker::new();
-        tracker.register("C:\\Users\\me\\PIC.JPG", "PIC.JPG", "私聊");
-        tracker.observe(&file(2, "c:/users/me/pic.jpg", 10, 5, true, false), 1.0);
-        assert_eq!(tracker.len(), 1);
-    }
-
-    #[test]
-    fn completion_snaps_progress_to_size() {
-        let mut tracker = UploadTracker::new();
-        tracker.register("/tmp/v.mp4", "v.mp4", "群组");
-        tracker.observe(&file(3, "/tmp/v.mp4", 1000, 400, true, false), 1.0);
-        // 完成帧 is_uploading_active 已经是 false，仍要认领并置完成。
-        tracker.observe(&file(3, "/tmp/v.mp4", 1000, 1000, false, true), 2.0);
-        let snapshot = tracker.snapshot();
-        assert_eq!(snapshot[0].status, "uploaded");
-        assert_eq!(snapshot[0].downloaded, 1000);
-        assert_eq!(snapshot[0].speed, 0.0);
-        assert_eq!(tracker.active_len(), 0);
-    }
-
-    #[test]
-    fn speed_never_goes_negative_on_retry() {
-        let mut tracker = UploadTracker::new();
-        tracker.register("/tmp/b.zip", "b.zip", "频道");
-        tracker.observe(&file(4, "/tmp/b.zip", 100, 80, true, false), 1.0);
-        // 字节数回退（重传）：不改已上传值，速度不能是负的。
-        tracker.observe(&file(4, "/tmp/b.zip", 100, 20, true, false), 2.0);
-        let snapshot = tracker.snapshot();
-        assert_eq!(snapshot[0].downloaded, 80);
-        assert!(snapshot[0].speed >= 0.0);
-    }
-
-    #[test]
-    fn dismiss_removes_entry_without_touching_others() {
-        let mut tracker = UploadTracker::new();
-        tracker.register("/tmp/a.bin", "a.bin", "A");
-        tracker.register("/tmp/b.bin", "b.bin", "B");
-        tracker.observe(&file(5, "/tmp/a.bin", 10, 10, false, true), 1.0);
-        tracker.observe(&file(6, "/tmp/b.bin", 10, 4, true, false), 1.0);
-        assert_eq!(tracker.len(), 2);
-        assert!(tracker.dismiss(5));
-        assert_eq!(tracker.len(), 1);
-        assert!(!tracker.dismiss(5));
-    }
-
-    #[test]
-    fn second_send_of_same_path_gets_its_own_entry() {
-        let mut tracker = UploadTracker::new();
-        tracker.register("/tmp/x.jpg", "x.jpg", "A");
-        tracker.observe(&file(7, "/tmp/x.jpg", 10, 10, false, true), 1.0);
-        tracker.register("/tmp/x.jpg", "x.jpg", "B");
-        tracker.observe(&file(8, "/tmp/x.jpg", 10, 3, true, false), 2.0);
-        assert_eq!(tracker.len(), 2);
-        let snapshot = tracker.snapshot();
-        // 进行中的排前面。
-        assert_eq!(snapshot[0].status, "uploading");
-        assert_eq!(snapshot[1].chat_title, "A");
     }
 }

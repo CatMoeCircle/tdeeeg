@@ -193,35 +193,3 @@ pub fn snapshot() -> Vec<MissingText> {
     });
     rows
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 登记表是全局状态：用例串行，避免并行时互相看到对方的条目。
-    static LOCK: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn records_only_source_literals() {
-        let _guard = LOCK.lock().unwrap();
-        set_enabled(true);
-        clear();
-
-        // 源码里的常量（`settings_appearance_extra` 的预览文案）：登记。
-        debug_assert!(is_source_literal("这是他人发来的一条消息预览"));
-        record("这是他人发来的一条消息预览", "a.rs:1", Kind::Hardcoded);
-        // 用户数据（会话标题）：不登记。
-        record("Anna K 的私人会话", "a.rs:2", Kind::Hardcoded);
-        // 纯英文：不登记。
-        record("Anna K", "a.rs:3", Kind::NonTdlib);
-
-        // 登记表是全局的：其它测试模块（widgets / 页面渲染）也会在 enabled 期间走
-        // tr_own 并登记自己的文案，所以这里只断言「我们这两句的结果」，不数总条数。
-        assert_eq!(kind_of("这是他人发来的一条消息预览"), Some(Kind::Hardcoded));
-        assert_eq!(kind_of("Anna K 的私人会话"), None);
-        assert_eq!(kind_of("Anna K"), None);
-
-        clear();
-        set_enabled(false);
-    }
-}

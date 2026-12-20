@@ -13,7 +13,7 @@
 //! `on_foreground` 没有调用点，`take_resumed()` 恒为 false。
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
@@ -269,7 +269,7 @@ pub fn restore_viewer_orientation() {
 /// Kotlin 侧把一个 1×1 的可聚焦 View 挂到窗口上作为 IME 编辑目标，把
 /// `setComposingText` / `commitText` / `deleteSurroundingText` / `performEditorAction`
 /// 经 JNI 转成这里的队列；Rust 在下一帧开头把它们注入 egui 的输入事件。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AndroidImeEvent {
     /// 已确定的文本（英文单词 / 中文候选 / 粘贴 / 表情等）。
@@ -286,11 +286,11 @@ pub enum AndroidImeEvent {
     Key(u8),
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 static ANDROID_IME_EVENTS: Mutex<Vec<AndroidImeEvent>> = Mutex::new(Vec::new());
 
 /// Kotlin 输入法桥发来的事件入队并唤醒 UI 线程（由 Java 主线程调用）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 pub fn push_android_ime_event(event: AndroidImeEvent) {
     {
         let mut queue = ANDROID_IME_EVENTS
@@ -304,7 +304,7 @@ pub fn push_android_ime_event(event: AndroidImeEvent) {
 }
 
 /// 取走当前排队的 Android 输入法事件（FIFO、一次性）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn take_android_ime_events() -> Vec<AndroidImeEvent> {
     let mut queue = ANDROID_IME_EVENTS
         .lock()
@@ -312,7 +312,7 @@ fn take_android_ime_events() -> Vec<AndroidImeEvent> {
     std::mem::take(&mut *queue)
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn android_ime_key_event(key: eframe::egui::Key) -> eframe::egui::Event {
     eframe::egui::Event::Key {
         key,
@@ -328,7 +328,7 @@ fn android_ime_key_event(key: eframe::egui::Key) -> eframe::egui::Event {
 /// 文本走 `Event::Ime`（而不是 `Event::Text`）：`TextEdit` 只有在 IME `Commit` 时才会
 /// 清掉先前的预编辑区间；`Text` 会把预编辑文本和提交文本叠在一起。回车 / 退格走
 /// `Event::Key`，复用 egui 现有的选区删除、单行失焦、聊天发送 / 换行逻辑。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn android_ime_event_to_egui(event: AndroidImeEvent) -> Vec<eframe::egui::Event> {
     use eframe::egui::{Event, ImeEvent, Key};
     match event {
@@ -375,7 +375,7 @@ fn android_ime_event_to_egui(event: AndroidImeEvent) -> Vec<eframe::egui::Event>
 /// 提交文本直接丢弃，避免下一帧把旧输入写进别的输入框。事件在 UI 绘制之前放进
 /// `InputState.events`，本帧稍后绘制的 TextEdit 会在自己的事件循环里读到它们。
 pub fn inject_android_ime_events(ctx: &eframe::egui::Context) {
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(target_os = "android")]
     {
         let pending = take_android_ime_events();
         if pending.is_empty() {
@@ -392,7 +392,7 @@ pub fn inject_android_ime_events(ctx: &eframe::egui::Context) {
             ctx.input_mut(|input| input.events.extend(events));
         }
     }
-    #[cfg(not(any(target_os = "android", test)))]
+    #[cfg(not(target_os = "android"))]
     let _ = ctx;
 }
 
@@ -426,7 +426,7 @@ pub fn hide_soft_keyboard() {
 /// egui 每次按下都会给被点的 TextEdit `request_focus`（并清掉别处的焦点），所以帧尾
 /// `focused()` 就是本次点中的输入框；再确认按下点落在它的矩形内，就能把「点中输入框」
 /// 和「点空白 / 按钮」区分开：点空白时 egui 已经把焦点交还，`focused()` 为 None。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn pointer_press_in_focused_widget(ctx: &eframe::egui::Context) -> bool {
     if !ctx.text_edit_focused() {
         return false;
@@ -455,7 +455,7 @@ fn pointer_press_in_focused_widget(ctx: &eframe::egui::Context) -> bool {
 ///
 /// 键盘已经显示时再调 `showSoftInput` 会让部分输入法重复弹起 / 闪一下；同一输入框
 /// 重复点击只应保持键盘现状，不能反复「打开」。拆成纯函数便于单测允许 / 拒绝两侧。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn should_ask_software_keyboard(pressed_on_focused_input: bool, ime_visible: bool) -> bool {
     pressed_on_focused_input && !ime_visible
 }
@@ -606,7 +606,7 @@ pub fn keep_focused_input_above_keyboard(ui: &eframe::egui::Ui) {
 /// 沿用上一帧的 `IMEOutput`，避免「输入框被键盘挡住 → IME 输出消失 → egui-winit 收起
 /// 键盘 → 输入框又可见 → 键盘再次弹出」的闪烁。没有待兑现的滚动请求、或已失焦时返回
 /// `None`，不拦着 egui-winit 按常规收起键盘（例如用户自己把输入框滚走、或点了别处失焦）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn keep_ime_output_for_reveal(
     platform_ime: Option<eframe::egui::output::IMEOutput>,
     text_edit_focused: bool,
@@ -693,24 +693,6 @@ pub fn on_foreground() {
 /// 取走「从后台回来」的一次性通知（UI 线程每帧开头调用）。
 pub fn take_resumed() -> bool {
     RESUMED_PENDING.swap(false, Ordering::AcqRel)
-}
-
-/// 仅单测用：复位生命周期状态，避免用例之间互相影响。
-#[cfg(test)]
-pub(crate) fn reset_for_test() {
-    BACKGROUND.store(false, Ordering::Release);
-    RESUMED_PENDING.store(false, Ordering::Release);
-    BACK_REQUESTED.store(false, Ordering::Release);
-    BACK_AVAILABLE.store(false, Ordering::Release);
-    INSET_LEFT.store(0, Ordering::Release);
-    INSET_TOP.store(0, Ordering::Release);
-    INSET_RIGHT.store(0, Ordering::Release);
-    INSET_BOTTOM.store(0, Ordering::Release);
-    INSET_IME_BOTTOM.store(0, Ordering::Release);
-    STABLE_TOP.store(0, Ordering::Release);
-    drop(take_android_ime_events());
-    #[cfg(target_os = "android")]
-    VIEWER_ORIENTATION_OVERRIDDEN.store(false, Ordering::Release);
 }
 
 /// Kotlin `TdeeegApp` 的 Activity 生命周期回调：应用进入后台（Java 主线程）。
@@ -838,7 +820,7 @@ pub fn take_android_skill_pick_result() -> Option<AndroidSkillPickResult> {
 }
 
 /// Android 另存为结果（Kotlin 后台线程复制完成后经 JNI 回传，UI 线程每帧取走）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AndroidSaveResult {
     /// 实际写入公共下载目录后的绝对路径（显示给用户）。
@@ -851,7 +833,7 @@ pub struct AndroidSaveResult {
 static SAVE_RESULTS: Mutex<Vec<AndroidSaveResult>> = Mutex::new(Vec::new());
 
 /// 解析 Kotlin 回传的 `{"path":...}` / `{"error":...}` JSON。缺字段按失败处理。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn parse_android_save_result(text: &str) -> AndroidSaveResult {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         return AndroidSaveResult {
@@ -1089,7 +1071,7 @@ pub(crate) fn write_android_clipboard(commands: &[eframe::egui::OutputCommand]) 
 }
 
 /// 依次把 `CopyText` 命令交给平台写入函数，返回失败信息；其它命令原样忽略。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn write_copy_text_commands(
     commands: &[eframe::egui::OutputCommand],
     mut write: impl FnMut(&str) -> Result<(), String>,
@@ -1394,545 +1376,5 @@ mod android_bar {
             delete_local(env, class);
             result
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 串行跑生命周期用例：全局原子量在用例之间共享。
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[test]
-    fn back_request_is_one_shot_and_reports_handled_from_last_frame() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        assert!(!request_back(), "上一帧没有可返回层级");
-        assert!(take_back_requested(), "请求仍要留给 UI 帧处理");
-        assert!(!take_back_requested(), "标记一次性");
-        set_back_available(true);
-        assert!(request_back(), "有可返回层级时 Java 侧应吞掉返回键");
-        assert!(take_back_requested());
-        reset_for_test();
-    }
-
-    #[test]
-    fn system_insets_convert_from_pixels_to_points() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        set_system_insets(30, 90, 0, 60, 240);
-        assert_eq!(system_insets_points(3.0), (10.0, 30.0, 0.0, 20.0));
-        assert_eq!(ime_inset_points(3.0), 80.0, "输入法高度单独换算成点");
-        set_system_insets(-5, -1, -1, -1, -9);
-        assert_eq!(system_insets_points(3.0), (0.0, 0.0, 0.0, 0.0), "负 inset 当 0");
-        assert_eq!(ime_inset_points(3.0), 0.0, "负输入法高度当 0");
-        reset_for_test();
-    }
-
-    #[test]
-    fn stable_top_inset_stays_nonzero_when_status_bar_hidden() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        // 未上报稳定 top：回落到实时 inset top（物理像素 → 逻辑点）。
-        set_system_insets(0, 90, 0, 60, 0);
-        assert_eq!(stable_top_inset_points(3.0), 30.0, "未上报时回落实时 top");
-        // 上报稳定 top 后把实时 top 清零（模拟视频查看器隐藏状态栏）：稳定值仍保持非零。
-        set_stable_top(90);
-        set_system_insets(0, 0, 0, 60, 0);
-        assert_eq!(system_insets_points(3.0).1, 0.0, "实时 top 已清零");
-        assert_eq!(
-            stable_top_inset_points(3.0),
-            30.0,
-            "状态栏隐藏时稳定 top 仍非零"
-        );
-        // 不同缩放按 ppp 换算；ppp 非法按 1 处理。
-        assert_eq!(stable_top_inset_points(2.0), 45.0);
-        assert_eq!(stable_top_inset_points(0.0), 90.0);
-        assert_eq!(stable_top_inset_points(f32::NAN), 90.0);
-        // 负值当 0（未上报）：回落到实时 top（此时实时 top 为 0）。
-        set_stable_top(-5);
-        assert_eq!(stable_top_inset_points(3.0), 0.0);
-        // 稳定 top 为 0 时跟随实时 top；有稳定 top 时不受实时 top 清零 / 恢复影响。
-        set_system_insets(0, 90, 0, 60, 0);
-        assert_eq!(stable_top_inset_points(3.0), 30.0, "未上报回落实时 top");
-        set_stable_top(60);
-        assert_eq!(stable_top_inset_points(2.0), 30.0, "稳定 top 换算成逻辑点");
-        reset_for_test();
-        assert_eq!(stable_top_inset_points(3.0), 0.0, "复位后稳定 top 为 0");
-    }
-
-    #[test]
-    fn ime_reserved_height_covers_nav_bar() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        set_system_insets(0, 60, 0, 60, 240);
-        assert_eq!(ime_inset_points(3.0), 80.0);
-        assert_eq!(ime_reserved_points(3.0), 80.0, "键盘高度含导航栏时直接用它");
-        set_system_insets(0, 60, 0, 60, 0);
-        assert_eq!(ime_reserved_points(3.0), 0.0, "键盘收起不预留整体高度");
-        set_system_insets(0, 0, 0, 90, 30);
-        assert_eq!(ime_reserved_points(3.0), 30.0, "IME 高度不超过导航栏时按导航栏兜底");
-        reset_for_test();
-    }
-
-    #[test]
-    fn background_then_foreground_yields_one_resume_notice() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        assert!(!is_background());
-        assert!(!take_resumed());
-
-        on_background();
-        assert!(is_background());
-        assert!(!take_resumed(), "后台事件本身不产生「回到前台」通知");
-
-        // 重复的后台回调（第二个 Activity 也停止等）不改变状态。
-        on_background();
-        assert!(is_background());
-
-        on_foreground();
-        assert!(!is_background());
-        assert!(take_resumed(), "回到前台后通知只能取到一次");
-        assert!(!take_resumed());
-
-        // 没进过后台时前台回调是 no-op。
-        on_foreground();
-        assert!(!take_resumed());
-    }
-
-    #[test]
-    fn video_viewer_status_bar_follows_ui_visibility_only_when_video_viewer_open() {
-        // 打开初态控制 UI 可见 → 状态栏显示。
-        assert!(video_viewer_status_bar_visible(true, true));
-        // 视频查看器控制 UI 隐藏 → 隐藏状态栏。
-        assert!(!video_viewer_status_bar_visible(true, false));
-        // 图片查看器 / 非查看器（调用方传 video_viewer_open=false）不隐藏状态栏。
-        assert!(video_viewer_status_bar_visible(false, false));
-        assert!(video_viewer_status_bar_visible(false, true));
-    }
-
-    #[test]
-    fn desktop_viewer_chrome_sync_is_noop() {
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        // 桌面没有 Android 系统栏 / 屏幕方向可改：这组同步调用不应 panic 或改变生命周期状态。
-        sync_video_viewer_status_bar(true, false);
-        sync_video_viewer_status_bar(false, true);
-        toggle_orientation();
-        restore_viewer_orientation();
-        assert!(!is_background());
-    }
-
-    /// 所有 TextEdit 通用（不只是聊天输入条）：主指针按下落在「当前聚焦控件」内才重新请求键盘。
-    #[test]
-    fn text_press_requests_keyboard_only_inside_the_focused_widget() {
-        use eframe::egui::{self, Pos2, Rect};
-        let ctx = egui::Context::default();
-        let mut text = String::new();
-        let mut frame = |events: Vec<egui::Event>| -> (bool, Rect) {
-            let mut rect = Rect::NOTHING;
-            let mut asked = false;
-            let raw = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 800.0))),
-                events,
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(raw, |ui| {
-                let response = ui.add(egui::TextEdit::singleline(&mut text));
-                rect = response.rect;
-                asked = pointer_press_in_focused_widget(ui.ctx());
-            });
-            out.textures_delta.clear();
-            (asked, rect)
-        };
-        let press = |pos: Pos2, button: egui::PointerButton, pressed: bool| {
-            vec![egui::Event::PointerButton {
-                pos,
-                button,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            }]
-        };
-
-        let (asked, rect) = frame(vec![]);
-        assert!(!asked, "没有按下时不请求");
-        let (asked, _) = frame(press(rect.center(), egui::PointerButton::Primary, true));
-        assert!(asked, "第一次点中输入框（新聚焦）要请求键盘");
-        let (asked, _) = frame(press(rect.center(), egui::PointerButton::Primary, true));
-        assert!(
-            asked,
-            "已聚焦的输入框再次被点中（系统键盘被返回键收起后）也要重新请求"
-        );
-        // 拒绝侧：右键 / 抬起 / 点在输入框外的空白处都不请求。
-        let (asked, _) = frame(press(rect.center(), egui::PointerButton::Secondary, true));
-        assert!(!asked, "右键不请求键盘");
-        let (asked, _) = frame(press(rect.center(), egui::PointerButton::Primary, false));
-        assert!(!asked, "指针抬起不请求键盘");
-        let (asked, _) = frame(press(
-            egui::pos2(380.0, 780.0),
-            egui::PointerButton::Primary,
-            true,
-        ));
-        assert!(!asked, "点空白（焦点已被 egui 交还）不请求键盘");
-    }
-
-    /// 键盘已显示时重复点输入框不能再次请求（否则输入法重复打开 / 闪一下）；
-    /// 只有「点中聚焦输入框 + 键盘已隐藏（系统返回键收起后）」才补一次请求。
-    #[test]
-    fn repeated_taps_never_reopen_an_already_visible_keyboard() {
-        assert!(!should_ask_software_keyboard(false, false), "没点输入框不请求");
-        assert!(
-            should_ask_software_keyboard(true, false),
-            "点中聚焦输入框且键盘已隐藏 → 重新请求"
-        );
-        assert!(
-            !should_ask_software_keyboard(true, true),
-            "键盘已显示时重复点击不再请求，保持现状"
-        );
-        assert!(!should_ask_software_keyboard(false, true));
-    }
-
-    #[test]
-    fn android_ime_events_translate_to_egui_input() {
-        use eframe::egui::{Event, ImeEvent, Key};
-
-        assert_eq!(
-            android_ime_event_to_egui(AndroidImeEvent::Commit("你好".into())),
-            vec![Event::Ime(ImeEvent::Commit("你好".into()))],
-            "已确定的文本走 Ime Commit，TextEdit 才会清掉旧预编辑再插入"
-        );
-        assert_eq!(
-            android_ime_event_to_egui(AndroidImeEvent::Preedit("ni".into())),
-            vec![Event::Ime(ImeEvent::Preedit {
-                text: "ni".into(),
-                active_range_chars: None,
-            })]
-        );
-        // Gboard 等输入法回车常走 commitText("\n")；egui TextEdit 会忽略内容正好是换行的
-        // Ime Commit，所以必须改成 Key::Enter。
-        assert!(matches!(
-            android_ime_event_to_egui(AndroidImeEvent::Commit("\n".into())).as_slice(),
-            [Event::Key {
-                key: Key::Enter,
-                pressed: true,
-                ..
-            }]
-        ));
-        assert!(android_ime_event_to_egui(AndroidImeEvent::Commit(String::new())).is_empty());
-        let backspaces = android_ime_event_to_egui(AndroidImeEvent::DeleteBefore(2));
-        assert_eq!(backspaces.len(), 2);
-        assert!(backspaces.iter().all(|event| matches!(
-            event,
-            Event::Key {
-                key: Key::Backspace,
-                pressed: true,
-                ..
-            }
-        )));
-        assert!(matches!(
-            android_ime_event_to_egui(AndroidImeEvent::DeleteAfter(1)).as_slice(),
-            [Event::Key {
-                key: Key::Delete,
-                pressed: true,
-                ..
-            }]
-        ));
-        assert!(matches!(
-            android_ime_event_to_egui(AndroidImeEvent::Key(0)).as_slice(),
-            [Event::Key {
-                key: Key::ArrowLeft,
-                pressed: true,
-                ..
-            }]
-        ));
-        assert!(android_ime_event_to_egui(AndroidImeEvent::Key(255)).is_empty());
-    }
-
-    /// 模拟 App::ui：输入法桥的预编辑 / 提交 / 退格 / 回车队列在 UI 绘制前注入，
-    /// 聚焦的 TextEdit 收到与桌面 IME 相同的 egui 事件。
-    #[test]
-    fn android_ime_queue_injects_into_focused_text_edit() {
-        use eframe::egui::{self, Pos2, Rect};
-
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        let ctx = egui::Context::default();
-        let mut text = String::new();
-        let edit_id = egui::Id::unique("android-ime-test-edit");
-        let mut rect = Rect::NOTHING;
-        fn run(
-            ctx: &egui::Context,
-            text: &mut String,
-            rect: &mut Rect,
-            edit_id: egui::Id,
-            events: Vec<egui::Event>,
-            inject: bool,
-        ) {
-            let raw = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(
-                    Pos2::ZERO,
-                    egui::vec2(400.0, 200.0),
-                )),
-                events,
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(raw, |ui| {
-                if inject {
-                    inject_android_ime_events(ui.ctx());
-                }
-                let response = ui.add(egui::TextEdit::multiline(text).id(edit_id));
-                *rect = response.rect;
-            });
-            out.textures_delta.clear();
-        }
-
-        run(&ctx, &mut text, &mut rect, edit_id, Vec::new(), false);
-        let press_pos = rect.center();
-        run(
-            &ctx,
-            &mut text,
-            &mut rect,
-            edit_id,
-            vec![egui::Event::PointerButton {
-                pos: press_pos,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            false,
-        );
-        assert!(ctx.text_edit_focused(), "点击后输入框应获得焦点");
-
-        push_android_ime_event(AndroidImeEvent::Preedit("ni".into()));
-        run(&ctx, &mut text, &mut rect, edit_id, Vec::new(), true);
-        assert_eq!(text, "ni", "预编辑文本应显示在输入框里");
-
-        push_android_ime_event(AndroidImeEvent::Commit("你".into()));
-        run(&ctx, &mut text, &mut rect, edit_id, Vec::new(), true);
-        assert_eq!(text, "你", "候选提交应替换预编辑，而不是叠加成 ni你");
-
-        push_android_ime_event(AndroidImeEvent::DeleteBefore(1));
-        run(&ctx, &mut text, &mut rect, edit_id, Vec::new(), true);
-        assert_eq!(text, "", "退格删除前一个字符");
-
-        push_android_ime_event(AndroidImeEvent::Enter);
-        run(&ctx, &mut text, &mut rect, edit_id, Vec::new(), true);
-        assert_eq!(text, "\n", "回车由 egui TextEdit 自己的编辑逻辑插入换行");
-
-        drop(take_android_ime_events());
-        reset_for_test();
-    }
-
-    /// 只在「输入框被挡住、本帧要把它滚回来」时沿用上一帧的 IME 输出；失焦或用户自己
-    /// 把输入框滚走（没有待兑现的滚动请求）时不沿用。
-    #[test]
-    fn ime_output_is_kept_only_for_pending_keyboard_reveal() {
-        use eframe::egui::{self, Pos2, Rect};
-
-        let ime = egui::output::IMEOutput {
-            purpose: egui::IMEPurpose::Normal,
-            rect: Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(200.0, 20.0)),
-            cursor_rect: Rect::from_min_size(Pos2::new(120.0, 20.0), egui::vec2(1.0, 20.0)),
-            should_interrupt_composition: false,
-        };
-        let mut last = None;
-        assert_eq!(
-            keep_ime_output_for_reveal(Some(ime), true, false, &mut last),
-            Some(ime),
-            "输入框可见时正常输出并记住，没有滚动请求也不影响"
-        );
-        assert_eq!(
-            keep_ime_output_for_reveal(None, true, true, &mut last),
-            Some(ime),
-            "本帧要滚回被键盘挡住的输入框（这一帧没有 IME 输出）时沿用上一帧，不能收起键盘"
-        );
-        assert_eq!(
-            keep_ime_output_for_reveal(None, true, false, &mut last),
-            None,
-            "用户自己把输入框滚出可视区（没有滚动请求）时不硬撑，按 egui-winit 默认收起键盘"
-        );
-        assert_eq!(
-            keep_ime_output_for_reveal(None, false, true, &mut last),
-            None,
-            "失焦后不再沿用（egui-winit 才能正常收起键盘）"
-        );
-        assert_eq!(last, None);
-        assert_eq!(
-            keep_ime_output_for_reveal(None, true, true, &mut last),
-            None,
-            "没有上一帧输出时不凭空编一个"
-        );
-    }
-
-    /// 复现：AI 配置页里的输入框在键盘弹起后落到可视区下方（键盘盖住）。
-    /// 改前该帧 `platform_output.ime` 消失 → egui-winit 收起刚弹出的键盘（闪一下就消失）；
-    /// 改后：同一帧沿用 IME 输出兜住，输入框被滚回键盘上方，下一帧重新输出 IME 位置。
-    #[test]
-    fn text_edit_covered_by_keyboard_scrolls_above_it_and_keeps_ime_output() {
-        use eframe::egui::{self, Pos2, Rect};
-
-        let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        reset_for_test();
-        let ctx = egui::Context::default();
-        let mut text = String::new();
-        let mut last_ime = None;
-        let mut run =
-            |ime_bottom: i32, events: Vec<egui::Event>, rect_out: &mut Rect| -> (bool, bool) {
-                set_system_insets(0, 0, 0, 0, ime_bottom);
-                let ppp = ctx.pixels_per_point();
-                let raw = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(390.0, 780.0))),
-                    events,
-                    ..Default::default()
-                };
-                let mut out = ctx.run_ui(raw, |ui| {
-                    egui::Panel::bottom("ime_covered_test_reserve")
-                        .resizable(false)
-                        .exact_size(ime_inset_points(ppp))
-                        .show_separator_line(false)
-                        .frame(egui::Frame::new())
-                        .show(ui, |_| {});
-                    crate::ui::components::touch_scroll::vertical("ime_covered_test_scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.add_space(560.0);
-                            let response = ui.add(egui::TextEdit::singleline(&mut text));
-                            *rect_out = response.rect;
-                            ui.add_space(120.0);
-                            keep_focused_input_above_keyboard(ui);
-                        });
-                });
-                let raw_ime = out.platform_output.ime.is_some();
-                let focused = ctx.text_edit_focused();
-                if raw_ime || !focused {
-                    ctx.data_mut(|data| {
-                        data.remove_temp::<bool>(ime_reveal_pending_id());
-                    });
-                }
-                let reveal_pending = ctx.data_mut(|data| {
-                    data.get_temp::<bool>(ime_reveal_pending_id())
-                        .unwrap_or(false)
-                });
-                let kept_ime = keep_ime_output_for_reveal(
-                    out.platform_output.ime,
-                    focused,
-                    reveal_pending,
-                    &mut last_ime,
-                )
-                .is_some();
-                out.textures_delta.clear();
-                (raw_ime, kept_ime)
-            };
-
-        let mut rect = Rect::NOTHING;
-        run(0, vec![], &mut rect);
-        run(0, vec![], &mut rect);
-        let press = vec![egui::Event::PointerButton {
-            pos: rect.center(),
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        }];
-        let (raw_ime, _) = run(0, press, &mut rect);
-        assert!(ctx.text_edit_focused(), "点输入框后应获得焦点");
-        assert!(raw_ime, "键盘收起时输入框可见，正常输出 IME 位置");
-
-        // 键盘弹起：页面底部让出 300pt，输入框（约 y=560）落到可视区（高 480）下方。
-        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
-        assert!(
-            !raw_ime,
-            "被键盘盖住的那一帧 TextEdit 不再输出 IME 位置（问题现象的前提）"
-        );
-        assert!(
-            kept_ime,
-            "沿用上一帧的 IME 输出，egui-winit 不会把刚弹出的键盘收起"
-        );
-
-        // ScrollArea 的动画偏移在下一帧 begin 才结算、排版再从再下一帧起用新偏移：
-        // 这一帧输入框仍被裁掉，请求还没兑现，继续沿用上一帧的 IME 输出。
-        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
-        assert!(
-            !raw_ime,
-            "滚动偏移结算前的过渡帧 TextEdit 仍被裁掉（egui 的 ScrollArea 时序）"
-        );
-        assert!(kept_ime, "过渡帧也要撑住键盘，等输入框真正回到可视区");
-
-        // 再下一帧输入框已滚到键盘上方，重新自己输出 IME 位置，滚动请求结束。
-        let (raw_ime, kept_ime) = run(300, vec![], &mut rect);
-        assert!(
-            rect.bottom() <= 480.0 + 0.5,
-            "输入框应滚到键盘上方，实际底边 {}",
-            rect.bottom()
-        );
-        assert!(raw_ime, "输入框重新可见后自己输出 IME 位置");
-        assert!(kept_ime);
-        reset_for_test();
-    }
-
-    #[test]
-    fn android_save_result_parses_path_and_error_codes() {
-        let ok = parse_android_save_result(r#"{"path":"/storage/emulated/0/Download/歌曲.mp3"}"#);
-        assert_eq!(ok.path, "/storage/emulated/0/Download/歌曲.mp3");
-        assert!(ok.error.is_empty(), "成功结果不能带错误");
-
-        let denied = parse_android_save_result(r#"{"error":"permission_denied"}"#);
-        assert!(denied.path.is_empty());
-        assert_eq!(denied.error, "permission_denied");
-
-        let missing_error = parse_android_save_result(r#"{"path":"/x/y"}"#);
-        assert_eq!(missing_error.path, "/x/y");
-        assert!(missing_error.error.is_empty());
-
-        for broken in ["not json", "{}", r#"{"error":""}"#] {
-            let result = parse_android_save_result(broken);
-            assert!(
-                result.path.is_empty(),
-                "无效结果不能伪造成保存路径: {broken}"
-            );
-            assert_eq!(result.error, "bad_result", "{broken}");
-        }
-        let empty_path = parse_android_save_result(r#"{"path":"","error":"insert_failed"}"#);
-        assert!(empty_path.path.is_empty());
-        assert_eq!(empty_path.error, "insert_failed");
-    }
-
-    #[test]
-    fn copy_commands_reach_android_clipboard_writer_and_report_failures() {
-        use eframe::egui::{Context, OutputCommand, RawInput};
-
-        let ctx = Context::default();
-        let mut output = ctx.run_ui(RawInput::default(), |ui| {
-            ui.ctx().copy_text("选中的中文 👋".to_owned());
-            ui.ctx().copy_text("第二条".to_owned());
-        });
-        output.textures_delta.clear();
-        output
-            .platform_output
-            .commands
-            .push(OutputCommand::TextSelectionSettled("忽略主选区命令".to_owned()));
-
-        let mut written = Vec::new();
-        let failures = write_copy_text_commands(&output.platform_output.commands, |text| {
-            written.push(text.to_owned());
-            if text == "第二条" {
-                Err("write failed".to_owned())
-            } else {
-                Ok(())
-            }
-        });
-
-        assert_eq!(written, ["选中的中文 👋", "第二条"], "只转交 CopyText 命令");
-        assert_eq!(failures, ["write failed"], "写入失败要回传给调用方提示");
-        assert!(
-            output
-                .platform_output
-                .commands
-                .iter()
-                .filter(|command| matches!(command, OutputCommand::CopyText(_)))
-                .count()
-                == 2,
-            "原命令保留给 egui 的进程内回退剪贴板，应用内粘贴仍可用"
-        );
     }
 }

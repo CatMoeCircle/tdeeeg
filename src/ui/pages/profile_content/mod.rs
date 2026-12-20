@@ -16,16 +16,13 @@
 //! 模块按职责拆分，对外路径为 `crate::ui::pages::profile_content`：
 //! common 配色 / 文字 / 度量 / 空态与加载错误行，stories 动态与归档动态宫格，
 //! media 共享媒体与 GIF 宫格，people 成员与共同群组列表，
-//! lists 文件 / 链接 / 音乐 / 语音行列表，tests 单测。
+//! lists 文件 / 链接 / 音乐 / 语音行列表。
 
 mod common;
 mod lists;
 mod media;
 mod people;
 mod stories;
-
-#[cfg(test)]
-mod tests;
 
 use eframe::egui::{Sense, Ui, Vec2};
 

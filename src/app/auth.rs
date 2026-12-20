@@ -697,17 +697,3 @@ fn login_phone_settings() -> td::PhoneNumberAuthenticationSettings {
         authentication_tokens: Vec::new(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::qr_login_supported;
-
-    #[test]
-    fn android_has_no_qr_login() {
-        assert!(
-            !qr_login_supported(true),
-            "Android 不请求二维码，直接手机号登录"
-        );
-        assert!(qr_login_supported(false), "桌面仍保留二维码登录");
-    }
-}

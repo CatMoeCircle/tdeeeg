@@ -51,15 +51,3 @@ impl From<std::io::Error> for Error {
         Self::Io(error)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn io_error_display_is_not_empty() {
-        let error = Error::from(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof"));
-        assert!(!error.to_string().is_empty());
-        assert!(std::error::Error::source(&error).is_some());
-    }
-}

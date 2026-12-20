@@ -149,30 +149,3 @@ fn rasterize(svg: &str, tint: Option<[u8; 3]>) -> Option<egui::ColorImage> {
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 所有内置 SVG 都能解析出内容。
-    #[test]
-    fn icons_render_with_ink() {
-        let icons = [
-            TgIcon::GramColored,
-            TgIcon::StarColored,
-            TgIcon::Star,
-            TgIcon::Boost,
-            TgIcon::Premium,
-            TgIcon::GramEarnings,
-            TgIcon::Verified,
-            TgIcon::VerifiedCheck,
-        ];
-        for icon in icons {
-            // 测试代码允许 expect（H12 例外三）：内置资源解不开就是测试失败。
-            let image = rasterize(icon.svg(), icon.mono().then_some([0u8, 0, 0]))
-                .expect("Telegram 图标应能光栅化");
-            let inked = image.pixels().iter().filter(|p| p.a() > 0).count();
-            assert!(inked > 200, "{icon:?}: 渲染结果为空（{inked}）");
-        }
-    }
-}

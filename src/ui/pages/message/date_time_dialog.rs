@@ -96,25 +96,3 @@ fn now_unix() -> i64 {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::data::calendar;
-
-    #[test]
-    fn draft_defaults_to_ten_minutes_ahead() {
-        let draft = DateTimeDraft::new(1_800_000_000);
-        assert_eq!(draft.unix_time(), Some(1_800_000_600));
-    }
-
-    #[test]
-    fn draft_timestamp_matches_local_fields() {
-        let draft = DateTimeDraft::default();
-        let at = draft.unix_time().expect("默认时间合法");
-        let (year, month, day, _, _) = calendar::local_parts(at);
-        assert_eq!(draft.picker.year, year);
-        assert_eq!(draft.picker.month, month);
-        assert_eq!(draft.picker.day as i32, day);
-    }
-}

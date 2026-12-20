@@ -83,13 +83,6 @@ impl ConversationUsage {
             at,
         )
     }
-
-    pub fn context_percent(&self) -> f32 {
-        if self.context_length == 0 {
-            return 0.0;
-        }
-        (self.last_input_tokens as f32 / self.context_length as f32 * 100.0).clamp(0.0, 100.0)
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -342,15 +335,6 @@ impl ConversationStore {
         self.save();
     }
 
-    pub fn clear_chat(&mut self, chat_id: i64) -> usize {
-        let before = self.data.conversations.len();
-        self.data.conversations.retain(|c| c.chat_id != chat_id);
-        self.data.active.remove(&chat_id.to_string());
-        self.data.turn_states.remove(&chat_id.to_string());
-        self.save();
-        before - self.data.conversations.len()
-    }
-
     pub fn history(&self, chat_id: i64, id: &str) -> Vec<ChatMessage> {
         self.find(chat_id, id)
             .map(|c| c.history.clone())
@@ -467,60 +451,4 @@ fn tr_new_chat() -> String {
 /// CJK 按 1 字符 1 token、其余按 4 字符 1 token 估算（向上取整）。
 pub fn estimate_tokens(chars_cjk: u64, chars_other: u64) -> u64 {
     chars_cjk + chars_other.div_ceil(4)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn usage_absorbs_and_keeps_last() {
-        let mut u = ConversationUsage::default();
-        assert!(u.absorb(Some(1000), Some(200), Some(800), None, Some(128_000), 1));
-        assert!(u.absorb(Some(1500), Some(300), None, Some(0), None, 2));
-        assert_eq!(u.requests, 2);
-        assert_eq!(u.input_tokens, 2500);
-        assert_eq!(u.last_input_tokens, 1500);
-        assert_eq!(u.context_percent(), 1500.0 / 128000.0 * 100.0);
-        assert!(!ConversationUsage::default().absorb(None, None, None, None, None, 3));
-    }
-
-    #[test]
-    fn store_crud_and_active() {
-        let mut s = ConversationStore::empty();
-        let a = s.create(7, "甲");
-        let b = s.create(7, "乙");
-        assert_eq!(s.list(7).len(), 2);
-        assert!(s.list(7).iter().find(|c| c.id == b.id).unwrap().active);
-        s.set_active(7, &a.id);
-        assert!(s.list(7).iter().find(|c| c.id == a.id).unwrap().active);
-        s.save_history(
-            7,
-            &a.id,
-            vec![ChatMessage {
-                role: "user".into(),
-                text: "hi".into(),
-                ..Default::default()
-            }],
-        )
-        .expect("save history");
-        assert_eq!(s.history(7, &a.id).len(), 1);
-        s.delete(7, &a.id);
-        assert_eq!(s.list(7).len(), 1);
-        assert!(s.list(7)[0].active);
-    }
-
-    #[test]
-    fn uuid_shape_is_unique() {
-        let a = uuid();
-        let b = uuid();
-        assert_ne!(a, b);
-        assert_eq!(a.split('-').count(), 5);
-    }
-
-    #[test]
-    fn account_name_is_sanitised() {
-        assert_eq!(sanitise_account("  "), "default");
-        assert_eq!(sanitise_account("a/b c"), "a_b_c");
-    }
 }

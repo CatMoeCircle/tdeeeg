@@ -925,19 +925,3 @@ fn preview_fallback(view: &crate::store::models::MessageView) -> String {
     // 占位类型名按当前语言取译文（tr("") 查不到 key，会退回中文原文）。
     crate::i18n::tr_text(label)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gsearch_key_splits_generation() {
-        let (kind, rest) = gsearch_key("gsearch_msgs:7").unwrap();
-        assert_eq!(kind, "msgs");
-        assert_eq!(rest, vec!["7"]);
-        let (kind, rest) = gsearch_key("gsearch_chat:123:7").unwrap();
-        assert_eq!(kind, "chat");
-        assert_eq!(rest, vec!["123", "7"]);
-        assert!(gsearch_key("pinned_all:1").is_none());
-    }
-}

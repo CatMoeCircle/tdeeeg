@@ -155,13 +155,13 @@ fn cache() -> &'static RwLock<Cache> {
     CACHE.get_or_init(|| {
         // 示例数据构建：首次访问缓存时就把演示社区灌进缓存
         // （app/init.rs 不归本模块维护，没有 demo 启动钩子，懒初始化更省事）。
-        #[cfg(any(feature = "demo", test))]
+        #[cfg(feature = "demo")]
         let cache = {
             let mut seeded = Cache::default();
             seed_demo(&mut seeded);
             seeded
         };
-        #[cfg(not(any(feature = "demo", test)))]
+        #[cfg(not(feature = "demo"))]
         let cache = Cache::default();
         RwLock::new(cache)
     })
@@ -169,7 +169,7 @@ fn cache() -> &'static RwLock<Cache> {
 
 /// 示例数据构建：把 mock 里的演示社区灌进缓存
 /// （没有 demo 启动钩子可挂，懒惰初始化）。
-#[cfg(any(feature = "demo", test))]
+#[cfg(feature = "demo")]
 fn seed_demo(cache: &mut Cache) {
     let (info, full) = crate::store::mock::demo_community();
     let community_id = info.id;
@@ -202,28 +202,6 @@ pub fn info(community_id: i64) -> Option<CommunityInfo> {
 /// 取社区全量信息。
 pub fn full(community_id: i64) -> Option<CommunityFullInfo> {
     read(|cache| cache.full.get(&community_id).cloned())
-}
-
-/// 社区名称（服务消息文案 / 入口卡片标题）。
-pub fn name(community_id: i64) -> Option<String> {
-    read(|cache| {
-        cache
-            .infos
-            .get(&community_id)
-            .map(|info| info.name.clone())
-            .filter(|name| !name.is_empty())
-    })
-}
-
-/// 社区聊天数（full info 未到时为 0）。
-pub fn chat_count(community_id: i64) -> usize {
-    read(|cache| {
-        cache
-            .full
-            .get(&community_id)
-            .map(CommunityFullInfo::chat_count)
-            .unwrap_or(0)
-    })
 }
 
 /// 聊天所属社区：优先 full info 里的映射，其次扫已缓存社区对象的聊天列表。
@@ -285,8 +263,7 @@ pub fn take_wanted() -> Vec<i64> {
 
 /// 解析 `updateCommunity` 里的 `community` 对象（不写缓存）。
 ///
-/// 任务书里的 `from_update(updateCommunity JSON)`：既给 apply_update 复用，
-/// 也方便单测直接断言解析结果。
+/// 供 apply_update 复用。
 pub fn from_update(update: &Value) -> Option<CommunityInfo> {
     update.get("community").and_then(info_from_json)
 }
@@ -351,16 +328,6 @@ pub fn remove(community_id: i64) {
 /// 缓存里第一个社区 id（调试钩子用：TD_COMMUNITY 打开示例社区）。
 pub fn first_id() -> Option<i64> {
     read(|cache| cache.infos.keys().min().copied())
-}
-
-/// 清空整个缓存（账户切换用）。
-pub fn clear() {
-    write(|cache| {
-        cache.infos.clear();
-        cache.full.clear();
-        cache.chat_community.clear();
-        cache.wanted.clear();
-    });
 }
 
 // ── JSON 解析 ───────────────────────────────────────────────

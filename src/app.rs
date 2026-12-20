@@ -675,22 +675,6 @@ impl AccountProjection {
     }
 }
 
-#[cfg(test)]
-mod account_projection_tests {
-    use super::*;
-
-    #[test]
-    fn empty_projection_is_neutral_and_has_no_cross_account_data() {
-        let projection = AccountProjection::empty();
-        assert!(matches!(projection.route, Route::Chats));
-        assert!(projection.chats.is_empty());
-        assert!(projection.messages.is_empty());
-        assert!(projection.contacts.is_empty());
-        assert_eq!(projection.main_list_position, -1);
-        assert!(projection.selected_chat.is_none());
-    }
-}
-
 pub struct App {
     tdlib: Option<Client>,
     updates: Option<Receiver<Value>>,

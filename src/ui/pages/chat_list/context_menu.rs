@@ -497,7 +497,7 @@ thread_local! {
 /// 接线位置：对话列表渲染完之后（`egui_ui::chat_list_body` 或 ui_bridge），
 /// 同帧把返回的动作交给 `App::dispatch_chat_list_menu_action`：
 ///
-/// ```ignore
+/// ```text
 /// let input = chat_list::ChatListMenuInput {
 ///     source: self.folder_tabs[self.active_tab].source,
 ///     folders: &self.chat_folders,

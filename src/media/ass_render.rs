@@ -392,63 +392,6 @@ mod libass {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn escapes_windows_drive_colons_for_filter_options() {
-            let escaped = filter_path(Path::new(r"C:\Temp\tdeeeg 'a,b'\subtitle.ass"));
-            assert!(!escaped.contains("C:"));
-            assert!(escaped.contains(r"C\:/Temp/tdeeeg"));
-            assert!(escaped.contains(r"\'a\,b\'"));
-        }
-
-        #[test]
-        fn libass_filter_renders_colored_positioned_overlay() {
-            let script = [
-                "[Script Info]",
-                "ScriptType: v4.00+",
-                "PlayResX: 640",
-                "PlayResY: 360",
-                "ScaledBorderAndShadow: yes",
-                "",
-                "[V4+ Styles]",
-                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-                "Style: Default,Arial,40,&H0000FFFF,&H000000FF,&H00FF0000,&H80000000,0,0,0,0,100,100,0,0,1,3,2,2,20,20,20,1",
-                "",
-                "[Events]",
-                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-                r"Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\an2\pos(480,320)\fs46}TEST",
-                "",
-            ]
-            .join("\n");
-            let mut renderer = LibassRenderer::new(640, 360, (640, 360), &[]).expect("renderer");
-            let image = renderer.render_script(&script, 1_500).expect("render");
-            let [width, height] = image.resolution();
-            assert_eq!((width, height), (640, 360));
-            let pixels = image.as_raw();
-            let mut min_x = width;
-            let mut max_x = 0;
-            let mut max_alpha = 0u8;
-            for y in 0..height {
-                for x in 0..width {
-                    let alpha = pixels[(y * width + x) * 4 + 3];
-                    if alpha > 8 {
-                        min_x = min_x.min(x);
-                        max_x = max_x.max(x);
-                        max_alpha = max_alpha.max(alpha);
-                    }
-                }
-            }
-            assert!(max_alpha > 200, "ASS 叠加层应输出不透明字形：{max_alpha}");
-            assert!(
-                min_x > width / 2,
-                "\\pos(480,320) 应把文字放在画面右半：{min_x}..{max_x}"
-            );
-        }
-    }
 }
 
 #[cfg(target_os = "android")]

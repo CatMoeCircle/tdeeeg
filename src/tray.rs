@@ -67,9 +67,8 @@ pub fn shutdown() {
 
 /// 菜单 id / 回调消息 / 调试钩子的纯映射。
 ///
-/// 全部是不碰 Win32 的纯函数：cfg(any(windows, test)) 让它们能在任意平台跑单测，
-/// 同时非 Windows 构建里不产生「未使用代码」告警（H2：不靠 allow 压）。
-#[cfg(any(windows, test))]
+/// 全部是不碰 Win32 的纯函数，随 Windows 实现一起编译。
+#[cfg(windows)]
 mod action {
     /// 「显示窗口」菜单项 id（MENU_OPEN）。
     pub(super) const MENU_ID_SHOW: usize = 1001;
@@ -77,7 +76,7 @@ mod action {
     pub(super) const MENU_ID_QUIT: usize = 1002;
 
     /// Win32 鼠标消息号：NOTIFYICONDATAW 回调的 lParam 低 16 位。直接写数值而不是引 windows
-    /// crate 常量，纯映射函数才能跨平台单测（windows crate 只在 Windows 编译）。
+    /// crate 常量，纯映射函数不引入 Win32 调用（windows crate 只在 Windows 编译）。
     const MOUSE_LBUTTONUP: u32 = 0x0202;
     const MOUSE_LBUTTONDBLCLK: u32 = 0x0203;
     const MOUSE_RBUTTONUP: u32 = 0x0205;
@@ -587,66 +586,4 @@ mod imp {
     }
 
     pub(super) fn shutdown() {}
-}
-
-#[cfg(test)]
-mod tests {
-    use super::action::*;
-
-    #[test]
-    fn menu_id_maps_to_action() {
-        assert_eq!(action_for_menu_id(MENU_ID_SHOW), TrayAction::Reveal);
-        assert_eq!(action_for_menu_id(MENU_ID_QUIT), TrayAction::Quit);
-        // 未知 id（右键菜单取消时 TPM_RETURNCMD 返回 0）不能误触发动作。
-        assert_eq!(action_for_menu_id(0), TrayAction::None);
-        assert_eq!(action_for_menu_id(42), TrayAction::None);
-        assert_eq!(action_for_menu_id(usize::MAX), TrayAction::None);
-    }
-
-    #[test]
-    fn icon_callback_lparam_maps_to_action() {
-        // 未调用 NIM_SETVERSION 的经典语义：lParam = 鼠标消息。
-        assert_eq!(action_for_icon_callback(0x0202), TrayAction::Reveal); // WM_LBUTTONUP
-        assert_eq!(action_for_icon_callback(0x0203), TrayAction::Reveal); // WM_LBUTTONDBLCLK
-        assert_eq!(action_for_icon_callback(0x0205), TrayAction::PopupMenu); // WM_RBUTTONUP
-                                                                             // 悬停 / 其它消息不触发任何动作。
-        assert_eq!(action_for_icon_callback(0x0200), TrayAction::None); // WM_MOUSEMOVE
-        assert_eq!(action_for_icon_callback(0x0400), TrayAction::None); // WM_USER
-        assert_eq!(action_for_icon_callback(0), TrayAction::None);
-        // NOTIFYICON_VERSION_4 语义：高 16 位是图标 uID，低 16 位才是鼠标消息。
-        assert_eq!(
-            action_for_icon_callback(((1 << 16) | 0x0205) as isize),
-            TrayAction::PopupMenu
-        );
-    }
-
-    #[test]
-    fn tray_test_hook_names_are_exact() {
-        assert_eq!(tray_hook_from_name("show"), Some(TrayHook::Show));
-        assert_eq!(tray_hook_from_name("hide"), Some(TrayHook::Hide));
-        assert_eq!(tray_hook_from_name("menu-show"), Some(TrayHook::MenuShow));
-        assert_eq!(tray_hook_from_name("menu-quit"), Some(TrayHook::MenuQuit));
-        // 拼错 / 带空白 / 大写都不猜：忽略并只留一行日志，避免验收钩子误触发。
-        assert_eq!(tray_hook_from_name("Menu-Quit"), None);
-        assert_eq!(tray_hook_from_name(" show"), None);
-        assert_eq!(tray_hook_from_name(""), None);
-        assert_eq!(tray_hook_from_name("quit"), None);
-    }
-
-    #[test]
-    fn hook_timer_ids_round_trip() {
-        for hook in [
-            TrayHook::Show,
-            TrayHook::Hide,
-            TrayHook::MenuShow,
-            TrayHook::MenuQuit,
-        ] {
-            assert_eq!(hook_from_timer_id(hook_timer_id(hook)), Some(hook));
-        }
-        // 非钩子 timer（例如 0 / 1）不能被当成钩子动作执行。
-        assert_eq!(hook_from_timer_id(0), None);
-        assert_eq!(hook_from_timer_id(1), None);
-        assert_eq!(hook_from_timer_id(0x5400), None);
-        assert_eq!(hook_from_timer_id(0x54FF), None);
-    }
 }

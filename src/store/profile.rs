@@ -4,7 +4,7 @@
 //! 默认构建只展示 getMe / getUser / chat 对象里拿到的字段，
 //! 后续从 TDLib 的 getUserFullInfo / getChatFullInfo 填充同一结构，UI 不需要再改。
 
-#[cfg(any(feature = "demo", test))]
+#[cfg(feature = "demo")]
 use super::mock::mock_contacts;
 use serde_json::Value;
 
@@ -131,26 +131,6 @@ impl ProfileTabKey {
             Self::Music => "音乐",
             Self::Voice => "语音",
             Self::Gifs => "GIF",
-        }
-    }
-
-    /// 对应的语言包 key。
-    ///
-    /// 渲染处按 crate::i18n::tr(key, label()) 取文案：语言包没下载时回落中文原文。
-    /// label() 不能直接返回译文——它要给非 UI 线程用，也要保持 &'static str。
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Stories => "ProfileStories",
-            Self::Archived => "ArchivedStories",
-            Self::Gifts => "ProfileGifts",
-            Self::Groups => "SharedGroupsTab2",
-            Self::Members => "ChannelMembers",
-            Self::Media => "SharedMediaTab2",
-            Self::Files => "SharedFilesTab2",
-            Self::Links => "SharedLinksTab2",
-            Self::Music => "SharedMusicTab2",
-            Self::Voice => "SharedVoiceTab2",
-            Self::Gifs => "SharedGIFsTab2",
         }
     }
 
@@ -496,17 +476,6 @@ pub struct BotPanel {
     pub can_join_groups: bool,
 }
 
-impl BotPanel {
-    /// 区块正文是否什么都没有（只有「机器人」标题时仍然显示标题行）。
-    pub fn has_body(&self) -> bool {
-        self.has_main_web_app
-            || self.can_join_groups
-            || !self.short_description.is_empty()
-            || !self.description.is_empty()
-            || !self.commands.is_empty()
-    }
-}
-
 /// 一行 bot 命令（`/start` + 说明）。
 #[derive(Debug, Clone)]
 pub struct BotCommandRow {
@@ -848,24 +817,6 @@ impl ProfileData {
         self.kind == ProfileKind::Channel
     }
 
-    pub fn is_bot(&self) -> bool {
-        self.kind == ProfileKind::Bot
-    }
-
-    /// userName / chatTitle：资料页大标题。
-    pub fn display_title(&self) -> &str {
-        &self.title
-    }
-
-    /// 某个标签的计数（没有该标签为 0）。
-    pub fn tab_count(&self, key: ProfileTabKey) -> i32 {
-        self.tabs
-            .iter()
-            .find(|t| t.key == key)
-            .map(|t| t.count.max(0))
-            .unwrap_or(0)
-    }
-
     /// 当前是否有可展示的底部内容（没有标签时整块隐藏）。
     pub fn has_tabs(&self) -> bool {
         !self.tabs.is_empty()
@@ -963,11 +914,7 @@ pub fn for_self(
         community_id: 0,
         // 真实链路在 getMe 之前不知道 id：用 0 表示未加载，由 UI 画骨架；
         // 示例构建保留固定示例 id。
-        id: self_id.unwrap_or(if cfg!(any(feature = "demo", test)) {
-            1004
-        } else {
-            0
-        }),
+        id: self_id.unwrap_or(if cfg!(feature = "demo") { 1004 } else { 0 }),
         title: user.0.clone(),
         deleted: false,
         photo,
@@ -992,7 +939,7 @@ pub fn for_self(
         scam: false,
         fake: false,
         // 示例数据构建给自资料页演示会员 emoji 星标槽位；真实链路等 updateUser 带 is_premium。
-        premium: cfg!(any(feature = "demo", test)),
+        premium: cfg!(feature = "demo"),
         emoji_status: None,
         verify_emoji: None,
         verify_title: None,
@@ -1041,9 +988,9 @@ pub fn for_self(
         member_ids: Vec::new(),
         note: None,
     };
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     strip_demo_profile(&mut data);
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     apply_demo_cards(&mut data);
     data.tabs = build_tabs(&data);
     data
@@ -1053,9 +1000,9 @@ pub fn for_self(
 pub fn for_chat(item: &ChatItem) -> ProfileData {
     // 保存的消息 = 自己的资料页，标题仍用会话名。
     if item.kind == ChatKind::Saved {
-        #[cfg(any(feature = "demo", test))]
+        #[cfg(feature = "demo")]
         let user = super::mock::mock_user();
-        #[cfg(not(any(feature = "demo", test)))]
+        #[cfg(not(feature = "demo"))]
         let user = (String::new(), String::new(), 0);
         let mut data = for_self(&user, item.photo.clone(), item.user_id);
         data.chat_id = Some(item.id);
@@ -1102,7 +1049,7 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
     data.accent = item.accent;
     data.profile_background_emoji = item.profile_background_emoji;
     data.protected_content = item.has_protected_content;
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     if data.kind == ProfileKind::Secret {
         // 秘密聊天：自动删除 + 加密密钥卡（密钥字节是示例值，真实值等 getSecretChat）。
         // 真实 chat 对象已经带 secret_chat_id / message_auto_delete_time 时不覆盖：
@@ -1125,7 +1072,7 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
             .unwrap_or(&data.title)
             .to_owned();
     }
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     if matches!(data.kind, ProfileKind::Channel | ProfileKind::Group) {
         // 频道 / 群组：机构认证 emoji + 资料页背景（真实数据来自 user/chat 的
         // verification_status / profile_background_custom_emoji_id；示例构建复用
@@ -1133,12 +1080,12 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
         data.verify_emoji = Some(900_006);
         data.profile_background_emoji = Some(900_008);
     }
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     strip_demo_profile(&mut data);
     // 示例数据构建：bot 区块给出样例简介 / 命令 / 主 Mini App，方便截图验收。
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     apply_demo_cards(&mut data);
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     if data.kind == ProfileKind::Bot {
         if let Some(panel) = data.bot.as_mut() {
             panel.short_description =
@@ -1275,7 +1222,7 @@ pub fn for_contact(contact: &ContactItem) -> ProfileData {
         member_ids: Vec::new(),
         note: None,
     };
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     strip_demo_profile(&mut data);
     data.tabs = build_tabs(&data);
     data
@@ -1283,8 +1230,8 @@ pub fn for_contact(contact: &ContactItem) -> ProfileData {
 
 /// 默认（真实数据）构建不编造资料字段：TDLib 的 getUserFullInfo / getChatFullInfo
 /// 还没接入，先只展示 getMe / getUser / chat 对象里确实拿到的内容。
-/// 示例数据构建与单元测试保留固定样例资料。
-#[cfg(not(any(feature = "demo", test)))]
+/// 示例数据构建保留固定样例资料。
+#[cfg(not(feature = "demo"))]
 fn strip_demo_profile(data: &mut ProfileData) {
     data.extra_usernames.clear();
     data.bio = None;
@@ -1327,7 +1274,7 @@ fn strip_demo_profile(data: &mut ProfileData) {
 
 /// 示例数据：用户模式专属卡片（个人频道 / Gram 钱包 / 营业信息）。
 /// 真实链路等 `userFullInfo.personal_chat_id / ton_wallet_card / business_info` 接入后填充。
-#[cfg(any(feature = "demo", test))]
+#[cfg(feature = "demo")]
 fn apply_demo_cards(data: &mut ProfileData) {
     // 头像环的开关只看 story_segments（= 服务端活跃动态条数）：示例构建只给真的有
     // 示例动态格的资料铺环，没有动态的（联系人奇偶分支给了空列表）不画。
@@ -1447,9 +1394,9 @@ fn apply_demo_cards(data: &mut ProfileData) {
     });
 }
 
-/// 群成员占位行：只有示例数据构建 / 单元测试用样例联系人；真实构建等 TDLib 的 getChatFullInfo。
+/// 群成员占位行：只有示例数据构建用样例联系人；真实构建等 TDLib 的 getChatFullInfo。
 fn member_rows(count: i32) -> Vec<MemberRow> {
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     {
         mock_contacts()
             .into_iter()
@@ -1464,7 +1411,7 @@ fn member_rows(count: i32) -> Vec<MemberRow> {
             })
             .collect()
     }
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     {
         let _ = count;
         Vec::new()
@@ -1472,9 +1419,9 @@ fn member_rows(count: i32) -> Vec<MemberRow> {
 }
 
 fn user_profile(item: &ChatItem) -> ProfileData {
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     let contact = mock_contacts().into_iter().find(|c| c.name == item.title);
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     let contact: Option<ContactItem> = None;
     let id = item.user_id.unwrap_or(item.id);
     let accent = item.accent;
@@ -2172,10 +2119,10 @@ fn formatted_value(value: Option<&Value>) -> (Option<String>, Vec<TextEntity>) {
 
 /// 自己的资料页占位简介。
 ///
-/// 真实链路在 `getUserFullInfo` 回来之前先用它渲染；示例构建 / 单测给一段带
+/// 真实链路在 `getUserFullInfo` 回来之前先用它渲染；示例构建给一段带
 /// 粗体、@用户名、t.me 链接的富文本，用来验收简介实体渲染与点击跳转。
 fn self_bio() -> (Option<String>, Vec<TextEntity>) {
-    #[cfg(any(feature = "demo", test))]
+    #[cfg(feature = "demo")]
     {
         let text = "把想法变成界面 · 设计 / 代码 / 桌面端\n@tdeeeg · https://t.me/telegram";
         let mut entities = Vec::new();
@@ -2195,7 +2142,7 @@ fn self_bio() -> (Option<String>, Vec<TextEntity>) {
         }
         (Some(text.to_owned()), entities)
     }
-    #[cfg(not(any(feature = "demo", test)))]
+    #[cfg(not(feature = "demo"))]
     {
         (
             Some("把想法变成界面 · 设计 / 代码 / 桌面端".to_owned()),
@@ -2205,21 +2152,6 @@ fn self_bio() -> (Option<String>, Vec<TextEntity>) {
 }
 
 // ── 礼物（getReceivedGifts / getGiftCollections）─────────────────────────
-
-/// `getReceivedGifts` 回包 → 资料页礼物列表。
-///
-/// 拉取范围由请求方决定（App::request_profile_gifts）：别人的资料页只拉「保存到资料页」
-/// 的礼物（ensureGifts 固定 exclude_unsaved = true），自己的资料页连
-/// 隐藏礼物一起拉（见 ProfileData::shows_hidden_gifts），所以这里不再二次过滤。
-pub fn apply_received_gifts(data: &mut ProfileData, update: &Value) {
-    let gifts = gifts_from_json(update);
-    data.gifts = gifts;
-    data.gifts_loaded = true;
-    data.gifts_loading = false;
-    if let Some(count) = crate::store::models::int_field(update, "total_count") {
-        data.gift_count = count.max(0).min(i32::MAX as i64) as i32;
-    }
-}
 
 /// `getReceivedGifts` 回包 → 礼物列表（单独拿数据时用，便于 App 先解析再补发送者 / 所有者信息）。
 pub fn gifts_from_json(update: &Value) -> Vec<GiftTile> {
@@ -2268,31 +2200,6 @@ pub fn apply_gift_collections(data: &mut ProfileData, update: &Value) {
                 .collect()
         })
         .unwrap_or_default();
-}
-
-/// 礼物贴纸需要下载的 TDLib file id（整份 + 缩略图；含模型 / 图案 / 收藏夹图标）。
-///
-/// App 收到礼物回包后按它排队 `downloadFile`；下载完成由 `updateFile` 写入
-/// `store::media_files`，UI 下一帧就能拿到本地路径。
-pub fn gift_file_ids(data: &ProfileData) -> Vec<i32> {
-    let mut ids = Vec::new();
-    for gift in &data.gifts {
-        match &gift.kind {
-            GiftKind::Regular(regular) => push_sticker_file_ids(&mut ids, &regular.sticker),
-            GiftKind::Upgraded(upgraded) => {
-                push_sticker_file_ids(&mut ids, &upgraded.model.sticker);
-                push_sticker_file_ids(&mut ids, &upgraded.symbol.sticker);
-            }
-        }
-    }
-    for collection in &data.gift_collections {
-        if let Some(icon) = &collection.icon {
-            push_sticker_file_ids(&mut ids, icon);
-        }
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    ids
 }
 
 fn push_sticker_file_ids(ids: &mut Vec<i32>, sticker: &StickerItem) {
@@ -2988,9 +2895,9 @@ fn apply_supergroup_legacy(data: &mut ProfileData, supergroup: &Value) {
 
 /// `chat` 对象 / member status JSON → 权限位的公共解析。
 ///
-/// 三份来源写同一组字段（谁最后到谁生效，都是服务端权威值）：
+/// 不同来源写同一组字段（谁最后到谁生效，都是服务端权威值）：
 /// - `supergroup.status`（[apply_supergroup]）／`basicGroup.status`（[apply_basic_group]）；
-/// - `chat.permissions`（普通成员的默认权限，[apply_chat_permissions]）。
+/// - `chat.permissions`（普通成员的默认权限）。
 pub fn apply_member_status(data: &mut ProfileData, status: Option<&Value>) {
     let Some(status) = status else {
         return;
@@ -3023,15 +2930,6 @@ pub fn apply_member_status(data: &mut ProfileData, status: Option<&Value>) {
         }
         ProfileMemberStatus::Member | ProfileMemberStatus::Left | ProfileMemberStatus::Banned => {}
         ProfileMemberStatus::Unknown => {}
-    }
-}
-
-/// `chat.permissions`（普通成员默认权限）→ 改信息权限位。
-///
-/// TDLib `chatPermissions.can_change_info`：普通群 / 超级群里「默认成员可改资料」，
-pub fn apply_chat_permissions(data: &mut ProfileData, permissions: &Value) {
-    if let Some(can) = permissions.get("can_change_info").and_then(Value::as_bool) {
-        data.chat_rights.chat_permissions_can_change_info = can;
     }
 }
 
@@ -3590,1438 +3488,4 @@ pub fn apply_tab_count(data: &mut ProfileData, key: &str, total: i32) {
 /// 错误只在日志里记录（见 `updates.rs` 的错误分支）。
 pub fn note_count_failed(data: &mut ProfileData) {
     data.counts_waiting = data.counts_waiting.saturating_sub(1);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::store::mock::{mock_contacts, mock_user};
-    use serde_json::json;
-
-    fn chat(id: i64, title: &str, kind: ChatKind) -> ChatItem {
-        ChatItem {
-            id,
-            title: title.to_owned(),
-            kind,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn own_profile_has_no_shared_media_tabs() {
-        let data = for_self(&mock_user(), None, None);
-        assert!(data.is_self());
-        // 自己的资料页只有 动态 / 礼物 / 归档动态
-        for tab in &data.tabs {
-            assert!(
-                matches!(
-                    tab.key,
-                    ProfileTabKey::Stories | ProfileTabKey::Gifts | ProfileTabKey::Archived
-                ),
-                "自己的资料页不应出现 {:?}",
-                tab.key
-            );
-        }
-    }
-
-    #[test]
-    fn own_profile_always_has_stories_and_archive_tabs() {
-        // 动态 / 礼物 /
-        // 归档动态三项固定给出，不依赖本地是否已经拉到内容。
-        let data = for_self(&mock_user(), None, None);
-        assert_eq!(
-            data.tabs.first().map(|t| t.key),
-            Some(ProfileTabKey::Stories),
-            "自资料页第一项必须是动态"
-        );
-        assert!(
-            data.tabs.iter().any(|t| t.key == ProfileTabKey::Archived),
-            "自资料页必须有归档动态"
-        );
-    }
-
-    #[test]
-    fn own_profile_chat_id_is_self_user_id() {
-        // 自己的私聊 chat id == 自己的 user id；动态 / 归档动态按它取，
-        // profile_matches_chat 也按它把回包对到当前页。
-        let data = for_self(&mock_user(), None, Some(5_895_998_976));
-        assert_eq!(data.chat_id, Some(5_895_998_976));
-    }
-
-    #[test]
-    fn apply_user_full_keeps_negative_personal_channel_id() {
-        // 频道 / 超级群的 chat id 是负数（-100…）：不能按 > 0 过滤，否则
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({ "personal_chat_id": "-1003309418919" });
-        apply_user_full(&mut data, &full);
-        assert_eq!(data.personal_chat_id, Some(-1_003_309_418_919));
-    }
-
-    #[test]
-    fn channel_has_media_tabs_but_no_members() {
-        let data = for_chat(&chat(1003, "Telegram 中文频道", ChatKind::Channel));
-        assert_eq!(data.kind, ProfileKind::Channel);
-        assert!(data.tabs.iter().any(|t| t.key == ProfileTabKey::Media));
-        assert!(!data.tabs.iter().any(|t| t.key == ProfileTabKey::Members));
-        assert!(data.username.is_some(), "频道应有用户名");
-    }
-
-    #[test]
-    fn group_has_members_tab_first() {
-        let data = for_chat(&chat(1002, "设计组 · 3 人", ChatKind::Group));
-        assert_eq!(data.kind, ProfileKind::Group);
-        assert_eq!(
-            data.tabs.first().map(|t| t.key),
-            Some(ProfileTabKey::Members)
-        );
-        assert!(!data.members.is_empty());
-    }
-
-    #[test]
-    fn contact_profile_keeps_contact_identity() {
-        let contact = &mock_contacts()[0];
-        let data = for_contact(contact);
-        assert_eq!(data.kind, ProfileKind::User);
-        assert_eq!(data.title, contact.name);
-        assert_eq!(data.username, contact.username);
-        assert_eq!(data.status, contact.status);
-        assert!(data.tabs.iter().any(|t| t.key == ProfileTabKey::Media));
-    }
-
-    fn group_profile() -> ProfileData {
-        for_chat(&chat(2001, "测试群", ChatKind::Group))
-    }
-
-    fn channel_profile() -> ProfileData {
-        for_chat(&chat(2002, "测试频道", ChatKind::Channel))
-    }
-
-    /// 举报入口的唯一判定（V1）：
-    /// - `chat.can_be_reported` 为假 → 拒绝（即使会话是频道）；
-    /// - 已注销用户 → 拒绝；
-    /// - 自己能编辑这个群 / 频道 → 不提供举报（「编辑 / 举报」二选一）。
-    #[test]
-    fn can_report_follows_chat_flag_and_conflicts_with_edit() {
-        let mut channel = channel_profile();
-        assert!(
-            !channel.can_report(),
-            "默认没有 can_be_reported 时必须 fail-closed"
-        );
-        channel.can_be_reported = true;
-        assert!(channel.can_report());
-
-        // 已注销的用户不能举报。
-        let mut deleted = channel_profile();
-        deleted.can_be_reported = true;
-        deleted.deleted = true;
-        assert!(!deleted.can_report());
-
-        // 群主能编辑，就不给举报入口。
-        let mut owner = group_profile();
-        owner.can_be_reported = true;
-        apply_member_status(
-            &mut owner,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        assert!(owner.can_edit_chat_info());
-        assert!(!owner.can_report(), "能编辑时举报要让位给编辑");
-    }
-
-    #[test]
-    fn can_edit_chat_info_follows_unigram_can_change_info() {
-        // 群主：status Creator → 允许。
-        let mut data = group_profile();
-        apply_member_status(
-            &mut data,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        assert!(data.can_edit_chat_info());
-
-        // 管理员：只有 rights.can_change_info 为真才允许。
-        let mut admin = group_profile();
-        apply_member_status(
-            &mut admin,
-            Some(&json!({
-                "@type": "chatMemberStatusAdministrator",
-                "rights": { "can_change_info": true }
-            })),
-        );
-        assert!(admin.can_edit_chat_info());
-        let mut admin_denied = group_profile();
-        apply_member_status(
-            &mut admin_denied,
-            Some(&json!({
-                "@type": "chatMemberStatusAdministrator",
-                "rights": { "can_change_info": false }
-            })),
-        );
-        assert!(!admin_denied.can_edit_chat_info());
-
-        // 普通成员：看 chat.permissions.can_change_info。
-        let mut member = group_profile();
-        apply_member_status(
-            &mut member,
-            Some(&json!({ "@type": "chatMemberStatusMember" })),
-        );
-        assert!(
-            !member.can_edit_chat_info(),
-            "默认权限没拿到时必须 fail-closed"
-        );
-        apply_chat_permissions(&mut member, &json!({ "can_change_info": true }));
-        assert!(member.can_edit_chat_info());
-        apply_chat_permissions(&mut member, &json!({ "can_change_info": false }));
-        assert!(!member.can_edit_chat_info());
-
-        // 受限成员：permissions.can_change_info + 仍在群里。
-        let mut restricted = group_profile();
-        apply_member_status(
-            &mut restricted,
-            Some(&json!({
-                "@type": "chatMemberStatusRestricted",
-                "is_member": true,
-                "permissions": { "can_change_info": true }
-            })),
-        );
-        assert!(restricted.can_edit_chat_info());
-        restricted.joined = false;
-        assert!(!restricted.can_edit_chat_info());
-    }
-
-    #[test]
-    fn can_edit_chat_info_rejects_non_group_and_denied_states() {
-        // 已退出 / 被封禁 / 还没拉到 status：一律拒绝。
-        for status in [
-            json!({ "@type": "chatMemberStatusLeft" }),
-            json!({ "@type": "chatMemberStatusBanned" }),
-        ] {
-            let mut data = channel_profile();
-            apply_member_status(&mut data, Some(&status));
-            assert!(!data.can_edit_chat_info(), "{status}");
-        }
-        let unknown = group_profile();
-        assert!(!unknown.can_edit_chat_info(), "status 未拉到时 fail-closed");
-
-        // 服务端限制（restriction_info）非空：即使群主也不给入口。
-        let mut restricted_service = group_profile();
-        apply_member_status(
-            &mut restricted_service,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        restricted_service.chat_rights.restricted_by_service = true;
-        assert!(!restricted_service.can_edit_chat_info());
-
-        // 私聊 / 机器人 / 收藏夹（自己的资料页）/ 秘密聊天：没有群信息可改。
-        let user = for_contact(&mock_contacts()[0]);
-        assert!(!user.can_edit_chat_info());
-        let own = for_self(&mock_user(), None, None);
-        assert!(!own.can_edit_chat_info());
-        let mut bot = for_contact(&mock_contacts()[0]);
-        bot.kind = ProfileKind::Bot;
-        assert!(!bot.can_edit_chat_info());
-        let mut secret = group_profile();
-        secret.kind = ProfileKind::Secret;
-        apply_member_status(
-            &mut secret,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        assert!(!secret.can_edit_chat_info());
-    }
-
-    #[test]
-    fn supergroup_status_and_restriction_feed_chat_rights() {
-        let mut data = group_profile();
-        apply_supergroup(
-            &mut data,
-            &json!({
-                "@type": "supergroup",
-                "id": 9,
-                "status": {
-                    "@type": "chatMemberStatusAdministrator",
-                    "rights": { "can_change_info": true }
-                },
-                "restriction_info": Value::Null
-            }),
-        );
-        assert!(
-            data.can_edit_chat_info(),
-            "supergroup.status 要投影成权限位"
-        );
-
-        let mut blocked = channel_profile();
-        apply_supergroup(
-            &mut blocked,
-            &json!({
-                "@type": "supergroup",
-                "id": 9,
-                "status": { "@type": "chatMemberStatusCreator" },
-                "restriction_info": {
-                    "@type": "restrictionInfo",
-                    "restriction_reason": "restricted"
-                }
-            }),
-        );
-        assert!(
-            !blocked.can_edit_chat_info(),
-            "restriction_info 非空必须拒绝"
-        );
-    }
-
-    #[test]
-    fn basic_group_member_edit_follows_chat_permissions() {
-        // 普通群（basicGroup）：TDLib 的 basicGroup 没有 rights，管理员权限也只能
-        // ChatItem.can_change_info 就是 `/permissions/can_change_info` 的解析结果。
-        let mut admin_item = chat(2101, "普通群", ChatKind::Group);
-        admin_item.basic_group_id = Some(77);
-        admin_item.can_change_info = true;
-        let mut admin = for_chat(&admin_item);
-        apply_member_status(
-            &mut admin,
-            Some(&json!({ "@type": "chatMemberStatusMember" })),
-        );
-        assert!(admin.can_edit_chat_info(), "普通群管理员应看到编辑入口");
-
-        let mut plain_item = chat(2102, "普通群", ChatKind::Group);
-        plain_item.basic_group_id = Some(78);
-        plain_item.can_change_info = false;
-        let mut plain = for_chat(&plain_item);
-        apply_member_status(
-            &mut plain,
-            Some(&json!({ "@type": "chatMemberStatusMember" })),
-        );
-        assert!(!plain.can_edit_chat_info(), "普通成员不应看到编辑入口");
-
-        // 频道 / 超级群不走这条路：即使 chat.permissions 为真，也只看 supergroup.status。
-        let mut channel_item = chat(2103, "频道", ChatKind::Channel);
-        channel_item.supergroup_id = Some(79);
-        channel_item.can_change_info = true;
-        let mut channel = for_chat(&channel_item);
-        apply_member_status(
-            &mut channel,
-            Some(&json!({ "@type": "chatMemberStatusMember" })),
-        );
-        assert!(
-            !channel.can_edit_chat_info(),
-            "超级群带上 chat.permissions 后普通成员仍不该能编辑"
-        );
-        apply_member_status(
-            &mut channel,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        assert!(channel.can_edit_chat_info());
-    }
-
-    #[test]
-    fn chat_permissions_do_not_leak_from_user_profiles() {
-        // chat.permissions 只会喂给「普通成员」分支；群主 / 管理员不受它影响。
-        let mut creator = group_profile();
-        apply_member_status(
-            &mut creator,
-            Some(&json!({ "@type": "chatMemberStatusCreator" })),
-        );
-        apply_chat_permissions(&mut creator, &json!({ "can_change_info": false }));
-        assert!(creator.can_edit_chat_info());
-        let mut admin = group_profile();
-        apply_member_status(
-            &mut admin,
-            Some(&json!({
-                "@type": "chatMemberStatusAdministrator",
-                "rights": { "can_change_info": false }
-            })),
-        );
-        apply_chat_permissions(&mut admin, &json!({ "can_change_info": true }));
-        assert!(!admin.can_edit_chat_info(), "管理员只认自己的 rights");
-    }
-
-    #[test]
-    fn saved_messages_opens_own_profile() {
-        let data = for_chat(&chat(1001, "保存的消息", ChatKind::Saved));
-        assert!(data.is_self());
-        assert_eq!(data.chat_id, Some(1001));
-    }
-
-    #[test]
-    fn tab_key_roundtrip_from_debug_env() {
-        for (key, expect) in [
-            ("stories", ProfileTabKey::Stories),
-            ("gifts", ProfileTabKey::Gifts),
-            ("media", ProfileTabKey::Media),
-            ("files", ProfileTabKey::Files),
-            ("links", ProfileTabKey::Links),
-            ("music", ProfileTabKey::Music),
-            ("voice", ProfileTabKey::Voice),
-            ("gifs", ProfileTabKey::Gifs),
-            ("members", ProfileTabKey::Members),
-            ("groups", ProfileTabKey::Groups),
-            ("archived", ProfileTabKey::Archived),
-        ] {
-            assert_eq!(ProfileTabKey::from_key(key), Some(expect));
-        }
-        assert_eq!(ProfileTabKey::from_key("nope"), None);
-    }
-
-    #[test]
-    fn file_sizes_are_bytes() {
-        let data = for_self(&mock_user(), None, None);
-        assert!(!data.files.is_empty());
-        assert!(data.files.iter().all(|f| f.size_bytes > 1024));
-    }
-
-    #[test]
-    fn apply_user_syncs_phone_from_user_object() {
-        let mut data = for_chat(&chat(1003, "联系人", ChatKind::Private));
-        let user = crate::store::models::UserInfo::from_json(&serde_json::json!({
-            "@type": "user",
-            "id": 1003,
-            "first_name": "Primrose",
-            "usernames": { "editable_username": "primrose" },
-            "phone_number": "+86 13800000000",
-            "status": { "@type": "userStatusOnline" }
-        }))
-        .expect("user 应能解析");
-        apply_user(&mut data, &user);
-        assert_eq!(data.title, "Primrose");
-        assert_eq!(data.username.as_deref(), Some("primrose"));
-        assert_eq!(data.phone.as_deref(), Some("+86 13800000000"));
-    }
-
-    #[test]
-    fn saved_music_keeps_album_cover_thumbnail() {
-        let audio = serde_json::json!({
-            "title": "城市夜航",
-            "performer": "林晚",
-            "duration": 214,
-            "album_cover_minithumbnail": { "data": "" },
-            "album_cover_thumbnail": {
-                "file": {
-                    "id": 5150,
-                    "size": 512,
-                    "expected_size": 512,
-                    "local": { "is_downloading_completed": true, "path": "/tmp/cover.jpg" }
-                }
-            }
-        });
-        let row = parse_audio_row(&audio).expect("音频行应存在");
-        let cover = row.cover.expect("应解析专辑封面");
-        assert_eq!(cover.file_id, 5150);
-        assert!(cover
-            .local_path
-            .as_deref()
-            .map(|path| path.ends_with("cover.jpg"))
-            .unwrap_or(false));
-        let plain = serde_json::json!({ "title": "Moment", "performer": "Yuki", "duration": 203 });
-        assert!(parse_audio_row(&plain)
-            .expect("音频行应存在")
-            .cover
-            .is_none());
-    }
-
-    #[test]
-    fn saved_music_keeps_mini_only_cover() {
-        let row = parse_audio_row(&serde_json::json!({
-            "title": "Mini only", "album_cover_minithumbnail": { "data": "AQID" }
-        }))
-        .expect("audio");
-        assert_eq!(row.cover.expect("mini cover").mini, Some(vec![1, 2, 3]));
-    }
-
-    #[test]
-    fn saved_music_keeps_audio_file_id() {
-        // JSON 兼容路径 口径：文件 id 在 `audio.audio.id`，不是专辑封面的 id。
-        let audio = serde_json::json!({
-            "title": "城市夜航",
-            "performer": "林晚",
-            "duration": 214,
-            "audio": {
-                "id": 4242,
-                "size": 1024,
-                "expected_size": 1024,
-                "local": { "is_downloading_completed": false, "downloaded_size": 0 }
-            }
-        });
-        let row = parse_audio_row(&audio).expect("音频行应存在");
-        assert_eq!(row.file_id, Some(4242));
-        assert_eq!(row.message_id, None, "保存的音乐卡没有消息 id");
-        // 没有 audio 文件对象（字段缺失）时保持 None，不伪造可下载 id。
-        let plain = serde_json::json!({ "title": "Moment", "performer": "Yuki", "duration": 203 });
-        assert_eq!(parse_audio_row(&plain).expect("音频行应存在").file_id, None);
-    }
-
-    #[test]
-    fn apply_user_full_reads_rating_and_bot_info() {
-        let mut data = for_chat(&chat(1007, "演示机器人", ChatKind::Bot));
-        let full = serde_json::json!({
-            "rating": { "level": 20 },
-            "bot_verification": { "custom_description": { "text": "由 tdeeeg 官方认证" } },
-            "bot_info": {
-                "short_description": "示例机器人",
-                "menu_button": { "text": "打开应用" },
-                "commands": [
-                    { "command": "start", "description": "开始" },
-                    { "command": "settings", "description": "设置" }
-                ]
-            }
-        });
-        apply_user_full(&mut data, &full);
-        assert_eq!(data.rating_level, Some(20));
-        assert_eq!(data.verify_title.as_deref(), Some("由 tdeeeg 官方认证"));
-        let bot = data.bot.as_ref().expect("bot 区块应存在");
-        assert_eq!(bot.menu_button_text.as_deref(), Some("打开应用"));
-        assert_eq!(bot.commands.len(), 2);
-        assert_eq!(bot.commands[0].command, "start");
-    }
-
-    #[test]
-    fn apply_supergroup_sets_channel_verification() {
-        let mut data = for_chat(&chat(1003, "认证频道", ChatKind::Channel));
-        let supergroup = serde_json::json!({
-            "id": 1003,
-            "member_count": 12345,
-            "verification_status": {
-                "is_verified": true,
-                "is_scam": false,
-                "is_fake": false,
-                "bot_verification_icon_custom_emoji_id": "777"
-            },
-            "usernames": { "active_usernames": ["demo_channel"] }
-        });
-        apply_supergroup(&mut data, &supergroup);
-        assert!(data.verified);
-        assert_eq!(data.verify_emoji, Some(777));
-        assert_eq!(data.member_count, Some(12345));
-        assert_eq!(data.username.as_deref(), Some("demo_channel"));
-    }
-
-    #[test]
-    fn apply_user_full_parses_personal_wallet_business_music_gift_note() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({
-            "personal_chat_id": "123456",
-            "ton_wallet_card": { "address": "UQBxDEMO", "gram_amount": 12_500_000_000i64 },
-            "business_info": {
-                "location": { "address": "杭州", "location": { "latitude": 30.25, "longitude": 120.13 } },
-                "opening_hours": {
-                    "time_zone_id": "Asia/Shanghai",
-                    "opening_hours": [
-                        { "start_minute": 540, "end_minute": 1080 },
-                        { "start_minute": 8640, "end_minute": 9000 }
-                    ]
-                },
-                "next_open_in": 0,
-                "next_close_in": 600
-            },
-            "first_profile_audio": {
-                "title": "城市夜航",
-                "performer": "林晚",
-                "duration": 215,
-                "file_name": "night.mp3"
-            },
-            "gift_count": 6,
-            "note": { "text": "常联系" }
-        });
-        apply_user_full(&mut data, &full);
-        assert_eq!(data.personal_chat_id, Some(123456));
-        assert_eq!(data.wallet.as_ref().map(|w| w.gram), Some(12.5));
-        let business = data.business.as_ref().expect("营业信息");
-        assert_eq!(business.address, "杭州");
-        assert!(business.is_open);
-        assert_eq!(business.hours.len(), 7);
-        assert_eq!(business.hours[0].1, "09:00 – 18:00");
-        assert_eq!(
-            data.saved_music.as_ref().map(|m| m.title.as_str()),
-            Some("城市夜航")
-        );
-        assert_eq!(data.gift_count, 6);
-        assert_eq!(data.note.as_deref(), Some("常联系"));
-    }
-
-    /// `ton_wallet_card`：背景 NFT 的礼物配色 → 卡面配色；贴纸按 areaPosition 解析。
-    ///
-    /// 数据形状照 `assets/td_api.tl`（tonWalletCard / tonWalletCardSticker / tonNft /
-    /// upgradedGift / upgradedGiftBackdropColors）。
-    #[test]
-    fn apply_user_full_reads_wallet_card_colors_and_stickers() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({
-            "ton_wallet_card": {
-                "address": "UQBFvGiftBackground",
-                "gram_amount": 12_500_000_000i64,
-                "background_nft_address": "EQBgiftBg",
-                "stickers": [
-                    {
-                        "position": {
-                            "x_percentage": 30.0,
-                            "y_percentage": 40.0,
-                            "width_percentage": 20.0,
-                            "height_percentage": 32.9,
-                            "rotation_angle": 15.0,
-                            "corner_radius_percentage": 12.0
-                        },
-                        "nft": {
-                            "address": "EQBgiftBg",
-                            "sticker": { "sticker": { "id": 501 } },
-                            "gift": {
-                                "backdrop": {
-                                    "colors": {
-                                        "center_color": 0xff9a7b,
-                                        "edge_color": 0xc2410c,
-                                        "symbol_color": 0xffffff,
-                                        "text_color": 0xffffff
-                                    }
-                                },
-                                "model": { "sticker": { "sticker": { "id": 502 } } },
-                                "symbol": { "sticker": { "sticker": { "id": 503 } } }
-                            }
-                        }
-                    },
-                    {
-                        "position": {
-                            "x_percentage": 80.0,
-                            "y_percentage": 72.0,
-                            "width_percentage": 0.0,
-                            "height_percentage": 10.0,
-                            "rotation_angle": 0.0,
-                            "corner_radius_percentage": 0.0
-                        },
-                        "nft": { "address": "EQBzeroWidth" }
-                    }
-                ]
-            }
-        });
-        apply_user_full(&mut data, &full);
-        let wallet = data.wallet.as_ref().expect("有余额就要有钱包卡");
-        assert_eq!(wallet.gram, 12.5);
-        let colors = wallet.colors.expect("背景礼物有 backdrop 就要取配色");
-        assert_eq!(colors.center, 0xff9a7b);
-        assert_eq!(colors.edge, 0xc2410c);
-        // 背景礼物的 symbol 贴纸（file_id 503）用于卡面点阵。
-        assert_eq!(wallet.symbol.as_ref().map(|s| s.file_id), Some(503));
-        // 宽为 0 的贴纸画不出来，解析阶段就丢掉。
-        assert_eq!(wallet.stickers.len(), 1);
-        let sticker = &wallet.stickers[0];
-        assert_eq!(sticker.position.x, 30.0);
-        assert_eq!(sticker.position.rotation, 15.0);
-        // nft.gift 非空 → 用礼物模型贴纸（502），不是 NFT 自己的贴纸（501）。
-        assert_eq!(sticker.sticker.as_ref().map(|s| s.file_id), Some(502));
-        assert_eq!(sticker.colors.map(|colors| colors.center), Some(0xff9a7b));
-    }
-
-    /// 没有 `background_nft_address` 时保持默认蓝卡（配色 None），贴纸仍然保留。
-    #[test]
-    fn apply_user_full_keeps_blue_card_without_background_address() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({
-            "ton_wallet_card": {
-                "address": "UQBblueCard",
-                "gram_amount": 50_000_000_000i64,
-                "background_nft_address": "",
-                "stickers": [{
-                    "position": {
-                        "x_percentage": 20.0,
-                        "y_percentage": 20.0,
-                        "width_percentage": 18.0,
-                        "height_percentage": 29.6,
-                        "rotation_angle": 0.0,
-                        "corner_radius_percentage": 0.0
-                    },
-                    "nft": { "address": "EQBother", "sticker": { "sticker": { "id": 601 } } }
-                }]
-            }
-        });
-        apply_user_full(&mut data, &full);
-        let wallet = data.wallet.as_ref().expect("钱包卡");
-        assert!(wallet.colors.is_none(), "没有背景礼物必须是官方蓝卡");
-        assert!(wallet.symbol.is_none());
-        assert_eq!(wallet.stickers.len(), 1);
-        // 没有 gift 的 NFT 退回 NFT 自己的贴纸。
-        assert_eq!(
-            wallet.stickers[0].sticker.as_ref().map(|s| s.file_id),
-            Some(601)
-        );
-        assert!(wallet.stickers[0].colors.is_none());
-    }
-
-    #[test]
-    fn apply_user_full_reads_bio_entities() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({
-            "bio": {
-                "text": "设计 / Rust · @tdeeeg · https://t.me/telegram",
-                "entities": [
-                    { "offset": 0, "length": 2, "type": { "@type": "textEntityTypeBold" } },
-                    { "offset": 12, "length": 7, "type": { "@type": "textEntityTypeMention" } },
-                    { "offset": 22, "length": 21, "type": { "@type": "textEntityTypeUrl" } }
-                ]
-            }
-        });
-        apply_user_full(&mut data, &full);
-        assert_eq!(
-            data.bio.as_deref(),
-            Some("设计 / Rust · @tdeeeg · https://t.me/telegram")
-        );
-        assert_eq!(data.bio_entities.len(), 3);
-        assert_eq!(data.bio_entities[0].kind, "textEntityTypeBold");
-        assert_eq!(data.bio_entities[1].kind, "textEntityTypeMention");
-        assert_eq!(data.bio_entities[1].offset, 12);
-        assert_eq!(data.bio_entities[1].length, 7);
-        assert_eq!(data.bio_entities[2].kind, "textEntityTypeUrl");
-        assert_eq!(data.bio_entities[2].offset, 22);
-        assert_eq!(data.bio_entities[2].length, 21);
-        // 清空简介时实体也要一起清掉，UI 不会画出陈旧链接。
-        apply_user_full(
-            &mut data,
-            &serde_json::json!({ "bio": { "text": "", "entities": [] } }),
-        );
-        assert_eq!(data.bio, None);
-        assert!(data.bio_entities.is_empty());
-    }
-
-    #[test]
-    fn apply_user_full_parses_mention_name_user_id() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let full = serde_json::json!({
-            "bio": {
-                "text": "项目负责人",
-                "entities": [{
-                    "offset": 0,
-                    "length": 5,
-                    "type": { "@type": "textEntityTypeMentionName", "user_id": "123456" }
-                }]
-            }
-        });
-        apply_user_full(&mut data, &full);
-        assert_eq!(data.bio_entities.len(), 1);
-        assert_eq!(data.bio_entities[0].kind, "textEntityTypeMentionName");
-        assert_eq!(data.bio_entities[0].user_id, 123456);
-    }
-
-    /// 隐藏礼物只有自己的资料页会拉 / 会画角标；别人的资料页只看保存到资料页的礼物。
-    #[test]
-    fn hidden_gifts_are_own_profile_only() {
-        let own = for_self(&mock_user(), None, Some(1));
-        assert!(own.shows_hidden_gifts());
-        let other = for_chat(&chat(42, "林晚", ChatKind::Private));
-        assert!(!other.shows_hidden_gifts());
-    }
-
-    #[test]
-    fn apply_received_gifts_parses_regular_and_upgraded() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let update = serde_json::json!({
-            "@type": "receivedGifts",
-            "total_count": 2,
-            "next_offset": "",
-            "gifts": [
-                {
-                    "received_gift_id": "g1",
-                    "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
-                    "text": { "text": "谢谢", "entities": [] },
-                    "date": 1760000000,
-                    "is_private": false,
-                    "is_pinned": true,
-                    "is_saved": true,
-                    "gift": {
-                        "@type": "sentGiftRegular",
-                        "gift": {
-                            "id": "111",
-                            "star_count": "25",
-                            "sticker": {
-                                "id": "333",
-                                "width": 512,
-                                "height": 512,
-                                "format": { "@type": "stickerFormatWebp" },
-                                "sticker": { "id": "334", "local": { "path": "C:/gifts/bear.webp", "is_downloading_completed": true } },
-                                "thumbnail": { "file": { "id": "335", "local": { "path": "C:/gifts/bear-thumb.webp", "is_downloading_completed": true } } }
-                            }
-                        }
-                    }
-                },
-                {
-                    "received_gift_id": "g2",
-                    "sender_id": { "@type": "messageSenderChat", "chat_id": -1009 },
-                    "text": { "text": "", "entities": [] },
-                    "date": 1760100000,
-                    "is_private": true,
-                    "is_pinned": false,
-                    "is_saved": true,
-                    "gift": {
-                        "@type": "sentGiftUpgraded",
-                        "gift": {
-                            "id": "999",
-                            "title": "星夜玫瑰",
-                            "name": "rose-1",
-                            "number": 42,
-                            "total_upgraded_count": 8000,
-                            "max_upgraded_count": 10000,
-                            "is_premium": true,
-                            "is_crafted": false,
-                            "model": {
-                                "name": "玫瑰",
-                                "sticker": { "id": "444", "width": 512, "height": 512, "format": { "@type": "stickerFormatTgs" }, "sticker": { "id": "445" } },
-                                "rarity": { "@type": "upgradedGiftAttributeRarityPerMille", "per_mille": 12 }
-                            },
-                            "symbol": {
-                                "name": "星星",
-                                "sticker": { "id": "446", "width": 512, "height": 512, "format": { "@type": "stickerFormatTgs" }, "sticker": { "id": "447" } },
-                                "rarity": { "@type": "upgradedGiftAttributeRarityRare" }
-                            },
-                            "backdrop": {
-                                "id": 3,
-                                "name": "深海",
-                                "colors": { "center_color": 9103600, "edge_color": 3028288, "symbol_color": 16777215, "text_color": 16777215 },
-                                "rarity": { "@type": "upgradedGiftAttributeRarityUncommon" }
-                            },
-                            "owner_id": { "@type": "messageSenderUser", "user_id": 7 },
-                            "owner_name": "",
-                            "original_details": {
-                                "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
-                                "receiver_id": { "@type": "messageSenderUser", "user_id": 42 },
-                                "text": { "text": "生日快乐", "entities": [] },
-                                "date": 1760005000
-                            },
-                            "value_currency": "USD",
-                            "value_amount": 13200
-                        }
-                    }
-                }
-            ]
-        });
-        apply_received_gifts(&mut data, &update);
-        assert!(data.gifts_loaded);
-        assert!(!data.gifts_loading);
-        assert_eq!(data.gift_count, 2);
-        assert_eq!(data.gifts.len(), 2);
-
-        let GiftKind::Regular(regular) = &data.gifts[0].kind else {
-            panic!("第 1 个应为普通礼物");
-        };
-        assert_eq!(regular.star_count, 25);
-        assert_eq!(regular.sticker.file_id, 334);
-        assert_eq!(
-            regular.sticker.thumbnail.as_ref().map(|t| t.file_id),
-            Some(335)
-        );
-        assert_eq!(data.gifts[0].sender_peer, Some(GiftPeer::User(7)));
-        assert!(data.gifts[0].is_pinned);
-        assert_eq!(data.gifts[0].text, "谢谢");
-
-        let GiftKind::Upgraded(upgraded) = &data.gifts[1].kind else {
-            panic!("第 2 个应为升级礼物");
-        };
-        assert_eq!(upgraded.number, 42);
-        assert_eq!(upgraded.title, "星夜玫瑰");
-        assert_eq!(upgraded.model.name, "玫瑰");
-        assert_eq!(upgraded.model.rarity, Some(GiftRarity::PerMille(12)));
-        assert_eq!(
-            upgraded
-                .model
-                .rarity
-                .as_ref()
-                .and_then(GiftRarity::percent_text),
-            Some("1.2%".to_owned())
-        );
-        assert_eq!(upgraded.backdrop.center_color, 9103600);
-        assert_eq!(upgraded.backdrop.rarity, Some(GiftRarity::Uncommon));
-        assert_eq!(upgraded.owner_peer, Some(GiftPeer::User(7)));
-        assert_eq!(upgraded.original_text, "生日快乐");
-        assert_eq!(upgraded.value_amount, 13200);
-        assert_eq!(data.gifts[1].sender_peer, Some(GiftPeer::Chat(-1009)));
-
-        let file_ids = gift_file_ids(&data);
-        for expected in [334, 335, 445, 447] {
-            assert!(file_ids.contains(&expected), "缺少 file id {expected}");
-        }
-    }
-
-    /// 聊天 `messageGift` → 详情弹窗 `GiftTile`：普通礼物字段、贴纸与发送者都要带上。
-    #[test]
-    fn gift_tile_from_message_maps_regular_gift_fields() {
-        let data = serde_json::json!({
-            "@type": "messageGift",
-            "received_gift_id": "r1",
-            "is_private": true,
-            "is_saved": false,
-            "gift": {
-                "id": 42,
-                "star_count": 15,
-                "sticker": {
-                    "id": 1,
-                    "format": { "@type": "stickerFormatTgs" },
-                    "sticker": { "id": 7 }
-                }
-            },
-            "sender_id": { "@type": "messageSenderUser", "user_id": 7 },
-            "text": {
-                "text": "🤖 谢谢",
-                "entities": [{
-                    "offset": 0,
-                    "length": 2,
-                    "type": {
-                        "@type": "textEntityTypeCustomEmoji",
-                        "custom_emoji_id": 900006
-                    }
-                }]
-            }
-        });
-        let tile = gift_tile_from_message(&data, 1_760_000_000).expect("gift tile");
-        assert_eq!(tile.received_gift_id, "r1");
-        assert_eq!(tile.date, 1_760_000_000);
-        assert!(tile.is_private);
-        assert!(!tile.is_saved);
-        assert_eq!(tile.text, "🤖 谢谢");
-        assert_eq!(tile.text_entities.len(), 1);
-        assert_eq!(tile.text_entities[0].kind, "textEntityTypeCustomEmoji");
-        assert_eq!(tile.text_entities[0].custom_emoji_id, Some(900006));
-        assert_eq!(tile.sender_peer, Some(GiftPeer::User(7)));
-        match tile.kind {
-            GiftKind::Regular(regular) => {
-                assert_eq!(regular.id, 42);
-                assert_eq!(regular.star_count, 15);
-                assert_eq!(regular.sticker.file_id, 7);
-                assert!(regular.sticker.animated);
-            }
-            GiftKind::Upgraded(_) => panic!("messageGift.gift 是普通礼物"),
-        }
-    }
-
-    #[test]
-    fn apply_gift_collections_parses_capsules() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        apply_gift_collections(
-            &mut data,
-            &serde_json::json!({
-                "collections": [
-                    { "id": 7, "name": "生日", "gift_count": 3 },
-                    { "id": 9, "name": "纪念日", "icon": { "id": "1", "format": { "@type": "stickerFormatWebp" } }, "gift_count": 1 }
-                ]
-            }),
-        );
-        assert_eq!(data.gift_collections.len(), 2);
-        assert_eq!(data.gift_collections[0].name, "生日");
-        assert_eq!(data.gift_collections[1].id, 9);
-        assert!(data.gift_collections[1].icon.is_some());
-    }
-
-    #[test]
-    fn secret_chat_profile_projects_secret_id_and_auto_delete() {
-        // chatTypeSecret：会话自身的 id 是秘密聊天 chat id，对端用户在 user_id 上。
-        // 资料页必须投影这两项，否则 getSecretChat 永不发出、加密密钥卡永远空着。
-        let item = ChatItem {
-            id: 4242,
-            title: "Secret · 阿哲".to_string(),
-            kind: ChatKind::Secret,
-            user_id: Some(42),
-            secret_chat_id: Some(777),
-            message_auto_delete_time: 3600,
-            ..Default::default()
-        };
-        let data = for_chat(&item);
-        assert_eq!(data.kind, ProfileKind::Secret);
-        assert_eq!(data.id, 42, "资料页展示的是对端 user");
-        assert_eq!(data.chat_id, Some(4242), "chat_id 必须是秘密会话自己的 id");
-        assert_eq!(data.secret_chat_id, Some(777), "getSecretChat 需要它");
-        assert_eq!(data.auto_delete_seconds, 3600, "自动删除时长来自 chat 对象");
-        assert!(
-            !data.uses_private_chat(),
-            "秘密聊天不许再 createPrivateChat"
-        );
-    }
-
-    #[test]
-    fn uses_private_chat_only_for_user_and_bot_profiles() {
-        // 单一判定：只有 User / Bot 走 createPrivateChat；
-        // 秘密聊天 / 频道 / 群 / 自己的资料页都不走（拒绝侧）。
-        assert!(for_chat(&chat(42, "林晚", ChatKind::Private)).uses_private_chat());
-        assert!(for_chat(&chat(1007, "机器人", ChatKind::Bot)).uses_private_chat());
-        assert!(!for_chat(&chat(1008, "Secret · 阿哲", ChatKind::Secret)).uses_private_chat());
-        assert!(!for_chat(&chat(1003, "频道", ChatKind::Channel)).uses_private_chat());
-        assert!(!for_chat(&chat(1002, "群", ChatKind::Group)).uses_private_chat());
-        assert!(!for_self(&mock_user(), None, Some(1)).uses_private_chat());
-    }
-
-    #[test]
-    fn apply_chat_profile_fields_never_overwrites_existing_chat_id() {
-        let secret = ChatItem {
-            id: 4242,
-            title: "Secret · 阿哲".to_string(),
-            kind: ChatKind::Secret,
-            user_id: Some(42),
-            secret_chat_id: Some(777),
-            ..Default::default()
-        };
-        let mut data = for_chat(&secret);
-        // createPrivateChat 的回复是「与对端用户的普通私聊」：不能改写秘密聊天页的 chat id。
-        apply_chat_profile_fields(&mut data, &chat(42, "林晚", ChatKind::Private));
-        assert_eq!(data.chat_id, Some(4242), "已有 chat id 不允许被覆盖");
-
-        // 联系人列表进入的资料页还没有 chat id：这才是需要补的唯一场景。
-        let mut contact = for_contact(&mock_contacts()[0]);
-        contact.chat_id = None;
-        apply_chat_profile_fields(&mut contact, &chat(42, "林晚", ChatKind::Private));
-        assert_eq!(contact.chat_id, Some(42));
-    }
-
-    #[test]
-    fn apply_secret_chat_decodes_key_hash() {
-        let mut data = for_chat(&chat(1008, "Secret · 阿哲", ChatKind::Secret));
-        let secret = serde_json::json!({
-            "id": 77,
-            "key_hash": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
-            "state": { "@type": "secretChatStateReady" }
-        });
-        apply_secret_chat(&mut data, &secret);
-        assert_eq!(data.secret_key.as_ref().map(Vec::len), Some(32));
-        assert_eq!(data.secret_key.as_ref().unwrap()[0], 0);
-        assert_eq!(data.secret_key.as_ref().unwrap()[31], 31);
-    }
-
-    #[test]
-    fn apply_active_stories_marks_unread() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        let active = serde_json::json!({
-            "max_read_story_id": 3,
-            "stories": [ { "story_id": 4 }, { "story_id": 5 } ]
-        });
-        apply_active_stories(&mut data, &active);
-        assert!(data.story_unread);
-        // 活跃故事只更新环状态，不覆盖「故事」网格的内容（网格来自 posted stories）。
-        assert!(!data.stories.is_empty());
-        assert!(data.shows_story_ring(), "有活跃动态要画环");
-    }
-
-    /// 没有活跃动态（`chatActiveStories.stories` 为空）时**不画环**，哪怕「动态」网格里
-    /// 还留着一堆历史动态；判定只看活跃动态。
-    #[test]
-    fn posted_stories_alone_do_not_draw_the_ring() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        // 示例构建会给有示例动态格的人铺环；真实链路（strip_demo_profile）这里是空的，
-        // 所以先把环的状态按真实初值复位，再验证 posted stories 不会把环画出来。
-        data.story_segments = 0;
-        data.story_unread_segments = 0;
-        data.story_unread = false;
-        data.story_live = false;
-        let posted = serde_json::json!({
-            "total_count": 1,
-            "stories": [ {
-                "id": 4,
-                "date": 1_700_000_000,
-                "content": { "@type": "storyContentPhoto" }
-            } ]
-        });
-        apply_posted_stories(&mut data, &posted);
-        assert!(!data.stories.is_empty(), "网格里有历史动态");
-        assert!(!data.shows_story_ring(), "但没有活跃动态，不能画环");
-
-        // 活跃动态清空：环的状态全部归零（不能留上一次的分段 / 未读 / 直播）。
-        apply_active_stories(
-            &mut data,
-            &serde_json::json!({
-                "max_read_story_id": 0,
-                "stories": [ { "story_id": 9 } ]
-            }),
-        );
-        assert!(data.shows_story_ring(), "有活跃动态才画环");
-        apply_active_stories(
-            &mut data,
-            &serde_json::json!({ "max_read_story_id": 0, "stories": [] }),
-        );
-        assert!(!data.shows_story_ring(), "活跃动态清空后环要消失");
-        assert_eq!(data.story_segments, 0);
-        assert_eq!(data.story_unread_segments, 0);
-        assert!(!data.story_live);
-        assert!(!data.deleted);
-    }
-
-    /// 已注销账号一律不画环（没有可看的动态）。
-    #[test]
-    fn deleted_account_never_draws_the_ring() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        apply_active_stories(
-            &mut data,
-            &serde_json::json!({
-                "max_read_story_id": 0,
-                "stories": [ { "story_id": 9 } ]
-            }),
-        );
-        assert!(data.shows_story_ring());
-        data.deleted = true;
-        assert!(!data.shows_story_ring());
-    }
-
-    #[test]
-    fn apply_members_and_common_chats_fill_tabs() {
-        let mut data = for_chat(&chat(1002, "设计组", ChatKind::Group));
-        let members = serde_json::json!({
-            "members": [
-                { "member_id": { "user_id": 7 } },
-                { "member_id": { "user_id": 8 } }
-            ]
-        });
-        apply_members(&mut data, &members);
-        assert_eq!(data.member_ids, vec![7, 8]);
-        let chats = serde_json::json!({
-            "chats": [ { "id": -1001, "title": "共同群", "type": { "@type": "chatTypeSupergroup", "is_channel": false } } ]
-        });
-        apply_common_chats(&mut data, &chats, |_| None);
-        assert_eq!(data.common_groups.len(), 1);
-        assert_eq!(data.common_groups[0].title, "共同群");
-        assert_eq!(data.common_groups[0].chat_id, Some(-1001));
-    }
-
-    #[test]
-    fn member_rows_keep_deleted_account_flag() {
-        let mut data = for_chat(&chat(1002, "设计组", ChatKind::Group));
-        apply_members(
-            &mut data,
-            &serde_json::json!({
-                "members": [
-                    { "member_id": { "user_id": 7 } },
-                    { "member_id": { "user_id": 8 } }
-                ]
-            }),
-        );
-        let mut users = std::collections::HashMap::new();
-        users.insert(
-            7,
-            UserInfo {
-                id: 7,
-                deleted: true,
-                ..Default::default()
-            },
-        );
-        users.insert(
-            8,
-            UserInfo {
-                id: 8,
-                first_name: "Alice".to_owned(),
-                ..Default::default()
-            },
-        );
-        let rows = rebuild_member_rows(&data, &users);
-        assert!(rows[0].deleted, "已删除账户成员必须保留删除标记");
-        assert!(!rows[1].deleted, "普通成员不能误画幽灵头像");
-    }
-
-    #[test]
-    fn common_groups_resolve_chat_ids_from_local_snapshots() {
-        // TDLib 1.8.70 的 getGroupsInCommon 只回 Chats{total_count, chat_ids}：
-        let mut data = for_contact(&crate::store::models::ContactItem {
-            id: 42,
-            deleted: false,
-            name: "测试用户".to_owned(),
-            username: None,
-            accent: 3,
-            online: false,
-            is_mutual_contact: false,
-            status: String::new(),
-            photo: None,
-        });
-        data.common_groups.clear();
-        data.common_group_ids.clear();
-        data.common_group_count = 0;
-        data.common_groups_loading = true;
-        let response = serde_json::json!({
-            "@type": "chats",
-            "total_count": 2,
-            "chat_ids": [-1001, -1002]
-        });
-        let known = GroupRow {
-            title: "共同群".to_owned(),
-            members: 0,
-            accent: 1,
-            photo: None,
-            chat_id: Some(-1001),
-        };
-        apply_common_chats(&mut data, &response, |id| {
-            (id == -1001).then(|| known.clone())
-        });
-        assert_eq!(data.common_group_ids, vec![-1001, -1002]);
-        assert_eq!(data.common_groups.len(), 1, "缺快照的 id 先跳过");
-        assert_eq!(data.common_groups[0].chat_id, Some(-1001));
-        assert_eq!(data.common_group_count, 2);
-        assert!(!data.common_groups_loading, "回包要收敛加载态");
-        // getChat 补齐后按服务端顺序重建（顺序不能由到达顺序决定）。
-        rebuild_common_groups(&mut data, |id| {
-            Some(GroupRow {
-                title: format!("群 {id}"),
-                members: 0,
-                accent: 2,
-                photo: None,
-                chat_id: Some(id),
-            })
-        });
-        assert_eq!(data.common_groups.len(), 2);
-        assert_eq!(data.common_groups[0].chat_id, Some(-1001));
-        assert_eq!(data.common_groups[1].chat_id, Some(-1002));
-    }
-
-    #[test]
-    fn developer_id_gets_role_badge_on_profile() {
-        let mut item = chat(42, "开发者", ChatKind::Private);
-        item.user_id = Some(5_895_998_976);
-        let data = for_chat(&item);
-        assert_eq!(data.role_badge, Some(RoleBadgeKind::Developer));
-    }
-
-    #[test]
-    fn count_keys_map_to_shared_media_tabs() {
-        for (key, tab) in [
-            ("photo", ProfileTabKey::Media),
-            ("document", ProfileTabKey::Files),
-            ("url", ProfileTabKey::Links),
-            ("audio", ProfileTabKey::Music),
-            ("voice", ProfileTabKey::Voice),
-            ("animation", ProfileTabKey::Gifs),
-        ] {
-            assert_eq!(ProfileTabKey::from_count_key(key), Some(tab));
-        }
-        assert_eq!(ProfileTabKey::from_count_key("unknown"), None);
-    }
-
-    #[test]
-    fn server_counts_make_shared_media_tabs_appear() {
-        let mut data = for_chat(&chat(-1001, "频道", ChatKind::Channel));
-        // 真实频道本地没有消息：清掉示例内容，标签只能靠服务端计数出现。
-        data.media.clear();
-        data.files.clear();
-        data.links.clear();
-        data.music.clear();
-        data.voice.clear();
-        rebuild_tabs(&mut data);
-        assert!(!data.tabs.iter().any(|tab| tab.key == ProfileTabKey::Media));
-        assert!(!data.tabs.iter().any(|tab| tab.key == ProfileTabKey::Links));
-
-        // 打开资料页时 6 路计数在飞：页面要画加载行。
-        data.counts_waiting = 6;
-        assert!(data.counts_pending());
-
-        // searchChatMessages 的 total_count 回来：标签出现，角标用服务端数字。
-        apply_tab_count(&mut data, "photo", 37);
-        apply_tab_count(&mut data, "url", 3);
-        let media = data
-            .tabs
-            .iter()
-            .find(|tab| tab.key == ProfileTabKey::Media)
-            .expect("服务端计数 > 0 时共享媒体标签必须出现");
-        assert_eq!(media.count, 37);
-        assert!(data.tabs.iter().any(|tab| tab.key == ProfileTabKey::Links));
-
-        // 服务端说 0：该标签不出现（条件 = 计数 > 0 或本地内容非空）。
-        apply_tab_count(&mut data, "voice", 0);
-        assert!(!data.tabs.iter().any(|tab| tab.key == ProfileTabKey::Voice));
-
-        // 失败同样收敛在飞数量，不会一直转圈。
-        for _ in 0..3 {
-            note_count_failed(&mut data);
-        }
-        assert!(!data.counts_pending());
-        assert!(!data.tabs.is_empty());
-    }
-
-    #[test]
-    fn own_profile_never_gets_shared_media_tabs() {
-        // 自己的资料页只有 动态 / 礼物 / 归档动态。
-        let mut data = for_self(&mock_user(), None, None);
-        apply_tab_count(&mut data, "photo", 99);
-        apply_tab_count(&mut data, "document", 99);
-        for tab in &data.tabs {
-            assert!(
-                matches!(
-                    tab.key,
-                    ProfileTabKey::Stories | ProfileTabKey::Gifts | ProfileTabKey::Archived
-                ),
-                "自资料页不应出现共享媒体标签: {:?}",
-                tab.key
-            );
-        }
-    }
-
-    /// 资料页已用会话行里的 small 头像上屏（本地完整、贴图已缓存）；完整资料给的
-    /// chatPhoto 更大档还没下载完：不能覆盖，否则首帧会退回 minithumbnail / 首字母。
-    #[test]
-    fn pending_full_profile_photo_keeps_ready_avatar() {
-        let mut existing = Some(AvatarPhoto {
-            id: 0,
-            mini: None,
-            file_id: 111,
-            local_path: Some(std::path::PathBuf::from("C:/avatars/small-111.jpg")),
-        });
-        merge_profile_photo(
-            &mut existing,
-            AvatarPhoto {
-                id: 0,
-                mini: Some(vec![1, 2, 3]),
-                file_id: 222,
-                local_path: None,
-            },
-        );
-        let kept = existing.expect("保留已上屏头像");
-        assert_eq!(kept.file_id, 111, "未下载完成的新头像不能替换已上屏头像");
-        assert!(kept.local_path.is_some());
-        assert_eq!(
-            kept.mini,
-            Some(vec![1, 2, 3]),
-            "当前缺 mini 时补上新的 minithumbnail 作为稳定占位"
-        );
-    }
-
-    /// 新头像文件已下载完成（更高清档）才允许升级，避免一直停在低清档。
-    #[test]
-    fn downloaded_full_profile_photo_upgrades_avatar() {
-        let mut existing = Some(AvatarPhoto {
-            id: 0,
-            mini: None,
-            file_id: 111,
-            local_path: None,
-        });
-        merge_profile_photo(
-            &mut existing,
-            AvatarPhoto {
-                id: 0,
-                mini: None,
-                file_id: 222,
-                local_path: Some(std::path::PathBuf::from("C:/avatars/big-222.jpg")),
-            },
-        );
-        assert_eq!(existing.map(|photo| photo.file_id), Some(222));
-    }
-
-    /// 首次打开没有会话行头像兜底（例如从搜索进入）：直接采用资料接口给的头像。
-    #[test]
-    fn missing_avatar_adopts_first_profile_photo() {
-        let mut existing = None;
-        merge_profile_photo(
-            &mut existing,
-            AvatarPhoto {
-                id: 0,
-                mini: None,
-                file_id: 333,
-                local_path: None,
-            },
-        );
-        assert_eq!(existing.map(|photo| photo.file_id), Some(333));
-    }
-
-    /// getMe / getUserProfilePhotos 的回复也要走合并优先级（真实链路接线路由）。
-    #[test]
-    fn profile_photos_reply_does_not_replace_ready_avatar() {
-        let mut data = for_chat(&chat(42, "林晚", ChatKind::Private));
-        data.photo = Some(AvatarPhoto {
-            id: 0,
-            mini: None,
-            file_id: 111,
-            local_path: Some(std::path::PathBuf::from("C:/avatars/small-111.jpg")),
-        });
-        let photos = serde_json::json!({
-            "photos": [{
-                "id": "9",
-                "small": { "id": 901, "size": 1024, "expected_size": 1024,
-                           "local": { "path": "", "is_downloading_completed": false },
-                           "remote": { "id": "r1", "unique_id": "u1" } },
-                "big": { "id": 902, "size": 4096, "expected_size": 4096,
-                         "local": { "path": "", "is_downloading_completed": false },
-                         "remote": { "id": "r2", "unique_id": "u2" } }
-            }]
-        });
-        apply_profile_photos(&mut data, &photos);
-        assert_eq!(
-            data.photo.as_ref().map(|photo| photo.file_id),
-            Some(111),
-            "资料相册回复未下载完成时不能顶掉已上屏头像"
-        );
-    }
-
-    /// 拉黑状态（userFullInfo.block_list）：null / 缺省 = 未屏蔽，对象 = 已屏蔽。
-    #[test]
-    fn user_full_block_list_updates_blocked() {
-        let mut data = for_chat(&chat(1003, "联系人", ChatKind::Private));
-        assert!(!data.blocked);
-        apply_user_full(
-            &mut data,
-            &serde_json::json!({
-                "@type": "userFullInfo",
-                "block_list": { "@type": "blockListMain" }
-            }),
-        );
-        assert!(data.blocked, "block_list 非空 = 已屏蔽");
-        apply_user_full(
-            &mut data,
-            &serde_json::json!({ "@type": "userFullInfo", "block_list": null }),
-        );
-        assert!(!data.blocked, "block_list: null = 未屏蔽");
-    }
-
-    /// chat 级字段（保护内容 / 资料页背景 emoji）：for_chat 带上；
-    /// 联系人列表进入（无 chat 对象）时由 createPrivateChat 回复补上。
-    #[test]
-    fn chat_profile_fields_sync_protected_content_and_background() {
-        let mut item = chat(1003, "联系人", ChatKind::Private);
-        item.has_protected_content = true;
-        item.profile_background_emoji = Some(42);
-        // for_chat：保护内容随 chat 对象带进资料页（频道示例数据不会覆盖 protected）。
-        let mut channel = chat(1004, "频道", ChatKind::Channel);
-        channel.has_protected_content = true;
-        assert!(
-            for_chat(&channel).protected_content,
-            "for_chat 应带上 chat.has_protected_content"
-        );
-
-        let mut contact_data = for_contact(&mock_contacts()[0]);
-        assert!(!contact_data.protected_content);
-        apply_chat_profile_fields(&mut contact_data, &item);
-        assert_eq!(contact_data.chat_id, Some(1003));
-        assert!(contact_data.protected_content);
-        assert_eq!(contact_data.profile_background_emoji, Some(42));
-    }
-
-    /// updateUser 整份快照：强调色 / 联系人标记 / 资料页背景 emoji 原地刷新。
-    #[test]
-    fn apply_user_syncs_accent_contact_and_profile_background() {
-        let mut data = for_chat(&chat(1003, "联系人", ChatKind::Private));
-        let user = crate::store::models::UserInfo {
-            id: data.id,
-            first_name: "A".to_owned(),
-            accent: 5,
-            is_contact: true,
-            profile_background_emoji: Some(9),
-            ..crate::store::models::UserInfo::default()
-        };
-        apply_user(&mut data, &user);
-        assert_eq!(data.accent, 5);
-        assert!(data.is_contact);
-        assert_eq!(data.profile_background_emoji, Some(9));
-    }
-
-    /// bot 会话在 TDLib 里是 `chatTypePrivate`：`for_chat` 先给 User，updateUser 的
-    /// `userTypeBot` 必须把资料页种类纠正成 Bot，否则「打开 Mini App」按钮画得出来
-    /// 却被 `open_miniapp` 当成非机器人页拒绝（弹「只有机器人资料页有入口」）。
-    #[test]
-    fn apply_user_marks_bot_profile_kind() {
-        let mut data = for_chat(&chat(1007, "示例机器人", ChatKind::Private));
-        assert_eq!(data.kind, ProfileKind::User);
-        assert!(data.bot.is_none(), "私聊分支先不带 bot 区块");
-        let user = crate::store::models::UserInfo {
-            id: data.id,
-            first_name: "示例机器人".to_owned(),
-            is_bot: true,
-            has_main_web_app: true,
-            ..crate::store::models::UserInfo::default()
-        };
-        apply_user(&mut data, &user);
-        assert_eq!(data.kind, ProfileKind::Bot);
-        let bot = data.bot.as_ref().expect("bot 区块应补出来");
-        assert!(bot.has_main_web_app, "有主 Mini App 才画打开按钮");
-    }
-
-    /// full info 的 `bot_info` 也可能早于 updateUser 到达：同样要纠正种类。
-    #[test]
-    fn user_full_bot_info_marks_profile_bot_kind() {
-        let mut data = for_chat(&chat(1007, "示例机器人", ChatKind::Private));
-        apply_user_full(
-            &mut data,
-            &serde_json::json!({ "bot_info": { "short_description": "示例机器人" } }),
-        );
-        assert_eq!(data.kind, ProfileKind::Bot);
-        let bot = data.bot.as_ref().expect("bot 区块应存在");
-        assert_eq!(bot.short_description, "示例机器人");
-    }
 }

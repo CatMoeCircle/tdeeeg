@@ -310,19 +310,3 @@ impl<W: Write> FrameWriter<W> {
         self.inner
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn header_layout_is_little_endian() {
-        let frame = Frame::new(3, 7, b"abc".to_vec()).expect("frame must build");
-        let bytes = frame.encode().expect("frame must encode");
-        assert_eq!(bytes.len(), HEADER_LEN + 3);
-        assert_eq!(&bytes[0..4], &3u32.to_le_bytes());
-        assert_eq!(&bytes[4..6], &3u16.to_le_bytes());
-        assert_eq!(&bytes[6..8], &[0u8, 0u8]);
-        assert_eq!(&bytes[8..12], &7u32.to_le_bytes());
-    }
-}

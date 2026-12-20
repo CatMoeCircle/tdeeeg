@@ -18,8 +18,7 @@ use crate::ui::pages::chat_list_host::{
 impl App {
     /// 对话列表整块区域（原 chat_list_body）。
     ///
-    /// 同名保留给 egui_ui::chat_list_entry_tests 与 ui_shell 调用：薄封装，
-    /// 只构造快照 → 调组件 → 分发动作。
+    /// 由 ui_shell 调用：薄封装，只构造快照 → 调组件 → 分发动作。
     pub(crate) fn chat_list_body(&mut self, ui: &mut Ui) {
         let route_is_chats = self.route == Route::Chats;
         let route_title = self.route_title();

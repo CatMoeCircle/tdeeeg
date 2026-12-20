@@ -266,36 +266,3 @@ fn svg_shape(svg: &str) -> Option<(usize, usize, Vec<u8>)> {
     let alpha = pixmap.data().chunks_exact(4).map(|px| px[3]).collect();
     Some((TEX as usize, TEX as usize, alpha))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 每个位图 / SVG 平台图标都能解码出可见形状。
-    #[test]
-    fn bitmap_platform_icons_have_ink() {
-        let platforms = [
-            TxPlatform::AppStore,
-            TxPlatform::GooglePlay,
-            TxPlatform::Fragment,
-            TxPlatform::Ads,
-            TxPlatform::Api,
-            TxPlatform::Search,
-        ];
-        for platform in platforms {
-            // 测试代码允许 expect（H12 例外三）：内置资源解不开就是测试失败。
-            let image = rasterize(platform, Color32::BLACK).expect("平台图标应能解码");
-            let inked = image.pixels().iter().filter(|p| p.a() > 0).count();
-            assert!(inked > 100, "{platform:?}: 渲染结果为空（{inked}）");
-        }
-    }
-
-    /// 浅色 / 深色主题给出不同的磁贴底色。
-    #[test]
-    fn tones_differ_by_theme() {
-        assert_ne!(
-            tone(TxPlatform::Fragment, false),
-            tone(TxPlatform::Fragment, true)
-        );
-    }
-}

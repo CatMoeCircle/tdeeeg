@@ -96,8 +96,6 @@ pub(super) struct MaterialLayers {
 /// 卡片 3D 材质：背景 / 侧面 / 极光 / 边缘光 / 镜面高光 / 投影。
 #[derive(Clone, Copy)]
 pub(super) struct CardMaterial {
-    #[cfg(test)]
-    pub(super) background: Color32,
     pub(super) accent: Color32,
     pub(super) text: Color32,
     /// 卡面符号点阵的填充色：
@@ -109,8 +107,6 @@ pub(super) struct CardMaterial {
 }
 
 /// 礼物 backdrop 配色的亮度基准（STOCK 常量）。
-#[cfg(test)]
-const STOCK_BACKGROUND_RGB: u32 = 0x0079ff;
 const STOCK_ACCENT_RGB: u32 = 0x6ddcff;
 const STOCK_DARK_RGB: u32 = 0x088fee;
 const STOCK_LIGHT_RGB: u32 = 0x16abf9;
@@ -127,8 +123,6 @@ const MATERIAL_SATURATION: f32 = 1.6;
 /// 默认蓝卡：保持现有观感，不参与礼物取色。
 pub(super) fn default_material() -> CardMaterial {
     CardMaterial {
-        #[cfg(test)]
-        background: rgb(0x0479e6),
         accent: rgb(0x6ddcff),
         text: Color32::WHITE,
         // 默认蓝卡不铺符号点阵。
@@ -226,14 +220,10 @@ pub(super) fn material_from_palette(palette: Palette) -> CardMaterial {
     let edge_tone = tint_shown(STOCK_PALETTE_EDGE);
     let streak = tint_shown(STOCK_PALETTE_STREAK);
 
-    #[cfg(test)]
-    let background = tint(STOCK_BACKGROUND_RGB);
     let accent = accent_of(tint(STOCK_ACCENT_RGB));
     let text = palette.text & 0x00ff_ffff;
 
     CardMaterial {
-        #[cfg(test)]
-        background: rgb(background),
         accent: rgb(accent),
         text: rgb(text),
         pattern: rgb(pattern),

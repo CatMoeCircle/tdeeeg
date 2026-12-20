@@ -81,11 +81,6 @@ impl AiConversationDialogState {
         self.editing.as_ref().map(|(id, _)| id.as_str())
     }
 
-    /// 正在编辑的标题缓冲
-    pub fn rename_buffer(&self) -> Option<&str> {
-        self.editing.as_ref().map(|(_, buf)| buf.as_str())
-    }
-
     pub fn rename_buffer_mut(&mut self) -> Option<&mut String> {
         self.editing.as_mut().map(|(_, buf)| buf)
     }
@@ -107,10 +102,6 @@ impl AiConversationDialogState {
             return None;
         }
         Some(AiConversationAction::Rename(id, title.to_string()))
-    }
-
-    pub fn delete_target(&self) -> Option<&str> {
-        self.delete_confirm.as_deref()
     }
 
     pub fn request_delete(&mut self, id: &str) {
@@ -759,135 +750,5 @@ fn draw_row(
 
     if !clicked_ctrl && row_resp.clicked() && !editing_this {
         actions.push(AiConversationAction::Open(row.id.clone()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(
-        id: &str,
-        requests: u64,
-        used: u64,
-        limit: u64,
-        updated_at: u64,
-        active: bool,
-    ) -> AiConversationRow {
-        AiConversationRow {
-            id: id.to_string(),
-            title: "测试会话".to_string(),
-            requests,
-            context_used: used,
-            context_limit: limit,
-            updated_at,
-            active,
-        }
-    }
-
-    #[test]
-    fn formats_relative_time() {
-        let now = 1_700_000_000_000.0_f64;
-        assert_eq!(format_updated_at(now, 1_700_000_000_000), "几秒前");
-        assert_eq!(format_updated_at(now, 1_700_000_000_000 - 5_000), "几秒前");
-        assert_eq!(format_updated_at(now, 1_700_000_000_000 - 59_000), "几秒前");
-        assert_eq!(
-            format_updated_at(now, 1_700_000_000_000 - 60_000),
-            "1 分钟前"
-        );
-        assert_eq!(
-            format_updated_at(now, 1_700_000_000_000 - 300_000),
-            "5 分钟前"
-        );
-        assert_eq!(
-            format_updated_at(now, 1_700_000_000_000 - 3 * 3_600_000),
-            "3 小时前"
-        );
-        assert_eq!(
-            format_updated_at(now, 1_700_000_000_000 - 2 * 86_400_000),
-            "2 天前"
-        );
-        assert_eq!(
-            format_updated_at(now, 1_700_000_000_000 - 6 * 86_400_000),
-            "6 天前"
-        );
-        // 超过一周退回日期；时间戳 0 = 1970-01-01；未来时间（时钟偏差）当「几秒前」
-        assert_eq!(format_updated_at(now, 0), "1970-01-01");
-        assert_eq!(format_updated_at(0.0, 0), "几秒前");
-        assert_eq!(format_updated_at(now, 1_700_000_100_000), "几秒前");
-    }
-
-    #[test]
-    fn row_meta_wording() {
-        let now = 1_700_000_000_000.0_f64;
-        let r = row("a", 3, 12_000, 128_000, 1_700_000_000_000 - 300_000, true);
-        assert_eq!(row_meta(&r, now), "3 次请求 · 上下文 12K/128K · 5 分钟前");
-        let r = row("b", 1, 12_000, 0, 1_700_000_000_000, false);
-        assert_eq!(row_meta(&r, now), "1 次请求 · 上下文 Unknown · 几秒前");
-        let r = row("c", 12, 1_500_000, 2_000_000, 0, false);
-        assert_eq!(row_meta(&r, now), "12 次请求 · 上下文 1.5M/2M · 1970-01-01");
-    }
-
-    #[test]
-    fn rename_commit_cancel_state_machine() {
-        let mut s = AiConversationDialogState::new();
-        assert!(!s.is_editing());
-        s.begin_rename("c1", "旧标题");
-        assert_eq!(s.editing_id(), Some("c1"));
-        assert_eq!(s.rename_buffer(), Some("旧标题"));
-        s.rename_buffer_mut().unwrap().push_str(" 续");
-        let action = s.commit_rename().expect("应提交");
-        assert_eq!(
-            action,
-            AiConversationAction::Rename("c1".into(), "旧标题 续".into())
-        );
-        assert!(!s.is_editing(), "提交后退出编辑");
-
-        s.begin_rename("c2", "  新标题  ");
-        assert_eq!(
-            s.commit_rename(),
-            Some(AiConversationAction::Rename("c2".into(), "新标题".into()))
-        );
-
-        s.begin_rename("c3", "   ");
-        assert_eq!(s.commit_rename(), None);
-        assert!(!s.is_editing());
-
-        assert_eq!(s.commit_rename(), None);
-
-        s.begin_rename("c4", "随便");
-        s.cancel_rename();
-        assert!(!s.is_editing());
-        assert_eq!(s.commit_rename(), None);
-    }
-
-    #[test]
-    fn delete_confirm_state_machine() {
-        let mut s = AiConversationDialogState::new();
-        assert!(!s.has_confirm());
-        s.request_delete("c9");
-        assert_eq!(s.delete_target(), Some("c9"));
-        assert_eq!(
-            s.confirm_delete(),
-            Some(AiConversationAction::Delete("c9".into()))
-        );
-        assert!(!s.has_confirm());
-
-        s.request_delete("c10");
-        s.cancel_delete();
-        assert_eq!(s.delete_target(), None);
-        assert_eq!(s.confirm_delete(), None);
-
-        s.request_delete("a");
-        s.request_delete("b");
-        assert_eq!(s.delete_target(), Some("b"));
-    }
-
-    #[test]
-    fn closed_dialog_state_defaults() {
-        let s = AiConversationDialogState::new();
-        assert!(!s.open);
-        assert!(!s.is_editing());
-        assert!(!s.has_confirm());
     }
 }

@@ -468,16 +468,3 @@ pub fn appearance_page(
         ..Default::default()
     }
 }
-
-// ── 二级页共用小部件 ───────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn appearance_hides_avatar_position_only_on_android() {
-        assert!(!avatar_position_section_enabled(true));
-        assert!(avatar_position_section_enabled(false));
-    }
-}

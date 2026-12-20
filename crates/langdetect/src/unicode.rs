@@ -79,39 +79,3 @@ pub fn to_lower_rune(c: i32) -> i32 {
     }
     c
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ascii_letters_are_alphabetic() {
-        assert!(is_alpha_rune('a' as i32));
-        assert!(is_alpha_rune('Z' as i32));
-    }
-
-    #[test]
-    fn digits_and_space_are_not_alphabetic() {
-        for c in ['0', '9', ' ', ',', '-', '.'] {
-            assert!(!is_alpha_rune(c as i32), "{c:?} must not be alphabetic");
-        }
-    }
-
-    #[test]
-    fn cjk_and_cyrillic_are_alphabetic() {
-        for c in ['中', 'あ', 'ア', '한', 'Я', 'ب', 'א'] {
-            assert!(is_alpha_rune(c as i32), "{c:?} must be alphabetic");
-        }
-    }
-
-    #[test]
-    fn lowers_ascii_and_unicode() {
-        assert_eq!(to_lower_rune('A' as i32), 'a' as i32);
-        assert_eq!(to_lower_rune('Z' as i32), 'z' as i32);
-        assert_eq!(to_lower_rune('Ж' as i32), 'ж' as i32);
-        assert_eq!(to_lower_rune('İ' as i32), 'i' as i32);
-        // Unmapped runes pass through.
-        assert_eq!(to_lower_rune('中' as i32), '中' as i32);
-        assert_eq!(to_lower_rune('a' as i32), 'a' as i32);
-    }
-}

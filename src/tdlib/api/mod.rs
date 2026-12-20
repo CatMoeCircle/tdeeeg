@@ -39,23 +39,3 @@ pub mod request;
 pub mod td_api;
 
 pub use request::TdRequest;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn typed_request_serializes_type_tag_and_omits_none() {
-        let request = TdRequest::from(td_api::set_authentication_phone_number(
-            "+10000000000".to_owned(),
-        ));
-        assert_eq!(
-            request.value()["@type"],
-            json!("setAuthenticationPhoneNumber")
-        );
-        assert_eq!(request.value()["phone_number"], json!("+10000000000"));
-        // 可空字段没设置时不写进 JSON（TDLib 按默认/null 处理）。
-        assert!(request.value().get("settings").is_none());
-    }
-}

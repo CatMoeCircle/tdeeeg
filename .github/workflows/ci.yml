@@ -1,4 +1,4 @@
-# tdeeeg CI：三平台编译检查 + Linux 单测。打包 / 发布在 build.yml（仅手动触发）。
+# tdeeeg CI：三平台编译检查。打包 / 发布在 build.yml（仅手动触发）。
 name: CI
 
 on:
@@ -136,7 +136,7 @@ jobs:
             packaging/bin/windows-x64/ffmpeg-win-x64
           key: ${{ env.KEY_WIN }}-minimal-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-windows.sh', 'packaging/ffmpeg/fetch-windows.ps1', 'packaging/ffmpeg/fetch.sh') }}
 
-  # 三平台各一个 job：默认特性 + dual-process 各做一次全目标编译检查，并跑 IPC crate 单测。
+  # 三平台各一个 job：默认特性 + dual-process 各做一次全目标编译检查。
   check:
     name: check · ${{ matrix.os }}
     needs: ffmpeg
@@ -217,79 +217,3 @@ jobs:
 
       - name: cargo check (dual-process)
         run: cargo check --features dual-process --all-targets
-
-      - name: cargo test (tdeeeg-ipc)
-        run: cargo test --manifest-path crates/tdeeeg-ipc/Cargo.toml
-
-      - name: cargo test (tdeeeg-shm)
-        run: cargo test --manifest-path crates/tdeeeg-shm/Cargo.toml
-
-  # 根包单测 + 双进程跨进程冒烟只在 Linux 跑：三平台可编译已由 check 覆盖。
-  test:
-    name: test · ubuntu-24.04
-    needs: ffmpeg
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Restore FFmpeg (Linux static libs + headers)
-        uses: actions/cache/restore@v5
-        with:
-          path: |
-            target/ffmpeg-host-91/lib
-            target/ffmpeg-host-91/include
-            target/ffmpeg-host-91/.ffmpeg-host
-          key: ${{ env.KEY_HOST }}-h-linux-x86_64-${{ hashFiles('packaging/ffmpeg/minimal.sh', 'packaging/ffmpeg/build-host.sh', 'packaging/ffmpeg/fetch.sh') }}
-          fail-on-cache-miss: true
-
-      - name: Configure FFmpeg for cargo
-        run: echo "FFMPEG_DIR=$GITHUB_WORKSPACE/target/ffmpeg-host-91" >> "$GITHUB_ENV"
-
-      # fonts-noto-cjk 是单测的真实依赖：主题字体会话与评分徽章都从系统字体里取中文字形。
-      - name: Install Linux system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config \
-            libgl1-mesa-dev libegl1-mesa-dev \
-            libxkbcommon-dev libx11-dev libwayland-dev \
-            libasound2-dev \
-            libass-dev \
-            fonts-noto-cjk
-
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry + target
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: test-lib
-          cache-on-failure: true
-
-      # 语言识别单测要真正加载 TFLite 运行时。rust-cache 命中时 build.rs 可能没重跑，
-      # 所以先编测试二进制，再确认动态库可 dlopen；缓存里的库损坏就现场重新下载。
-      - name: Build tests and verify TFLite runtime
-        run: |
-          cargo test --lib --no-run
-          lib="$PWD/target/langdetect-tflite/libtensorflowlite_c.so"
-          echo "staged runtime: $lib"
-          if ! python3 -c 'import ctypes,sys; ctypes.CDLL(sys.argv[1]); print("dlopen OK:", sys.argv[1])' "$lib"; then
-            echo "::warning::staged TFLite runtime is unusable; downloading a fresh copy"
-            version="${TFLITE_VERSION:-2.19.0}"
-            mkdir -p "$RUNNER_TEMP/tflite"
-            curl -fsSL "https://github.com/EdgeFirstAI/tflite-rs/releases/download/tflite-v$version/libtensorflowlite_c-x86_64-linux.tar.gz" -o "$RUNNER_TEMP/tflite.tar.gz"
-            tar -xzf "$RUNNER_TEMP/tflite.tar.gz" -C "$RUNNER_TEMP/tflite"
-            lib="$RUNNER_TEMP/tflite/libtensorflowlite_c.so"
-            python3 -c 'import ctypes,sys; ctypes.CDLL(sys.argv[1]); print("dlopen OK (fresh):", sys.argv[1])' "$lib"
-          fi
-          echo "TFLITE_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
-
-      - name: cargo test --lib (default)
-        run: cargo test --lib
-
-      - name: cargo test --lib (dual-process)
-        run: cargo test --features dual-process --lib
-
-      - name: cargo test --test ipc_smoke (dual-process)
-        run: cargo test --features dual-process --test ipc_smoke

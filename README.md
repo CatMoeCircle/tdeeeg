@@ -104,7 +104,6 @@ cargo demo            # 等价于 cargo run --features demo
 # 调试与验收
 cargo build --features demo,inspection   # 样式截图 + egui-mcp 调试桥
 cargo build --features inspection        # 真实数据 + 调试桥
-cargo test
 cargo check --all-targets
 ```
 

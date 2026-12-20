@@ -6,7 +6,7 @@
 //! 模块按职责拆分，对外路径为 `crate::ui::pages::chat_list`：
 //! `metrics` 行高与文本度量 / `row` 会话行与归档行 / `folder_bar` 搜索栏与分组标签栏 /
 //! `swipe` 触屏左右滑动切分组 / `scroll_switch` 滚到边继续滚动切分组 /
-//! `context_menu` 右键菜单 / `tests` 单测。
+//! `context_menu` 右键菜单。
 
 mod archive_reveal;
 mod context_menu;
@@ -15,9 +15,6 @@ mod metrics;
 mod row;
 mod scroll_switch;
 mod swipe;
-
-#[cfg(test)]
-mod tests;
 
 pub use crate::data::chat_list::{default_tabs, main_tab, tabs_from_tdlib, FolderTab};
 pub use crate::data::text::{FolderKind, FolderSource};

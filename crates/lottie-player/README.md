@@ -67,6 +67,4 @@ if tick.changed {
 
 ## 验证
 
-- `cargo test --release`：17 个单元测试（播放时序、帧率上限、倒放、停止帧、单帧、缓存命中/
-  淘汰/预渲染、自动分辨率、全局限制、内容去重，以及 FrameRenderer 与一次性渲染像素一致、合成不透明）。
 - 真实素材集成测试：`tools/tgs-render play`（见 `shots/tgs-render/PLAYER.md`）。

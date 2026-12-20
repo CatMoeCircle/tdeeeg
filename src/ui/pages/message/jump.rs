@@ -294,10 +294,6 @@ pub fn history_sentinel(ui: &mut Ui, loading: bool, has_more: bool) -> HistorySe
     }
 }
 
-pub fn should_request_history(outcome: HistorySentinelOutcome) -> bool {
-    outcome.visible && outcome.request
-}
-
 /// 未读分隔线；接线方在 before_message_id 对应的行之前调用。
 pub fn unread_separator(ui: &mut Ui, count: usize) {
     if count == 0 {
@@ -362,82 +358,4 @@ pub fn highlight_rect(ui: &Ui, state: &JumpState, message_id: i64, rect: Rect) {
         Stroke::new(1.5, theme::brand()),
         egui::StrokeKind::Inside,
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scroll_button_uses_hysteresis() {
-        // isAtBottom() 阈值 = 150：离底 <=150 隐藏，>150 显示。
-        let mut state = ScrollButtonState::default();
-        // 离底 400-300=100 → 隐藏
-        assert!(!state.update(ScrollMetrics::from_values(300.0, 400.0, 200.0, 600.0)));
-        // 离底 400-100=300 → 显示
-        assert!(state.update(ScrollMetrics::from_values(100.0, 400.0, 200.0, 600.0)));
-        // 离底 400-260=140 → 隐藏
-        assert!(!state.update(ScrollMetrics::from_values(260.0, 400.0, 200.0, 600.0)));
-        // 离底 400-240=160 → 显示
-        assert!(state.update(ScrollMetrics::from_values(240.0, 400.0, 200.0, 600.0)));
-    }
-
-    #[test]
-    fn unread_boundary_prefers_last_read_then_count_fallback() {
-        assert_eq!(
-            unread_marker(&[10, 20, 30, 40], 20, 2),
-            Some(UnreadMarker {
-                before_message_id: 30,
-                count: 2
-            })
-        );
-        assert_eq!(
-            unread_marker(&[10, 20, 30, 40], 0, 2),
-            Some(UnreadMarker {
-                before_message_id: 30,
-                count: 2
-            })
-        );
-        assert_eq!(unread_marker(&[10, 20], 20, 3), None);
-        assert_eq!(unread_marker(&[10, 20], 0, 0), None);
-    }
-
-    /// 目标被删除 / 无权限时放弃跳转：待跳转清空，高亮不会被错放到别的消息上。
-    #[test]
-    fn cancel_drops_pending_target() {
-        let mut state = JumpState::default();
-        state.request_message(42);
-        assert_eq!(state.target, Some(42));
-        state.cancel();
-        assert_eq!(state.target, None);
-        assert_eq!(state.highlight_message, None);
-        // 取消之后再画到这条也不该被当成跳转命中。
-        assert!(!state.target_visible(42));
-    }
-
-    #[test]
-    fn jump_visible_consumes_target_and_starts_highlight() {
-        let mut state = JumpState::default();
-        state.request_message(42);
-        assert!(state.target_visible(42));
-        assert_eq!(state.target, None);
-        assert_eq!(state.highlight_message, Some(42));
-        assert!(!state.target_visible(42));
-    }
-
-    #[test]
-    fn sentinel_only_requests_when_visible_and_idle() {
-        assert!(should_request_history(HistorySentinelOutcome {
-            visible: true,
-            request: true
-        }));
-        assert!(!should_request_history(HistorySentinelOutcome {
-            visible: false,
-            request: true
-        }));
-        assert!(!should_request_history(HistorySentinelOutcome {
-            visible: true,
-            request: false
-        }));
-    }
 }

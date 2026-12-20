@@ -64,10 +64,6 @@ impl super::AiInputState {
         self.on_text_changed();
     }
 
-    pub fn attachments(&self) -> &[String] {
-        &self.attachments
-    }
-
     pub fn add_attachment(&mut self, path: impl Into<String>) {
         let path = path.into();
         if !path.is_empty() && !self.attachments.contains(&path) {
@@ -85,10 +81,6 @@ impl super::AiInputState {
         self.quote.as_deref()
     }
 
-    pub fn set_quote(&mut self, quote: Option<String>) {
-        self.quote = quote;
-    }
-
     pub fn can_send(&self) -> bool {
         !self.text.trim().is_empty() || !self.attachments.is_empty() || self.quote.is_some()
     }
@@ -100,11 +92,6 @@ impl super::AiInputState {
     /// 请求下一帧获得输入焦点（切回 AI 模式 / 发送失败恢复草稿后调用）。
     pub fn focus(&mut self) {
         self.focus_requested = true;
-    }
-
-    /// 上一帧输入卡的实际高度（pt）；0 = 还没绘制过。
-    pub fn last_height(&self) -> f32 {
-        self.last_height
     }
 
     /// 业务层在绘制前预留滚动区用的高度估算：优先用上一帧实际值，首帧给安全默认值。

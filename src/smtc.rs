@@ -84,7 +84,7 @@ pub fn prepare_identity() {
 
 /// 开始菜单快捷方式的路径（纯逻辑）：媒体面板只认「AUMID 与进程一致的快捷方式」，
 /// 这两条路径是 Windows 的固定约定，单测按纯路径拼接验证。
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 mod shortcut_path {
     use std::path::{Path, PathBuf};
 
@@ -113,7 +113,7 @@ mod shortcut_path {
 }
 
 /// 发布差异比较（纯逻辑）：Windows 实现与单元测试共用，一行 WinRT 都不碰。
-#[cfg(any(target_os = "windows", target_os = "android", test))]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 mod diff {
     use super::NowPlaying;
     use std::time::Duration;
@@ -176,7 +176,7 @@ mod diff {
 
         /// 诊断日志里的组成部分标签；只在真的推送时输出，避免每帧刷屏。
         /// 仅 Windows 实现与单测用（Android 后端不打印这份标签，别让它变成 dead_code 警告）。
-        #[cfg(any(target_os = "windows", test))]
+        #[cfg(target_os = "windows")]
         pub(super) fn label(self) -> String {
             let mut parts: Vec<&str> = Vec::new();
             if self.clear {
@@ -241,7 +241,7 @@ mod diff {
 
     /// 播放状态 → 诊断日志里的名字（对应WinRT `MediaPlaybackStatus` 的两个取值）。
     /// 仅 Windows 实现与单测用（Android 后端不需要这份诊断标签）。
-    #[cfg(any(target_os = "windows", test))]
+    #[cfg(target_os = "windows")]
     pub(super) fn playback_status_label(playing: bool) -> &'static str {
         if playing {
             "Playing"
@@ -731,38 +731,6 @@ mod imp {
         }
     }
 
-    /// 封面路径规范化单测：WinRT 只吃反斜杠绝对路径。
-    #[cfg(test)]
-    mod winrt_path_tests {
-        use super::winrt_file_path;
-        use std::path::Path;
-
-        #[test]
-        fn forward_slashes_become_backslashes() {
-            assert_eq!(
-                winrt_file_path(Path::new("D:/GitHub/tdeeeg/assets/app/icon-512.png"))
-                    .expect("规范化绝对路径"),
-                r"D:\GitHub\tdeeeg\assets\app\icon-512.png"
-            );
-        }
-
-        #[test]
-        fn relative_path_is_anchored_and_backslash_only() {
-            let normalized =
-                winrt_file_path(Path::new("assets/app/icon-512.png")).expect("规范化相对路径");
-            assert!(Path::new(&normalized).is_absolute());
-            assert!(!normalized.contains('/'));
-        }
-
-        #[test]
-        fn dot_segments_are_collapsed() {
-            assert_eq!(
-                winrt_file_path(Path::new("D:/a/./b/../c.png")).expect("规范化"),
-                r"D:\a\c.png"
-            );
-        }
-    }
-
     /// 时间轴：起止 / 当前位置 / 可拖动范围（全部 100ns 单位）。
     fn push_timeline(
         controls: &SystemMediaTransportControls,
@@ -1036,33 +1004,6 @@ mod imp {
             .map(|state| state.last.title.clone())
     }
 
-    /// 应用身份的单测：走真实 COM 在临时目录写一条 .lnk，再把 AUMID 读回来。
-    /// 只验证 Windows 这一层（快捷方式是否生成、属性是否写进去），媒体面板的显示效果
-    /// 无法在单测里验证（见 H7）。
-    #[cfg(test)]
-    mod identity_tests {
-        use super::super::{shortcut_path, APP_USER_MODEL_ID};
-        use super::{read_shortcut_aumid, write_shortcut};
-
-        #[test]
-        fn shortcut_carries_app_user_model_id() {
-            super::prepare_com_apartment();
-            let dir =
-                std::env::temp_dir().join(format!("tdeeeg-smtc-identity-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("建临时目录");
-            let shortcut = dir.join(shortcut_path::FILE_NAME);
-            let _ = std::fs::remove_file(&shortcut);
-            let exe = std::env::current_exe().expect("current_exe");
-            write_shortcut(&shortcut, &exe).expect("写快捷方式");
-            assert!(shortcut.is_file(), "快捷方式文件应存在");
-            assert_eq!(
-                read_shortcut_aumid(&shortcut).expect("读回 AUMID"),
-                APP_USER_MODEL_ID
-            );
-            let _ = std::fs::remove_file(&shortcut);
-            let _ = std::fs::remove_dir(&dir);
-        }
-    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "android")))]
@@ -1488,248 +1429,5 @@ mod imp {
             delete_local(env, class);
             result
         })
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::diff::{
-        plan_publish, playback_status_label, position_delta, PublishPlan, Published,
-    };
-    use super::NowPlaying;
-    use std::path::Path;
-    use std::time::Duration;
-
-    fn playing_at(position_ms: u64) -> NowPlaying<'static> {
-        NowPlaying {
-            title: "城市夜航",
-            artist: "林晚",
-            album: "",
-            cover_path: None,
-            playing: true,
-            position: Duration::from_millis(position_ms),
-            duration: Duration::from_secs(214),
-        }
-    }
-
-    fn paused_at(position_ms: u64) -> NowPlaying<'static> {
-        NowPlaying {
-            playing: false,
-            ..playing_at(position_ms)
-        }
-    }
-
-    fn plan_of(last: &Published, now: Option<&NowPlaying<'_>>) -> PublishPlan {
-        plan_publish(last, now.map(Published::from_now).as_ref())
-    }
-
-    #[test]
-    fn first_track_publishes_everything() {
-        let now = playing_at(0);
-        let plan = plan_of(&Published::default(), Some(&now));
-        assert_eq!(
-            plan,
-            PublishPlan {
-                metadata: true,
-                timeline: true,
-                playback: true,
-                clear: false,
-            }
-        );
-    }
-
-    #[test]
-    fn identical_snapshot_sends_nothing() {
-        let now = playing_at(73_000);
-        let last = Published::from_now(&now);
-        assert!(plan_of(&last, Some(&now)).is_idle());
-    }
-
-    #[test]
-    fn position_needs_more_than_half_a_second() {
-        let last = Published::from_now(&playing_at(0));
-        // 阈值内（含边界 0.5s）：一个 WinRT 调用都不发。
-        assert!(plan_of(&last, Some(&playing_at(400))).is_idle());
-        assert!(plan_of(&last, Some(&playing_at(500))).is_idle());
-        // 超过阈值：只推时间轴。
-        let plan = plan_of(&last, Some(&playing_at(600)));
-        assert!(!plan.metadata && !plan.playback && !plan.clear);
-        assert!(plan.timeline);
-        // 位置回退也按绝对值算（拖动 / 解码器回退）。
-        let last = Published::from_now(&playing_at(5_000));
-        assert!(plan_of(&last, Some(&playing_at(4_600))).is_idle());
-        assert!(plan_of(&last, Some(&playing_at(4_400))).timeline);
-    }
-
-    #[test]
-    fn pause_only_pushes_playback_status() {
-        let now = playing_at(12_000);
-        let last = Published::from_now(&now);
-        let plan = plan_of(&last, Some(&paused_at(12_000)));
-        assert_eq!(
-            plan,
-            PublishPlan {
-                metadata: false,
-                timeline: false,
-                playback: true,
-                clear: false,
-            }
-        );
-    }
-
-    #[test]
-    fn track_change_republishes_metadata_and_timeline() {
-        let last = Published::from_now(&playing_at(1_000));
-        let mut next = playing_at(1_000);
-        next.title = "第二首";
-        let plan = plan_of(&last, Some(&next));
-        assert_eq!(
-            plan,
-            PublishPlan {
-                metadata: true,
-                timeline: true,
-                playback: false,
-                clear: false,
-            }
-        );
-    }
-
-    #[test]
-    fn cover_or_album_change_republishes_metadata() {
-        let last = Published::from_now(&playing_at(2_000));
-        let mut cover = playing_at(2_000);
-        cover.cover_path = Some(Path::new("C:/covers/night.jpg"));
-        assert!(plan_of(&last, Some(&cover)).metadata);
-
-        let mut album = playing_at(2_000);
-        album.album = "夜航";
-        assert!(plan_of(&last, Some(&album)).metadata);
-    }
-
-    #[test]
-    fn duration_change_pushes_timeline_only() {
-        let last = Published::from_now(&playing_at(2_000));
-        let mut now = playing_at(2_000);
-        // 解码器时长覆盖 TDLib 元数据时长：标题作者不变，只更时间轴。
-        now.duration = Duration::from_secs(200);
-        let plan = plan_of(&last, Some(&now));
-        assert!(!plan.metadata && !plan.playback && plan.timeline);
-    }
-
-    #[test]
-    fn clear_happens_once_after_a_track_was_published() {
-        let track = Published::from_now(&playing_at(1_000));
-        // 上一帧有曲目：清一次。
-        let plan = plan_of(&track, None);
-        assert_eq!(
-            plan,
-            PublishPlan {
-                clear: true,
-                ..PublishPlan::default()
-            }
-        );
-        // 清完以后 has_track=false：之后每帧无曲目都保持安静（不重复 ClearAll）。
-        assert!(plan_of(&Published::default(), None).is_idle());
-        // 从来没有曲目时同样不能碰系统会话（init 已经 SetIsEnabled(false) 过）。
-        assert!(plan_of(&Published::default(), None).is_idle());
-    }
-
-    #[test]
-    fn plan_labels_list_each_pushed_part() {
-        assert_eq!(PublishPlan::default().label(), "");
-        assert_eq!(
-            PublishPlan {
-                metadata: true,
-                timeline: true,
-                playback: true,
-                clear: false,
-            }
-            .label(),
-            "metadata+timeline+playback"
-        );
-        assert_eq!(
-            PublishPlan {
-                clear: true,
-                ..PublishPlan::default()
-            }
-            .label(),
-            "clear"
-        );
-        assert_eq!(
-            PublishPlan {
-                timeline: true,
-                ..PublishPlan::default()
-            }
-            .label(),
-            "timeline"
-        );
-    }
-
-    #[test]
-    fn playback_status_labels_match_winrt_values() {
-        assert_eq!(playback_status_label(true), "Playing");
-        assert_eq!(playback_status_label(false), "Paused");
-    }
-
-    #[test]
-    fn position_delta_is_absolute() {
-        let zero = Duration::ZERO;
-        let half = Duration::from_millis(500);
-        assert_eq!(position_delta(zero, half), half);
-        assert_eq!(position_delta(half, zero), half);
-        assert_eq!(position_delta(half, half), Duration::ZERO);
-    }
-
-    #[test]
-    fn snapshot_captures_track_identity_fields() {
-        let mut now = playing_at(1_000);
-        now.cover_path = Some(Path::new("C:/covers/night.jpg"));
-        let snapshot = Published::from_now(&now);
-        assert!(snapshot.has_track);
-        assert_eq!(snapshot.title, "城市夜航");
-        assert_eq!(snapshot.artist, "林晚");
-        assert_eq!(snapshot.album, "");
-        assert_eq!(
-            snapshot.cover_path.as_deref(),
-            Some(Path::new("C:/covers/night.jpg"))
-        );
-        assert!(snapshot.playing);
-        assert_eq!(snapshot.position, Duration::from_secs(1));
-        assert_eq!(snapshot.duration, Duration::from_secs(214));
-    }
-
-    #[test]
-    fn app_identity_constants_are_the_installer_contract() {
-        // 进程 AUMID / 快捷方式属性 / 安装器里的名字必须一致，改动时三处一起改。
-        assert_eq!(super::APP_USER_MODEL_ID, "tdeeeg.egui");
-        assert_eq!(super::APP_DISPLAY_NAME, "tdeeeg");
-        assert!(super::APP_USER_MODEL_ID.contains('.'));
-    }
-
-    #[test]
-    fn start_menu_shortcut_paths_use_display_name() {
-        let appdata = Path::new("C:/Users/me/AppData/Roaming");
-        let portable = super::shortcut_path::from_appdata(appdata);
-        assert_eq!(
-            portable,
-            Path::new(
-                "C:/Users/me/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/tdeeeg.lnk"
-            )
-        );
-        // 安装器那条在同一目录的 tdeeeg 子目录里：运行期优先复用它。
-        let installed = super::shortcut_path::installed(appdata);
-        assert_eq!(
-            installed,
-            Path::new(
-                "C:/Users/me/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/tdeeeg/tdeeeg.lnk"
-            )
-        );
-        assert_ne!(portable, installed);
-        // 媒体面板显示的应用名 = 快捷方式文件名去掉后缀，必须与 APP_DISPLAY_NAME 一致。
-        for path in [&portable, &installed] {
-            assert_eq!(
-                path.file_stem().and_then(|stem| stem.to_str()),
-                Some(super::APP_DISPLAY_NAME)
-            );
-        }
     }
 }

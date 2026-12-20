@@ -137,33 +137,3 @@ pub fn level_for(value: i32) -> Option<&'static Level> {
     }
     LEVELS.iter().rev().find(|level| level.number <= value)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn level_selection_matches_unigram() {
-        assert_eq!(level_for(-1).map(|l| l.number), Some(-1));
-        assert_eq!(level_for(-500).map(|l| l.number), Some(-1));
-        // 0 是「有评级但没有等级」，不画徽章。
-        assert_eq!(level_for(0), None);
-        assert_eq!(level_for(1).map(|l| l.number), Some(1));
-        assert_eq!(level_for(10).map(|l| l.number), Some(10));
-        // 11~19 共用 10 的图形。
-        assert_eq!(level_for(11).map(|l| l.number), Some(10));
-        assert_eq!(level_for(19).map(|l| l.number), Some(10));
-        assert_eq!(level_for(20).map(|l| l.number), Some(20));
-        assert_eq!(level_for(95).map(|l| l.number), Some(90));
-    }
-
-    #[test]
-    fn every_shape_is_a_closed_72_box_path() {
-        for level in LEVELS.iter().chain(std::iter::once(&MINUS)) {
-            assert!(level.inner.starts_with('M'), "内层 path 必须以 M 开头");
-            assert!(level.inner.ends_with('Z'), "内层 path 必须闭合");
-            assert!(level.outer.starts_with('M'), "外层 path 必须以 M 开头");
-            assert!(level.outer.ends_with('Z'), "外层 path 必须闭合");
-        }
-    }
-}

@@ -138,10 +138,6 @@ rodio = { version = "0.23", default-features = false, features = [
     "playback", "flac", "mp3", "mp4", "vorbis", "wav",
 ] }
 
-# 基准例 `examples/ipc_bench.rs`（P3 media 判定的数据面证据）要用 tdeeeg-shm 的
-# Producer/Consumer 测 1600x900 RGBA 的 publish + latest 拷贝耗时。只在 dev 依赖里接入：
-# 不进 [dependencies]，默认构建与发布产物零影响（该 crate 是独立 [workspace]，见其 Cargo.toml）。
-
 # 视频与流媒体解码：ffmpeg-sys-next 9.1（zmwangx 维护的 rust-ffmpeg 的 FFI 绑定层；crate 主次版本必须等于 FFmpeg 主次版本）。
 # 选它而不是 gstreamer-rs：需要 MKV 多音轨/字幕轨切换 + 各平台原生硬解 + 流式传输，
 # 且三平台（Windows D3D11VA / Linux VAAPI / Android MediaCodec）共用一套 API。
@@ -158,10 +154,6 @@ ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avco
 # 见 src/media/ass_render.rs；Linux / macOS 为理论接入，尚未在目标平台实际验证）。
 # 安卓直接链接独立 libass.so（见 src/media/ass_render.rs 与
 # packaging/android/fetch-libass.sh，用户已验证）。
-
-[dev-dependencies]
-
-tdeeeg-shm = { path = "crates/tdeeeg-shm" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.build-dependencies]
 # Linux / macOS 构建脚本用 pkg-config 探测系统 libass（取正确的 -L/-l；macOS Homebrew

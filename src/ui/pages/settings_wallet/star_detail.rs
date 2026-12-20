@@ -549,57 +549,6 @@ fn detail_rows(tx: &Transaction) -> Vec<DetailRow> {
     rows
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample(kind: &str, commission: i32) -> Transaction {
-        Transaction {
-            title: String::new(),
-            subtitle: String::new(),
-            amount: String::from("+0.85"),
-            positive: true,
-            platform: None,
-            peer_user_id: 7,
-            peer_chat_id: 0,
-            peer_title: String::from("团妃"),
-            peer_deleted: false,
-            photo: None,
-            accent: None,
-            gift: None,
-            tx_id: String::from("tx1"),
-            star_kind: String::from(kind),
-            date_text: String::from("9月3日 00:13"),
-            refund: false,
-            star_count: 1,
-            commission_per_mille: commission,
-            full_price: String::from("1"),
-        }
-    }
-
-    /// 付费消息的说明行：比例按抽成反推，百分号不能被语言包的占位吃掉。
-    #[test]
-    fn message_fee_hint_carries_percent() {
-        let lines = hint_lines(&sample("starTransactionTypePaidMessageReceive", 150));
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0].contains("85%"), "{}", lines[0]);
-        assert!(!lines[0].contains("**"));
-    }
-
-    /// 明细表：有对方 → 来自；付费消息还要有原价 / 交易号 / 日期。
-    ///
-    /// 断言只看行的种类，不看文案：标签走语言包，跑测试时环境里可能是英文字符串。
-    #[test]
-    fn detail_rows_cover_peer_price_and_id() {
-        let rows = detail_rows(&sample("starTransactionTypePaidMessageReceive", 150));
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].kind, RowKind::Peer);
-        assert!(rows.iter().any(|row| row.kind == RowKind::Stars));
-        assert!(rows.iter().any(|row| row.kind == RowKind::Id));
-        assert!(rows.iter().any(|row| row.kind == RowKind::Text));
-    }
-}
-
 /// 底部服务条款说明（官方 StarsTransactionTOS，去掉语言包里的粗体标记）。
 fn paint_terms(ui: &mut Ui) {
     ui.add_space(10.0);

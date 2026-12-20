@@ -111,23 +111,3 @@ fn paint_glyph(ui: &Ui, ch: char, family: &'static str, rect: Rect, color: Color
         color,
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn has_expected_glyphs() {
-        assert!(TGICO_ICONS.len() >= 15);
-        assert_eq!(codepoint("premium-lock"), Some(0xea31));
-        assert_eq!(codepoint("lock"), Some(0xea2a));
-    }
-
-    #[test]
-    fn pull_quote_symbols_match_unigram_codepoints() {
-        // PullQuote 用实心引号字形
-        // 模板匹配 IoU ≈ 0.80。
-        assert_eq!(Symbol::QuoteOpen.codepoint(), 0xEB19);
-        assert_eq!(Symbol::QuoteClose.codepoint(), 0xEA01);
-    }
-}

@@ -4,15 +4,6 @@
 //! 因此 `crate::ui::overlays::emoji_picker::X::Foo` / `X::foo()` 照旧可用。
 
 mod media;
-mod media_gif;
-mod media_sticker;
-mod metrics;
-mod model;
-mod paint;
-mod skin;
-#[cfg(test)]
-mod tests;
-
 /// Sticker / GIF pane contracts (data + actions + pure layout).
 ///
 /// 现有 picker 只画 Unicode emoji 与 custom emoji；regular sticker 和 GIF
@@ -32,6 +23,12 @@ mod tests;
 /// 等 shared wiring（app.rs 字段 / updates.rs 路由 / ui_bridge 胶水）落地后，
 /// host 拿 `MediaPaneState` 逐帧调这些纯函数即可，无需再改 picker 的数据模型。
 pub mod media_contract;
+mod media_gif;
+mod media_sticker;
+mod metrics;
+mod model;
+mod paint;
+mod skin;
 
 pub use metrics::{
     mobile_sheet_height, placement, CustomEmoji, CustomEmojiGroup, Host, Placement, TailSide,

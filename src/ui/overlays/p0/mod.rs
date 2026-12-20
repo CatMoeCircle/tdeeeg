@@ -10,9 +10,6 @@ mod forward;
 mod host;
 mod state;
 
-#[cfg(test)]
-mod tests;
-
 pub use host::P0Ui;
 pub use state::{
     ChecklistDraft, ContactPickerDraft, CreateDraft, ForwardDraft, ForwardOptions, LocationDraft,

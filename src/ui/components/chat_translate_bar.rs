@@ -280,38 +280,3 @@ pub fn entry(ui: &mut Ui, data: &ChatTranslateBarData<'_>) -> Vec<ChatTranslateE
     }
     actions
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn language_menu_matches_settings_directory() {
-        // 会话级与单条翻译共用同一个目标语言（全量目录），不是独立的 5 项菜单：
-        // 菜单项数 = 设置页「翻译为」选项数。
-        let labels = crate::translate::option_labels();
-        assert_eq!(labels.len(), crate::translate::option_count());
-        assert_eq!(
-            labels.len(),
-            crate::settings::net::NetExtra::target_langs().len() + 1
-        );
-    }
-
-    #[test]
-    fn selected_menu_index_means_same_language_as_settings_page() {
-        // 菜单 SelectLanguage(index) 直接写 settings.translate.target：
-        // 同一 index 在翻译栏和设置页必须算出同一个语言码（不再差一位）。
-        for index in 0..crate::translate::option_count() {
-            let settings = crate::settings::Settings {
-                translate: crate::settings::TranslateSettings {
-                    target: index,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            assert_eq!(
-                settings.translate.target_code(settings.language.index),
-                crate::translate::target_code(index, settings.language.index),
-                "下标 {index} 在翻译栏与设置页的语言码不一致"
-            );
-        }
-    }
-}

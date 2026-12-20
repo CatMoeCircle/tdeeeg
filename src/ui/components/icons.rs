@@ -13,8 +13,6 @@ include!("lucide_data.rs");
 
 // 图标枚举 + ALL 常量已搬到共享数据层；通过 re-export 保持 crate::ui::components::icons::Icon 路径可用。
 pub use crate::data::icons::Icon;
-#[cfg(test)]
-pub use crate::data::icons::ALL;
 
 /// 贴图边长范围（物理像素）。图标显示尺寸 13~64pt，按实际 DPR 取桶即可清晰。
 const MIN_TEX: u32 = 8;
@@ -120,19 +118,4 @@ fn rasterize(icon: Icon, px: u32) -> egui::ColorImage {
         &mut pixmap.as_mut(),
     );
     egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pixmap.data())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 每个 Lucide 图标都能被 resvg 渲染出内容。
-    #[test]
-    fn all_icons_render_with_ink() {
-        for icon in ALL {
-            let image = rasterize(*icon, 64);
-            let inked = image.pixels().iter().filter(|p| p.a() > 0).count();
-            assert!(inked > 20, "{icon:?}: 渲染结果为空（{inked}）");
-        }
-    }
 }

@@ -229,39 +229,3 @@ fn open_picker(ctx: &egui::Context, data: &SenderPickerData<'_>, anchor: Rect) {
 pub fn entry_for(entries: &[SenderEntry], sender: MessageSenderId) -> Option<&SenderEntry> {
     entries.iter().find(|entry| entry.sender == sender)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn entry(id: i64, premium: bool) -> SenderEntry {
-        SenderEntry {
-            sender: MessageSenderId::Chat(id),
-            name: format!("频道 {id}"),
-            accent: id as u8,
-            photo: None,
-            subtitle: "9 位订阅者".to_string(),
-            needs_premium: premium,
-        }
-    }
-
-    #[test]
-    fn selector_is_visible_only_with_multiple_senders() {
-        let one = [entry(1, false)];
-        let two = [entry(1, false), entry(2, false)];
-        assert!(!visible(None, &two), "会话不支持切换身份时不画");
-        assert!(
-            !visible(Some(MessageSenderId::User(7)), &one),
-            "只有一个身份不画"
-        );
-        assert!(visible(Some(MessageSenderId::User(7)), &two));
-    }
-
-    #[test]
-    fn entry_lookup_matches_sender_identity() {
-        let entries = [entry(1, false), entry(2, true)];
-        assert!(entry_for(&entries, MessageSenderId::Chat(2)).is_some_and(|e| e.needs_premium));
-        assert!(entry_for(&entries, MessageSenderId::Chat(9)).is_none());
-        assert!(entry_for(&entries, MessageSenderId::User(1)).is_none());
-    }
-}

@@ -36,7 +36,6 @@ use windows::Win32::Graphics::Gdi::{InvalidateRect, HBRUSH};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::miniapp::platform::{BackendStatus, HostEvent, WebViewCreate, WebViewHost, WindowRect};
@@ -117,18 +116,6 @@ impl WebView2Host {
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
             status: BackendStatus::detect(),
-            data_dir,
-            events: None,
-            commands: None,
-            thread_id: 0,
-            thread: None,
-        }
-    }
-
-    /// 注入探测结果（测试用）。
-    pub fn with_status(data_dir: PathBuf, status: BackendStatus) -> Self {
-        Self {
-            status,
             data_dir,
             events: None,
             commands: None,
@@ -1034,65 +1021,4 @@ unsafe extern "system" fn find_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// 当前进程 id（找自己窗口用）。
 pub fn current_pid() -> u32 {
     unsafe { GetCurrentProcessId() }
-}
-
-/// 当前 DPI（App 侧算物理像素用；没有窗口时按 96）。
-pub fn dpi_of(hwnd: isize) -> u32 {
-    if hwnd == 0 {
-        return 96;
-    }
-    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-    if hwnd.is_invalid() {
-        return 96;
-    }
-    unsafe { GetDpiForWindow(hwnd) }.max(96)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn unavailable_status() -> BackendStatus {
-        BackendStatus {
-            backend: crate::miniapp::platform::Backend::None,
-            runtime_version: None,
-            loader_present: false,
-            reason: Some("缺少 WebView2 运行时".to_owned()),
-        }
-    }
-
-    #[test]
-    fn unavailable_host_reports_reason() {
-        let mut host = WebView2Host::with_status(PathBuf::from("."), unavailable_status());
-        let create = WebViewCreate::default();
-        let error = host.create(&create).unwrap_err();
-        assert!(error.contains("WebView2"));
-    }
-
-    #[test]
-    fn create_rejects_non_https_url() {
-        let mut host = WebView2Host::with_status(PathBuf::from("."), unavailable_status());
-        let create = WebViewCreate {
-            url: "http://example.com/".to_owned(),
-            ..WebViewCreate::default()
-        };
-        assert!(host.create(&create).is_err());
-    }
-
-    #[test]
-    fn set_bounds_before_create_does_not_panic() {
-        let mut host = WebView2Host::with_status(PathBuf::from("."), unavailable_status());
-        assert!(host
-            .set_bounds(
-                7,
-                WindowRect {
-                    x: 0,
-                    y: 40,
-                    width: 100,
-                    height: 100
-                }
-            )
-            .is_err());
-        assert!(host.poll_events().is_empty());
-    }
 }

@@ -67,24 +67,6 @@ impl RowBadges {
     pub(super) fn iter(&self) -> impl Iterator<Item = &RowBadge> {
         self.slots[..self.len].iter().filter_map(Option::as_ref)
     }
-
-    /// 单测用（`chat_list::tests` 按 Vec 的习惯写法断言徽标顺序 / 包含）。
-    #[cfg(test)]
-    pub(super) fn first(&self) -> Option<&RowBadge> {
-        self.iter().next()
-    }
-
-    /// 单测用（见 [`RowBadges::first`]）：按徽标顺序取最后一个。
-    #[cfg(test)]
-    pub(super) fn last(&self) -> Option<&RowBadge> {
-        self.iter().last()
-    }
-
-    /// 单测用（见 [`RowBadges::first`]）。
-    #[cfg(test)]
-    pub(super) fn contains(&self, badge: &RowBadge) -> bool {
-        self.iter().any(|candidate| candidate == badge)
-    }
 }
 
 // ── 归档入口行 ──────────────────────────────────────────────

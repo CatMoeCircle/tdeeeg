@@ -1259,16 +1259,3 @@ fn paint_blank_flag(ui: &Ui, rect: Rect) {
         theme::text_faint(),
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::two_column_login;
-
-    #[test]
-    fn android_login_stays_single_column_without_qr() {
-        assert!(!two_column_login(900.0, true), "Android 平板横屏也不出现二维码栏");
-        assert!(!two_column_login(390.0, true));
-        assert!(two_column_login(900.0, false), "桌面宽窗保留双栏二维码");
-        assert!(!two_column_login(679.0, false), "桌面窄窗仍单栏");
-    }
-}

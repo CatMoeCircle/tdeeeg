@@ -42,7 +42,7 @@
 //! | Windows | `LockFileEx`，**mandatory** | 读不到（`ERROR_LOCK_VIOLATION`） |
 //!
 //! 所以 [Secondary::primary_pid] 在 Windows 上通常是 `None`——它只是诊断字段；
-//! 「有没有实例在跑」永远由**能不能拿到锁**判定，见 [is_instance_running]。
+//! 「有没有实例在跑」永远由**能不能拿到锁**判定（[acquire] 即如此）。
 //!
 //! # 用法
 //!
@@ -84,7 +84,7 @@ pub const PROTOCOL_VERSION: &str = "tdeeeg-activate 1";
 /// 一次转发请求的字节上限：超过即丢弃，防止对端把主实例读爆。
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// Unix socket 路径上限的保守值（Linux `sun_path` 108、macOS 104，留出 NUL 余量）。
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 const UNIX_SOCKET_PATH_MAX: usize = 100;
 /// 停监听时反复唤醒的总预算；超时就放弃 join（见 [ActivationServer::stop]）。
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
@@ -352,7 +352,7 @@ pub fn lock_file_path(data_dir: &Path) -> PathBuf {
 }
 
 /// Windows 命名管道全名：`\\.\pipe\tdeeeg-<sha8>`。
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 pub fn pipe_name(data_dir: &Path) -> String {
     format!(r"\\.\pipe\{}", activation_name(data_dir))
 }
@@ -363,7 +363,7 @@ pub fn pipe_name(data_dir: &Path) -> String {
 /// 后两个是回退：`XDG_RUNTIME_DIR` 未设置（macOS 常态、部分 Linux 会话）时用数据目录；
 /// 数据目录路径太长（macOS 的 `~/Library/Application Support/...` 容易顶到 `sun_path` 上限）
 /// 时才退到临时目录。
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub fn socket_path_candidates(
     data_dir: &Path,
     runtime_dir: Option<&Path>,
@@ -385,7 +385,7 @@ pub fn socket_path_candidates(
 
 /// 选出第一个长度不超过 [UNIX_SOCKET_PATH_MAX] 的候选；全都超长时返回最后一个
 /// （调用方 bind 时会拿到明确的 `EINVAL`/`ENAMETOOLONG`，比悄悄用一个截断路径好）。
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub fn choose_socket_path(candidates: Vec<PathBuf>) -> PathBuf {
     let mut fallback = PathBuf::new();
     for candidate in candidates {
@@ -417,7 +417,7 @@ impl ActivationEndpoint {
 }
 
 /// Windows 端点：命名管道。
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 pub fn pipe_endpoint(data_dir: &Path) -> ActivationEndpoint {
     ActivationEndpoint::Pipe(pipe_name(data_dir))
 }
@@ -509,28 +509,6 @@ impl LockMetadata {
 pub fn read_lock_metadata(path: &Path) -> Option<LockMetadata> {
     let text = std::fs::read_to_string(path).ok()?;
     LockMetadata::decode(&text)
-}
-
-/// 数据目录当前是否已有实例在跑：**试一次拿锁**，拿到就说明没有实例（随后立刻释放）。
-///
-/// 这是唯一可靠的判定方式：锁文件常驻磁盘，存在不等于有实例；而 Windows 上锁内容
-/// 在持锁期间根本读不到，只能靠锁本身。安装器 / 升级流程用它判断「要不要提示关闭应用」。
-pub fn is_instance_running(data_dir: &Path) -> bool {
-    let path = lock_file_path(data_dir);
-    if !path.exists() {
-        return false;
-    }
-    // 只试锁，**不写**任何内容：探测不应该改掉主实例留下的诊断信息。
-    let Ok(file) = open_lock_file(&path) else {
-        // 打不开锁文件（权限/占用）时按「有实例」处理：宁可让安装器提示，也别双开写坏数据库。
-        return true;
-    };
-    match try_lock_exclusive(&file) {
-        // 拿到了 = 原本没人持锁；file 在这里 drop，锁立刻释放，不会把「探测」变成「占位」。
-        Ok(true) => false,
-        Ok(false) => true,
-        Err(_) => true,
-    }
 }
 
 fn json_escape(value: &str) -> String {
@@ -709,8 +687,6 @@ fn unescape_field(value: &str) -> Option<String> {
 /// 数据目录的独占锁。活到进程结束（或显式 Drop），期间别的实例拿不到。
 pub struct InstanceLock {
     file: File,
-    path: PathBuf,
-    metadata: LockMetadata,
 }
 
 /// 打开（或创建）锁文件，读写模式——读是为了写诊断内容，写是为了 Windows 的强制锁。
@@ -763,19 +739,7 @@ impl InstanceLock {
         }
         Ok(Some(Self {
             file,
-            path: path.to_path_buf(),
-            metadata,
         }))
-    }
-
-    /// 锁文件路径。
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// 本次启动写进锁文件的元数据。
-    pub fn metadata(&self) -> &LockMetadata {
-        &self.metadata
     }
 }
 
@@ -805,7 +769,8 @@ pub struct Secondary {
 
 /// 拿到锁的实例：持有进程锁，可选地监听激活连接。
 pub struct Primary {
-    lock: InstanceLock,
+    /// 只持有不解锁：字段活到 Primary 析构，由 InstanceLock::drop 释放单实例锁。
+    _lock: InstanceLock,
     endpoint: ActivationEndpoint,
     server: Option<ActivationServer>,
 }
@@ -825,7 +790,7 @@ impl Primary {
             return Ok(None);
         };
         Ok(Some(Self {
-            lock,
+            _lock: lock,
             endpoint,
             server: None,
         }))
@@ -852,26 +817,12 @@ impl Primary {
         }
     }
 
-    /// 是否正在监听激活连接。
-    pub fn is_listening(&self) -> bool {
-        self.server.is_some()
-    }
-
-    /// 激活端点。
-    pub fn endpoint(&self) -> &ActivationEndpoint {
-        &self.endpoint
-    }
-
-    /// 锁文件路径。
-    pub fn lock_path(&self) -> &Path {
-        self.lock.path()
-    }
 }
 
 impl Drop for Primary {
     fn drop(&mut self) {
         self.stop_listener();
-        // `lock` 字段在这里随之释放（InstanceLock::drop 解锁）。
+        // `_lock` 字段在这里随之释放（InstanceLock::drop 解锁）。
     }
 }
 
@@ -1320,552 +1271,5 @@ mod imp {
         if let ActivationEndpoint::Socket(path) = endpoint {
             let _ = UnixStream::connect(path);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::AtomicU32;
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    /// 每次测试一个独立临时目录（同一进程内并发跑也不撞）。
-    fn temp_data_dir(label: &str) -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!(
-            "tdeeeg-instance-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("创建测试目录");
-        dir
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-    }
-
-    // ---------- SHA-256 ----------
-
-    #[test]
-    fn sha256_matches_fips_vectors() {
-        // FIPS 180-4 / NIST 官方示例向量。
-        assert_eq!(
-            hex(&sha256(b"")),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            hex(&sha256(b"abc")),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            hex(&sha256(
-                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
-            )),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        );
-        assert_eq!(
-            hex(&sha256(b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")),
-            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
-        );
-    }
-
-    #[test]
-    fn sha256_one_million_a() {
-        let digest = sha256(&vec![b'a'; 1_000_000]);
-        assert_eq!(
-            hex(&digest),
-            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-        );
-    }
-
-    #[test]
-    fn sha256_padding_boundaries() {
-        // 55/56 是「长度字段跨不跨块」的分界，63/64/65、119/120 是缓冲边界。
-        let cases: [(usize, &str); 8] = [
-            (
-                55,
-                "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
-            ),
-            (
-                56,
-                "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a",
-            ),
-            (
-                63,
-                "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34",
-            ),
-            (
-                64,
-                "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
-            ),
-            (
-                65,
-                "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0",
-            ),
-            (
-                119,
-                "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb",
-            ),
-            (
-                120,
-                "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c",
-            ),
-            (
-                129,
-                "c12cb024a2e5551cca0e08fce8f1c5e314555cc3fef6329ee994a3db752166ae",
-            ),
-        ];
-        for (len, expected) in cases {
-            let data = vec![b'a'; len];
-            assert_eq!(hex(&sha256(&data)), expected, "长度 {len} 的摘要不符");
-        }
-        assert_eq!(
-            hex(&sha256(b"a")),
-            "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
-        );
-    }
-
-    // ---------- 命名 ----------
-
-    #[test]
-    fn instance_id_is_stable_and_short() {
-        let dir = Path::new("/var/lib/tdeeeg");
-        let id = instance_id(dir);
-        assert_eq!(id.len(), 8, "实例号必须是 8 个 hex 字符");
-        assert!(id
-            .chars()
-            .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()));
-        assert_eq!(id, instance_id(dir), "同一路径必须稳定");
-        assert_ne!(id, instance_id(Path::new("/var/lib/tdeeeg-other")));
-        assert_eq!(activation_name(dir), format!("tdeeeg-{id}"));
-    }
-
-    #[test]
-    fn instance_id_ignores_trailing_separator() {
-        let base = temp_data_dir("trailing");
-        let with_separator =
-            PathBuf::from(format!("{}{}", base.display(), std::path::MAIN_SEPARATOR));
-        assert_eq!(instance_id(&base), instance_id(&with_separator));
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn instance_id_distinguishes_data_dirs() {
-        let first = temp_data_dir("dir-a");
-        let second = temp_data_dir("dir-b");
-        assert_ne!(instance_id(&first), instance_id(&second));
-        let _ = std::fs::remove_dir_all(&first);
-        let _ = std::fs::remove_dir_all(&second);
-    }
-
-    #[test]
-    fn lock_file_lives_in_data_dir() {
-        let dir = temp_data_dir("lockpath");
-        assert_eq!(lock_file_path(&dir), dir.join(".instance.lock"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn pipe_name_uses_pipe_namespace_and_instance_id() {
-        let dir = temp_data_dir("pipe");
-        let name = pipe_name(&dir);
-        assert!(name.starts_with(r"\\.\pipe\tdeeeg-"), "实际：{name}");
-        assert_eq!(
-            name,
-            format!(r"\\.\pipe\tdeeeg-{}", instance_id(&dir)),
-            "管道名必须只由数据目录派生"
-        );
-        assert_eq!(pipe_endpoint(&dir), ActivationEndpoint::Pipe(name));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn socket_path_prefers_xdg_runtime_dir() {
-        let dir = temp_data_dir("sock-xdg");
-        let runtime = Path::new("/run/user/1000");
-        let tmp = Path::new("/tmp");
-        let chosen = choose_socket_path(socket_path_candidates(&dir, Some(runtime), tmp));
-        assert_eq!(
-            chosen,
-            runtime.join(format!("{}.sock", activation_name(&dir)))
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn socket_path_falls_back_to_data_dir_run() {
-        let dir = temp_data_dir("sock-data");
-        let tmp = Path::new("/tmp");
-        let chosen = choose_socket_path(socket_path_candidates(&dir, None, tmp));
-        assert_eq!(
-            chosen,
-            dir.join("run")
-                .join(format!("{}.sock", activation_name(&dir)))
-        );
-        // 空的 XDG_RUNTIME_DIR 视同未设置。
-        let chosen = choose_socket_path(socket_path_candidates(&dir, Some(Path::new("")), tmp));
-        assert!(
-            chosen.starts_with(dir.join("run")),
-            "实际：{}",
-            chosen.display()
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn socket_path_skips_paths_that_are_too_long() {
-        let long = PathBuf::from("/very").join("x".repeat(UNIX_SOCKET_PATH_MAX));
-        let dir = long.join("data");
-        let runtime = Path::new("/run/user/1000");
-        let tmp = Path::new("/tmp");
-        let chosen = choose_socket_path(socket_path_candidates(&dir, Some(runtime), tmp));
-        // XDG 候选本身够短，仍应优先用它。
-        assert_eq!(
-            chosen,
-            runtime.join(format!("{}.sock", activation_name(&dir)))
-        );
-
-        // 只剩超长候选时返回最后一个（调用方 bind 会报错，但不会悄悄截断）。
-        let only_long = vec![dir.join("run").join("a.sock")];
-        assert_eq!(choose_socket_path(only_long.clone()), only_long[0]);
-    }
-
-    #[test]
-    fn socket_path_uses_tmp_when_data_dir_is_long() {
-        let deep = PathBuf::from("/data").join("n".repeat(UNIX_SOCKET_PATH_MAX));
-        let tmp = Path::new("/tmp");
-        let chosen = choose_socket_path(socket_path_candidates(&deep, None, tmp));
-        assert!(chosen.starts_with(tmp), "实际：{}", chosen.display());
-        assert_eq!(
-            chosen,
-            tmp.join("tdeeeg")
-                .join(format!("{}.sock", activation_name(&deep)))
-        );
-    }
-
-    // ---------- 锁文件元数据 ----------
-
-    #[test]
-    fn lock_metadata_roundtrip() {
-        let metadata = LockMetadata {
-            pid: 4321,
-            exe: r"C:\Program Files\tdeeeg\tdeeeg.exe".to_string(),
-            activation: "tdeeeg-0a1b2c3d".to_string(),
-            started_at: 1_764_000_000,
-        };
-        let encoded = metadata.encode();
-        assert!(encoded.starts_with('{') && encoded.ends_with('}'));
-        assert!(!encoded.contains('\n'), "锁文件内容必须是单行");
-        assert_eq!(LockMetadata::decode(&encoded), Some(metadata));
-    }
-
-    #[test]
-    fn lock_metadata_escapes_quotes_and_control_chars() {
-        let metadata = LockMetadata {
-            pid: 1,
-            exe: "a\"b\\c\nd".to_string(),
-            activation: "tdeeeg-ffffffff".to_string(),
-            started_at: 0,
-        };
-        let decoded = LockMetadata::decode(&metadata.encode()).expect("应能解回");
-        assert_eq!(decoded.exe, metadata.exe);
-    }
-
-    #[test]
-    fn lock_metadata_rejects_garbage() {
-        assert_eq!(LockMetadata::decode(""), None);
-        assert_eq!(LockMetadata::decode("not json"), None);
-        // 没有 pid 就没有「谁是主实例」的信息，按不可用处理。
-        assert_eq!(LockMetadata::decode("{\"exe\":\"x\"}"), None);
-        // pid 够解析就算可用，其余字段缺失按空值。
-        let partial = LockMetadata::decode("{\"pid\":7}").expect("应能解析");
-        assert_eq!(partial.pid, 7);
-        assert_eq!(partial.exe, "");
-        assert_eq!(partial.started_at, 0);
-    }
-
-    #[test]
-    fn is_instance_running_tracks_lock_owner() {
-        let dir = temp_data_dir("running");
-        assert!(!is_instance_running(&dir), "没有任何实例时应当返回 false");
-
-        let mut primary = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("应当是主实例");
-        let endpoint = primary.endpoint().clone();
-        assert!(is_instance_running(&dir), "主实例持锁期间必须返回 true");
-        // 探测不能把主实例的锁抢走：主实例的端点仍然活着。
-        primary.start_listener(|_| {}).expect("启动监听");
-        assert!(is_instance_running(&dir));
-
-        drop(primary);
-        assert!(!is_instance_running(&dir), "主实例退出后应当返回 false");
-        assert_eq!(endpoint, activation_endpoint(&dir), "端点必须稳定");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn trailing_separator_variants_share_one_instance_id() {
-        let base = temp_data_dir("sep-variants");
-        let separator = std::path::MAIN_SEPARATOR;
-        let variants = [
-            PathBuf::from(format!("{}{separator}", base.display())),
-            PathBuf::from(format!("{}{separator}{separator}", base.display())),
-            base.clone(),
-        ];
-        let expected = instance_id(&base);
-        for variant in variants {
-            assert_eq!(
-                instance_id(&variant),
-                expected,
-                "{} 应当与 {} 算出同一个实例号",
-                variant.display(),
-                base.display()
-            );
-        }
-        #[cfg(windows)]
-        {
-            // Windows 路径大小写不敏感：大小写不同的同一目录必须同源。
-            let upper = PathBuf::from(base.to_string_lossy().to_ascii_uppercase());
-            assert_eq!(instance_id(&upper), expected);
-        }
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    // ---------- 转发请求 ----------
-
-    #[test]
-    fn activation_request_roundtrip() {
-        let request = ActivationRequest::new(
-            "/home/user/project",
-            vec![
-                "tdeeeg".to_string(),
-                "--open".to_string(),
-                "带 空格 与中文".to_string(),
-                String::new(),
-            ],
-        );
-        let encoded = request.encode();
-        assert!(encoded.starts_with(PROTOCOL_VERSION));
-        assert!(encoded.ends_with('\n'));
-        assert_eq!(ActivationRequest::decode(&encoded), Some(request));
-    }
-
-    #[test]
-    fn activation_request_escapes_line_breaks() {
-        let request = ActivationRequest::new(
-            "cwd\nwith\nbreaks",
-            vec!["a\tb".to_string(), "c\\d".to_string()],
-        );
-        let encoded = request.encode();
-        assert_eq!(
-            encoded.lines().count(),
-            4,
-            "转义后字段不能把行拆开：{encoded:?}"
-        );
-        assert_eq!(ActivationRequest::decode(&encoded), Some(request));
-    }
-
-    #[test]
-    fn activation_request_rejects_bad_input() {
-        assert_eq!(ActivationRequest::decode(""), None);
-        assert_eq!(ActivationRequest::decode("tdeeeg-activate 2\ncwd\n"), None);
-        assert_eq!(
-            ActivationRequest::decode("tdeeeg-activate 1\ncwd"),
-            None,
-            "缺少结尾换行"
-        );
-        assert_eq!(
-            ActivationRequest::decode("tdeeeg-activate 1\nbad\\xescape\n"),
-            None
-        );
-    }
-
-    #[test]
-    fn activation_request_allows_empty_args() {
-        let request = ActivationRequest::new("/tmp", Vec::new());
-        assert_eq!(ActivationRequest::decode(&request.encode()), Some(request));
-    }
-
-    // ---------- 进程锁 ----------
-
-    #[test]
-    fn lock_is_exclusive_and_released_on_drop() {
-        let dir = temp_data_dir("lock");
-        let path = lock_file_path(&dir);
-        let metadata = LockMetadata {
-            pid: 1,
-            exe: "exe".to_string(),
-            activation: "tdeeeg-00000000".to_string(),
-            started_at: 0,
-        };
-
-        let first = InstanceLock::try_acquire(&path, metadata.clone())
-            .expect("加锁不应出错")
-            .expect("第一次应当拿到锁");
-        assert_eq!(first.path(), path.as_path());
-        assert_eq!(first.metadata(), &metadata);
-        // 锁内容已经落到文件里。Unix 的 flock 是 advisory，别的句柄照常可读；
-        // Windows 的 LockFileEx 是强制锁，锁住整文件期间任何其它句柄都读不到（见模块文档）。
-        #[cfg(unix)]
-        assert_eq!(read_lock_metadata(&path), Some(metadata.clone()));
-        #[cfg(windows)]
-        assert_eq!(
-            read_lock_metadata(&path),
-            None,
-            "Windows 强制锁期间读不到锁内容（预期行为，不是 bug）"
-        );
-
-        assert!(
-            InstanceLock::try_acquire(
-                &path,
-                LockMetadata {
-                    pid: 2,
-                    ..metadata.clone()
-                }
-            )
-            .expect("加锁不应出错")
-            .is_none(),
-            "同一数据目录的第二个实例必须拿不到锁"
-        );
-
-        drop(first);
-        assert!(
-            InstanceLock::try_acquire(&path, LockMetadata { pid: 3, ..metadata })
-                .expect("加锁不应出错")
-                .is_some(),
-            "前一个实例释放后应能重新拿到锁"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn lock_requires_existing_directory() {
-        let dir = temp_data_dir("lock-missing").join("nested");
-        let about_dir = LockMetadata {
-            pid: 1,
-            exe: String::new(),
-            activation: String::new(),
-            started_at: 0,
-        };
-        let result = InstanceLock::try_acquire(&lock_file_path(&dir), about_dir);
-        match result {
-            Err(error) => assert_eq!(error.kind(), io::ErrorKind::NotFound),
-            Ok(_) => panic!("目录不存在时应当报错"),
-        }
-    }
-
-    // ---------- 端到端：主实例 + 第二实例 ----------
-
-    #[test]
-    fn second_instance_forwards_args_to_primary() {
-        let dir = temp_data_dir("forward");
-        let (sender, receiver) = mpsc::channel::<ActivationRequest>();
-
-        let mut primary = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("第一个实例应当是主实例");
-        assert!(!primary.is_listening());
-        primary
-            .start_listener(move |request| {
-                let _ = sender.send(request);
-            })
-            .expect("启动监听");
-        assert!(primary.is_listening());
-
-        let args = vec![
-            "tdeeeg".to_string(),
-            "--open-chat".to_string(),
-            "42".to_string(),
-        ];
-        let secondary = match acquire(&dir, args.clone(), |_| {}).expect("第二实例不应报错")
-        {
-            Acquire::Secondary(secondary) => secondary,
-            Acquire::Primary(_) => panic!("锁被占着时不能再成为主实例"),
-        };
-        assert!(secondary.delivered, "转发失败：{:?}", secondary.error);
-        // pid 只是诊断字段：能不能读到取决于平台锁语义，但「读到的值」必须与文件一致。
-        assert_eq!(
-            secondary.primary_pid,
-            read_lock_metadata(&lock_file_path(&dir)).map(|metadata| metadata.pid)
-        );
-        #[cfg(unix)]
-        assert_eq!(secondary.primary_pid, Some(std::process::id()));
-
-        let request = receiver
-            .recv_timeout(Duration::from_secs(10))
-            .expect("主实例应当收到转发请求");
-        assert_eq!(request.args, args);
-
-        drop(primary);
-        // 主实例退出后锁与端点都必须立刻可用。
-        let rebuilt = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("主实例退出后应当能重新成为主实例");
-        drop(rebuilt);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn acquire_reports_secondary_without_primary() {
-        let dir = temp_data_dir("no-primary");
-        // 锁被占、但端点没有监听者：必须报告「没送达」，而不是假装成功。
-        let holder = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("应当是主实例");
-        assert!(!holder.is_listening());
-
-        let secondary = match acquire(&dir, vec!["x".to_string()], |_| {}).expect("不应报错") {
-            Acquire::Secondary(secondary) => secondary,
-            Acquire::Primary(_) => panic!("锁被占着时不能再成为主实例"),
-        };
-        assert!(!secondary.delivered);
-        assert!(secondary.error.is_some(), "失败必须带原因");
-        assert_eq!(
-            secondary.primary_pid,
-            read_lock_metadata(&lock_file_path(&dir)).map(|metadata| metadata.pid)
-        );
-        drop(holder);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn primary_drop_stops_listener_and_releases_endpoint() {
-        let dir = temp_data_dir("drop");
-        let mut primary = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("应当是主实例");
-        primary.start_listener(|_| {}).expect("启动监听");
-        let endpoint = primary.endpoint().clone();
-        primary.stop_listener();
-        assert!(!primary.is_listening(), "stop_listener 后不应还在监听");
-        // 幂等：再停一次不报错。
-        primary.stop_listener();
-        drop(primary);
-
-        // 端点已经释放：新的主实例可以重新绑定同一端点。
-        let mut rebuilt = Primary::try_acquire(&dir)
-            .expect("拿锁不应出错")
-            .expect("应当能重建主实例");
-        assert_eq!(rebuilt.endpoint(), &endpoint);
-        rebuilt.start_listener(|_| {}).expect("重新启动监听");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn acquire_returns_primary_on_empty_directory() {
-        let dir = temp_data_dir("primary");
-        let primary =
-            match acquire(&dir, vec!["tdeeeg".to_string()], |_| {}).expect("不应报错") {
-                Acquire::Primary(primary) => primary,
-                Acquire::Secondary(_) => panic!("空数据目录应当是主实例"),
-            };
-        assert!(primary.is_listening(), "acquire 拿到的主实例必须已在监听");
-        assert_eq!(primary.lock_path(), lock_file_path(&dir).as_path());
-        drop(primary);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

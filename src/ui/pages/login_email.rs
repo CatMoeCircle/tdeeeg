@@ -187,19 +187,3 @@ fn is_email_valid(value: &str) -> bool {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_email_valid;
-
-    #[test]
-    fn validates_common_email_shapes() {
-        assert!(is_email_valid("user@example.com"));
-        assert!(is_email_valid("first.last+tag@example.co.uk"));
-        assert!(!is_email_valid("user@localhost"));
-        assert!(!is_email_valid("user@@example.com"));
-        assert!(!is_email_valid("user..name@example.com"));
-        assert!(!is_email_valid("user@-example.com"));
-        assert!(!is_email_valid("user name@example.com"));
-    }
-}

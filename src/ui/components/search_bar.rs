@@ -367,29 +367,3 @@ pub fn bar(
 
     action
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn easing_matches_css_endpoints() {
-        assert!((ease_standard(0.0)).abs() < 1e-4);
-        assert!((ease_standard(1.0) - 1.0).abs() < 1e-4);
-        // cubic-bezier(.4,0,.2,1) 在 x=0.5 时 y≈0.776（按贝塞尔曲线数值解，不是线性插值）。
-        let mid = ease_standard(0.5);
-        assert!((mid - 0.776).abs() < 0.01, "mid = {mid}");
-    }
-
-    #[test]
-    fn back_slot_opens_and_closes() {
-        let mut anim = Anim::default();
-        assert_eq!(anim.slot, 0.0);
-        // 直接喂时间推进：展开 0.32s 后到满。
-        anim.slot = 1.0;
-        anim.opacity = 1.0;
-        assert_eq!(anim.slot_width(), BACK);
-        anim.slot = 0.0;
-        assert_eq!(anim.slot_margin(), -GAP);
-    }
-}

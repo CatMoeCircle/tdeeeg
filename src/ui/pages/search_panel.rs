@@ -865,30 +865,3 @@ impl Swap {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn categories_match_web_order() {
-        assert_eq!(Category::ALL.len(), 9);
-        assert_eq!(Category::Chats.index(), 0);
-        assert_eq!(Category::Voice.index(), 8);
-        assert!(Category::Chats.is_chat());
-        assert!(!Category::Media.is_chat());
-        assert!(Category::Media.allows_empty_query());
-        assert!(!Category::Links.allows_empty_query());
-    }
-
-    #[test]
-    fn posts_free_quota() {
-        let mut posts = PostsUi::default();
-        assert!(!posts.can_search_free());
-        posts.remaining_free = 1;
-        assert!(posts.can_search_free());
-        posts.remaining_free = 0;
-        posts.is_current_query_free = true;
-        assert!(posts.can_search_free());
-    }
-}

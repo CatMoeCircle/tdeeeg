@@ -104,7 +104,6 @@ cargo demo            # то же, что cargo run --features demo
 # Отладка и проверка
 cargo build --features demo,inspection   # скриншоты стиля + мост egui-mcp
 cargo build --features inspection        # реальные данные + мост отладки
-cargo test
 cargo check --all-targets
 ```
 

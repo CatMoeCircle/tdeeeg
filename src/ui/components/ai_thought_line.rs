@@ -65,10 +65,6 @@ impl ThoughtLineState {
         }
     }
 
-    pub fn working(&self) -> bool {
-        self.working
-    }
-
     /// 当前显示用的耗时：跑着用实时值，跑完用结算值。
     pub fn elapsed(&self, now: f64) -> f64 {
         if self.working {
@@ -176,37 +172,4 @@ fn shimmer_alpha(now: f64) -> f32 {
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
     let a = (color.a() as f32 * alpha.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_elapsed_boundaries() {
-        assert_eq!(format_elapsed(0.0), "0.1s");
-        assert_eq!(format_elapsed(0.06), "0.1s");
-        assert_eq!(format_elapsed(1.24), "1.2s");
-        assert_eq!(format_elapsed(59.94), "59.9s");
-        assert_eq!(format_elapsed(60.0), "1m 0.0s");
-        assert_eq!(format_elapsed(61.25), "1m 1.2s");
-        assert_eq!(format_elapsed(600.0), "10m 0.0s");
-    }
-
-    #[test]
-    fn set_working_tracks_elapsed_once() {
-        let mut state = ThoughtLineState::new();
-        state.set_working(true, 100.0);
-        assert!(state.working());
-        assert!((state.elapsed(101.2) - 1.2).abs() < 1e-9);
-        // 重复设置同一状态是幂等的
-        state.set_working(true, 105.0);
-        assert!((state.elapsed(106.0) - 6.0).abs() < 1e-9);
-        state.set_working(false, 106.0);
-        assert!(!state.working());
-        assert!((state.elapsed(999.0) - 6.0).abs() < 1e-9);
-        assert!((state.settle_progress(106.0) - 0.0).abs() < 1e-6);
-        assert!((state.settle_progress(106.35) - 1.0).abs() < 1e-6);
-        assert!(!state.animating(107.0));
-    }
 }

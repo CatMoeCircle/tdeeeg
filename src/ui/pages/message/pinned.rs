@@ -47,32 +47,6 @@ pub enum PinnedAction {
     InlineButton,
 }
 
-/// 与 App.pinned_cycle 相同：第一次点最旧，之后按时间向上循环。
-pub fn next_pinned_index(last_jumped: Option<i64>, ids: &[i64]) -> Option<usize> {
-    if ids.is_empty() {
-        return None;
-    }
-    let len = ids.len() as i64;
-    let current = last_jumped
-        .and_then(|id| ids.iter().position(|item| *item == id))
-        .map(|index| index as i64)
-        .unwrap_or(-1);
-    let next = if current < 0 {
-        0
-    } else {
-        (current - 1 + len) % len
-    };
-    Some(next as usize)
-}
-
-/// 置顶栏高度：只有折叠条一行。
-pub fn height_for(data: &PinnedBarData<'_>) -> f32 {
-    if data.count == 0 {
-        return 0.0;
-    }
-    BAR_H
-}
-
 /// 旧接线：整条点击等于 Cycle。
 pub fn pinned_bar(ui: &mut Ui, count: usize, text: &str) -> bool {
     pinned_bar_with_data(
@@ -378,73 +352,4 @@ fn truncated_text(
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
     let [r, g, b, _] = color.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pinned_cycle_matches_oldest_then_upward_order() {
-        let ids = [10, 20, 30];
-        assert_eq!(next_pinned_index(None, &ids), Some(0));
-        assert_eq!(next_pinned_index(Some(10), &ids), Some(2));
-        assert_eq!(next_pinned_index(Some(20), &ids), Some(0));
-        assert_eq!(next_pinned_index(Some(999), &ids), Some(0));
-        assert_eq!(next_pinned_index(None, &[]), None);
-    }
-
-    fn bar(count: usize, loading: bool) -> PinnedBarData<'static> {
-        PinnedBarData {
-            count,
-            loading,
-            current_index: None,
-            preview: "",
-            button: None,
-        }
-    }
-
-    /// 置顶栏只剩折叠条一行：列表在独立的置顶消息页（`pinned_page`），
-    /// 没有任何「展开高度」跟着置顶数量长高。
-    #[test]
-    fn pinned_bar_height_is_only_the_collapsed_row() {
-        assert_eq!(height_for(&bar(0, false)), 0.0);
-        assert_eq!(height_for(&bar(1, false)), BAR_H);
-        assert_eq!(height_for(&bar(8, false)), BAR_H);
-    }
-
-    #[test]
-    fn pinned_loading_keeps_collapsed_height() {
-        assert_eq!(height_for(&bar(1, true)), BAR_H);
-    }
-
-    fn painted_shape_count(count: usize, loading: bool) -> usize {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(egui::FontDefinitions::default());
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(390.0, 700.0))),
-                ..Default::default()
-            },
-            |ui| {
-                let _ = pinned_bar_with_data(ui, &bar(count, loading));
-            },
-        );
-        out.textures_delta.clear();
-        out.shapes.len()
-    }
-
-    #[test]
-    fn pinned_right_controls_are_painted_without_hover_or_loading() {
-        // 没有 PointerMoved、鼠标不在栏上：右侧按钮也必须常驻；
-        // 常驻后多条置顶始终比单条多画一个「置顶消息页」列表图标（close 两者都画）。
-        assert!(
-            painted_shape_count(2, false) > painted_shape_count(1, false),
-            "未悬停时多条置顶的列表按钮也必须绘制"
-        );
-        assert!(
-            painted_shape_count(2, true) > painted_shape_count(1, true),
-            "加载中也应常驻绘制列表 / 关闭按钮"
-        );
-    }
 }

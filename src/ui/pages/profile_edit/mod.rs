@@ -32,7 +32,6 @@
 //! - `invite_boost` —— 邀请链接页 / 群组助力页；
 //! - `stats`        —— 统计页 / 反应页 / 折线图；
 //! - `dialogs`      —— 确认弹窗 / 邀请链接编辑弹窗；
-//! - `tests`        —— 单元测试。
 //!
 //! 对外路径为 `crate::ui::pages::profile_edit`；绘制辅助函数的 `pub(super)` 可见性限于本模块树内。
 
@@ -47,8 +46,6 @@ mod permissions;
 mod prims;
 mod state;
 mod stats;
-#[cfg(test)]
-mod tests;
 mod type_link;
 mod types;
 

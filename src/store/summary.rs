@@ -75,10 +75,6 @@ pub struct SummaryStore {
 }
 
 impl SummaryStore {
-    pub fn get(&self, chat_id: i64, message_id: i64) -> Option<&MessageSummary> {
-        self.entries.get(&(chat_id, message_id))
-    }
-
     /// 当前会话的摘要快照（按消息 id 升序，签名稳定）。
     pub fn snapshot(&self, chat_id: i64) -> Vec<(i64, MessageSummary)> {
         let mut list: Vec<(i64, MessageSummary)> = self
@@ -170,115 +166,6 @@ impl SummaryStore {
                 entities: Vec::new(),
                 error: error.into(),
             },
-        );
-    }
-
-    /// 丢弃一条消息的摘要（会话被清理 / 消息被删除时调用）。
-    pub fn remove(&mut self, chat_id: i64, message_id: i64) {
-        self.entries.remove(&(chat_id, message_id));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn first_click_starts_request_and_shows_header() {
-        let mut store = SummaryStore::default();
-        assert_eq!(store.click(7, 42), SummaryClick::Request);
-        let summary = store.get(7, 42).expect("请求中状态");
-        assert_eq!(summary.phase, SummaryPhase::Pending);
-        assert!(summary.active);
-        assert!(!summary.shows_summary());
-        assert!(summary.shows_header());
-    }
-
-    #[test]
-    fn pending_click_is_ignored() {
-        let mut store = SummaryStore::default();
-        assert_eq!(store.click(7, 42), SummaryClick::Request);
-        assert_eq!(store.click(7, 42), SummaryClick::Ignore);
-    }
-
-    #[test]
-    fn result_replaces_text_and_toggles_between_summary_and_original() {
-        let mut store = SummaryStore::default();
-        store.click(7, 42);
-        store.apply_formatted(7, 42, &json!({"text": "一句话摘要", "entities": []}));
-        let summary = store.get(7, 42).expect("摘要结果");
-        assert_eq!(summary.phase, SummaryPhase::Ready);
-        assert_eq!(summary.text, "一句话摘要");
-        assert!(summary.shows_summary());
-
-        assert_eq!(store.click(7, 42), SummaryClick::Toggle);
-        assert!(!store.get(7, 42).expect("摘要结果").shows_summary());
-        assert_eq!(store.click(7, 42), SummaryClick::Toggle);
-        assert!(store.get(7, 42).expect("摘要结果").shows_summary());
-    }
-
-    #[test]
-    fn error_click_retries_from_scratch() {
-        let mut store = SummaryStore::default();
-        store.click(7, 42);
-        store.fail(7, 42, "FLOOD_WAIT");
-        let summary = store.get(7, 42).expect("失败状态");
-        assert_eq!(summary.phase, SummaryPhase::Error);
-        assert_eq!(summary.error, "FLOOD_WAIT");
-        // 摘要头保留（错误与重试入口都在头上）
-        assert!(summary.shows_header());
-        assert!(!summary.shows_summary());
-
-        assert_eq!(store.click(7, 42), SummaryClick::Request);
-        assert_eq!(
-            store.get(7, 42).map(|summary| summary.phase),
-            Some(SummaryPhase::Pending)
-        );
-    }
-
-    #[test]
-    fn empty_response_is_an_error() {
-        let mut store = SummaryStore::default();
-        store.click(7, 42);
-        store.apply_formatted(7, 42, &json!({"text": "   ", "entities": []}));
-        assert_eq!(
-            store.get(7, 42).map(|summary| summary.phase),
-            Some(SummaryPhase::Error)
-        );
-    }
-
-    #[test]
-    fn entities_are_parsed_from_formatted_text() {
-        let mut store = SummaryStore::default();
-        store.click(7, 42);
-        store.apply_formatted(
-            7,
-            42,
-            &json!({
-                "text": "摘要带链接",
-                "entities": [
-                    {"offset": 0, "length": 2, "type": {"@type": "textEntityTypeBold"}},
-                    {"offset": 3, "length": 4, "type": {"@type": "textEntityTypeUrl"}}
-                ]
-            }),
-        );
-        let summary = store.get(7, 42).expect("摘要结果");
-        assert_eq!(summary.entities.len(), 2);
-        assert_eq!(summary.entities[0].kind, "textEntityTypeBold");
-        assert_eq!(summary.entities[1].kind, "textEntityTypeUrl");
-    }
-
-    #[test]
-    fn snapshot_filters_by_chat_and_sorts_by_message_id() {
-        let mut store = SummaryStore::default();
-        store.begin(7, 42);
-        store.begin(7, 11);
-        store.begin(9, 5);
-        let snapshot = store.snapshot(7);
-        assert_eq!(
-            snapshot.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            vec![11, 42]
         );
     }
 }

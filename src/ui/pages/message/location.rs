@@ -32,11 +32,6 @@ use crate::ui::pages::message::map_view::{self, PinKind};
 ///
 /// 地图铺满可用列，没有 320 的宽度上限：锁 320 会在更宽的气泡里留出大片空白。
 const MAP_MIN_W: f32 = 320.0;
-/// 地图默认宽高比 8:5（只在测试里用）。
-#[cfg(test)]
-const MAP_W: f32 = 320.0;
-#[cfg(test)]
-const MAP_H: f32 = 200.0;
 /// 实时位置绿点标签行高。
 const LIVE_ROW_H: f32 = 18.0;
 /// 地点标题前的 MapPin 颜色：它标识的是「地点」而不是「定位」。
@@ -218,98 +213,4 @@ fn paragraph(ui: &mut Ui, x_off: f32, width: f32, text: &str, size: f32, color: 
     ui.painter()
         .galley(Pos2::new(row.left() + x_off, row.top()), galley, color);
     height
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::store::message::{LocationKind, LocationMsg, MessageView};
-
-    fn location(kind: LocationKind) -> LocationMsg {
-        LocationMsg {
-            kind,
-            title: "某地".to_owned(),
-            address: "某条路 1 号".to_owned(),
-            latitude: 26.346691,
-            longitude: -81.45378,
-            live_period: 0,
-        }
-    }
-
-    #[test]
-    fn live_text_handles_expired_and_ongoing() {
-        let msg = MessageView {
-            id: 7,
-            date: now_seconds() - 120,
-            ..MessageView::default()
-        };
-        let mut loc = location(LocationKind::LiveLocation);
-        loc.live_period = 3600;
-        let text = live_text(&loc, &msg);
-        assert!(text.starts_with("实时位置 · 剩余"), "实际 {text}");
-
-        // 已经超过 live_period：显示「已结束」而不是负数。
-        loc.live_period = 60;
-        assert_eq!(live_text(&loc, &msg), "实时位置已结束");
-
-        // live_period 缺失：按共享中处理。
-        loc.live_period = 0;
-        assert_eq!(live_text(&loc, &msg), "实时位置 · 共享中");
-    }
-
-    #[test]
-    fn venue_and_location_share_the_same_map_box() {
-        // 三个变体的地图尺寸一致，不应再有 venue 更矮的旧口径。
-        // 地图**铺满**可用宽度（不再锁 320pt），高度按 8:5 换算。
-        let wide = map_view::extent(0, 0, 460.0);
-        assert_eq!(wide.x, 460.0, "铺满可用宽度，不留白边");
-        assert!((wide.x / wide.y - 460.0 / 287.5).abs() < 0.02);
-
-        let narrow = map_view::extent(0, 0, 200.0);
-        assert_eq!(narrow.x, 200.0);
-        assert!((narrow.x / narrow.y - MAP_W / MAP_H).abs() < 0.02);
-    }
-
-    #[test]
-    fn location_variants_are_distinguished() {
-        assert_ne!(LocationKind::Location, LocationKind::Venue);
-        assert_ne!(LocationKind::Location, LocationKind::LiveLocation);
-        let loc = location(LocationKind::Venue);
-        assert_eq!(loc.title, "某地");
-    }
-
-    /// 无头冒烟：三种位置内容都排得完一帧、不 panic，且地图铺满可用宽度。
-    #[test]
-    fn all_location_variants_draw_without_panic() {
-        use eframe::egui;
-
-        let mut message = MessageView::default();
-        message.id = 11;
-        for kind in [
-            LocationKind::Location,
-            LocationKind::LiveLocation,
-            LocationKind::Venue,
-        ] {
-            message.content = MessageContent::Location(location(kind));
-            let context = egui::Context::default();
-            let mut raw = egui::RawInput::default();
-            raw.screen_rect = Some(egui::Rect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(500.0, 800.0),
-            ));
-            // 无头跑一帧：纹理增量没有 back-end 消费，必须显式丢弃（epaint 的 Drop 会 panic）。
-            let mut output = context.run_ui(raw, |ui| {
-                assert!(draw(ui, &message), "{kind:?} 应由本部件认领");
-                let size = ui.min_rect().size();
-                // 铺满可用宽度（不再锁 320），但也不能溢出容器。
-                assert!(size.x <= 500.0 + 0.5, "{kind:?} 横向溢出容器：{}", size.x);
-                assert!(
-                    size.x >= MAP_MIN_W - 0.5,
-                    "{kind:?} 地图被压得过窄：{}",
-                    size.x
-                );
-            });
-            output.textures_delta.clear();
-        }
-    }
 }

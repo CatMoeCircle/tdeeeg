@@ -61,12 +61,6 @@ fn store_scroll_memory(ctx: &egui::Context, memory: NarrowScrollMemory) {
     ctx.data_mut(|data| data.insert_temp(scroll_memory_id(), memory));
 }
 
-#[cfg(test)]
-pub(super) fn narrow_scroll_state(ctx: &egui::Context) -> Option<(bool, Option<f32>)> {
-    ctx.data(|data| data.get_temp::<NarrowScrollMemory>(scroll_memory_id()))
-        .map(|memory| (memory.collapsed, memory.prev_raw))
-}
-
 pub(super) struct NarrowOutcome {
     pub(super) close: bool,
 }

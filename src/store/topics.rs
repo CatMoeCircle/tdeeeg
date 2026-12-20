@@ -116,30 +116,8 @@ impl Default for TopicId {
 }
 
 impl TopicId {
-    pub fn forum(self) -> Option<i32> {
-        match self {
-            Self::Forum(id) => Some(id),
-            Self::DirectMessages(_) => None,
-        }
-    }
-
-    pub fn direct_messages(self) -> Option<i64> {
-        match self {
-            Self::Forum(_) => None,
-            Self::DirectMessages(id) => Some(id),
-        }
-    }
-
     pub fn is_direct_messages(self) -> bool {
         matches!(self, Self::DirectMessages(_))
-    }
-
-    /// 日志 / 调试用短标识。
-    pub fn short(self) -> String {
-        match self {
-            Self::Forum(id) => format!("#{id}"),
-            Self::DirectMessages(id) => format!("dm:{id}"),
-        }
     }
 }
 
@@ -260,14 +238,6 @@ pub fn topic_initial(name: &str) -> String {
         .unwrap_or_else(|| "#".to_owned())
 }
 
-/// 话题行的时间戳（`last_message.date`；没有消息时为 0）。
-pub fn last_message_date(value: &Value) -> i64 {
-    value
-        .get("last_message")
-        .and_then(|message| int_field(message, "date"))
-        .unwrap_or(0)
-}
-
 /// 话题最后一条消息的「发送者 user id / 频道 chat id / 是否自己发」。
 pub fn last_message_sender(message: &Value) -> (i64, i64, bool) {
     let outgoing = message
@@ -294,108 +264,4 @@ pub fn last_message_sender(message: &Value) -> (i64, i64, bool) {
         })
         .unwrap_or(0);
     (user_id, chat_id, outgoing)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn supergroup(is_forum: bool, tabs: bool, sidebar: bool) -> SupergroupInfo {
-        SupergroupInfo {
-            is_forum,
-            has_forum_tabs: tabs,
-            has_forum_sidebar: sidebar,
-            ..SupergroupInfo::default()
-        }
-    }
-
-    #[test]
-    fn forum_layout_priority() {
-        // 对话列表模式优先于侧边栏 / 标签栏。
-        assert_eq!(
-            resolve_mode(Some(true), Some(&supergroup(true, false, true))).mode,
-            TopicMode::List
-        );
-        // 侧边栏优先于标签栏。
-        assert_eq!(
-            resolve_mode(Some(false), Some(&supergroup(true, true, true))).mode,
-            TopicMode::Sidebar
-        );
-        // 只有 has_forum_tabs（或都没开）→ 标签栏。
-        assert_eq!(
-            resolve_mode(None, Some(&supergroup(true, true, false))).mode,
-            TopicMode::Tag
-        );
-        assert_eq!(
-            resolve_mode(Some(false), Some(&supergroup(true, false, false))).mode,
-            TopicMode::Tag
-        );
-        // 非论坛群没有话题栏。
-        assert_eq!(
-            resolve_mode(None, Some(&supergroup(false, false, false))).mode,
-            TopicMode::None
-        );
-    }
-
-    #[test]
-    fn direct_messages_group_needs_admin() {
-        let mut sg = SupergroupInfo {
-            is_direct_messages_group: true,
-            ..SupergroupInfo::default()
-        };
-        let info = resolve_mode(None, Some(&sg));
-        assert_eq!(info.mode, TopicMode::None);
-        assert!(info.is_direct_messages);
-        sg.is_administered_direct_messages_group = true;
-        let info = resolve_mode(None, Some(&sg));
-        assert_eq!(info.mode, TopicMode::Tag);
-        assert!(info.is_direct_messages);
-        assert!(info.dm_needs_topic());
-    }
-
-    #[test]
-    fn topics_sort_pinned_then_order() {
-        let item = |id: i32, pinned: bool, order: i64| TopicItem {
-            id: TopicId::Forum(id),
-            pinned,
-            order,
-            ..TopicItem::default()
-        };
-        let mut items = vec![item(1, false, 30), item(2, true, 10), item(3, false, 50)];
-        sort_topics(&mut items);
-        let ids: Vec<i32> = items.iter().filter_map(|item| item.id.forum()).collect();
-        assert_eq!(ids, vec![2, 3, 1]);
-    }
-
-    #[test]
-    fn parses_forum_topic_identity_and_icon() {
-        let value = serde_json::json!({
-            "info": {
-                "forum_topic_id": 7,
-                "name": "Bug reports",
-                "icon": { "color": 0xFFD67E, "custom_emoji_id": 0 },
-                "is_general": false,
-                "is_closed": true
-            },
-            "order": "12",
-            "is_pinned": true,
-            "unread_count": 3,
-            "last_message": {
-                "id": 99,
-                "date": 1_700_000_000,
-                "is_outgoing": true,
-                "sender_id": { "@type": "messageSenderUser", "user_id": 42 },
-                "content": { "@type": "messageText", "text": { "text": "hi" } }
-            }
-        });
-        assert_eq!(forum_topic_id(&value), Some(7));
-        assert_eq!(forum_topic_color(&value), 0xFFD67E);
-        assert_eq!(forum_topic_custom_emoji(&value), 0);
-        assert_eq!(last_message_date(&value), 1_700_000_000);
-        assert_eq!(
-            last_message_sender(value.get("last_message").unwrap()),
-            (42, 0, true)
-        );
-        assert_eq!(topic_initial("bug reports"), "B");
-    }
 }

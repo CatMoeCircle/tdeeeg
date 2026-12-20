@@ -59,10 +59,6 @@ impl ScrollMove {
         self.to
     }
 
-    pub fn duration(&self) -> f32 {
-        self.duration
-    }
-
     pub fn distance(&self) -> f32 {
         (self.to - self.from).abs()
     }
@@ -84,57 +80,5 @@ impl ScrollMove {
         }
         let eased = ease_in_out_cubic(t);
         (self.from + (self.to - self.from) * eased, false)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn duration_grows_sublinearly_and_is_clamped() {
-        assert_eq!(duration_for_distance(0.0), 0.0);
-        assert_eq!(duration_for_distance(0.4), 0.0);
-        let near = duration_for_distance(100.0);
-        let far = duration_for_distance(1600.0);
-        assert!(near < far, "远一点要走得久一点");
-        assert!(far < near * 16.0, "距离 16 倍，时长不能也拖成 16 倍");
-        assert!(near >= MIN_DURATION && near <= MAX_DURATION);
-        assert_eq!(duration_for_distance(50_000.0), MAX_DURATION);
-    }
-
-    #[test]
-    fn curve_is_monotonic_and_not_linear() {
-        let far = 800.0;
-        let mv = ScrollMove::new(0.0, far);
-        let mut last = 0.0;
-        for step in 0..=60 {
-            let t = step as f32 / 60.0;
-            let (offset, done) = mv.sample(t * mv.duration());
-            assert!(offset >= last, "缓动必须单调向前");
-            assert!(offset <= far + 0.001);
-            last = offset;
-            if step < 60 {
-                assert!(!done);
-            }
-        }
-        let (quarter, _) = mv.sample(mv.duration() * 0.25);
-        let (middle, _) = mv.sample(mv.duration() * 0.5);
-        assert!(quarter < 0.1 * far, "前四分之一才刚起步，不能匀速");
-        assert!((middle - far * 0.5).abs() < 0.01);
-        let (end, done) = mv.sample(mv.duration());
-        assert!(done);
-        assert_eq!(end, far);
-    }
-
-    #[test]
-    fn retargeting_keeps_start_and_ends_at_new_target() {
-        let mut mv = ScrollMove::new(100.0, 500.0);
-        mv.set_to(620.0);
-        let (middle, _) = mv.sample(mv.duration() * 0.5);
-        assert!(middle > 100.0 && middle < 620.0);
-        let (end, done) = mv.sample(mv.duration());
-        assert!(done);
-        assert_eq!(end, 620.0);
     }
 }

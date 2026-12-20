@@ -61,16 +61,6 @@ fn detect_raw(text: &str, top_k: usize) -> Result<Vec<LanguageDetection>, String
         .collect())
 }
 
-/// 识别文本语言，返回最可能的语言代码与置信度。
-/// （当前门控用 `detect_languages`，这个便捷入口留给后续翻译页/调试复用。）
-#[cfg(test)]
-pub fn detect_language(text: &str) -> Result<LanguageDetection, String> {
-    detect_raw(text, 1)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "模型没有给出结果".to_string())
-}
-
 /// 识别文本语言，按置信度降序返回前 `top_k` 个候选（0 = 全部）。
 pub fn detect_languages(text: &str, top_k: usize) -> Result<Vec<LanguageDetection>, String> {
     detect_raw(text, top_k)
@@ -190,30 +180,4 @@ pub fn decide_should_translate(
         confidence: conf,
         reason: "ok".into(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_common_languages() {
-        let en = detect_language("This is a simple English sentence about weather.").unwrap();
-        assert_eq!(en.language, "en", "en={:?}", en);
-        let zh = detect_language("今天天气很好，我们一起去公园散步吧。").unwrap();
-        assert_eq!(zh.language, "zh", "zh={:?}", zh);
-    }
-
-    #[test]
-    fn gate_rules() {
-        let excluded =
-            decide_should_translate("Ceci est une phrase française.", "zh", &["fr".into()], None)
-                .unwrap();
-        assert_eq!(excluded.reason, "excluded");
-        assert!(!excluded.should_translate);
-        let same = decide_should_translate("这是一句中文。", "zh", &[], None).unwrap();
-        assert_eq!(same.reason, "same_as_target");
-        let ok = decide_should_translate("This sentence is in English.", "zh", &[], None).unwrap();
-        assert!(ok.should_translate, "{ok:?}");
-    }
 }

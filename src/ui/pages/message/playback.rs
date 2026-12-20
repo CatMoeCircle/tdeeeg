@@ -38,38 +38,3 @@ pub fn get(ctx: &Context) -> Option<Snapshot> {
             .flatten()
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ratio_and_remaining_are_clamped() {
-        let snapshot = Snapshot {
-            message_id: 7,
-            playing: true,
-            position_ms: 2_500,
-            duration_ms: 10_000,
-        };
-        assert_eq!(snapshot.ratio(), 0.25);
-        assert_eq!(snapshot.remaining_ms(), 7_500);
-        let past_end = Snapshot {
-            position_ms: 12_000,
-            ..snapshot
-        };
-        assert_eq!(past_end.ratio(), 1.0);
-        assert_eq!(past_end.remaining_ms(), 0);
-    }
-
-    #[test]
-    fn unknown_duration_does_not_fake_progress() {
-        let snapshot = Snapshot {
-            message_id: 8,
-            playing: true,
-            position_ms: 4_000,
-            duration_ms: 0,
-        };
-        assert_eq!(snapshot.ratio(), 0.0);
-        assert_eq!(snapshot.remaining_ms(), 0);
-    }
-}

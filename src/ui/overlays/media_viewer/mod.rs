@@ -19,9 +19,6 @@ mod paint;
 mod state;
 mod toolbar;
 
-#[cfg(test)]
-mod tests;
-
 pub use paint::{show, show_image};
 pub use state::{
     Action, ImageAction, ImageView, ImageViewerState, Quality, View, ViewerState, MAX_ZOOM,

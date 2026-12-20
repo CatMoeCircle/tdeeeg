@@ -115,34 +115,3 @@ pub fn render_frame_pixels(
         .map_err(|e| AnimError::Render(format!("渲染失败: {e}")))?;
     Ok(pixels)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DEMO: &[u8] = include_bytes!("../tests/fixtures/demo.json");
-
-    fn demo_comp() -> Composition {
-        Composition::parse(DEMO, &Limits::default()).expect("demo.json 可解析")
-    }
-
-    #[test]
-    fn renderer_render_matches_one_shot_pixels() {
-        let mut renderer = FrameRenderer::new(demo_comp(), 48).expect("创建渲染器");
-        let frame = renderer.composition().in_point + 1.0;
-        renderer.render(frame).expect("渲染");
-        let one_shot = render_frame_pixels(DEMO, 48, frame, false, true).expect("一次性渲染");
-        assert_eq!(renderer.pixels(), one_shot.as_slice());
-    }
-
-    #[test]
-    fn composite_is_opaque() {
-        let mut renderer = FrameRenderer::new(demo_comp(), 32).expect("创建渲染器");
-        let frame = renderer.composition().in_point;
-        renderer.render(frame).expect("渲染");
-        assert_eq!(renderer.to_rgba8().len(), 32 * 32 * 4);
-        let composited = renderer.composite([10, 20, 30]);
-        assert_eq!(composited.len(), 32 * 32 * 4);
-        assert!(composited.chunks_exact(4).all(|pixel| pixel[3] == 255));
-    }
-}

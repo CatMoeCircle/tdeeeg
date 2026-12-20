@@ -163,21 +163,6 @@ pub fn info(content: impl Into<String>) {
     show(Kind::Info, content);
 }
 
-/// 当前 toast 队列快照（入队序号 + 各条类型与文案），仅单测用来断言点击确实产生了可见反馈。
-#[cfg(test)]
-pub(crate) fn test_snapshot() -> (u64, Vec<(Kind, String)>) {
-    match STATE.lock() {
-        Ok(s) => (
-            s.seq,
-            s.items
-                .iter()
-                .map(|t| (t.kind, t.content.clone()))
-                .collect(),
-        ),
-        Err(_) => (0, Vec::new()),
-    }
-}
-
 fn ease_out_quint(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(5)

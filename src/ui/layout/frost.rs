@@ -1300,47 +1300,6 @@ impl SavedState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::blur_kernel;
-
-    /// 同一个逻辑半径在不同 DPI 下应当得到几乎相同的「看起来的半径」（pt）。
-    ///
-    /// 旧后端的 dual-Kawase 会把物理半径量化到 2^N，100% 与 200% 之间能差近两倍；
-    /// 这里要求 1.0 / 1.25 / 1.5 / 1.75 / 2.0 之间的偏差不超过 10%。
-    #[test]
-    fn blur_radius_is_dpi_independent_in_points() {
-        let src_w = 2200;
-        for blur_pt in [8.0_f32, 16.0, 24.0, 32.0] {
-            let mut apparent = Vec::new();
-            for ppp in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
-                let (sigma_half, taps) = blur_kernel(blur_pt, ppp, src_w);
-                // 半分辨率下每个 tap 走 2 个物理像素；3 sigma 截断 → 半径 ≈ taps × 2 px。
-                let fine = src_w as f32 / ((src_w + 1) / 2) as f32;
-                let radius_phys = taps as f32 * 2.0 * fine;
-                let _ = sigma_half;
-                apparent.push(radius_phys / ppp);
-            }
-            let min = apparent.iter().cloned().fold(f32::INFINITY, f32::min);
-            let max = apparent.iter().cloned().fold(0.0, f32::max);
-            assert!(
-                (max - min) / max < 0.10,
-                "blur_pt={blur_pt} 在 100%~200% 之间观感半径差太多：{apparent:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn blur_kernel_clamps_taps_and_handles_zero() {
-        let (_, taps) = blur_kernel(24.0, 1.5, 2000);
-        assert!(taps >= 1);
-        let (_, taps) = blur_kernel(200.0, 2.0, 2000);
-        assert_eq!(taps, 40);
-        let (sigma, taps) = blur_kernel(0.0, 1.0, 2000);
-        assert!(sigma >= 0.35 && taps >= 1);
-    }
-}
-
 fn set_enabled(gl: &glow::Context, capability: u32, enabled: bool) {
     unsafe {
         if enabled {

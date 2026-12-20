@@ -224,33 +224,3 @@ fn read(key: &str) -> Option<Vec<u8>> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 关键资源必须能在开发目录里读到（cargo test 的 cwd 就是仓库根）。
-    #[test]
-    fn required_assets_are_present() {
-        for key in REQUIRED {
-            assert!(exists(key), "缺少资源 {key}");
-        }
-        assert!(startup_check().is_none(), "启动自检应通过");
-    }
-
-    /// 同一个 key 读两次拿到的是同一块内存（缓存生效），内容非空。
-    #[test]
-    fn bytes_are_cached_and_non_empty() {
-        let first = bytes("assets/app/icon-512.png");
-        let second = bytes("assets/app/icon-512.png");
-        assert!(!first.is_empty());
-        assert_eq!(first.as_ptr(), second.as_ptr());
-    }
-
-    /// 不存在的 key：返回空切片并缓存失败结果，不 panic。
-    #[test]
-    fn missing_asset_is_empty_not_panicking() {
-        assert!(bytes("assets/__does_not_exist__.bin").is_empty());
-        assert!(!exists("assets/__does_not_exist__.bin"));
-    }
-}

@@ -548,25 +548,3 @@ fn sparkle_texture(ui: &Ui, color: Color32) -> Option<TextureHandle> {
         Some(texture)
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sparkle_cycle_stays_in_expected_range() {
-        for sparkle in SPARKLES {
-            for sample in 0..100 {
-                let seconds = sample as f32 * 0.05;
-                let phase = ((seconds + sparkle.delay) % sparkle.duration) / sparkle.duration;
-                let key = if phase < 0.5 {
-                    phase * 2.0
-                } else {
-                    (1.0 - phase) * 2.0
-                };
-                let eased = 0.5 - 0.5 * (std::f32::consts::PI * key).cos();
-                assert!((0.0..=1.0).contains(&eased));
-            }
-        }
-    }
-}

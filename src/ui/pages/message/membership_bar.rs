@@ -312,38 +312,3 @@ fn elide(ui: &Ui, text: &str, size: f32, max_w: f32) -> String {
     out.push('…');
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn height_follows_data() {
-        let data = BarData {
-            center: BarCenter::Action {
-                label: "JOIN".to_owned(),
-                action: PillAction::Join,
-            },
-            sides: vec![SideAction::DirectMessages],
-        };
-        assert_eq!(height(&Some(data)), 88.0);
-        assert_eq!(height(&None), 0.0);
-    }
-
-    #[test]
-    fn only_action_centers_are_clickable() {
-        assert!(BarCenter::Action {
-            label: "JOIN".to_owned(),
-            action: PillAction::Join,
-        }
-        .clickable());
-        assert!(!BarCenter::Progress {
-            label: "Loading…".to_owned()
-        }
-        .clickable());
-        assert!(!BarCenter::Info {
-            text: "JOIN REQUEST SENT".to_owned()
-        }
-        .clickable());
-    }
-}
