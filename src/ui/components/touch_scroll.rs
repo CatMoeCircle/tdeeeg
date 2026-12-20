@@ -133,7 +133,11 @@ pub fn prepare(ui: &Ui, id_salt: impl egui::AsIdSalt) {
 
 /// 同 [`prepare`]，但 `blocked(start)` 为真时不接管这次手势
 /// （例如消息文本选区激活后，拖动选区 / 手柄不能同时滚动列表）。
-pub fn prepare_excluding(ui: &Ui, id_salt: impl egui::AsIdSalt, blocked: impl FnOnce(Pos2) -> bool) {
+pub fn prepare_excluding(
+    ui: &Ui,
+    id_salt: impl egui::AsIdSalt,
+    blocked: impl FnOnce(Pos2) -> bool,
+) {
     let ctx = ui.ctx();
     let rect = ui.available_rect_before_wrap();
     let Some(start) = vertical_gesture_start_in(ctx, rect) else {
@@ -142,6 +146,18 @@ pub fn prepare_excluding(ui: &Ui, id_salt: impl egui::AsIdSalt, blocked: impl Fn
     if blocked(start) {
         return;
     }
+    claim_drag(ui, id_salt);
+}
+
+/// 调用方已经判定为纵向的手势：直接把拖拽权交给这个滚动区，
+/// 不再依赖 [`advance_frame`] 自己的方向预判（两者可能在慢滑时给出不同结论）。
+pub fn claim_vertical_drag(ui: &Ui, id_salt: impl egui::AsIdSalt) {
+    claim_drag(ui, id_salt);
+}
+
+fn claim_drag(ui: &Ui, id_salt: impl egui::AsIdSalt) {
+    let ctx = ui.ctx();
+    let rect = ui.available_rect_before_wrap();
     // 上层浮层（Area / 模态）盖住落点时，不应滚动背后的页面。
     if ctx
         .layer_id_at(

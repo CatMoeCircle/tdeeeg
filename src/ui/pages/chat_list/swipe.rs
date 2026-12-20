@@ -184,6 +184,11 @@ impl FolderSwipe {
         self.touch.as_ref().is_some_and(|t| t.axis.is_horizontal())
     }
 
+    /// 当前列表内容区触摸手势的方向锁；没有进行中的手势（或手势不归列表处理）时为 None。
+    pub fn gesture_axis(&self) -> Option<Axis> {
+        self.touch.map(|touch| touch.axis)
+    }
+
     /// 本帧手指的纵向位移（手指向下为正）；滚到顶/底继续拖时用于累计阈值。
     pub fn vertical_input(&self) -> f32 {
         self.vertical_input

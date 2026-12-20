@@ -23,6 +23,7 @@ use crate::store::chats::ChatStore;
 use crate::store::models::ChatItem;
 use crate::store::topics::{TopicId, TopicItem, TopicRef};
 use crate::theme::{self, Theme};
+use crate::ui::components::page_swipe::Axis;
 use crate::ui::components::widgets;
 use crate::ui::layout::backdrop;
 use crate::ui::layout::frost;
@@ -100,6 +101,8 @@ pub struct ChatListHostState {
     last_scroll_y: f32,
     /// `last_scroll_y` 属于哪个分组：刚切分组的第一帧偏移不可信，不能拿来判归档收起。
     last_scroll_tab: Option<usize>,
+    /// 分组切换动画期间滚动过：动画落定后继续吞掉滚轮平滑的余量，直到滚动动作结束。
+    wheel_freeze: bool,
 }
 
 /// 分组未读汇总缓存的失效键。
@@ -388,8 +391,11 @@ struct PageCtx<'a> {
     tabs: &'a [chat_list::FolderTab],
     settings: &'a crate::settings::Settings,
     selected_chat: Option<i64>,
-    /// 是否正在横向滑动（此时关掉 ScrollArea 的拖拽滚动）。
-    dragging: bool,
+    /// 是否冻结列表滚动：横向手势未定/已判横向，或正处于分组切换动画。
+    /// 冻结期间禁用一切滚动输入并把偏移钉住，避免切换时列表被滚动 / 惯性残留。
+    freeze_scroll: bool,
+    /// 当前触摸手势已由分组滑动判定为纵向：滚动区直接接手拖拽，不再看自己的预判。
+    folder_vertical: bool,
     route_is_chats: bool,
     route_title: &'a str,
     archive_count: i32,
@@ -660,7 +666,27 @@ pub fn show(
     let touch_released = data.folder_swipe.touch_released();
     let pointer_over_list = ui.rect_contains_pointer(list_rect);
     let slide = data.folder_swipe.page_slide();
-    let dragging = data.folder_swipe.is_dragging();
+    let gesture_axis = data.folder_swipe.gesture_axis();
+    let folder_vertical = matches!(gesture_axis, Some(Axis::Vertical));
+    // 横向手势方向还没定 / 已定横向，以及分组滑动（跟手或收尾动画）期间，列表都不滚动。
+    // 滑动分支里每帧都冻结，切页动画（含点击标签）同样不再响应滚轮和触控惯性。
+    let gesture_freeze =
+        slide.is_some() || matches!(gesture_axis, Some(Axis::Undecided | Axis::Horizontal));
+    // 切页时滚动输入的平滑余量不能在动画落定后再把列表滚起来：冻结期间出现过
+    // 滚动输入就把余量吞到滚动动作结束；一有新的滚轮 / 触摸手势立刻恢复正常滚动。
+    let wheel_scrolling = ui.input(|i| i.is_scrolling());
+    let new_wheel_event = ui.input(|i| {
+        i.events
+            .iter()
+            .any(|event| matches!(event, egui::Event::MouseWheel { .. }))
+    });
+    if gesture_freeze {
+        state.wheel_freeze |= wheel_scrolling;
+    } else if state.wheel_freeze && (gesture_axis.is_some() || new_wheel_event || !wheel_scrolling)
+    {
+        state.wheel_freeze = false;
+    }
+    let freeze_scroll = gesture_freeze || state.wheel_freeze;
     let settings = data.settings;
     let mut search_action = search_panel::Action::None;
     if swap.normal > 0.001 {
@@ -694,7 +720,8 @@ pub fn show(
                             tabs,
                             settings,
                             selected_chat: data.selected_chat,
-                            dragging,
+                            freeze_scroll,
+                            folder_vertical,
                             route_is_chats: data.route_is_chats,
                             route_title: data.route_title,
                             archive_count: data.archive_count,
@@ -732,7 +759,8 @@ pub fn show(
                         tabs,
                         settings,
                         selected_chat: data.selected_chat,
-                        dragging,
+                        freeze_scroll,
+                        folder_vertical,
                         route_is_chats: data.route_is_chats,
                         route_title: data.route_title,
                         archive_count: data.archive_count,
@@ -774,7 +802,7 @@ pub fn show(
     // 滚到顶/底继续滚动：累计过冲，过阈值并短暂停留后切到相邻分组。
     let mut switch_visual = None;
     if swap.normal > 0.001 {
-        let switch_busy = slide.is_some() || dragging;
+        let switch_busy = freeze_scroll;
         let switch_out = data.scroll_switch.update(
             ui.ctx(),
             settings.appearance_extra.scroll_switch_folder,
@@ -1079,9 +1107,12 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         list_rect.max,
     );
     page_ui.set_clip_rect(clip.intersect(ui.clip_rect()));
+    // 滚动条贴到分栏线：滚动区右缘跨过面板 4pt 内边距，行宽保持不变。
+    let mut page_scroll_ui = crate::ui::scroll_ui_to_split(&mut page_ui);
 
     // 触控竖向滚动统一由列表接管（起点落在会话行 / 头像等子控件上也能滚）。
     let scroll_salt = ("chat_list_scroll", tab);
+    let scroll_id = page_scroll_ui.make_persistent_id(egui::IdSalt::new(scroll_salt));
     let mut scroll =
         crate::ui::components::touch_scroll::vertical(scroll_salt).auto_shrink([false, false]);
     if !show_scrollbar {
@@ -1089,9 +1120,10 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         scroll = scroll.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
     }
     // 临时调试：TD_LIST_SCROLL=160 可以把列表预置到某个滚动位置，方便截图验收。
+    let mut offset_override = None;
     if let Ok(v) = std::env::var("TD_LIST_SCROLL") {
         if let Ok(f) = v.parse::<f32>() {
-            scroll = scroll.vertical_scroll_offset(f);
+            offset_override = Some(f);
         }
     }
     // 归档行滚出顶部被收起：本帧把主列表偏移扣掉归档行高度，保持可见行不跳。
@@ -1101,20 +1133,29 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
             .get(tab)
             .is_some_and(|tab| tab.source == FolderSource::Main)
         {
-            scroll = scroll.vertical_scroll_offset(offset);
+            offset_override = Some(offset);
         }
     }
-    // 横向滑动已经判定成功后，暂时关掉 ScrollArea 的拖拽滚动。
-    if ctx.dragging {
-        scroll = scroll.scroll_source(egui::scroll_area::ScrollSource {
-            drag: egui::scroll_area::DragScroll::Never,
-            ..Default::default()
-        });
+    // 冻结：禁掉所有滚动来源并把位置钉住。若此刻 ScrollArea 还带着惯性速度，
+    // 丢掉它的持久化状态再以当前偏移重建（速度归零），切页后不会继续滑。
+    if ctx.freeze_scroll {
+        let state = egui::scroll_area::State::load(page_scroll_ui.ctx(), scroll_id);
+        let frozen = offset_override
+            .or_else(|| state.as_ref().map(|s| s.clamped_offset().y))
+            .unwrap_or(0.0);
+        if state.is_some_and(|s| s.velocity().length_sq() > 0.0001) {
+            page_scroll_ui
+                .ctx()
+                .data_mut(|d| d.remove::<egui::scroll_area::State>(scroll_id));
+        }
+        offset_override = Some(frozen);
+        scroll = scroll.scroll_source(egui::scroll_area::ScrollSource::NONE);
+    }
+    if let Some(offset) = offset_override {
+        scroll = scroll.vertical_scroll_offset(offset);
     }
 
     let mut open = None;
-    // 滚动条贴到分栏线：滚动区右缘跨过面板 4pt 内边距，行宽保持不变。
-    let mut page_scroll_ui = crate::ui::scroll_ui_to_split(&mut page_ui);
     refresh_filter(&mut *ctx.filters, tab, query, ctx.chats, ctx.tabs);
     // 当前列表页的 TDLib 列表：行上的图钉 / 置顶菜单都按它判断。
     let list_source = ctx.tabs[tab].source;
@@ -1129,7 +1170,14 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
     // 列表页 px-1 py-1：顶部 4。
     const LIST_TOP_PAD: f32 = 4.0;
     // 行高固定：可见行区间直接按视口算，只对区间内调用 chat_row，其余 add_space 占位。
-    crate::ui::components::touch_scroll::prepare(&page_scroll_ui, scroll_salt);
+    if ctx.freeze_scroll {
+        // 冻结期间不接受拖拽：不再把拖拽权交给本次手势里的任何滚动区。
+    } else if ctx.folder_vertical {
+        // 方向已由分组滑动判定为纵向：手势中途从横向交还列表时也要能直接接手。
+        crate::ui::components::touch_scroll::claim_vertical_drag(&page_scroll_ui, scroll_salt);
+    } else {
+        crate::ui::components::touch_scroll::prepare(&page_scroll_ui, scroll_salt);
+    }
     let out = scroll.show(&mut page_scroll_ui, |ui| {
         crate::ui::keep_content_width(ui);
         // Rect::union 求的是外接矩形：把裁剪上沿从视口上沿拉到 content_clip_top，
@@ -1526,7 +1574,8 @@ fn topics_transition(
                 tabs: data.folder_tabs,
                 settings: data.settings,
                 selected_chat: data.selected_chat,
-                dragging: false,
+                freeze_scroll: false,
+                folder_vertical: false,
                 route_is_chats: data.route_is_chats,
                 route_title: data.route_title,
                 archive_count: data.archive_count,
@@ -2301,5 +2350,350 @@ mod tests {
         ] {
             assert_eq!(title_row_action(ignored), None);
         }
+    }
+
+    /// 跨帧无头渲染器：模拟真实触控事件（Touch + winit 同款指针模拟）下的对话列表。
+    struct SwipeHarness {
+        ctx: egui::Context,
+        state: ChatListHostState,
+        settings: crate::settings::Settings,
+        theme: Theme,
+        folder_tabs: Vec<chat_list::FolderTab>,
+        chats: ChatStore,
+        active_tab: usize,
+        query: String,
+        search_focus: bool,
+        search_bar: crate::ui::components::search_bar::Anim,
+        search_swap: search_panel::Swap,
+        folder_swipe: chat_list::FolderSwipe,
+        scroll_switch: chat_list::ScrollFolderSwitch,
+        filters: Vec<ChatListFilterCache>,
+        topics_query: String,
+        topics_focus: bool,
+        posts: search_panel::PostsUi,
+    }
+
+    impl SwipeHarness {
+        fn new() -> Self {
+            let mut rows: Vec<(i64, i64, i32, &str)> = Vec::new();
+            for i in 0..40 {
+                rows.push((1000 + i, 200_000 - 2 * i, 0, "channel"));
+                rows.push((2000 + i, 199_999 - 2 * i, 0, "private"));
+            }
+            Self {
+                ctx: egui::Context::default(),
+                state: ChatListHostState::default(),
+                settings: crate::settings::Settings::default(),
+                theme: Theme::default(),
+                folder_tabs: tabs(),
+                chats: store(&rows),
+                active_tab: 0,
+                query: String::new(),
+                search_focus: false,
+                search_bar: Default::default(),
+                search_swap: Default::default(),
+                folder_swipe: chat_list::FolderSwipe::default(),
+                scroll_switch: chat_list::ScrollFolderSwitch::default(),
+                filters: Vec::new(),
+                topics_query: String::new(),
+                topics_focus: false,
+                posts: search_panel::PostsUi::default(),
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>, time: f64) -> (f32, usize) {
+            let ctx = self.ctx.clone();
+            let mut result = (0.0f32, self.active_tab);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(320.0, 640.0))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                    let panel = ui.max_rect();
+                    let mut data = ChatListHostData {
+                        chats: &self.chats,
+                        folder_tabs: &self.folder_tabs,
+                        active_tab: &mut self.active_tab,
+                        settings: &self.settings,
+                        theme: &self.theme,
+                        account_id: "acc",
+                        route_is_chats: true,
+                        route_title: "",
+                        query: &mut self.query,
+                        search_mode: false,
+                        search_focus: &mut self.search_focus,
+                        search_bar: &mut self.search_bar,
+                        search_swap: &mut self.search_swap,
+                        search_debouncing: false,
+                        search: SearchView {
+                            category: 0,
+                            highlight: Default::default(),
+                            loading: false,
+                            loading_more: false,
+                            has_more: false,
+                            query_empty: true,
+                            sections: &[],
+                            messages: &[],
+                            posts: &self.posts,
+                            posts_limits_ready: false,
+                        },
+                        clock: time,
+                        selected_chat: None,
+                        music: None,
+                        music_shown: false,
+                        content_card: panel,
+                        pane_left: 0.0,
+                        full_width: false,
+                        folder_swipe: &mut self.folder_swipe,
+                        folder_swipe_enabled: true,
+                        scroll_switch: &mut self.scroll_switch,
+                        filters: &mut self.filters,
+                        archive_count: 0,
+                        archive_preview: "",
+                        archive_unread: 0,
+                        loading: false,
+                        topics: TopicsView {
+                            panel: None,
+                            panel_last: None,
+                            items: &[],
+                            loading: false,
+                            loaded: false,
+                            is_direct_messages: false,
+                            active: None,
+                            search_open: false,
+                            query: &mut self.topics_query,
+                            search_focus: &mut self.topics_focus,
+                            member_count: None,
+                        },
+                        title_bar: None,
+                        top_safe: 0.0,
+                    };
+                    let out = show(ui, &mut self.state, &mut data);
+                    result = (out.scroll_y, self.active_tab);
+                },
+            );
+            output.textures_delta.clear();
+            result
+        }
+    }
+
+    fn touch_event(phase: egui::TouchPhase, pos: Pos2) -> egui::Event {
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(0),
+            phase,
+            pos,
+            force: None,
+        }
+    }
+
+    fn touch_press_events(pos: Pos2) -> Vec<egui::Event> {
+        vec![
+            touch_event(egui::TouchPhase::Start, pos),
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    fn touch_move_events(pos: Pos2) -> Vec<egui::Event> {
+        vec![
+            touch_event(egui::TouchPhase::Move, pos),
+            egui::Event::PointerMoved(pos),
+        ]
+    }
+
+    fn touch_end_events(pos: Pos2) -> Vec<egui::Event> {
+        vec![
+            touch_event(egui::TouchPhase::End, pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerGone,
+        ]
+    }
+
+    fn step_harness(h: &mut SwipeHarness, now: &mut f64, events: Vec<egui::Event>) -> (f32, usize) {
+        let out = h.frame(events, *now);
+        *now += 0.016;
+        out
+    }
+
+    /// 真实触屏的横向翻分组不能顺带滚动列表，更不能把偏移留在原分组上
+    /// （下一次滑回来看到「滚动残留」）。
+    #[test]
+    fn horizontal_folder_swipe_never_scrolls_the_list() {
+        let mut h = SwipeHarness::new();
+        let mut now = 0.0_f64;
+        for _ in 0..5 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+
+        // 先向下滚一段，让列表离开顶部、有可滚空间。
+        let start = Pos2::new(160.0, 450.0);
+        step_harness(&mut h, &mut now, touch_press_events(start));
+        for i in 1..=6 {
+            step_harness(
+                &mut h,
+                &mut now,
+                touch_move_events(Pos2::new(160.0, 450.0 - 24.0 * i as f32)),
+            );
+        }
+        step_harness(&mut h, &mut now, touch_end_events(Pos2::new(160.0, 306.0)));
+        for _ in 0..80 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        let before = step_harness(&mut h, &mut now, Vec::new()).0;
+        assert!(before > 40.0, "纵向滚动没有生效，offset={before}");
+
+        // 慢速左滑切到下一组，横向移动时带一点纵向漂移（真实手指常见）。
+        let start = Pos2::new(260.0, 420.0);
+        step_harness(&mut h, &mut now, touch_press_events(start));
+        let mut drift = 0.0_f32;
+        for i in 1..=15 {
+            let pos = Pos2::new(260.0 - 9.0 * i as f32, 420.0 - 2.0 * i as f32);
+            let (scroll_y, tab) = step_harness(&mut h, &mut now, touch_move_events(pos));
+            if tab == 0 {
+                drift = drift.max((scroll_y - before).abs());
+            }
+        }
+        let (_, _) = step_harness(&mut h, &mut now, touch_end_events(Pos2::new(127.0, 390.0)));
+        for _ in 0..60 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        assert_eq!(h.active_tab, 1, "左滑应切到频道分组");
+        assert!(
+            drift < 0.01,
+            "横向滑动期间列表被滚动了 {drift}pt（原偏移 {before}）"
+        );
+
+        // 左滑回原分组：原分组的滚动位置必须还是 before，不能留下刚才的滚动。
+        let start = Pos2::new(80.0, 420.0);
+        step_harness(&mut h, &mut now, touch_press_events(start));
+        for i in 1..=20 {
+            step_harness(
+                &mut h,
+                &mut now,
+                touch_move_events(Pos2::new(80.0 + 9.0 * i as f32, 420.0)),
+            );
+        }
+        step_harness(&mut h, &mut now, touch_end_events(Pos2::new(260.0, 420.0)));
+        for _ in 0..60 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        assert_eq!(h.active_tab, 0, "右滑应切回原分组");
+        let after = step_harness(&mut h, &mut now, Vec::new()).0;
+        assert!(
+            (after - before).abs() < 0.01,
+            "切回原分组后出现滚动残留：{before} -> {after}"
+        );
+    }
+
+    /// 横向手势中途明显改走纵向（分组手柄交还滚动）后，列表必须能接着滚，
+    /// 不能因为方向已经锁过横向就再也滚不动。
+    #[test]
+    fn horizontal_swipe_then_vertical_handback_keeps_scrolling() {
+        let mut h = SwipeHarness::new();
+        let mut now = 0.0_f64;
+        for _ in 0..5 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        // 先向下滚一段。
+        let start = Pos2::new(160.0, 450.0);
+        step_harness(&mut h, &mut now, touch_press_events(start));
+        for i in 1..=6 {
+            step_harness(
+                &mut h,
+                &mut now,
+                touch_move_events(Pos2::new(160.0, 450.0 - 24.0 * i as f32)),
+            );
+        }
+        step_harness(&mut h, &mut now, touch_end_events(Pos2::new(160.0, 306.0)));
+        for _ in 0..30 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        let before = step_harness(&mut h, &mut now, Vec::new()).0;
+        assert!(before > 40.0, "纵向滚动没有生效，offset={before}");
+
+        // 起手先横滑 30pt：判成横向、页面跟手。
+        let start = Pos2::new(250.0, 450.0);
+        step_harness(&mut h, &mut now, touch_press_events(start));
+        step_harness(&mut h, &mut now, touch_move_events(Pos2::new(220.0, 450.0)));
+        assert!(h.folder_swipe.is_dragging(), "起手横向应锁成跟手翻页");
+        // 再明显向上走（70pt 纵向，远大于横向）：交还列表纵向滚动。
+        let (first, tab) =
+            step_harness(&mut h, &mut now, touch_move_events(Pos2::new(220.0, 380.0)));
+        assert_eq!(tab, 0, "交还纵向滚动后不应切换分组");
+        assert!(
+            !h.folder_swipe.is_dragging(),
+            "纵向位移压过横向后应解除跟手翻页"
+        );
+        assert!(
+            first > before + 20.0,
+            "交还纵向滚动后列表应跟手滚动：{before} -> {first}"
+        );
+        let (second, _) =
+            step_harness(&mut h, &mut now, touch_move_events(Pos2::new(220.0, 340.0)));
+        assert!(second > first, "继续向上拖应继续滚动：{first} -> {second}");
+        step_harness(&mut h, &mut now, touch_end_events(Pos2::new(220.0, 340.0)));
+        for _ in 0..30 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        assert_eq!(h.active_tab, 0);
+    }
+
+    fn wheel_over_list(delta_y: f32) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(Pos2::new(160.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, delta_y),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    /// 点击分组触发的切换动画里，滚轮输入不能滚动列表；动画落定后滚轮平滑的
+    /// 余量也不能继续推它，新的滚轮事件则要立刻恢复滚动。
+    #[test]
+    fn folder_switch_animation_freezes_wheel_scrolling() {
+        let mut h = SwipeHarness::new();
+        let mut now = 0.0_f64;
+        for _ in 0..5 {
+            step_harness(&mut h, &mut now, Vec::new());
+        }
+        // 模拟真实时序：点击发生在刚渲染完的那一帧，下一帧开始推进动画。
+        h.folder_swipe.animate_to(0, 1, now - 0.016);
+        h.active_tab = 1;
+        for _ in 0..10 {
+            let (y, tab) = step_harness(&mut h, &mut now, wheel_over_list(-40.0));
+            assert_eq!(tab, 1);
+            assert!(y < 0.01, "切换动画中列表被滚轮滚动了: {y}");
+        }
+        for _ in 0..60 {
+            let (y, tab) = step_harness(&mut h, &mut now, Vec::new());
+            assert_eq!(tab, 1);
+            assert!(y < 0.01, "切换结束后滚轮余量把列表滚动了: {y}");
+        }
+        // 动画结束后新的滚轮事件应立即恢复滚动。
+        let mut scrolled = 0.0_f32;
+        for _ in 0..4 {
+            let (y, _) = step_harness(&mut h, &mut now, wheel_over_list(-40.0));
+            scrolled = scrolled.max(y);
+        }
+        assert!(scrolled > 0.0, "动画结束后新的滚轮事件应恢复列表滚动");
     }
 }
