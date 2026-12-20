@@ -565,8 +565,9 @@ fn pack(side: u32, raw: &[u8], frames: usize, durations_ms: Vec<u16>) -> Decoded
 /// 抽掉奇数帧，帧间隔合并到前一帧（循环时长不变）。
 fn decimate(decoded: &Decoded) -> Decoded {
     let side = decoded.atlas.side as usize;
-    let frame_bytes = side * side * 4;
     let row_bytes = side * 4;
+    let src_cols = decoded.atlas.cols.max(1) as usize;
+    let src_atlas_width = src_cols * row_bytes;
     let kept = (decoded.atlas.frames as usize).div_ceil(2);
     let cols = (kept as f64).sqrt().ceil().max(1.0) as u32;
     let rows = (kept as u32).div_ceil(cols.max(1));
@@ -583,11 +584,13 @@ fn decimate(decoded: &Decoded) -> Decoded {
         }
         let col = target % cols as usize;
         let row = target / cols as usize;
-        let src_at = index * frame_bytes;
+        let src_col = index % src_cols;
+        let src_row = index / src_cols;
         for line in 0..side {
             let dst_at = (row * side + line) * atlas_width + col * row_bytes;
+            let src_at = (src_row * side + line) * src_atlas_width + src_col * row_bytes;
             rgba[dst_at..dst_at + row_bytes]
-                .copy_from_slice(&decoded.rgba[src_at + line * row_bytes..][..row_bytes]);
+                .copy_from_slice(&decoded.rgba[src_at..src_at + row_bytes]);
         }
         durations.push(decoded.atlas.durations_ms[index]);
         target += 1;
