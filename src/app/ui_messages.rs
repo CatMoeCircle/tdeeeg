@@ -867,18 +867,19 @@ impl App {
                         let props = selected_chat
                             .and_then(|cid| menu_props_source.get(&(cid, row.message_id)).copied())
                             .unwrap_or_else(crate::store::permissions::MessageProps::default);
-                        let mut recent_emoji: Vec<String> = selected_chat
+                        let mut recent_emoji: Vec<crate::data::emoji::EmojiRef> = selected_chat
                             .and_then(|cid| {
-                                menu_emoji_source
-                                    .get(&cid)
-                                    .map(|available| available.emojis.clone())
+                                menu_emoji_source.get(&cid).map(|available| {
+                                    available
+                                        .emojis
+                                        .iter()
+                                        .map(|option| option.value.clone())
+                                        .collect()
+                                })
                             })
                             .unwrap_or_default();
                         if recent_emoji.is_empty() {
-                            recent_emoji = menu_recent_emoji
-                                .iter()
-                                .filter_map(|item| item.as_unicode().map(str::to_owned))
-                                .collect();
+                            recent_emoji = menu_recent_emoji.clone();
                         }
                         // TDLib 给的可用集可能很少（该频道 recent 只有 2 个）：
                         // 回应栏要铺满一排，所以用内置常用集补齐到 6 个，
@@ -887,12 +888,16 @@ impl App {
                             if recent_emoji.len() >= 6 {
                                 break;
                             }
-                            if !recent_emoji.iter().any(|existing| existing == value) {
-                                recent_emoji.push((*value).to_string());
+                            let value = crate::data::emoji::EmojiRef::Unicode((*value).to_string());
+                            if !recent_emoji.contains(&value) {
+                                recent_emoji.push(value);
                             }
                         }
                         if let Some(allowed) = menu_reactions_allowed.as_ref() {
-                            recent_emoji.retain(|emoji| allowed.iter().any(|a| a == emoji));
+                            recent_emoji.retain(|item| {
+                                item.as_unicode()
+                                    .is_some_and(|emoji| allowed.iter().any(|a| a == emoji))
+                            });
                         }
                         recent_emoji.truncate(6);
                         let rights = crate::ui::pages::message::actions::MessageMenuRights {

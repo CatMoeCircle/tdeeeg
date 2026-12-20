@@ -198,8 +198,8 @@ pub struct MessageMenuRights {
     pub props: crate::store::permissions::MessageProps,
     /// 当前用户能否添加回应（由 store::permissions::SendRights::can_react 判定）。
     pub can_react: bool,
-    /// 最近使用的 emoji（用于菜单顶部快捷回应栏）。
-    pub recent_emoji: Vec<String>,
+    /// 最近使用的回应（用于菜单顶部快捷回应栏）。
+    pub recent_emoji: Vec<crate::data::emoji::EmojiRef>,
     /// 右键那一刻正文里的选中片段与 UTF-16 起点（None = 没有选中）。
     pub selected_text: Option<(String, usize)>,
 }
@@ -475,12 +475,11 @@ impl MessageMenuController {
         if rights.can_react {
             use crate::ui::components::context_menu::ReactionRow;
             let mut items = Vec::new();
-            for emoji in rights.recent_emoji.iter().take(6).cloned() {
+            for value in rights.recent_emoji.iter().take(6).cloned() {
                 let pending = pending.clone();
-                let value = crate::data::emoji::EmojiRef::Unicode(emoji.clone());
                 let id = msg.id;
                 items.push((
-                    emoji,
+                    value.clone(),
                     Box::new(move || {
                         *pending.borrow_mut() = Some(MessageAction::ReactQuick {
                             id,
@@ -503,22 +502,34 @@ impl MessageMenuController {
                     .unwrap_or_else(|| egui::Rect::from_center_size(position, egui::Vec2::ZERO));
                 *pending_more.borrow_mut() = Some(MessageAction::Reaction { id, anchor: from });
             });
-            // 注入动态 emoji 渲染器：胶囊优先画 TGS（Telegram 就是这样）。
-            // 加载中由这里画同尺寸骨架并返回 true（不白闪静态字形、不空白）；
-            // 只有 TDLib 明确没有该 emoji 的动画时才返回 false，让 reaction_bar
-            // 回退静态字形。
+            // 注入回应渲染器：普通 emoji 优先画 TGS，自定义标签画统一 custom
+            // emoji 缓存。加载中由这里画同尺寸骨架并返回 true。
             menu = menu.reaction_row(ReactionRow::new(items, Some(more)).with_renderer(
-                std::rc::Rc::new(|ui: &egui::Ui, emoji: &str, rect: egui::Rect| {
-                    let paint = crate::ui::components::emoji::paint_reaction_anim(ui, emoji, rect);
-                    if paint {
-                        return true;
-                    }
-                    if crate::ui::components::emoji::reaction_anim_unavailable(emoji) {
-                        return false;
-                    }
-                    crate::ui::components::sticker::paint_placeholder(ui, rect, None);
-                    true
-                }),
+                std::rc::Rc::new(
+                    |ui: &egui::Ui, reaction: &crate::data::emoji::EmojiRef, rect: egui::Rect| {
+                        match reaction {
+                            crate::data::emoji::EmojiRef::Unicode(emoji) => {
+                                if crate::ui::components::emoji::paint_reaction_anim(
+                                    ui, emoji, rect,
+                                ) {
+                                    return true;
+                                }
+                                if crate::ui::components::emoji::reaction_anim_unavailable(emoji) {
+                                    return false;
+                                }
+                                crate::ui::components::sticker::paint_placeholder(ui, rect, None);
+                                true
+                            }
+                            crate::data::emoji::EmojiRef::Custom(id) => {
+                                if crate::ui::components::emoji::paint_cached(ui, *id, rect) {
+                                    return true;
+                                }
+                                crate::ui::components::sticker::paint_placeholder(ui, rect, None);
+                                true
+                            }
+                        }
+                    },
+                ),
             ));
         }
         for entry in entries {

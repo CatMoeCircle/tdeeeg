@@ -2079,10 +2079,31 @@ impl App {
                 self.message_reactions_requested.remove(&chat_id);
                 // 解析集中在 `AvailableReactions::from_json`（含 allow_custom_emoji）：
                 // 回应栏取前 6 个，选择器用完整集合与自定义权限。
-                self.message_reactions_available.insert(
-                    chat_id,
-                    crate::store::permissions::AvailableReactions::from_json(update),
-                );
+                let available = crate::store::permissions::AvailableReactions::from_json(update);
+                let custom_ids = available.custom_emoji_ids();
+                let allow_custom = available.allow_custom;
+                let top = available.top.clone();
+                let recent = available.recent.clone();
+                let popular = available.popular.clone();
+                self.message_reactions_available.insert(chat_id, available);
+                if !custom_ids.is_empty() {
+                    self.ensure_custom_emojis(custom_ids);
+                }
+                // 回应选择器可能先于预取回包打开：同会话的 picker 要立即补上真实列表，
+                // 不能停留在打开瞬间的空快照。
+                if self.selected_chat == Some(chat_id) {
+                    if let Some(picker) = self.emoji_picker.as_mut() {
+                        if matches!(
+                            picker.host,
+                            crate::ui::overlays::emoji_picker::Host::Reaction { .. }
+                        ) {
+                            picker.allow_custom_emoji = Some(allow_custom);
+                            picker.reaction_top = top;
+                            picker.reaction_recent = recent;
+                            picker.reaction_popular = popular;
+                        }
+                    }
+                }
             }
             return true;
         }

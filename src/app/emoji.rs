@@ -592,6 +592,16 @@ impl App {
         else {
             return;
         };
+        let available = self.message_reactions_available.get(&chat_id);
+        if let Some(option) = available.and_then(|available| available.option(reaction)) {
+            if option.needs_premium && !self.composer_premium() {
+                crate::ui::components::toast::warning(crate::i18n::tr(
+                    "PremiumRequired",
+                    "需要 Telegram Premium",
+                ));
+                return;
+            }
+        }
         // V1 第二层防御：会话限定了反应集（频道）时，选择器 / 快捷栏之外的
         // 调用路径（快捷键、旧状态）也不能把不允许的 emoji 发出去。
         if let (Some(emoji), Some(chat)) = (reaction.as_unicode(), self.chat_by_id(chat_id)) {
@@ -602,15 +612,19 @@ impl App {
         }
         // 自定义（TGS）emoji 反应要 TDLib 明确允许；频道恒不允许。
         if reaction.as_custom().is_some() {
-            let allow_custom = self
-                .message_reactions_available
-                .get(&chat_id)
-                .map(|available| available.allow_custom)
-                .unwrap_or(!matches!(
-                    self.chat_by_id(chat_id).map(|chat| chat.kind),
-                    Some(crate::store::models::ChatKind::Channel)
-                ));
-            if !allow_custom {
+            // “我的收藏”的标签由服务端以 reactionTypeCustomEmoji 下发，并带
+            // are_tags=true；它们不是自由选择的自定义回应，因此不受
+            // allow_custom_emoji=false 约束，只允许服务端明确列出的标签。
+            let server_tag = available
+                .is_some_and(|available| available.are_tags && available.contains(reaction));
+            let allow_custom =
+                available
+                    .map(|available| available.allow_custom)
+                    .unwrap_or(!matches!(
+                        self.chat_by_id(chat_id).map(|chat| chat.kind),
+                        Some(crate::store::models::ChatKind::Channel)
+                    ));
+            if !allow_custom && !server_tag {
                 crate::ui::components::toast::error("这个会话不允许自定义 emoji 回应");
                 return;
             }

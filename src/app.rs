@@ -1078,8 +1078,8 @@ pub struct App {
     /// 还能不能转，不用每次都等服务端回「额度用完」。
     speech_trial: speech::SpeechTrial,
     /// 每个会话的可用回应（TDLib `getMessageAvailableReactions` 的 top + recent + popular），
-    /// 右键菜单顶部回应栏用它代替「最近使用」——账号没点过 emoji 时列表为空，
-    /// 回应栏会整条消失（实际使用）。按 chat_id 缓存，`updateActiveEmojiReactions` 失效即可。
+    /// 右键菜单顶部回应栏与选择器共用；保留普通 emoji / 自定义标签两种 TDLib 回应类型。
+    /// 按 chat_id 缓存，`updateActiveEmojiReactions` 失效即可。
     message_reactions_available:
         std::collections::HashMap<i64, crate::store::permissions::AvailableReactions>,
     /// 回应胶囊的动态 emoji（TGS）：emoji 文本 → 动画文件状态。
