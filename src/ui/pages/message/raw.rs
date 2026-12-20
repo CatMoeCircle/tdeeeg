@@ -119,7 +119,7 @@ fn draw_widget(ui: &mut Ui, raw: &RawContent, msg: &MessageView) {
             ui.add_space(8.0);
             let label = text_ptr(&raw.data, "/url")
                 .map(|url| shorten(&url, 42))
-                .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.web_widget_sent_by_the_bot_62476c6d"));
+                .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.web_widget_sent_by_the_bot"));
             placeholder_box(ui, Vec2::new(inner, 132.0), &label, msg.accent, false);
         });
 }
@@ -257,6 +257,7 @@ fn checklist_title(ui: &mut Ui, title: &ChecklistText, width: f32) {
         brand: theme::brand(),
         max_width: text_w,
         interactive: false,
+        bold: false,
     };
     // 标题是 `font-semibold`（语义加粗）：给全文补一条 bold 实体，与已有实体取并集。
     let entities = with_emphasis(title, trimmed, "textEntityTypeBold");
@@ -314,6 +315,7 @@ fn task_row(
         brand: theme::brand(),
         max_width: (width - TASK_PAD_X * 2.0 - CHECKBOX - TASK_GAP).max(48.0),
         interactive: false,
+        bold: false,
     };
     let text_h = if text.is_empty() {
         TASK_LINE_HEIGHT
@@ -687,36 +689,36 @@ fn centered_paragraph(ui: &mut Ui, width: f32, text: &str, size: f32, color: Col
 /// 类型名 → (图标, 中文标题)。
 fn icon_title(kind: &str) -> (Icon, &'static str) {
     match kind {
-        "messageRichMessage" => (Icon::Type, "own.legacy.rich_message_dc82fbdc"),
-        "messageWidget" => (Icon::Code, "own.legacy.web_widget_ab4d2365"),
+        "messageRichMessage" => (Icon::Type, "own.legacy.rich_message"),
+        "messageWidget" => (Icon::Code, "own.legacy.web_widget"),
         "messageInvoice" => (Icon::FileText, "PaymentInvoice"),
         "messageGift" => (Icon::Star, "Gift2Gift"),
         "messageUpgradedGift" => (Icon::Star, "Gift2UpgradeTitle"),
         "messageRefundedUpgradedGift" => (Icon::Star, "Gift2TransactionRefundedSent"),
-        "messageTonWalletTransfer" => (Icon::Star, "own.legacy.gram_transfer_6abb2ee9"),
+        "messageTonWalletTransfer" => (Icon::Star, "own.legacy.gram_transfer"),
         "messageGame" | "messageGameScore" => (Icon::Smile, "AttachGame"),
         "messageGiveaway"
         | "messageGiveawayCreated"
         | "messageGiveawayCompleted"
         | "messageGiveawayWinners"
         | "messageGiveawayPrizeStars" => (Icon::Sparkles, "BoostingGiveaway"),
-        "messagePaidMedia" => (Icon::Lock, "own.legacy.paid_media_a7ef4ad9"),
+        "messagePaidMedia" => (Icon::Lock, "own.legacy.paid_media"),
         "messageStory" => (Icon::Image, "PremiumPreviewStories"),
         "messageUnsupported" => (Icon::Info, "UnsupportedMessageTitle"),
-        _ => (Icon::Info, "own.legacy.unsupported_content_cca8092d"),
+        _ => (Icon::Info, "own.legacy.unsupported_content"),
     }
 }
 
 /// 顶部媒体占位的标签（真实缩略图接入前显示在这里）。
 fn media_label(kind: &str) -> &'static str {
     match kind {
-        "messagePaidMedia" => "own.legacy.paid_media_a7ef4ad9",
-        "messageGift" | "messageUpgradedGift" => "own.legacy.gift_sticker_3e305306",
+        "messagePaidMedia" => "own.legacy.paid_media",
+        "messageGift" | "messageUpgradedGift" => "own.legacy.gift_sticker",
         "messageGiveaway"
         | "messageGiveawayCreated"
         | "messageGiveawayCompleted"
         | "messageGiveawayWinners"
-        | "messageGiveawayPrizeStars" => "own.legacy.giveaway_prize_b3badfbd",
+        | "messageGiveawayPrizeStars" => "own.legacy.giveaway_prize",
         _ => "SharedMediaTab2",
     }
 }
@@ -748,7 +750,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
             {
-                lines.push(crate::i18n::tr_owned("own.message.he_widget_is_locked_and_will_load_0065b4be").to_owned());
+                lines.push(crate::i18n::tr_owned("own.message.the_widget_is_locked_and_will_load_after_confirmation").to_owned());
             }
         }
         "messageChecklist" => {
@@ -781,7 +783,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 lines.push(comment);
             }
             if let Some(address) = text_ptr(data, "/peer_address") {
-                lines.push(crate::i18n::tr_owned("own.message.allet_address_a6b5e0e5").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.wallet_address").replacen(
                     "{}",
                     &shorten(&address, 20),
                     1,
@@ -796,7 +798,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 lines.push(description);
             }
             if let Some(score) = data.pointer("/score").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.core_d7b1c8db").replacen("{}", &score.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.score").replacen("{}", &score.to_string(), 1));
             }
         }
         "messageGiveaway" => {
@@ -809,7 +811,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .pointer("/parameters/winner_count")
                 .and_then(Value::as_i64)
             {
-                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -820,7 +822,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if months > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.months_of_premium_b806decd").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.months_of_premium").replacen(
                         "{}",
                         &months.to_string(),
                         1,
@@ -832,7 +834,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if stars > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.stars").replacen(
                         "{}",
                         &stars.to_string(),
                         1,
@@ -842,7 +844,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayWinners" => {
             if let Some(count) = data.pointer("/winner_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -854,12 +856,12 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayCreated" => {
             if let Some(stars) = data.pointer("/prize_star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars").replacen("{}", &stars.to_string(), 1));
             }
         }
         "messageGiveawayCompleted" => {
             if let Some(count) = data.pointer("/winner_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -870,7 +872,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if unclaimed > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.unclaimed_prizes_9d8d59fc").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.unclaimed_prizes").replacen(
                         "{}",
                         &unclaimed.to_string(),
                         1,
@@ -880,7 +882,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayPrizeStars" => {
             if let Some(stars) = data.pointer("/star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars").replacen("{}", &stars.to_string(), 1));
             }
         }
         "messagePaidMedia" => {
@@ -890,7 +892,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .map(|media| media.len())
             {
                 if count > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.paid_media_5e6a1f4e").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.paid_media").replacen(
                         "{}",
                         &count.to_string(),
                         1,
@@ -903,7 +905,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageStory" => {
             if let Some(id) = data.pointer("/story_id").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.tory_803a2558").replacen("{}", &id.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.story").replacen("{}", &id.to_string(), 1));
             }
         }
         _ => {}
@@ -913,9 +915,9 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         if let Some(summary) = readable_summary(msg) {
             lines.push(summary.to_owned());
         } else if raw.kind.is_empty() {
-            lines.push(crate::i18n::tr_owned("own.message.ontent_not_supported_yet_102f471e").to_owned());
+            lines.push(crate::i18n::tr_owned("own.message.content_not_supported_yet").to_owned());
         } else {
-            lines.push(crate::i18n::tr_owned("own.message.nsupported_message_type_79a19dca").replacen("{}", &raw.kind, 1));
+            lines.push(crate::i18n::tr_owned("own.message.unsupported_message_type").replacen("{}", &raw.kind, 1));
         }
     }
     lines.join("\n")

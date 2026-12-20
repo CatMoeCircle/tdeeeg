@@ -82,6 +82,7 @@ pub(super) fn draw(ui: &mut Ui, msg: &MessageView, opts: RowOpts) -> bool {
         brand: theme::brand(),
         max_width: inner_w,
         interactive: false,
+        bold: false,
     };
     let subtitle_g = (!subtitle_rich).then(|| {
         ui.painter().layout(

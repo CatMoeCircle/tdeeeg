@@ -132,7 +132,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 1005,
             title: "前端摸鱼群".to_owned(),
-            last_message: "own.legacy.sticker_89167fc4".to_owned(),
+            last_message: "own.legacy.sticker".to_owned(),
             unread: 128,
             order: 996_000,
             kind: ChatKind::Group,
@@ -166,7 +166,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
             order: 994_000,
             kind: ChatKind::Bot,
             accent: 2,
-            time_text: "own.legacy.monday_792c34e7".to_owned(),
+            time_text: "own.legacy.monday".to_owned(),
             ..Default::default()
         },
         // 8. 私密会话（Secret）
@@ -177,7 +177,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
             order: 993_000,
             kind: ChatKind::Secret,
             accent: 1,
-            time_text: "own.legacy.monday_792c34e7".to_owned(),
+            time_text: "own.legacy.monday".to_owned(),
             ..Default::default()
         },
         // 9. 群组 + 发送者 + 草稿
@@ -302,7 +302,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 2202,
             title: "CatMoeCircle".to_owned(),
-            last_message: "own.message.message_75861e54".to_owned(),
+            last_message: "own.message.message".to_owned(),
             unread: 24,
             order: 985_000,
             kind: ChatKind::Channel,
@@ -474,7 +474,7 @@ pub fn mock_archived_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 2008,
             title: "Node.js 旧项目讨论".to_owned(),
-            last_message: "own.legacy.sticker_89167fc4".to_owned(),
+            last_message: "own.legacy.sticker".to_owned(),
             order: 793_000,
             kind: ChatKind::Group,
             is_forum: true,
@@ -506,7 +506,7 @@ pub fn mock_contacts() -> Vec<ContactItem> {
             "最近在线 2 小时前",
         ),
         contact(3003, "阿泽", Some("aze_dev"), 1, true, "Online"),
-        contact(3004, "栗子", Some("lizi_design"), 0, false, "own.legacy.offline_211357d2"),
+        contact(3004, "栗子", Some("lizi_design"), 0, false, "own.legacy.offline"),
         contact(
             3005,
             "Kevin",
@@ -519,7 +519,7 @@ pub fn mock_contacts() -> Vec<ContactItem> {
         contact(3007, "Yuki", Some("yuki_trip"), 2, false, "最近在线 昨天"),
         contact(3008, "妈妈", None, 5, false, "最近在线 1 小时前"),
         contact(3009, "周明远", Some("mingyuan_zhou"), 3, true, "Online"),
-        contact(3010, "Sophie", Some("sophie_w"), 6, false, "own.legacy.offline_211357d2"),
+        contact(3010, "Sophie", Some("sophie_w"), 6, false, "own.legacy.offline"),
         contact(3011, "小姨", None, 4, false, "最近在线 3 天前"),
         contact(3012, "赵一鸣", Some("zym_photo"), 1, true, "Online"),
         contact(
@@ -530,7 +530,7 @@ pub fn mock_contacts() -> Vec<ContactItem> {
             false,
             "最近在线 30 分钟前",
         ),
-        contact(3014, "戴维", Some("david_sm"), 2, false, "own.legacy.offline_211357d2"),
+        contact(3014, "戴维", Some("david_sm"), 2, false, "own.legacy.offline"),
         contact(3015, "阿哲", Some("azhe_secret"), 7, true, "Online"),
     ];
     for contact in &mut contacts {
@@ -707,12 +707,12 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             message(
                 1,
                 true,
-                "own.web.me_34f201bc",
+                "own.common.me",
                 "会议纪要：下周三 10:00 产品评审，材料见附件。",
                 base,
             ),
-            message(2, true, "own.web.me_34f201bc", "附：评审材料.pdf", base + 30),
-            message(3, true, "own.web.me_34f201bc", "记得同步给设计组。", base + 60),
+            message(2, true, "own.common.me", "附：评审材料.pdf", base + 30),
+            message(3, true, "own.common.me", "记得同步给设计组。", base + 60),
             // 剧透文本 / 剧透照片：验证 粒子遮罩（demo 专用样例）。
             spoiler_text_message(4, base + 90),
             spoiler_photo_message(5, base + 120),
@@ -737,7 +737,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 message(
                     12,
                     true,
-                    "own.web.me_34f201bc",
+                    "own.common.me",
                     "OK，我拉一下最新代码。",
                     base + 40,
                 ),
@@ -745,7 +745,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 message(
                     14,
                     true,
-                    "own.web.me_34f201bc",
+                    "own.common.me",
                     "收到，今天下班前给。",
                     base + 120,
                 ),
@@ -771,7 +771,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                     "桌面端现在支持多账号同时在线了。",
                     base + 60,
                 ),
-                message(23, true, "own.web.me_34f201bc", "已更新，体验不错。", base + 120),
+                message(23, true, "own.common.me", "已更新，体验不错。", base + 120),
             ];
             // 频道帖子 + 评论区（评论条入口截图用：点底部评论条进入线程）。
             let mut post = message(
@@ -795,9 +795,9 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
         }
         1004 => vec![
             message(31, false, "林晚", "在吗？晚上一起吃饭？", base),
-            message(32, true, "own.web.me_34f201bc", "可以啊，六点半？", base + 40),
+            message(32, true, "own.common.me", "可以啊，六点半？", base + 40),
             message(33, false, "林晚", "行，老地方见。", base + 80),
-            message(34, true, "own.web.me_34f201bc", "好，我先去占座。", base + 120),
+            message(34, true, "own.common.me", "好，我先去占座。", base + 120),
             // 「为此聊天设置了新壁纸」：私聊里对方设置的新壁纸 → 卡片带「查看壁纸」按钮。
             // 群组 / 频道（1005 里的同一条）不出按钮，两个分支各有一份样例。
             wallpaper_card_message(35, "林晚", base + 160),
@@ -816,7 +816,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 ),
                 service_msg_with(
                     42,
-                    "own.web.me_34f201bc",
+                    "own.common.me",
                     1,
                     true,
                     serde_json::json!({
@@ -944,7 +944,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 "仅剩 3 个名额，速来。",
                 base + 60,
             ),
-            message(53, true, "own.web.me_34f201bc", "？", base + 120),
+            message(53, true, "own.common.me", "？", base + 120),
         ],
         1007 => vec![
             message(
@@ -954,7 +954,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 "杭州：晴，18°C，空气质量良。",
                 base,
             ),
-            message(62, true, "own.web.me_34f201bc", "/weather 上海", base + 30),
+            message(62, true, "own.common.me", "/weather 上海", base + 30),
             message(
                 63,
                 false,
@@ -967,12 +967,12 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
         ],
         1008 => vec![
             message(71, false, "阿哲", "明晚 8 点老地方，阅后即焚。", base),
-            message(72, true, "own.web.me_34f201bc", "收到，准时到。", base + 60),
+            message(72, true, "own.common.me", "收到，准时到。", base + 60),
             message(73, false, "阿哲", "这条消息 30 秒后销毁。", base + 120),
         ],
         1009 => vec![
             message(81, false, "栗子", "新的原型稿已上传，大家看下。", base),
-            message(82, true, "own.web.me_34f201bc", "看完了，交互上有个小问题。", base + 60),
+            message(82, true, "own.common.me", "看完了，交互上有个小问题。", base + 60),
             message(83, false, "阿泽", "我记一下，明天改。", base + 120),
         ],
         1010 => vec![
@@ -983,7 +983,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 "Rust 2024 新特性解读（录播）已上线。",
                 base,
             ),
-            message(92, true, "own.web.me_34f201bc", "收藏了，周末看。", base + 60),
+            message(92, true, "own.common.me", "收藏了，周末看。", base + 60),
             message(
                 93,
                 false,
@@ -994,7 +994,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
         ],
         1011 => vec![
             message(101, false, "陈屿", "这家店的环境不错，周末去？", base),
-            message(102, true, "own.web.me_34f201bc", "去，我订位。", base + 40),
+            message(102, true, "own.common.me", "去，我订位。", base + 40),
             message(103, false, "陈屿", "那说定了 😄", base + 80),
             // 同一个卡片、但不带「移除」：这个会话没有用这张壁纸，
             // 按钮应当是「查看壁纸」。
@@ -1002,7 +1002,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
         ],
         1012 => vec![
             message(111, false, "妈妈", "[语音] 0:12", base),
-            message(112, true, "own.web.me_34f201bc", "听到了，我这边有外套。", base + 60),
+            message(112, true, "own.common.me", "听到了，我这边有外套。", base + 60),
             message(113, false, "妈妈", "那就好，早点睡。", base + 120),
             // 「同一个壁纸」（old_background_message_id > 0）是普通提示行，不出卡片。
             wallpaper_same_message(114, "妈妈", base + 180),
@@ -1011,7 +1011,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
         ],
         1013 => vec![
             message(121, false, "GitHub Daily", "daily-2026-11-19.pdf", base),
-            message(122, true, "own.web.me_34f201bc", "已下载。", base + 60),
+            message(122, true, "own.common.me", "已下载。", base + 60),
             message(
                 123,
                 false,
@@ -1028,16 +1028,16 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 "CI 又挂了，谁看下 runner 的磁盘？",
                 base,
             ),
-            message(132, true, "own.web.me_34f201bc", "我来看，可能是缓存没清。", base + 60),
+            message(132, true, "own.common.me", "我来看，可能是缓存没清。", base + 60),
             message(133, false, "Kevin", "辛苦，清完 @ 我。", base + 120),
-            message(134, true, "own.web.me_34f201bc", "已清，重新跑了。", base + 180),
+            message(134, true, "own.common.me", "已清，重新跑了。", base + 180),
             // 回应验收
             // 数字（有未知回应者）、头像行（回应者全已知）、以及自己选中的实心药丸。
             reaction_fixture(135, "Kevin", base + 240),
             // 标签形态（`messageReactions.are_tags`）：旗形尖端 + 孔洞。
             tag_fixture(136, "Kevin", false, base + 300),
             // 自己发的标签：孔洞必须透出绿底，不能是白斑（最容易暴露取色错误）。
-            tag_fixture(137, "own.web.me_34f201bc", true, base + 360),
+            tag_fixture(137, "own.common.me", true, base + 360),
             // 服务消息 + 回应：回应画在事件胶囊下面、整块居中（
             // `MessageService` 模板第 1 行的 `ReactionsPanel`）。
             service_with_reaction(138, base + 420),
@@ -1179,10 +1179,10 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             messages
         }
         _ => vec![
-            message(9001, false, "own.web.them_51c29d67", "收到，稍等我看下。", base),
-            message(9002, true, "own.web.me_34f201bc", "好，不急。", base + 30),
-            message(9003, false, "own.web.them_51c29d67", "看完了，没问题。", base + 60),
-            message(9004, true, "own.web.me_34f201bc", "👍 🎉 好的", base + 90),
+            message(9001, false, "own.common.them", "收到，稍等我看下。", base),
+            message(9002, true, "own.common.me", "好，不急。", base + 30),
+            message(9003, false, "own.common.them", "看完了，没问题。", base + 60),
+            message(9004, true, "own.common.me", "👍 🎉 好的", base + 90),
         ],
     }
 }
@@ -1415,7 +1415,7 @@ fn community_service_message(id: i64, community_id: i64, date: i64) -> MessageVi
     msg(
         id,
         false,
-        "own.web.system_1a1f6dff",
+        "own.common.system",
         MessageContent::Service(ServiceMsg {
             kind: "messageChatAddedToCommunity".to_owned(),
             text: String::new(),
@@ -1801,7 +1801,7 @@ fn local_video_messages(base: i64) -> Vec<MessageView> {
         return vec![message(
             1,
             false,
-            "own.web.system_1a1f6dff",
+            "own.common.system",
             "视频目录里没有找到可播放的视频。",
             base,
         )];
@@ -1841,7 +1841,7 @@ fn local_audio_messages(base: i64) -> Vec<MessageView> {
         return vec![message(
             1,
             false,
-            "own.web.system_1a1f6dff",
+            "own.common.system",
             "音乐目录里没有找到可播放的音频。",
             base,
         )];
@@ -1960,7 +1960,7 @@ fn spoiler_text_message(id: i64, date: i64) -> MessageView {
     msg(
         id,
         false,
-        "own.web.me_34f201bc",
+        "own.common.me",
         MessageContent::Text(TextContent {
             text: "这条消息剧透：周六上新".to_owned(),
             preview: None,
@@ -2071,7 +2071,7 @@ fn quote_block_message(id: i64, date: i64) -> MessageView {
 
 /// 剧透照片样例：media.spoiler = true（演示粒子遮罩 + 点击揭示）。
 fn spoiler_photo_message(id: i64, date: i64) -> MessageView {
-    let mut view = photo_msg(id, false, "own.web.me_34f201bc", "剧透照片", 900, 600, 0, date);
+    let mut view = photo_msg(id, false, "own.common.me", "剧透照片", 900, 600, 0, date);
     if let MessageContent::Media(media) = &mut view.content {
         media.spoiler = true;
         // 几十像素的渐变底图：剧透遮罩会先把它磨砂，再叠 0x54 黑底 + 粒子。
@@ -2552,13 +2552,16 @@ fn poll_card_full(
         .iter()
         .enumerate()
         .map(|(index, (text, voter_count, percent, chosen))| PollOption {
+            index: index as i32,
+            id: format!("mock-option-{index}"),
+            text_entities: Vec::new(),
             text: (*text).to_owned(),
             voter_count: *voter_count,
             percent: *percent,
             chosen: *chosen,
             being_chosen: false,
             correct: correct_index == Some(index),
-            recent_voter_ids: Vec::new(),
+            recent_voters: Vec::new(),
             media: None,
         })
         .collect();
@@ -2568,8 +2571,10 @@ fn poll_card_full(
         sender,
         MessageContent::Poll(PollMsg {
             question: question.to_owned(),
+            question_entities: Vec::new(),
             media: None,
             description: description.to_owned(),
+            description_entities: Vec::new(),
             options,
             total_voters,
             closed,
@@ -2577,6 +2582,10 @@ fn poll_card_full(
             kind: kind.to_owned(),
             allow_multiple_answers,
             allow_revoting,
+            can_see_results: true,
+            explanation: String::new(),
+            explanation_entities: Vec::new(),
+            explanation_media: None,
             vote_restriction: vote_restriction.to_owned(),
         }),
         date,
@@ -3005,7 +3014,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(message(
         204,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "刚到家，你们先玩",
         yesterday + 240,
     ));
@@ -3119,7 +3128,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(text_with_preview(
         215,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "这篇性能总结值得看",
         "mp.weixin.qq.com",
         "2026 前端性能优化清单",
@@ -3210,7 +3219,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(message(
         226,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "昨晚那个键盘链接发我下",
         today + 240,
     ));
@@ -3276,7 +3285,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(message(
         232,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "地图收到，12 点老地方见",
         today + 660,
     ));
@@ -3332,7 +3341,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(call_card(
         236,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         false,
         332,
         "callDiscardReasonHungUp",
@@ -3378,7 +3387,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(file_msg(
         241,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "会议录音.mp3",
         6_200_000,
         0,
@@ -3484,7 +3493,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     let mut forwarded = text_with_preview(
         244,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "这周的主题挺有意思",
         "t.me",
         "设计技术周刊 · 第 42 期",
@@ -3502,7 +3511,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
 
     views.push(service_msg_with(
         245,
-        "own.web.me_34f201bc",
+        "own.common.me",
         1,
         true,
         serde_json::json!({"@type": "messageScreenshotTaken"}),
@@ -3574,7 +3583,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(message(
         251,
         true,
-        "own.web.me_34f201bc",
+        "own.common.me",
         "周五晚上有人去听 livehouse 吗",
         today + 1760,
     ));
@@ -3739,6 +3748,59 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(wallpaper_card_message(273, "老王", today + 2440));
     // 「更换聊天头像」：与壁纸卡同款方卡，验收圆形预览 / 查看按钮。
     views.push(avatar_change_message(274, "老王", today + 2470));
+
+    // 未投票的选择界面：验证单选框垂直居中、富文本 emoji、选项媒体和单选项菜单。
+    let mut selection_poll = poll_card_full(
+        275,
+        false,
+        "阿泽",
+        PollFullSpec {
+            question: "投票样式验收 👀",
+            description: "核对选项对齐与媒体 😊",
+            options: &[
+                ("图片选项", 0, 0, false),
+                ("位置选项", 0, 0, false),
+                ("链接选项", 0, 0, false),
+                ("纯文字选项", 0, 0, false),
+            ],
+            total_voters: 0,
+            closed: false,
+            anonymous: true,
+            kind: "pollTypeRegular",
+            allow_multiple_answers: false,
+            allow_revoting: true,
+            vote_restriction: "",
+            correct_index: None,
+        },
+        today + 2500,
+    );
+    if let MessageContent::Poll(poll) = &mut selection_poll.content {
+        poll.options[0].media = Some(PollMediaItem {
+            kind: PollMediaKind::Photo,
+            photo: Some(crate::store::models::AvatarPhoto {
+                file_id: 0,
+                local_path: Some(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("assets/app/icon-512.png"),
+                ),
+                ..Default::default()
+            }),
+            width: 512,
+            height: 512,
+            ..Default::default()
+        });
+        poll.options[1].media = Some(PollMediaItem {
+            kind: PollMediaKind::Location,
+            location_text: "杭州 · 西湖".to_string(),
+            ..Default::default()
+        });
+        poll.options[2].media = Some(PollMediaItem {
+            kind: PollMediaKind::Link,
+            url: "https://telegram.org".to_string(),
+            ..Default::default()
+        });
+    }
+    views.push(selection_poll);
 
     for view in &mut views {
         view.sync_legacy_sticker();

@@ -24,10 +24,12 @@ use eframe::egui::{
 };
 
 use crate::store::message::{
-    MessageContent, MessageView, PollMediaItem, PollMediaKind, PollMsg, PollOption,
+    MessageContent, MessageView, PollMediaItem, PollMediaKind, PollMsg, PollOption, PollVoter,
+    TextEntity,
 };
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::{avatars, rich_text};
 
 /// 卡片固定宽度（内容驱动）：min-w-50 = 200px，桌面消息区取 320
 /// 只有 available 更小时才收缩，不用 available 铺满（否则气泡会被撑宽）。
@@ -35,11 +37,11 @@ const POLL_W: f32 = 320.0;
 /// 选择界面行的左右内边距。
 const ROW_PAD_X: f32 = 4.0;
 /// 选择界面行的上下内边距。
-const ROW_PAD_Y: f32 = 2.0;
+const ROW_PAD_Y: f32 = 8.0;
 /// 选择界面行之间。
-const OPTION_GAP_SELECT: f32 = 2.0;
+const OPTION_GAP_SELECT: f32 = 4.0;
 /// 结果界面行之间。
-const OPTION_GAP_RESULT: f32 = 6.0;
+const OPTION_GAP_RESULT: f32 = 10.0;
 /// 勾选框边长。
 const CHECKBOX: f32 = 18.0;
 /// 勾选框里的白勾。
@@ -80,6 +82,8 @@ const POLL_MEDIA_MAX_H: f32 = 340.0;
 const POLL_THUMB: f32 = 48.0;
 /// 选项缩略图圆角百分比。
 const POLL_THUMB_RADIUS: u8 = 14;
+/// 结果行里重叠展示的最近投票者头像边长。
+const VOTER_AVATAR: f32 = 16.0;
 
 pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     let MessageContent::Poll(poll) = &msg.content else {
@@ -116,20 +120,30 @@ fn poll_body(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
     let question = if poll.question.trim().is_empty() {
         poll_title.as_str()
     } else {
-        poll.question.trim()
+        poll.question.as_str()
     };
-    paragraph(ui, 0.0, width, question, 14.0, theme::text_primary(), true);
+    rich_paragraph(
+        ui,
+        width,
+        question,
+        &poll.question_entities,
+        14.0,
+        OPTION_LINE_H,
+        theme::text_primary(),
+        true,
+    );
 
     // 描述。
     // -mt-1 把问题自身的 mb-2 吃掉 4pt，所以这里先补 4pt、再用 8pt 收尾。
     if !poll.description.trim().is_empty() {
         ui.add_space(4.0);
-        paragraph(
+        rich_paragraph(
             ui,
-            0.0,
             width,
-            poll.description.trim(),
+            poll.description.as_str(),
+            &poll.description_entities,
             12.0,
+            16.0,
             theme::text_muted(),
             false,
         );
@@ -144,8 +158,14 @@ fn poll_body(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
     let show_results = show_results(poll, revoting);
     if show_results {
         results_view(ui, msg_id, poll, width);
+    } else if has_voted(poll) && !poll.can_see_results && !revoting {
+        hidden_results_view(ui, width);
     } else {
         selection_view(ui, msg_id, poll, width);
+    }
+
+    if show_results && is_quiz(poll) && quiz_solution_visible(poll) {
+        quiz_solution(ui, msg_id, poll, width);
     }
 
     bottom_bar(ui, msg_id, poll, width, show_results);
@@ -165,7 +185,7 @@ fn show_results(poll: &PollMsg, revoting: bool) -> bool {
     if revoting {
         return false;
     }
-    has_voted(poll)
+    has_voted(poll) && poll.can_see_results
 }
 
 /// 当前是否可投票（单一判定函数，V1 要求 UI 只渲染不自行推断）。
@@ -174,13 +194,7 @@ fn show_results(poll: &PollMsg, revoting: bool) -> bool {
 /// 这里的 chat 上下文由调用方（会话页 / 线程页）保证，消息 id 是唯一能本地核实的一项：
 /// `message_id <= 0`（示例数据 / 尚未落地的本地消息）一律视为没有投票上下文。
 fn can_vote(poll: &PollMsg, message_id: i64) -> bool {
-    if message_id <= 0 {
-        return false;
-    }
-    if poll.closed {
-        return false;
-    }
-    poll.vote_restriction.trim().is_empty()
+    crate::store::message::poll_can_vote(poll, message_id)
 }
 
 /// 「重新投票」按钮是否显示。
@@ -194,23 +208,15 @@ fn shows_revote(poll: &PollMsg, message_id: i64, show_results: bool) -> bool {
 /// TDLib 语言包里有同名条目）；本项目 `tr` 不做占位符替换，这里的文案都不含占位符。
 fn restriction_text(poll: &PollMsg) -> Option<String> {
     let text = match poll.vote_restriction.trim() {
-        "pollVoteRestrictionReasonClosed" => {
-            crate::i18n::tr("lng_polls_add_option_closed", "该投票已结束")
+        "pollVoteRestrictionReasonClosed" => crate::i18n::tr_owned("FinalResults"),
+        "pollVoteRestrictionReasonCountryRestricted" => {
+            crate::i18n::tr_owned("PollV2LimitByCountryInfo")
         }
-        "pollVoteRestrictionReasonCountryRestricted" => crate::i18n::tr(
-            "lng_polls_vote_restricted_countries",
-            "只有指定国家/地区的用户可以投票",
-        ),
-        "pollVoteRestrictionReasonMembershipRequired" => crate::i18n::tr(
-            "lng_polls_vote_restricted_subscribers_recent",
-            "只有加入超过 24 小时的成员可以投票",
-        ),
-        "pollVoteRestrictionReasonScheduled" => {
-            crate::i18n::tr("content.pollScheduled", "own.web.you_can_vote_after_the_scheduled_m_b70a2105")
+        "pollVoteRestrictionReasonMembershipRequired" => {
+            crate::i18n::tr_owned("PollV2RestrictToSubscribersInfo")
         }
-        "pollVoteRestrictionReasonYetUnsent" => {
-            crate::i18n::tr("content.pollYetUnsent", "own.web.you_can_vote_after_the_message_is_537d59a0")
-        }
+        "pollVoteRestrictionReasonScheduled" => crate::i18n::tr_owned("PollResultsWillLater"),
+        "pollVoteRestrictionReasonYetUnsent" => crate::i18n::tr_owned("PollResultsWillLater"),
         // `pollVoteRestrictionReasonOther` / 未知构造器：返回空串，界面会留一个
         // 空白按钮位；V3 要求点击有可见结果，这里给一句兜底说明而不是什么都不画。
         "" => return None,
@@ -225,9 +231,9 @@ fn restriction_text(poll: &PollMsg) -> Option<String> {
 /// `tr` 只查 key、不做占位符替换，所以模板取回来后自己替换 `{count}` / `{0}`
 fn total_votes_text(poll: &PollMsg) -> String {
     if poll.total_voters <= 0 {
-        return crate::i18n::tr("lng_polls_votes_none", "暂无投票");
+        return crate::i18n::tr_owned("NoVotes");
     }
-    let template = crate::i18n::tr("lng_polls_votes_count", "共 {count} 票");
+    let template = crate::i18n::tr_owned("Vote");
     let count = poll.total_voters.to_string();
     template.replace("{count}", &count).replace("{0}", &count)
 }
@@ -265,27 +271,28 @@ fn selection_view(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
             ui,
             0.0,
             width,
-            &crate::i18n::tr_owned("暂无选项"),
+            &crate::i18n::tr_owned("own.ui.no_options_yet"),
             12.0,
             theme::text_muted(),
             false,
         );
     }
 
-    for (index, option) in poll.options.iter().enumerate() {
-        if index > 0 {
+    for (position, option) in poll.options.iter().enumerate() {
+        if position > 0 {
             ui.add_space(OPTION_GAP_SELECT);
         }
-        let is_selected = selected.contains(&(index as i32));
+        let option_index = option.index;
+        let is_selected = selected.contains(&option_index);
         if selection_row(ui, msg_id, poll, option, is_selected, votable, width) && votable {
             // 已选再点取消；多选切成员；单选直接替换。
             if is_selected {
-                selected.retain(|id| *id != index as i32);
+                selected.retain(|id| *id != option_index);
             } else {
                 if !multiple {
                     selected.clear();
                 }
-                selected.push(index as i32);
+                selected.push(option_index);
             }
             selected.sort_unstable();
             set_selection_state(ui.ctx(), msg_id, selected.clone());
@@ -326,41 +333,42 @@ fn selection_row(
     width: f32,
 ) -> bool {
     let text = option_text(option);
-    // 选项右侧若有媒体（图片 / 贴纸 / 链接 / 位置），文字宽度要给它让位。
     let thumb_w = if option.media.is_some() {
         POLL_THUMB + CHECKBOX_GAP
     } else {
         0.0
     };
     let text_w = (width - ROW_PAD_X * 2.0 - CHECKBOX - CHECKBOX_GAP - thumb_w).max(40.0);
-    let galley = ui.painter().layout(
-        text,
-        FontId::proportional(OPTION_TEXT_SIZE),
+    let text_options = rich_options(
+        OPTION_TEXT_SIZE,
+        OPTION_LINE_H,
         theme::text_primary(),
         text_w,
+        true,
     );
-    let content_h = galley
-        .size()
-        .y
-        .max(CHECKBOX)
-        .max(if option.media.is_some() {
-            POLL_THUMB
-        } else {
-            0.0
-        });
+    let text_h = rich_text::height(ui, &text, &option.text_entities, &text_options);
+    let content_h = text_h.max(CHECKBOX).max(if option.media.is_some() {
+        POLL_THUMB
+    } else {
+        0.0
+    });
     let height = content_h + ROW_PAD_Y * 2.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    // 选项菜单：桌面右键 / 触控长按。先记下消费标记，后面的整行消息菜单不会再抢一次。
+    if let Some(pos) = crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &response) {
+        emit_option_menu(ui, msg_id, option, pos);
+        return false;
+    }
     let painter = ui.painter();
     // V6：hover 底色与行同圆角（rounded-md = 6），并且只画在行矩形里。
     if votable && response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(6), row_hover());
     }
-    // 勾选框：垂直位置对齐首行文字。
-    let checkbox = Rect::from_min_size(
-        Pos2::new(rect.left() + ROW_PAD_X, rect.top() + ROW_PAD_Y + 2.0),
+    // 勾选框、文字和媒体块共用整行垂直中心；有 48pt 媒体时不会再把勾选框顶到上缘。
+    let checkbox = Rect::from_center_size(
+        Pos2::new(rect.left() + ROW_PAD_X + CHECKBOX * 0.5, rect.center().y),
         Vec2::splat(CHECKBOX),
     );
-    // 单选圆形（rounded-full = 边长一半），多选 rounded-[5px]。
     let radius = if poll.allow_multiple_answers {
         CornerRadius::same(5)
     } else {
@@ -382,25 +390,29 @@ fn selection_row(
             StrokeKind::Inside,
         );
     }
-    painter.galley(
+    let text_result = rich_text::paint(
+        ui,
         Pos2::new(
             rect.left() + ROW_PAD_X + CHECKBOX + CHECKBOX_GAP,
-            rect.top() + ROW_PAD_Y + (content_h - galley.size().y) * 0.5,
+            rect.center().y - text_h * 0.5,
         ),
-        galley,
-        theme::text_primary(),
+        &text,
+        &option.text_entities,
+        &text_options,
     );
-    // 右侧缩略图（48×48，贴行顶）。
+    if let Some(url) = text_result.clicked {
+        super::emit_message_event(ui.ctx(), super::MessageUiEvent::OpenLink(url));
+        return false;
+    }
+    // 右侧缩略图（48×48，与勾选框和文字共用整行垂直中心）。
     if let Some(media) = option.media.as_ref() {
-        let thumb_rect = Rect::from_min_size(
-            Pos2::new(
-                rect.right() - ROW_PAD_X - POLL_THUMB,
-                rect.top() + ROW_PAD_Y,
-            ),
+        let thumb_rect = Rect::from_center_size(
+            Pos2::new(rect.right() - ROW_PAD_X - POLL_THUMB * 0.5, rect.center().y),
             Vec2::splat(POLL_THUMB),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
+                .id_salt(("poll-option-thumb", msg_id, option.index))
                 .max_rect(thumb_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
@@ -413,6 +425,12 @@ fn selection_row(
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         poll_media_thumb(&mut child, media);
+        if let Some(pos) =
+            crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &thumb_resp)
+        {
+            emit_option_menu(ui, msg_id, option, pos);
+            return false;
+        }
         if thumb_resp.clicked() {
             emit_poll_media_click(ui, msg_id, media);
             // 吃掉这次点击：缩略图在行矩形内部，否则同一帧还会被当成「勾选这一项」。
@@ -448,7 +466,7 @@ fn vote_button(ui: &mut Ui, poll: &PollMsg, width: f32, selected: &[i32]) -> boo
             theme::link().gamma_multiply(0.4),
         );
     }
-    let label = crate::i18n::tr("lng_polls_submit_votes", "PublicPoll");
+    let label = crate::i18n::tr_owned("PollSubmitVotesNoCaps");
     let galley = painter.layout_no_wrap(
         label,
         FontId::proportional(OPTION_TEXT_SIZE),
@@ -483,19 +501,19 @@ fn can_submit(poll: &PollMsg, selected: &[i32]) -> bool {
 /// 结果界面（分支）。
 fn results_view(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
     let marks = quiz_marks(poll, is_quiz(poll));
-    for (index, option) in poll.options.iter().enumerate() {
-        if index > 0 {
+    for (position, option) in poll.options.iter().enumerate() {
+        if position > 0 {
             ui.add_space(OPTION_GAP_RESULT);
         }
         // 进度条首帧从 0 长到 percent 宽度
-        let anim = bar_anim(ui, msg_id, index);
-        let mark = marks.get(index).copied().unwrap_or(Mark::None);
-        result_row(ui, option, mark, width, anim);
+        let anim = bar_anim(ui, msg_id, position);
+        let mark = marks.get(position).copied().unwrap_or(Mark::None);
+        result_row(ui, msg_id, option, mark, width, anim);
     }
 }
 
-/// 画一行结果：左列百分比 + 自己对勾，右列选项文字 + 进度条。
-fn result_row(ui: &mut Ui, option: &PollOption, mark: Mark, width: f32, anim: f32) {
+/// 画一行结果：左列百分比 + 自己对勾，右列富文本 + 最近投票者 + 进度条。
+fn result_row(ui: &mut Ui, msg_id: i64, option: &PollOption, mark: Mark, width: f32, anim: f32) {
     let percent = option.percent.clamp(0, 100);
     let percent_galley = ui.painter().layout_no_wrap(
         format!("{percent}%"),
@@ -505,19 +523,24 @@ fn result_row(ui: &mut Ui, option: &PollOption, mark: Mark, width: f32, anim: f3
     // 左列宽度取「百分比文字」和「标记图标」的较大者：两行都左对齐。
     let left_w = percent_galley.size().x.max(MARK);
     let gap = CHECKBOX_GAP;
-    // 选项右侧有媒体时给它留 48pt（结果视图同样保留）。
     let thumb_w = if option.media.is_some() {
         POLL_THUMB + CHECKBOX_GAP
     } else {
         0.0
     };
-    let right_w = (width - left_w - gap - thumb_w).max(40.0);
-    let text_galley = ui.painter().layout(
-        option_text(option),
-        FontId::proportional(OPTION_TEXT_SIZE),
+    let voters = result_voters(option);
+    let voter_w = voter_stack_width(&voters);
+    let voter_gap = if voter_w > 0.0 { CHECKBOX_GAP } else { 0.0 };
+    let right_w = (width - left_w - gap - thumb_w - voter_gap - voter_w).max(40.0);
+    let text = option_text(option);
+    let text_options = rich_options(
+        OPTION_TEXT_SIZE,
+        OPTION_LINE_H,
         theme::text_primary(),
         right_w,
+        true,
     );
+    let text_h = rich_text::height(ui, &text, &option.text_entities, &text_options);
     // 左列高度：百分比行 + 标记（CheckCircle 用 -mt-0.5 贴上去）。
     let badge = result_badge(option, mark);
     let left_h = percent_galley.size().y
@@ -526,28 +549,47 @@ fn result_row(ui: &mut Ui, option: &PollOption, mark: Mark, width: f32, anim: f3
         } else {
             0.0
         };
-    let right_h = text_galley.size().y + BAR_GAP + BAR_H;
+    let right_h = text_h + BAR_GAP + BAR_H;
     let height = left_h.max(right_h).max(if option.media.is_some() {
         POLL_THUMB
     } else {
         0.0
     });
-    let (rect, _response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    // 右侧缩略图（48×48，贴行顶，与 结果视图一致）。
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    if let Some(pos) = crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &response) {
+        emit_option_menu(ui, msg_id, option, pos);
+    }
+    // 右侧缩略图在投票者头像左边；缩略图自身仍只处理左键打开媒体。
     // 必须在拿 `painter` 之前画：它会再借一次 `ui`（`new_child`），
     // 与 `ui.painter()` 的不可变借用冲突。
     if let Some(media) = option.media.as_ref() {
         let thumb_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - POLL_THUMB, rect.top()),
+            Pos2::new(rect.right() - voter_w - voter_gap - POLL_THUMB, rect.top()),
             Vec2::splat(POLL_THUMB),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
+                .id_salt(("poll-result-thumb", msg_id, option.index))
                 .max_rect(thumb_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
+        let thumb_resp = child
+            .interact(
+                thumb_rect,
+                child.scope_id().with("poll-result-thumb"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         poll_media_thumb(&mut child, media);
+        if let Some(pos) =
+            crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &thumb_resp)
+        {
+            emit_option_menu(ui, msg_id, option, pos);
+        } else if thumb_resp.clicked() {
+            emit_poll_media_click(ui, msg_id, media);
+        }
     }
+    paint_voter_stack(ui, rect, &voters);
     let painter = ui.painter();
 
     painter.galley(rect.left_top(), percent_galley.clone(), theme::text_faint());
@@ -559,14 +601,19 @@ fn result_row(ui: &mut Ui, option: &PollOption, mark: Mark, width: f32, anim: f3
         paint_badge(ui, badge, icon_rect);
     }
     let text_x = rect.left() + left_w + gap;
-    painter.galley(
+    let text_result = rich_text::paint(
+        ui,
         Pos2::new(text_x, rect.top()),
-        text_galley.clone(),
-        theme::text_primary(),
+        &text,
+        &option.text_entities,
+        &text_options,
     );
+    if let Some(url) = text_result.clicked {
+        super::emit_message_event(ui.ctx(), super::MessageUiEvent::OpenLink(url));
+    }
     // 进度条：与选项文字左对齐，轨道 gray-200，填充链接蓝，宽度 = percent% * 动画进度。
     let bar = Rect::from_min_size(
-        Pos2::new(text_x, rect.top() + text_galley.size().y + BAR_GAP),
+        Pos2::new(text_x, rect.top() + text_h + BAR_GAP),
         Vec2::new(right_w, BAR_H),
     );
     let radius = CornerRadius::same((BAR_H * 0.5) as u8);
@@ -633,6 +680,167 @@ enum Mark {
     None,
     Correct,
     Wrong,
+}
+
+fn hidden_results_view(ui: &mut Ui, width: f32) {
+    paragraph(
+        ui,
+        0.0,
+        width,
+        &crate::i18n::tr_owned("PollResultsWillLater"),
+        12.0,
+        theme::text_muted(),
+        false,
+    );
+}
+
+fn quiz_solution_visible(poll: &PollMsg) -> bool {
+    if poll.explanation.trim().is_empty() && poll.explanation_media.is_none() {
+        return false;
+    }
+    poll.closed
+        || poll
+            .options
+            .iter()
+            .any(|option| option.chosen && !option.correct)
+}
+
+fn quiz_solution(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
+    ui.add_space(12.0);
+    let (rule, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
+    ui.painter().line_segment(
+        [rule.left_center(), rule.right_center()],
+        Stroke::new(1.0, theme::divider()),
+    );
+    ui.add_space(8.0);
+    if !poll.explanation.trim().is_empty() {
+        rich_paragraph(
+            ui,
+            width,
+            poll.explanation.as_str(),
+            &poll.explanation_entities,
+            13.0,
+            18.0,
+            theme::text_primary(),
+            false,
+        );
+    }
+    if let Some(media) = poll.explanation_media.as_ref() {
+        ui.add_space(8.0);
+        poll_media_top(ui, msg_id, media, width, 0.0);
+    }
+}
+
+fn result_voters(option: &PollOption) -> Vec<&PollVoter> {
+    option
+        .recent_voters
+        .iter()
+        .filter(|voter| !voter.title.trim().is_empty())
+        .take(5)
+        .collect()
+}
+
+fn voter_stack_width(voters: &[&PollVoter]) -> f32 {
+    if voters.is_empty() {
+        0.0
+    } else {
+        VOTER_AVATAR + (voters.len() - 1) as f32 * 10.0
+    }
+}
+
+fn paint_voter_stack(ui: &Ui, row: Rect, voters: &[&PollVoter]) {
+    let total = voter_stack_width(voters);
+    if total <= 0.0 {
+        return;
+    }
+    let start = Pos2::new(row.right() - total, row.top() + 2.0);
+    for (index, voter) in voters.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            start + Vec2::new(index as f32 * 10.0, 0.0),
+            Vec2::splat(VOTER_AVATAR),
+        );
+        ui.painter()
+            .circle_filled(rect.center(), rect.width() * 0.5 + 2.0, theme::card_bg());
+        avatars::paint_account(
+            ui,
+            rect,
+            &voter.title,
+            voter.accent,
+            voter.photo.as_ref(),
+            voter.deleted,
+            100,
+            false,
+            crate::tdlib::queue::Priority::Normal,
+        );
+    }
+}
+
+fn rich_options(
+    size: f32,
+    line_height: f32,
+    color: Color32,
+    max_width: f32,
+    interactive: bool,
+) -> rich_text::Options {
+    rich_text::Options {
+        size,
+        line_height,
+        color,
+        brand: theme::brand(),
+        max_width,
+        interactive,
+        bold: false,
+    }
+}
+
+fn rich_paragraph(
+    ui: &mut Ui,
+    width: f32,
+    text: &str,
+    entities: &[TextEntity],
+    size: f32,
+    line_height: f32,
+    color: Color32,
+    bold: bool,
+) -> f32 {
+    let text = text.trim_end();
+    if text.is_empty() {
+        return 0.0;
+    }
+    let mut options = rich_options(size, line_height, color, width, true);
+    options.bold = bold;
+    let height = rich_text::height(ui, text, entities, &options);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let painted = rich_text::paint(ui, rect.min, text, entities, &options);
+    if let Some(url) = painted.clicked {
+        super::emit_message_event(ui.ctx(), super::MessageUiEvent::OpenLink(url));
+    }
+    height
+}
+
+fn option_menu_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-poll-option-menu-click")
+}
+
+fn emit_option_menu(ui: &Ui, message_id: i64, option: &PollOption, position: Pos2) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(option_menu_id(), frame));
+    super::emit_message_event(
+        ui.ctx(),
+        super::MessageUiEvent::PollOptionMenu {
+            message_id,
+            option_id: option.id.clone(),
+            option_index: option.index,
+            position,
+        },
+    );
+}
+
+/// 本帧的右键 / 长按已经由单选项菜单消费，整条消息菜单必须避让。
+pub(super) fn consumed_option_menu(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<u64>(option_menu_id()) == Some(frame))
 }
 
 /// 顶部媒体：图片 / 视频封面 / 贴纸 / 链接预览 / 位置。
@@ -783,7 +991,9 @@ fn emit_poll_media_click(ui: &mut Ui, msg_id: i64, media: &PollMediaItem) {
         media.photo.as_ref().map(|photo| photo.file_id).unwrap_or(0)
     };
     if file_id <= 0 {
-        crate::ui::components::toast::info(crate::i18n::tr_owned("该媒体暂不可打开"));
+        crate::ui::components::toast::info(crate::i18n::tr_owned(
+            "own.appdata.this_media_can_t_be_opened_right_now",
+        ));
         return;
     }
     super::emit_message_event(
@@ -938,6 +1148,9 @@ fn poll_media_thumb(ui: &mut Ui, media: &PollMediaItem) {
 
 /// 选项显示文案（空白选项给占位，避免画出空行看不见）。
 fn option_text(option: &PollOption) -> String {
+    if !option.text.trim().is_empty() {
+        return option.text.clone();
+    }
     let text = option.text.trim();
     if text.is_empty() {
         crate::i18n::tr("OptionHint", "PollMenuTabOption").to_owned()
@@ -1041,6 +1254,9 @@ fn correct_indices(poll: &PollMsg) -> Vec<usize> {
 
 /// 底部票数栏。
 fn bottom_bar(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32, show_results: bool) {
+    if has_voted(poll) && !poll.can_see_results && !poll.closed && !show_results {
+        return;
+    }
     ui.add_space(BOTTOM_MT);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 14.0), Sense::hover());
     let painter = ui.painter();
@@ -1066,7 +1282,7 @@ fn bottom_bar(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32, show_results
     if !shows_revote(poll, msg_id, show_results) {
         return;
     }
-    let label = crate::i18n::tr("content.revote", "own.web.vote_again_6737f64f");
+    let label = crate::i18n::tr("content.revote", "own.common.vote_again");
     let galley =
         ui.painter()
             .layout_no_wrap(label, FontId::proportional(BOTTOM_SIZE), theme::link());

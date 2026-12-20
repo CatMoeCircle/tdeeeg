@@ -7,7 +7,7 @@ use eframe::egui::{self, Pos2};
 
 use crate::store::message::MessageView;
 use crate::ui::pages::message::actions::{
-    MessageAction, MessageMenuController, MessageMenuRights, MessageSelection,
+    MessageAction, MessageMenuController, MessageMenuRights, MessageSelection, PollOptionMenuRights,
 };
 use crate::ui::pages::message::poll_dialog::PollDraft;
 use crate::ui::pages::message::schedule_dialog::{
@@ -224,6 +224,27 @@ impl P0Ui {
     ) {
         self.message_menu
             .open(ctx, msg, kind, pinned, chat_id, copy_json, rights, position);
+    }
+
+    pub fn open_poll_option_menu(
+        &mut self,
+        ctx: &egui::Context,
+        message_id: i64,
+        option_index: i32,
+        option_id: String,
+        option_text: String,
+        rights: PollOptionMenuRights,
+        position: Pos2,
+    ) {
+        self.message_menu.open_poll_option(
+            ctx,
+            message_id,
+            option_index,
+            option_id,
+            option_text,
+            rights,
+            position,
+        );
     }
 
     fn accept_message_action(&mut self, action: MessageAction, actions: &mut Vec<P0Action>) {

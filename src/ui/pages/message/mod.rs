@@ -386,6 +386,13 @@ pub enum MessageUiEvent {
         message_id: i64,
         option_ids: Vec<i32>,
     },
+    /// 右键 / 长按单个投票选项：App 补齐 TDLib 权限后打开选项菜单。
+    PollOptionMenu {
+        message_id: i64,
+        option_id: String,
+        option_index: i32,
+        position: egui::Pos2,
+    },
     /// 勾选 / 取消勾选清单任务（`messageChecklist` 的 18pt 勾选框）。
     ///
     /// 权限（`checklist.can_mark_tasks_as_done`）、Premium、转发限制都由 App 判定并上报
@@ -940,7 +947,7 @@ fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<e
     let ctx = ui.ctx();
     // 这次点击已经由正文里的可跳转实体消费（右击 @用户名 / 链接 / 日期 = 打开资料、
     // 浏览器或复制）：不能再弹消息右键菜单。
-    if text::entity_consumed_click(ctx) {
+    if text::entity_consumed_click(ctx) || poll::consumed_option_menu(ctx) {
         return None;
     }
     let pointer_pos = ctx.input(|input| {

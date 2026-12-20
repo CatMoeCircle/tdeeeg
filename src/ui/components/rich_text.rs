@@ -26,6 +26,8 @@ pub struct Options {
     pub max_width: f32,
     /// false = 只画不响应点击（测量 / 只读场景）。
     pub interactive: bool,
+    /// 整段使用强调色（标题等没有 bold 实体的文本）。
+    pub bold: bool,
 }
 
 impl Default for Options {
@@ -37,6 +39,7 @@ impl Default for Options {
             brand: theme::brand(),
             max_width: 320.0,
             interactive: true,
+            bold: false,
         }
     }
 }
@@ -351,6 +354,9 @@ pub fn paint(
         let rect =
             egui::Rect::from_min_size(Pos2::new(origin.x, y), Vec2::new(galley.size().x, line_h));
         ui.painter().galley(rect.min, galley.clone(), options.color);
+        // egui 只排位置；普通彩色 emoji 仍按项目统一的 Apple 位图覆盖，否则会露出
+        // 系统字体的单色字形。自定义 emoji 随后画在 alt 字形上方，尺寸为 1.4×。
+        crate::ui::components::emoji::overlay_galley(ui, &galley, rect.min);
         // 自定义 emoji：替位字形是透明的，这里叠真实贴图（未缓存画共享骨架并登记下载）。
         let spans = custom_emoji_spans(&map, entities, &styles, lo, hi);
         if !spans.is_empty() {
@@ -596,7 +602,7 @@ fn format(style: Style, options: &Options) -> egui::TextFormat {
     } else if style.custom_emoji {
         // 自定义 emoji：替代字符不画字形，只保留排版占位（贴图在 [paint] 里叠）。
         Color32::TRANSPARENT
-    } else if style.bold {
+    } else if style.bold || options.bold {
         emphatic(base)
     } else {
         base

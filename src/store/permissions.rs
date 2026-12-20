@@ -495,3 +495,31 @@ impl MessageProps {
         self.can_report_chat == Some(true) || self.can_report_supergroup_spam == Some(true)
     }
 }
+
+/// TDLib `getPollOptionProperties` 的权限投影（单选项右键菜单的单一来源）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PollOptionProps {
+    pub can_be_deleted: Option<bool>,
+    pub can_be_replied: Option<bool>,
+    pub can_be_replied_in_another_chat: Option<bool>,
+    pub can_get_link: Option<bool>,
+}
+
+impl PollOptionProps {
+    pub fn from_json(value: &Value) -> Self {
+        fn bit(value: &Value, key: &str) -> Option<bool> {
+            value.get(key).and_then(Value::as_bool)
+        }
+        Self {
+            can_be_deleted: bit(value, "can_be_deleted"),
+            can_be_replied: bit(value, "can_be_replied"),
+            can_be_replied_in_another_chat: bit(value, "can_be_replied_in_another_chat"),
+            can_get_link: bit(value, "can_get_link"),
+        }
+    }
+
+    /// 选项回复权限；未知时不抢先隐藏，具体发送仍由 TDLib 拒绝。
+    pub fn can_reply(self) -> bool {
+        self.can_be_replied != Some(false)
+    }
+}

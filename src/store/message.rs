@@ -711,10 +711,25 @@ pub struct LocationMsg {
     pub live_period: i32,
 }
 
+/// 给投票选项投过票的最近用户或会话。
+#[derive(Debug, Clone, Default)]
+pub struct PollVoter {
+    pub id: i64,
+    pub title: String,
+    pub photo: Option<super::models::AvatarPhoto>,
+    pub accent: u8,
+    pub deleted: bool,
+}
+
 /// 投票的一个选项。
 #[derive(Debug, Clone, Default)]
 pub struct PollOption {
+    /// TDLib 的原始 0-based 下标；`option_order` 重排展示顺序后仍按它提交投票。
+    pub index: i32,
+    /// TDLib `pollOption.id`；回复选项时作为 `inputMessageReplyToMessage.poll_option_id`。
+    pub id: String,
     pub text: String,
+    pub text_entities: Vec<TextEntity>,
     pub voter_count: i32,
     pub percent: i32,
     pub chosen: bool,
@@ -730,8 +745,7 @@ pub struct PollOption {
     /// 给该项投过票的最近投票者（TDLib `pollOption.recent_voter_ids`）。
     ///
     /// 只有「非匿名 + 结果可见」时 TDLib 才下发；解析不到就是空。
-    /// 存的是 sender id，符号约定同 [`MessageView::sender_id`]：正数 = 用户，负数 = 会话。
-    pub recent_voter_ids: Vec<i64>,
+    pub recent_voters: Vec<PollVoter>,
     /// 选项自带的媒体（TDLib `pollOption.media`）。
     ///
     /// 在选项文字右侧画 48×48 小图 / 贴纸 / 链接方块（`PollMedia.variant="thumb"`）。
@@ -743,6 +757,7 @@ pub struct PollOption {
 #[derive(Debug, Clone, Default)]
 pub struct PollMsg {
     pub question: String,
+    pub question_entities: Vec<TextEntity>,
     /// 投票卡顶部的媒体（TDLib `messagePoll.poll.media`）：图片 / 动图 / 视频 /
     /// 音频 / 文件 / 贴纸 / 链接 / 位置。`None` = 纯文字投票。
     ///
@@ -753,6 +768,7 @@ pub struct PollMsg {
     /// 只留纯文本：描述里的实体（加粗 / 链接 / 自定义 emoji）在投票卡片这种小字号
     /// 场景下靠字形区分即可，先按纯文本画，需要时再扩成富文本。
     pub description: String,
+    pub description_entities: Vec<TextEntity>,
     pub options: Vec<PollOption>,
     pub total_voters: i32,
     pub closed: bool,
@@ -763,6 +779,25 @@ pub struct PollMsg {
     pub allow_revoting: bool,
     /// vote_restriction_reason 的 @type；空 = 可投票。
     pub vote_restriction: String,
+    /// TDLib `poll.can_see_results`：隐藏结果投票在结束前不展示票数 / 百分比。
+    pub can_see_results: bool,
+    /// 测验解释；空 = 没有解释。
+    pub explanation: String,
+    pub explanation_entities: Vec<TextEntity>,
+    pub explanation_media: Option<PollMediaItem>,
+}
+
+/// 当前用户此刻能否给投票提交答案（界面与 App 第二层防御共用）。
+pub fn poll_can_vote(poll: &PollMsg, message_id: i64) -> bool {
+    message_id > 0 && !poll.closed && poll.vote_restriction.trim().is_empty()
+}
+
+/// 当前用户此刻能否撤回自己已经提交的投票（界面与 App 第二层防御共用）。
+pub fn poll_can_retract(poll: &PollMsg, message_id: i64) -> bool {
+    poll_can_vote(poll, message_id)
+        && poll.allow_revoting
+        && !poll.kind.eq_ignore_ascii_case("pollTypeQuiz")
+        && poll.options.iter().any(|option| option.chosen)
 }
 
 /// 投票媒体的种类（TDLib `PollMedia` 的构造器子集）。
@@ -2168,7 +2203,7 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let options = content
+            let mut options: Vec<PollOption> = content
                 .pointer("/poll/options")
                 .and_then(Value::as_array)
                 .map(|options| {
@@ -2176,6 +2211,15 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                         .iter()
                         .enumerate()
                         .map(|(index, option)| PollOption {
+                            index: index as i32,
+                            id: option
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            text_entities: text_entities_from_json(
+                                option.get("text").and_then(|text| text.get("entities")),
+                            ),
                             text: option
                                 .pointer("/text/text")
                                 .and_then(Value::as_str)
@@ -2203,11 +2247,18 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                                 .get("is_correct")
                                 .and_then(Value::as_bool)
                                 .unwrap_or_else(|| correct_indices.contains(&index)),
-                            recent_voter_ids: option
+                            recent_voters: option
                                 .get("recent_voter_ids")
                                 .and_then(Value::as_array)
                                 .map(|voters| {
-                                    voters.iter().filter_map(sender_id_of).collect::<Vec<_>>()
+                                    voters
+                                        .iter()
+                                        .filter_map(sender_id_of)
+                                        .map(|id| PollVoter {
+                                            id,
+                                            ..Default::default()
+                                        })
+                                        .collect::<Vec<_>>()
                                 })
                                 .unwrap_or_default(),
                             // 选项右侧的 48pt 小图 / 贴纸 / 链接方块。
@@ -2216,8 +2267,39 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                         .collect()
                 })
                 .unwrap_or_default();
+            // TDLib `poll.option_order` 是服务端为当前用户确定的展示顺序（乱序投票）。
+            // 只接受完整的 0..len 排列；数据不完整时保留 TDLib 原始数组顺序，绝不丢选项。
+            let option_order = content
+                .pointer("/poll/option_order")
+                .and_then(Value::as_array)
+                .map(|order| {
+                    order
+                        .iter()
+                        .filter_map(Value::as_i64)
+                        .filter(|index| *index >= 0)
+                        .map(|index| index as usize)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let valid_order = option_order.len() == options.len()
+                && option_order.iter().all(|index| *index < options.len())
+                && option_order
+                    .iter()
+                    .enumerate()
+                    .all(|(position, index)| !option_order[..position].contains(index));
+            if valid_order {
+                let original = options;
+                options = option_order
+                    .into_iter()
+                    .filter_map(|index| original.get(index).cloned())
+                    .collect();
+            }
+            let poll_type = content.pointer("/poll/type");
             MessageContent::Poll(PollMsg {
                 question: text_at("/poll/question/text"),
+                question_entities: text_entities_from_json(
+                    content.pointer("/poll/question/entities"),
+                ),
                 // media 在 **messagePoll 根**上（与 poll / description 平级），
                 // 不是 /poll/media：`messagePoll poll description media can_add_option`
                 // （assets/td_api.tl:5829）。读错路径会让带封面的投票退化成纯文字。
@@ -2228,6 +2310,9 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
+                description_entities: text_entities_from_json(
+                    content.pointer("/description/entities"),
+                ),
                 options,
                 total_voters: int_at("/poll/total_voter_count") as i32,
                 closed: bool_at("/poll/is_closed"),
@@ -2244,6 +2329,21 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                 allow_revoting: bool_at("/poll/allows_revoting")
                     || bool_at("/poll/type/allow_revoting"),
                 vote_restriction: text_at("/poll/vote_restriction_reason/@type"),
+                can_see_results: content
+                    .pointer("/poll/can_see_results")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                explanation: poll_type
+                    .and_then(|value| value.pointer("/explanation/text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                explanation_entities: text_entities_from_json(
+                    poll_type.and_then(|value| value.pointer("/explanation/entities")),
+                ),
+                explanation_media: poll_media_from_json(
+                    poll_type.and_then(|value| value.get("explanation_media")),
+                ),
             })
         }
         "messageCall" => MessageContent::Call(CallMsg {
@@ -2876,6 +2976,26 @@ fn reply_preview_of(message: &Value) -> Option<ReplyPreview> {
         // 部分 TDLib 版本的 reply 里直接带被引用消息的 content：顺手取缩略图，
         // 省掉一次 getRepliedMessage 才能画出来的 36×36 小图。
         photo = media_thumbnail_of(inner, &kind, 160);
+        // 回复到投票选项：预览展示被选中的那一项，而不是整张投票的类型占位。
+        let poll_option_id = reply
+            .get("poll_option_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !poll_option_id.is_empty() {
+            if let Some(option_text) = inner
+                .pointer("/poll/options")
+                .and_then(Value::as_array)
+                .and_then(|options| {
+                    options.iter().find(|option| {
+                        option.get("id").and_then(Value::as_str) == Some(poll_option_id)
+                    })
+                })
+                .and_then(|option| option.pointer("/text/text"))
+                .and_then(Value::as_str)
+            {
+                text = option_text.trim().to_string();
+            }
+        }
         // 手选引文就是用户要看的正文，**不能**被被引用消息的全文顶掉；
         // 只有普通回复（没有引文）才回落到目标消息的内容。
         if text.is_empty() && !manual_quote {
@@ -3427,6 +3547,20 @@ pub fn message_from_json_with_chat_title(
             }
         }
     }
+    if let MessageContent::Poll(poll) = &mut view.content {
+        for option in &mut poll.options {
+            for voter in &mut option.recent_voters {
+                if voter.id > 0 {
+                    if let Some(user) = users.get(&voter.id) {
+                        voter.title = user.display();
+                        voter.photo = user.photo.clone();
+                        voter.accent = user.accent;
+                        voter.deleted = user.deleted;
+                    }
+                }
+            }
+        }
+    }
     view
 }
 
@@ -3483,7 +3617,7 @@ fn message_from_json_legacy(
     // 发送者名：自己 → 「我」；频道贴文 → 频道标题（TDLib 不给频道名）；
     // 其它按 users 表，表还没到时先占位，updateUser 到达后会重建。
     let sender = if outgoing {
-        crate::i18n::tr_owned("own.web.me_34f201bc").to_owned()
+        crate::i18n::tr_owned("own.common.me").to_owned()
     } else if channel_post {
         chat_title
             .map(str::trim)
@@ -3498,12 +3632,12 @@ fn message_from_json_legacy(
             .unwrap_or_default()
     } else if sender_chat {
         // 群组内的频道 / 群组身份：App 按 sender_id 从会话表补标题与头像。
-        crate::i18n::tr_owned("own.web.them_51c29d67").to_owned()
+        crate::i18n::tr_owned("own.common.them").to_owned()
     } else {
         users
             .get(&sender_id)
             .map(UserInfo::display)
-            .unwrap_or_else(|| crate::i18n::tr_owned("own.web.them_51c29d67").to_owned())
+            .unwrap_or_else(|| crate::i18n::tr_owned("own.common.them").to_owned())
     };
     let content_value = message.get("content").cloned().unwrap_or(Value::Null);
     let mut content = content_from_json(&content_value);

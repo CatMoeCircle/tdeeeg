@@ -88,6 +88,9 @@ impl App {
         for event in crate::ui::pages::message::take_events(ui.ctx()) {
             self.handle_message_ui_event(event, ui.ctx());
         }
+        if let Some(request) = self.pending_poll_option_menu.take() {
+            self.open_poll_option_menu(ui.ctx(), request);
+        }
         for event in crate::ui::pages::message::media::take_action_events(ui.ctx()) {
             self.handle_media_action(event);
         }
@@ -404,7 +407,7 @@ impl App {
             Action::Select { host, value } => match host {
                 Host::Composer => {
                     let Some(text) = self.composer_emoji_text(&value) else {
-                        crate::ui::components::toast::warning("own.appdata.ustom_emoji_are_still_loading_try_34aca6c4");
+                        crate::ui::components::toast::warning("own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment");
                         return;
                     };
                     let old = self.draft.clone();
@@ -764,7 +767,7 @@ impl App {
                             false,
                         ),
                     );
-                    crate::ui::components::toast::success("own.web.saved_to_saved_messages_8778485f");
+                    crate::ui::components::toast::success("own.common.saved_to_saved_messages");
                 }
             }
             MessageAction::Viewers(id) => {
@@ -820,8 +823,16 @@ impl App {
                     }
                 }
             }
-            MessageAction::PollRetract(_) => {
-                crate::ui::components::toast::warning("own.appdata.etracting_a_vote_isn_t_supported_i_05bbe548");
+            MessageAction::PollRetract(id) => {
+                if let Some(chat_id) = self.selected_chat {
+                    if let Err(error) = self.retract_poll_vote(chat_id, id) {
+                        crate::ui::components::toast::error(error);
+                    }
+                } else {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.no_active_chat_to_act_on",
+                    ));
+                }
             }
             MessageAction::PollStop(id) => {
                 if let Some(chat_id) = self.selected_chat {
@@ -832,6 +843,47 @@ impl App {
                     );
                 }
             }
+            MessageAction::PollOptionVote { id, option_index } => {
+                let Some(chat_id) = self.selected_chat else {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.no_active_chat_to_act_on",
+                    ));
+                    return;
+                };
+                let Some(poll) = self.current_poll(id) else {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.this_poll_option_no_longer_exists",
+                    ));
+                    return;
+                };
+                let Some(option) = poll
+                    .options
+                    .iter()
+                    .find(|option| option.index == option_index)
+                else {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.this_poll_option_no_longer_exists",
+                    ));
+                    return;
+                };
+                if !crate::store::message::poll_can_vote(poll, id)
+                    || poll.options.iter().any(|option| option.chosen)
+                    || option.being_chosen
+                {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.you_can_t_vote_here_right_now",
+                    ));
+                    return;
+                }
+                if let Err(error) = self.vote_poll(chat_id, id, vec![option.index]) {
+                    crate::ui::components::toast::error(error);
+                }
+            }
+            MessageAction::PollOptionReply {
+                id,
+                option_id,
+                text,
+            } => self.composer_start_poll_option_reply(id, option_id, text),
             MessageAction::Reply(id) => self.composer_start_reply(id),
             MessageAction::Quote { id, text, position } => {
                 self.composer_start_quote_reply(id, text, position)
@@ -1007,7 +1059,7 @@ impl App {
                 // 通话（VoIP）需要 tgcalls 级媒体层，本客户端没有实现；V2 要求「做不了就不假装
                 // 做」——所以只给一句明确的中文原因，不先跳进私聊制造「正在呼叫」的错觉。
                 crate::ui::components::toast::info(crate::i18n::tr_owned(
-                    "own.legacy.calls_aren_t_supported_yet_voice_a_75e077c1",
+                    "own.legacy.calls_aren_t_supported_yet_voice_and_video_calls_aren_t_implemen",
                 ));
             }
             _ => {}
@@ -1026,7 +1078,7 @@ impl App {
             && !url.chars().any(char::is_control);
         if !allowed {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.appdata.nly_http_https_links_can_be_opened_92cb5a27",
+                "own.appdata.only_http_https_links_can_be_opened",
             ));
             return;
         }

@@ -242,7 +242,7 @@ impl App {
                 ui,
                 Icon::Chat,
                 &crate::i18n::tr("StartMessaging", "StartMessaging"),
-                "own.appdata.elect_a_chat_on_the_left_9a7c0df1",
+                "own.appdata.select_a_chat_on_the_left",
             );
             return;
         };
@@ -313,7 +313,7 @@ impl App {
                     } else if !item.status_text.is_empty() {
                         item.status_text.clone()
                     } else {
-                        "own.legacy.offline_211357d2".to_owned()
+                        "own.legacy.offline".to_owned()
                     }
                 }
                 ChatKind::Group => crate::i18n::tr("FilterGroups", "FilterGroups"),
@@ -383,6 +383,10 @@ impl App {
             .reply_quote
             .as_ref()
             .map(|quote| quote.text.clone());
+        let reply_poll_option = composer
+            .reply_poll_option
+            .as_ref()
+            .map(|option| option.text.clone());
         // 输入栏回复头与消息内回复块共用对端强调色 / 底纹（Unigram 同样复用 MessageReply）。
         // 只取标量，不把 messages 的借用带到后面的可变借用。
         let (reply_accent, reply_background_emoji) =
@@ -405,6 +409,7 @@ impl App {
                     message.text.clone()
                 }
             })
+            .or_else(|| reply_poll_option)
             .or_else(|| reply_quote)
             .or_else(|| {
                 message_id
@@ -1076,11 +1081,11 @@ impl App {
                     self.ai_settle_approval(true, "用户允许");
                 }
                 crate::ui::components::ai_activity_strip::AiStripAction::Reject => {
-                    self.ai_settle_approval(false, "own.appdata.eclined_by_user_826fdd65");
+                    self.ai_settle_approval(false, "own.appdata.declined_by_user");
                 }
                 crate::ui::components::ai_activity_strip::AiStripAction::Copy(text) => {
                     ui.ctx().copy_text(text);
-                    crate::ui::components::toast::success("own.web.copied_e381a576");
+                    crate::ui::components::toast::success("own.common.copied");
                 }
                 crate::ui::components::ai_activity_strip::AiStripAction::ToggleExpanded => {}
             }
@@ -1151,7 +1156,7 @@ impl App {
                 self.message_detail.pending_unread = false;
                 self.message_detail.jump_target_since = None;
                 self.requested_slices.clear();
-                crate::ui::components::toast::warning("own.appdata.ouldn_t_locate_the_message_afb83db0");
+                crate::ui::components::toast::warning("own.appdata.couldn_t_locate_the_message");
             }
             // 滚动到底按钮：贴在输入条上沿；点击后重置「一键到底」并清未读角标。
             // 有未加载的更新消息时不再沿路径逐页补，直接整窗换到最新一页 / 未读边界切片。
@@ -1460,7 +1465,7 @@ impl App {
                 };
                 if !applied {
                     crate::ui::components::toast::info(crate::i18n::tr_owned(
-                        "先选中要设置格式的文字",
+                        "own.appdata.select_the_text_to_format_first",
                     ));
                 }
             }
@@ -1472,6 +1477,7 @@ impl App {
             } else {
                 self.chat_actions.composer.reply_to = None;
                 self.chat_actions.composer.reply_quote = None;
+                self.chat_actions.composer.reply_poll_option = None;
                 if self.chat_actions.composer_attachments.items.is_empty() {
                     self.draft.clear();
                     self.clear_draft_entities();
@@ -1528,7 +1534,7 @@ impl App {
                             let [width, height] = image.resolution();
                             let buffer =
                                 image::RgbaImage::from_raw(width as u32, height as u32, rgba)
-                                    .ok_or_else(|| "own.appdata.he_pasted_image_size_doesn_t_match_90905725".to_string())?;
+                                    .ok_or_else(|| "own.appdata.the_pasted_image_size_doesn_t_match".to_string())?;
                             buffer
                                 .save_with_format(&path, image::ImageFormat::Png)
                                 .map_err(|e| format!("编码 PNG 失败：{e}"))
@@ -1722,7 +1728,8 @@ impl App {
             if country.name.trim().is_empty() {
                 country.english_name.clone()
             } else {
-                country.name.clone()
+                // 演示/离线兜底国家表的 name 是 own.message.* 键，必须翻译后再显示。
+                crate::i18n::tr_owned(&country.name)
             }
         } else if !country.english_name.trim().is_empty() {
             country.english_name.clone()
@@ -1764,13 +1771,13 @@ impl App {
             }
         );
         if !allowed {
-            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.this_action_is_currently_unavailable"));
             return;
         }
         if self.mock {
             self.chats
                 .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::AddContact);
-            crate::ui::components::toast::success(crate::i18n::tr_owned("已取消归档"));
+            crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.unarchived"));
             ctx.request_repaint();
             return;
         }
@@ -1797,7 +1804,7 @@ impl App {
                 crate::store::models::ChatActionBarInfo::AddContact
             )
         {
-            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.this_action_is_currently_unavailable"));
             return;
         }
         if self.mock {
@@ -1849,7 +1856,7 @@ impl App {
                 .get(&user_id)
                 .is_none_or(|user| !user.is_bot && !user.deleted);
         if !allowed {
-            crate::ui::components::toast::warning(crate::i18n::tr_owned("该操作当前不可用"));
+            crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.this_action_is_currently_unavailable"));
             return;
         }
         ctx.data_mut(|data| {
@@ -1995,7 +2002,7 @@ impl App {
                 }
                 self.chats
                     .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
-                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.dded_to_contacts_c86438d3"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.added_to_contacts"));
             }
             "p0_stranger_block" => {
                 let Some(chat_id) = chat_id else {
@@ -2004,7 +2011,7 @@ impl App {
                 self.chats.set_blocked(chat_id, true);
                 self.chats
                     .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
-                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.ser_blocked_d447fbb1"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.user_blocked"));
             }
             "p0_stranger_dismiss" => {
                 if let Some(chat_id) = chat_id {
@@ -2018,7 +2025,7 @@ impl App {
                         chat_id,
                         crate::store::models::ChatActionBarInfo::AddContact,
                     );
-                    crate::ui::components::toast::success(crate::i18n::tr_owned("已取消归档"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.unarchived"));
                 }
             }
             _ => {}
@@ -2041,7 +2048,7 @@ impl App {
                     if self.queue.retry_download(file_id, self.clock) {
                         crate::ui::components::toast::info("已重新加入下载队列");
                     } else {
-                        crate::ui::components::toast::warning("own.appdata.his_download_no_longer_exists_and_5b31e6e7");
+                        crate::ui::components::toast::warning("own.appdata.this_download_no_longer_exists_and_can_t_be_retried");
                     }
                 }
                 crate::ui::overlays::downloads::DownloadAction::Open(path) => {
@@ -2073,7 +2080,7 @@ impl App {
                         self.send(request);
                         crate::ui::components::toast::info("已暂停下载");
                     } else {
-                        crate::ui::components::toast::warning("own.appdata.his_download_is_no_longer_in_progr_5885573f");
+                        crate::ui::components::toast::warning("own.appdata.this_download_is_no_longer_in_progress");
                     }
                 }
                 crate::ui::overlays::downloads::DownloadAction::Resume(file_id) => {
@@ -2081,7 +2088,7 @@ impl App {
                         self.send(request);
                         crate::ui::components::toast::info("已继续下载");
                     } else {
-                        crate::ui::components::toast::warning("own.appdata.his_download_is_no_longer_in_progr_5885573f");
+                        crate::ui::components::toast::warning("own.appdata.this_download_is_no_longer_in_progress");
                     }
                 }
                 crate::ui::overlays::downloads::DownloadAction::CancelAll => {
@@ -2314,7 +2321,7 @@ impl App {
             td::add_contact(user_id, contact, false)
                 .with_extra(&format!("chat_menu:add_contact:{user_id}")),
         );
-        crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.dded_to_contacts_c86438d3"));
+        crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.added_to_contacts"));
         ctx.request_repaint();
     }
 
@@ -2400,17 +2407,17 @@ impl App {
         match action {
             HeaderMenuAction::ClearHistory => (
                 crate::i18n::tr("ClearHistory", "ClearHistory"),
-                crate::i18n::tr_owned("own.appdata.re_you_sure_you_want_to_clear_this_71b50446"),
+                crate::i18n::tr_owned("own.appdata.are_you_sure_you_want_to_clear_this_chat_s_history_this_can_t_be"),
                 crate::i18n::tr_owned("Clear"),
             ),
             HeaderMenuAction::LeaveChat => (
-                crate::i18n::tr("LeaveMegaMenu", "own.appdata.eave_feecb1e6"),
-                crate::i18n::tr_owned("own.appdata.ou_won_t_receive_messages_from_thi_9271af8d"),
-                crate::i18n::tr_owned("own.appdata.eave_feecb1e6"),
+                crate::i18n::tr("LeaveMegaMenu", "own.appdata.leave"),
+                crate::i18n::tr_owned("own.appdata.you_won_t_receive_messages_from_this_chat_after_leaving"),
+                crate::i18n::tr_owned("own.appdata.leave"),
             ),
             HeaderMenuAction::DeleteChat => (
                 crate::i18n::tr("DeleteChatUser", "DeleteChatUser"),
-                crate::i18n::tr_owned("own.appdata.he_chat_will_be_removed_from_the_l_1c1bc138"),
+                crate::i18n::tr_owned("own.appdata.the_chat_will_be_removed_from_the_list_after_deleting"),
                 crate::i18n::tr("Delete", "Delete"),
             ),
             _ => (

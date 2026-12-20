@@ -678,6 +678,15 @@ impl AccountProjection {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct PollOptionMenuRequest {
+    pub chat_id: i64,
+    pub message_id: i64,
+    pub option_id: String,
+    pub option_index: i32,
+    pub position: egui::Pos2,
+}
+
 pub struct App {
     tdlib: Option<Client>,
     updates: Option<Receiver<Value>>,
@@ -1058,6 +1067,13 @@ pub struct App {
     /// 点右键时预取，回包后写入；菜单在回包到达后重开以反映真实权限（V1）。
     message_menu_props:
         std::collections::HashMap<(i64, i64), crate::store::permissions::MessageProps>,
+    /// 单选项菜单权限：`(chat_id, message_id, option_id) → getPollOptionProperties`。
+    poll_option_props:
+        std::collections::HashMap<(i64, i64, String), crate::store::permissions::PollOptionProps>,
+    /// 等待 `getPollOptionProperties` 回包的菜单请求：队列 key → 请求上下文。
+    pending_poll_option_requests: std::collections::HashMap<String, PollOptionMenuRequest>,
+    /// 权限回包已到、下一帧 UI 桥接时打开的单选项菜单。
+    pending_poll_option_menu: Option<PollOptionMenuRequest>,
     /// 语音转文字的免费额度（TDLib `updateSpeechRecognitionTrial`）：入口按它判定
     /// 还能不能转，不用每次都等服务端回「额度用完」。
     speech_trial: speech::SpeechTrial,

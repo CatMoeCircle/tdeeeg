@@ -826,6 +826,7 @@ impl App {
                 } else {
                     self.chat_actions.composer.reply_to = None;
                     self.chat_actions.composer.reply_quote = None;
+                    self.chat_actions.composer.reply_poll_option = None;
                 }
             }
             BackTarget::Topic => self.close_topic(),

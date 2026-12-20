@@ -341,6 +341,7 @@ fn detail_note_options(color: Color32, max_width: f32) -> rich_text::Options {
         brand: theme::brand(),
         max_width,
         interactive: false,
+        bold: false,
     }
 }
 

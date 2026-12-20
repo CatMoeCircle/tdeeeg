@@ -117,6 +117,8 @@ pub(crate) struct ComposerState {
     pub reply_to: Option<i64>,
     /// 手选片段引用（TDLib `inputTextQuote`）；普通回复为 None。
     pub reply_quote: Option<ComposerQuote>,
+    /// 回复到投票选项：TDLib `poll_option_id` + 输入条预览文案。
+    pub reply_poll_option: Option<ComposerPollOption>,
     pub editing: Option<i64>,
     /// 编辑目标：正文走 `editMessageText`，媒体 / 文件说明走 `editMessageCaption`。
     pub editing_target: Option<crate::store::message::EditTarget>,
@@ -150,6 +152,12 @@ pub(crate) struct ComposerEditSeed {
 pub(crate) struct ComposerQuote {
     pub text: String,
     pub position: i32,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ComposerPollOption {
+    pub id: String,
+    pub text: String,
 }
 
 /// TDLib 实体类型名 → 草稿格式（只有基础格式能进 `DraftFormatState`）。
@@ -630,6 +638,11 @@ fn share_send_options(
 }
 
 fn reply_to(state: &ComposerState) -> Option<td::InputMessageReplyTo> {
+    let poll_option_id = state
+        .reply_poll_option
+        .as_ref()
+        .map(|option| option.id.clone())
+        .unwrap_or_default();
     let quote = state
         .reply_quote
         .as_ref()
@@ -646,7 +659,7 @@ fn reply_to(state: &ComposerState) -> Option<td::InputMessageReplyTo> {
             message_id,
             quote,
             checklist_task_id: 0,
-            poll_option_id: String::new(),
+            poll_option_id,
         },
     )
 }
@@ -663,6 +676,59 @@ pub(crate) struct ReactionAnimState {
 }
 
 impl App {
+    /// 当前主消息区或评论线程里的投票消息；选项菜单与业务防御共用这一处查找。
+    pub(super) fn current_poll(&self, message_id: i64) -> Option<&crate::store::message::PollMsg> {
+        let message = self
+            .messages
+            .iter()
+            .find(|message| message.id == message_id)
+            .or_else(|| {
+                self.thread.as_ref().and_then(|thread| {
+                    (thread.root.id == message_id)
+                        .then_some(&thread.root)
+                        .or_else(|| {
+                            thread
+                                .comments
+                                .iter()
+                                .find(|message| message.id == message_id)
+                        })
+                })
+            })?;
+        match &message.content {
+            crate::store::message::MessageContent::Poll(poll) => Some(poll),
+            _ => None,
+        }
+    }
+
+    pub(super) fn current_poll_mut(
+        &mut self,
+        message_id: i64,
+    ) -> Option<&mut crate::store::message::PollMsg> {
+        if let Some(message) = self
+            .messages
+            .iter_mut()
+            .find(|message| message.id == message_id)
+        {
+            if let crate::store::message::MessageContent::Poll(poll) = &mut message.content {
+                return Some(poll);
+            }
+            return None;
+        }
+        let thread = self.thread.as_mut()?;
+        let message = if thread.root.id == message_id {
+            &mut thread.root
+        } else {
+            thread
+                .comments
+                .iter_mut()
+                .find(|message| message.id == message_id)?
+        };
+        match &mut message.content {
+            crate::store::message::MessageContent::Poll(poll) => Some(poll),
+            _ => None,
+        }
+    }
+
     /// 当前用户能否对消息添加回应（V1 单一判定函数的 App 侧入口）。
     ///
     /// 菜单在右键时用 `menu_rights_for` 组装完整快照；`open_reaction_picker`
@@ -821,6 +887,8 @@ impl App {
         // 切会话会清空草稿附件，所以 TD_COMPOSER_ATTACH 的调试导入必须放在清理**之后**（只导一次）。
         self.seed_debug_composer_attachments();
         self.chat_actions.selection.clear();
+        self.pending_poll_option_requests.clear();
+        self.pending_poll_option_menu = None;
         self.chat_actions.search = SearchState {
             chat_id: Some(chat_id),
             ..SearchState::default()
@@ -833,6 +901,55 @@ impl App {
         self.composer_cancel_edit();
         self.chat_actions.composer.reply_to = Some(message_id);
         self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = None;
+    }
+
+    /// 回复到单个投票选项：消息 id 与选项 id 都交给 TDLib 的 reply_to。
+    pub(crate) fn composer_start_poll_option_reply(
+        &mut self,
+        message_id: i64,
+        option_id: String,
+        text: String,
+    ) {
+        let Some(chat_id) = self.selected_chat else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.no_chats_available_to_reply_to",
+            ));
+            return;
+        };
+        let Some(option) = self
+            .current_poll(message_id)
+            .and_then(|poll| poll.options.iter().find(|option| option.id == option_id))
+        else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_poll_option_no_longer_exists",
+            ));
+            return;
+        };
+        let props = self
+            .poll_option_props
+            .get(&(chat_id, message_id, option.id.clone()))
+            .copied()
+            .unwrap_or_default();
+        if !props.can_reply() {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.you_can_t_reply_to_this_poll_option",
+            ));
+            return;
+        }
+        let resolved_option_id = option.id.clone();
+        let resolved_text = if text.trim().is_empty() {
+            option.text.clone()
+        } else {
+            text
+        };
+        self.composer_cancel_edit();
+        self.chat_actions.composer.reply_to = Some(message_id);
+        self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = Some(ComposerPollOption {
+            id: resolved_option_id,
+            text: resolved_text,
+        });
     }
 
     /// 引用选中片段并进入回复（鼠标右键「引用」/ 触控工具条）。
@@ -852,12 +969,15 @@ impl App {
             .map(|chat| chat.kind)
             .unwrap_or(ChatKind::Private);
         if matches!(kind, ChatKind::Saved | ChatKind::Secret) {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("此会话不能引用消息"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.you_can_t_quote_messages_in_this_chat",
+            ));
             return;
         }
         self.composer_cancel_edit();
         self.chat_actions.composer.reply_to = Some(message_id);
         self.chat_actions.composer.reply_quote = Some(ComposerQuote { text, position });
+        self.chat_actions.composer.reply_poll_option = None;
     }
 
     /// 右键「编辑」：预填正文 / 媒体说明并进入编辑态。
@@ -935,6 +1055,7 @@ impl App {
         self.chat_actions.composer.editing_seed = Some(ComposerEditSeed { text, entities });
         self.chat_actions.composer.reply_to = None;
         self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = None;
         // 编辑期间不携带旧附件：新选的附件作为新媒体提交。
         self.composer_clear_attachments();
         eprintln!(
@@ -958,6 +1079,7 @@ impl App {
         self.chat_actions.composer.editing_seed = None;
         self.chat_actions.composer.reply_to = None;
         self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = None;
         let backup = self.chat_actions.composer.editing_backup.take();
         eprintln!("[compose] 取消编辑，恢复进入编辑前的草稿");
         self.composer_restore_draft(backup);
@@ -1369,7 +1491,7 @@ impl App {
             };
             let title = chat
                 .map(|chat| chat.title.as_str())
-                .unwrap_or("own.appdata.hat_00d4cbaf");
+                .unwrap_or("own.appdata.chat");
             crate::i18n::tr(key, own).replace("{0}", title)
         } else {
             crate::i18n::tr_plural(
@@ -1500,7 +1622,7 @@ impl App {
                 self.fail_message_translation(
                     message_id,
                     crate::i18n::tr_named(
-                        "own.appdata.dlib_returned_an_empty_translation_8ba19fc5",
+                        "own.appdata.dlib_returned_an_empty_translation_target_target_source_length_s",
                         &[("target", target), ("source_len", &source_len.to_string())],
                     ),
                 );
@@ -1522,10 +1644,12 @@ impl App {
         // 语音太长是唯一能用本地文案说清楚的失败；其余（额度 / 会员 / 网络）走通用文案。
         if message.contains("MSG_VOICE_TOO_LONG") {
             crate::ui::components::toast::info(crate::i18n::tr_owned(
-                "这条语音太长了，无法转成文字",
+                "own.appdata.this_voice_message_is_too_long_to_transcribe",
             ));
         } else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("语音识别失败，请稍后重试"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.speech_recognition_failed_please_try_again_later",
+            ));
         }
     }
 
@@ -1552,7 +1676,7 @@ impl App {
                 crate::ui::pages::message::voice::fail_recognition(message_id);
                 eprintln!("[speech] message {message_id} recognition failed: {detail}");
                 crate::ui::components::toast::error(crate::i18n::tr_owned(
-                    "语音识别失败，请稍后重试",
+                    "own.appdata.speech_recognition_failed_please_try_again_later",
                 ));
             }
             SpeechRecognition::None => {}
@@ -1566,7 +1690,7 @@ impl App {
         // 受管理的频道私信群：没有选中话题时不开放发送。
         if self.dm_topic_send_blocked() {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.web.chat_selectdmtopic_747896d4",
+                "own.common.select_a_direct_message_chat_to_reply",
             ));
             return;
         }
@@ -1596,7 +1720,7 @@ impl App {
                     extra.len()
                 );
                 crate::ui::components::toast::warning(crate::i18n::tr_fmt(
-                    "own.appdata.diting_a_message_can_replace_only_688480e8",
+                    "own.appdata.editing_a_message_can_replace_only_1_attachment_the_other_attach",
                     &[extra.len().to_string()],
                 ));
             }
@@ -1705,7 +1829,7 @@ impl App {
                     .iter()
                     .map(|item| {
                         if item.name.is_empty() {
-                            "own.appdata.ttachment_99f6fe6c".to_string()
+                            "own.appdata.attachment".to_string()
                         } else {
                             item.name.clone()
                         }
@@ -1716,7 +1840,7 @@ impl App {
             self.messages.push(MessageView {
                 id,
                 outgoing: true,
-                sender: "own.web.me_34f201bc".to_owned(),
+                sender: "own.common.me".to_owned(),
                 text: preview.clone(),
                 date: unix_now(),
                 content: MessageContent::Text(TextContent {
@@ -1961,6 +2085,20 @@ impl App {
                 );
             }
             return true;
+        }
+        if kind == "pollOptionProperties" {
+            if let Some(request) = self.pending_poll_option_requests.remove(extra) {
+                self.poll_option_props.insert(
+                    (
+                        request.chat_id,
+                        request.message_id,
+                        request.option_id.clone(),
+                    ),
+                    crate::store::permissions::PollOptionProps::from_json(update),
+                );
+                self.pending_poll_option_menu = Some(request);
+                return true;
+            }
         }
         if extra.starts_with("menu_props:") && kind == "messageProperties" {
             // extra: menu_props:<chat_id>:<message_id>

@@ -64,6 +64,17 @@ pub enum MessageAction {
     PollRetract(i64),
     /// 停止投票（TDLib stopPoll）。
     PollStop(i64),
+    /// 单选项菜单直接投票（TDLib setPollAnswer）。
+    PollOptionVote {
+        id: i64,
+        option_index: i32,
+    },
+    /// 回复到某个投票选项（TDLib inputMessageReplyToMessage.poll_option_id）。
+    PollOptionReply {
+        id: i64,
+        option_id: String,
+        text: String,
+    },
     Report(i64),
     Pin {
         id: i64,
@@ -74,6 +85,15 @@ pub enum MessageAction {
         chat_id: i64,
         id: i64,
     },
+}
+
+/// 单选项菜单已经由 TDLib 权限与投票状态算好的可见性。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct PollOptionMenuRights {
+    pub can_vote: bool,
+    pub can_retract: bool,
+    pub can_reply: bool,
+    pub can_copy: bool,
 }
 
 /// 多选状态；最多保留 100 条，顺序稳定为消息 id 升序。
@@ -159,11 +179,7 @@ fn menu_label(label: &'static str) -> String {
 /// 投票允许改票、尚未关闭、且当前没有投票限制时才该出现。
 ///
 pub(crate) fn poll_retract_entry(poll: &PollMsg, message_id: i64) -> bool {
-    message_id > 0
-        && !poll.closed
-        && poll.allow_revoting
-        && poll.vote_restriction.trim().is_empty()
-        && poll.options.iter().any(|option| option.chosen)
+    crate::store::message::poll_can_retract(poll, message_id)
 }
 
 /// 「停止投票」的可见性：只有投票**发起人**（`outgoing`）且投票还没结束。
@@ -284,7 +300,7 @@ fn menu_entries_with_rights(
     }
     if !saved_or_secret && props.can_save() {
         entries.push(item(
-            "own.web.save_to_saved_messages_c5641877",
+            "own.common.save_to_saved_messages",
             Icon::Bookmark,
             MessageAction::Save(id),
             false,
@@ -317,7 +333,7 @@ fn menu_entries_with_rights(
     }
     if props.can_get_viewers() {
         entries.push(item(
-            "own.web.view_reactors_af2709e0",
+            "own.common.view_reactors",
             Icon::Eye,
             MessageAction::Viewers(id),
             false,
@@ -325,7 +341,7 @@ fn menu_entries_with_rights(
     }
     if props.can_get_author() {
         entries.push(item(
-            "own.web.view_real_author_1f749616",
+            "own.common.view_real_author",
             Icon::BadgeCheck,
             MessageAction::Author(id),
             false,
@@ -533,6 +549,76 @@ impl MessageMenuController {
                     menu = menu.item(row);
                 }
             }
+        }
+        self.pending = pending;
+        self.menu.open_at(ctx, menu, position);
+    }
+
+    /// 单选项菜单：投票 / 撤回、回复选项、复制。
+    ///
+    /// 这里不再推断 TDLib 权限，所有布尔值由 App 从 `pollOptionProperties` 与当前投票态算出。
+    pub fn open_poll_option(
+        &mut self,
+        ctx: &egui::Context,
+        message_id: i64,
+        option_index: i32,
+        option_id: String,
+        option_text: String,
+        rights: PollOptionMenuRights,
+        position: Pos2,
+    ) {
+        let pending = Rc::new(RefCell::new(None));
+        let mut menu = Menu::new().width(208.0);
+        if rights.can_vote || rights.can_retract {
+            if rights.can_vote {
+                let pending = pending.clone();
+                let label = crate::i18n::tr_owned("PollSubmitVotesNoCaps");
+                menu = menu.item(
+                    MenuItem::new(label, move || {
+                        *pending.borrow_mut() = Some(MessageAction::PollOptionVote {
+                            id: message_id,
+                            option_index,
+                        });
+                    })
+                    .icon(Icon::Check),
+                );
+            }
+            if rights.can_retract {
+                let pending = pending.clone();
+                let label = crate::i18n::tr_owned("Unvote");
+                menu = menu.item(
+                    MenuItem::new(label, move || {
+                        *pending.borrow_mut() = Some(MessageAction::PollRetract(message_id));
+                    })
+                    .icon(Icon::RotateCcw),
+                );
+            }
+        }
+        if rights.can_reply {
+            let pending = pending.clone();
+            let label = crate::i18n::tr_owned("PollItemQuote");
+            let reply_id = option_id.clone();
+            let reply_text = option_text.clone();
+            menu = menu.item(
+                MenuItem::new(label, move || {
+                    *pending.borrow_mut() = Some(MessageAction::PollOptionReply {
+                        id: message_id,
+                        option_id: reply_id,
+                        text: reply_text,
+                    });
+                })
+                .icon(Icon::Reply),
+            );
+        }
+        if rights.can_copy && !option_text.is_empty() {
+            let pending = pending.clone();
+            let label = crate::i18n::tr_owned("Copy");
+            menu = menu.item(
+                MenuItem::new(label, move || {
+                    *pending.borrow_mut() = Some(MessageAction::Copy(option_text));
+                })
+                .icon(Icon::Copy),
+            );
         }
         self.pending = pending;
         self.menu.open_at(ctx, menu, position);

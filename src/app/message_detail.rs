@@ -49,7 +49,9 @@ impl App {
             // 资料页媒体行 / 链接可能拿不到来源会话（chat_id 缺省为 0）：
             // 定位不可能成立，必须给可见错误，不能静默 return（V3）。
             eprintln!("[jump] 目标会话 id 为 0，无法定位消息 {message_id}");
-            crate::ui::components::toast::error(crate::i18n::tr_owned("无法定位该消息"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.can_t_locate_this_message",
+            ));
             return;
         }
         // 跳消息一律离开资料页：资料页是右栏里的一页，不关掉的话用户看不到会话内容
@@ -199,12 +201,12 @@ impl App {
                 (
                     if is_user {
                         crate::i18n::tr_named(
-                            "own.appdata.ser_sender_id_95788545",
+                            "own.appdata.user_sender_id",
                             &[("sender_id", &sender_id.to_string())],
                         )
                     } else {
                         crate::i18n::tr_named(
-                            "own.appdata.hat_sender_id_89270b1e",
+                            "own.appdata.chat_sender_id",
                             &[("sender_id", &sender_id.to_string())],
                         )
                     },
@@ -231,7 +233,7 @@ impl App {
             None
         };
         let profile_label = if is_user {
-            crate::i18n::tr_owned("own.web.lng_context_view_profile_6107fec1")
+            crate::i18n::tr_owned("own.common.view_profile")
         } else if self
             .chats
             .get(sender_id)
@@ -278,16 +280,22 @@ impl App {
     /// 礼物详情弹窗（`components::gift::detail_dialog`）。弹窗本身只读，不发送请求。
     pub(crate) fn open_message_gift(&mut self, message_id: i64, ctx: &eframe::egui::Context) {
         let Some(message) = self.viewer_message(message_id) else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_gift_message_is_no_longer_available",
+            ));
             return;
         };
         let crate::store::message::MessageContent::Service(svc) = &message.content else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_gift_message_is_no_longer_available",
+            ));
             return;
         };
         let Some(mut gift) = crate::store::profile::gift_tile_from_message(&svc.data, message.date)
         else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_gift_message_is_no_longer_available",
+            ));
             return;
         };
         if gift.received_gift_id.is_empty() {
@@ -386,6 +394,23 @@ impl App {
                 if let Err(error) = self.vote_poll(chat_id, message_id, option_ids) {
                     crate::ui::components::toast::error(error);
                 }
+            }
+            crate::ui::pages::message::MessageUiEvent::PollOptionMenu {
+                message_id,
+                option_id,
+                option_index,
+                position,
+            } => {
+                let Some(chat_id) = self.selected_chat else {
+                    return;
+                };
+                self.request_poll_option_menu(PollOptionMenuRequest {
+                    chat_id,
+                    message_id,
+                    option_id,
+                    option_index,
+                    position,
+                });
             }
             crate::ui::pages::message::MessageUiEvent::ChecklistTask {
                 message_id,
@@ -487,5 +512,94 @@ impl App {
                 self.open_message_gift(message_id, ctx);
             }
         }
+    }
+}
+
+impl App {
+    fn poll_option_menu_data(
+        &self,
+        request: &PollOptionMenuRequest,
+    ) -> Option<(
+        i32,
+        String,
+        String,
+        crate::ui::pages::message::actions::PollOptionMenuRights,
+    )> {
+        let poll = self.current_poll(request.message_id)?;
+        let option = poll.options.iter().find(|option| {
+            if request.option_id.is_empty() {
+                option.index == request.option_index
+            } else {
+                option.id == request.option_id
+            }
+        })?;
+        let props = self
+            .poll_option_props
+            .get(&(request.chat_id, request.message_id, option.id.clone()))
+            .copied()
+            .unwrap_or_default();
+        let voted = poll.options.iter().any(|option| option.chosen);
+        let rights = crate::ui::pages::message::actions::PollOptionMenuRights {
+            can_vote: crate::store::message::poll_can_vote(poll, request.message_id) && !voted,
+            can_retract: crate::store::message::poll_can_retract(poll, request.message_id),
+            can_reply: !option.id.is_empty() && props.can_reply(),
+            can_copy: !option.text.trim().is_empty(),
+        };
+        Some((option.index, option.id.clone(), option.text.clone(), rights))
+    }
+
+    pub(super) fn request_poll_option_menu(&mut self, request: PollOptionMenuRequest) {
+        if request.option_id.is_empty()
+            || self.mock
+            || self.poll_option_props.contains_key(&(
+                request.chat_id,
+                request.message_id,
+                request.option_id.clone(),
+            ))
+        {
+            self.pending_poll_option_menu = Some(request);
+            return;
+        }
+        let extra = format!(
+            "poll_option_props:{}:{}:{}",
+            request.chat_id, request.message_id, request.option_index
+        );
+        if let Some(pending) = self.pending_poll_option_requests.get_mut(&extra) {
+            *pending = request;
+            return;
+        }
+        self.pending_poll_option_requests
+            .insert(extra.clone(), request.clone());
+        if !self.queue.push(
+            extra.clone(),
+            Priority::High,
+            td::get_poll_option_properties(request.chat_id, request.message_id, request.option_id)
+                .with_extra(&extra),
+        ) {
+            self.pending_poll_option_requests.remove(&extra);
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.couldn_t_queue_the_request",
+            ));
+        }
+    }
+
+    pub(super) fn open_poll_option_menu(
+        &mut self,
+        ctx: &egui::Context,
+        request: PollOptionMenuRequest,
+    ) {
+        let Some((index, option_id, option_text, rights)) = self.poll_option_menu_data(&request)
+        else {
+            return;
+        };
+        self.p0_ui.open_poll_option_menu(
+            ctx,
+            request.message_id,
+            index,
+            option_id,
+            option_text,
+            rights,
+            request.position,
+        );
     }
 }
