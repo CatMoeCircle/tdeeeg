@@ -375,6 +375,30 @@ fn selected_text_all(ctx: &Context, selection: &Selection) -> Option<String> {
     })
 }
 
+/// 通用复制快捷键：消息正文选区存在时消费 egui 的 `Event::Copy`。
+///
+/// `egui-winit` 会把 Ctrl+C / Cmd+C 转成 `Event::Copy`，不会留下 `Key::C`。
+/// 这项处理由调用方放在控件绘制之前，避免聚焦中的输入框也响应同一次复制。
+pub fn handle_copy_shortcut(ctx: &Context) -> bool {
+    let Some(selection) = snapshot(ctx).selection else {
+        return false;
+    };
+    let Some(text) = selected_text_all(ctx, &selection) else {
+        return false;
+    };
+    let requested = ctx.input_mut(|input| {
+        let before = input.events.len();
+        input.events.retain(|event| !matches!(event, Event::Copy));
+        input.events.len() != before
+    });
+    if !requested {
+        return false;
+    }
+    ctx.copy_text(text);
+    crate::ui::components::toast::success(crate::i18n::tr("TextCopied", "已复制文本到剪贴板"));
+    true
+}
+
 /// 按公式「原文 char 区间 → 去掉首尾空白后的文本 + UTF-16 起点」取片段。
 fn slice_trimmed(text: &str, range: Range<usize>) -> Option<(String, usize)> {
     if range.is_empty() {
@@ -1556,6 +1580,86 @@ mod tests {
             selected_text_for(&ctx, msg.id).is_some(),
             "右键不应清掉/折叠已有选区"
         );
+    }
+
+    #[test]
+    fn copy_shortcut_copies_active_message_selection() {
+        let ctx = Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let msg = text_message(78, "hello world");
+        run_text(&ctx, &msg, raw_input(0.0, Vec::new()));
+        let body = body_rect_for(&ctx, msg.id).expect("正文矩形");
+        let start = body.left_center() + Vec2::new(2.0, 0.0);
+        let end = body.right_center() - Vec2::new(2.0, 0.0);
+
+        run_text(
+            &ctx,
+            &msg,
+            raw_input(
+                0.1,
+                vec![Event::PointerMoved(start), pointer_primary(start, true)],
+            ),
+        );
+        run_text(
+            &ctx,
+            &msg,
+            raw_input(0.2, vec![Event::PointerMoved(start + Vec2::new(24.0, 0.0))]),
+        );
+        run_text(&ctx, &msg, raw_input(0.3, vec![Event::PointerMoved(end)]));
+        run_text(
+            &ctx,
+            &msg,
+            raw_input(0.4, vec![pointer_primary(end, false)]),
+        );
+        let (expected, _) = selected_text_for(&ctx, msg.id).expect("拖拽后应有选区");
+
+        let mut output = ctx.run_ui(raw_input(0.5, vec![Event::Copy]), |ui| {
+            assert!(handle_copy_shortcut(ui.ctx()), "应消费通用复制事件");
+            assert!(
+                !ui.input(|input| input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Copy))),
+                "复制事件应在控件处理前被消费"
+            );
+            crate::ui::pages::message::text::draw(ui, &msg);
+        });
+        output.textures_delta.clear();
+        let copied: Vec<&str> = output
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(copied, vec![expected.as_str()]);
+        assert!(
+            selected_text_for(&ctx, msg.id).is_some(),
+            "快捷键复制后保留选区"
+        );
+    }
+
+    #[test]
+    fn copy_shortcut_leaves_event_for_widgets_without_selection() {
+        let ctx = Context::default();
+        let mut output = ctx.run_ui(raw_input(0.0, vec![Event::Copy]), |ui| {
+            assert!(!handle_copy_shortcut(ui.ctx()));
+            assert!(
+                ui.input(|input| input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Copy))),
+                "没有消息选区时不能拦截其他控件的复制事件"
+            );
+        });
+        output.textures_delta.clear();
+        assert!(!output
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(_))));
     }
 
     #[test]

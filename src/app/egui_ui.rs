@@ -434,6 +434,8 @@ impl App {
             || (self.view == AuthView::Login && self.auth.qr_link.is_empty())
             || self.splash_fade_start.is_some()
             || page_reveal < 1.0;
+        // 消息正文的自绘选区不是 egui TextEdit；在控件处理输入前消费通用复制事件。
+        crate::ui::pages::message::text_selection::handle_copy_shortcut(ui.ctx());
         let bridge_busy = self.render_ui_bridge(ui, self.content_card);
         // 文本选区：点正文以外的地方 / Esc 收起上一帧留下的选区。
         crate::ui::pages::message::text_selection::after_frame(ui.ctx());
