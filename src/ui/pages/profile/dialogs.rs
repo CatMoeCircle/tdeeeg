@@ -65,11 +65,8 @@ pub(super) fn secret_chat_card(
             Vec2::new(card.width(), 66.0),
         ),
         Icon::KeyRound,
-        &crate::i18n::tr("EncryptionKey", "加密密钥"),
-        &crate::i18n::web(
-            "secretChat.encryptionKeySubtitle",
-            "查看端到端加密密钥的可视化图片",
-        ),
+        &crate::i18n::tr("EncryptionKey", "EncryptionKey"),
+        &crate::i18n::tr_owned("own.web.secretchat_encryptionkeysubtitle_3af832b7"),
         ProfileDialog::SecretKey,
         1,
         state,
@@ -176,15 +173,15 @@ fn contact_edit_dialog(
         });
     }
     let labels = (
-        crate::i18n::tr_own("名"),
-        crate::i18n::tr_own("姓"),
-        crate::i18n::tr_own("保存"),
-        crate::i18n::tr_own("取消"),
+        crate::i18n::tr_owned("FirstNameSmall"),
+        crate::i18n::tr_owned("LastNameSmall"),
+        crate::i18n::tr_owned("Save"),
+        crate::i18n::tr_owned("Cancel"),
     );
     let result = settings_kit::modal_dialog(
         ctx,
         "profile-edit-contact",
-        &crate::i18n::tr_own("编辑联系人"),
+        &crate::i18n::tr_owned("EditContact"),
         420.0,
         |ui: &mut Ui| {
             let mut first = ui
@@ -244,7 +241,7 @@ fn contact_edit_dialog(
                 first_name: first.to_owned(),
                 last_name: last.to_owned(),
             });
-            out.note = Some(crate::i18n::tr_own("已更新联系人"));
+            out.note = Some(crate::i18n::tr_owned("own.profile.ontact_updated_f97f0bc9"));
             state.close_dialog();
         }
         return;
@@ -350,7 +347,7 @@ fn secret_key_dialog(
     out: &mut ProfileOutcome,
 ) {
     let name = if data.title.trim().is_empty() {
-        crate::i18n::tr_own("对方")
+        crate::i18n::tr_owned("own.web.them_51c29d67")
     } else {
         data.title.clone()
     };
@@ -365,7 +362,7 @@ fn secret_key_dialog(
         d.insert_temp(close_id, false);
     });
     // 加密密钥的标题与正文都走语言包 key（EncryptionKey / EncryptionKeyDescription）。
-    let title = crate::i18n::tr("EncryptionKey", "加密密钥");
+    let title = crate::i18n::tr("EncryptionKey", "EncryptionKey");
     let result = settings_kit::modal_dialog(
         ctx,
         "profile-secret-key",
@@ -402,10 +399,8 @@ fn secret_key_dialog(
                         theme::text_muted(),
                     );
                     ui.add_space(14.0);
-                    let label = crate::i18n::web(
-                        "secretChat.encryptionKeyLearnMore",
-                        "了解更多请前往 telegram.org",
-                    );
+                    let label =
+                        crate::i18n::tr_owned("own.web.secretchat_encryptionkeylearnmore_a73ab230");
                     let w = galley_w(ui, &label, 13.0);
                     let (row, resp) =
                         ui.allocate_exact_size(Vec2::new(w + 20.0, 20.0), Sense::click());
@@ -444,9 +439,8 @@ fn secret_key_dialog(
                     ui.add_space(12.0);
                     paragraph(
                         ui,
-                        &crate::i18n::web(
-                            "secretChat.encryptionKeyUnavailable",
-                            "暂时无法获取加密密钥",
+                        &crate::i18n::tr_owned(
+                            "own.web.secretchat_encryptionkeyunavailable_d0b8d984",
                         ),
                         14.0,
                         theme::text_muted(),
@@ -455,7 +449,7 @@ fn secret_key_dialog(
             });
         },
         Some(|ui: &mut Ui| -> settings_kit::ModalChoice {
-            if settings_kit::small_button(&mut *ui, &crate::i18n::tr("Close", "关闭"), false) {
+            if settings_kit::small_button(&mut *ui, &crate::i18n::tr("Close", "Close"), false) {
                 ui.data_mut(|d| d.insert_temp(egui::Id::unique("profile-secret-key-close"), true));
             }
             settings_kit::ModalChoice::None
@@ -485,7 +479,7 @@ fn secret_key_dialog(
 ///
 /// key：`MessageLifetime`（en: Self-Destruct Timer）。秘密聊天的档位也落到这个 key。
 pub(super) fn secret_ttl_title() -> String {
-    crate::i18n::tr("MessageLifetime", "阅后即焚计时器")
+    crate::i18n::tr("MessageLifetime", "MessageLifetime")
 }
 
 /// 自动删除弹窗的标题：秘密聊天用阅后即焚计时器，其它会话仍是「自动删除消息」。
@@ -495,7 +489,7 @@ pub(super) fn auto_delete_dialog_title(kind: ProfileKind) -> String {
     if kind == ProfileKind::Secret {
         secret_ttl_title()
     } else {
-        crate::i18n::tr("AutoDeleteMessages", "自动删除消息")
+        crate::i18n::tr("AutoDeleteMessages", "AutoDeleteMessages")
     }
 }
 
@@ -531,7 +525,7 @@ fn auto_delete_dialog(
     out: &mut ProfileOutcome,
 ) {
     let name = if data.title.trim().is_empty() {
-        crate::i18n::tr_own("对方")
+        crate::i18n::tr_owned("own.web.them_51c29d67")
     } else {
         data.title.clone()
     };
@@ -562,7 +556,7 @@ fn auto_delete_dialog(
             // 标题已经说明是「阅后即焚计时器」还是「自动删除」，正文不重复术语。
             paragraph(
                 ui,
-                &crate::i18n::tr_own("设置后，您与「{name}」的新消息将在发送后自动删除。")
+                &crate::i18n::tr_owned("设置后，您与「{name}」的新消息将在发送后自动删除。")
                     .replace("{name}", &name),
                 12.0,
                 theme::text_faint(),
@@ -635,7 +629,7 @@ fn auto_delete_dialog(
             }
         },
         Some(|ui: &mut Ui| -> settings_kit::ModalChoice {
-            if settings_kit::small_button(&mut *ui, &crate::i18n::tr("Close", "关闭"), false) {
+            if settings_kit::small_button(&mut *ui, &crate::i18n::tr("Close", "Close"), false) {
                 ui.data_mut(|d| d.insert_temp(egui::Id::unique("profile-auto-delete-close"), true));
             }
             settings_kit::ModalChoice::None
@@ -673,21 +667,21 @@ const PROTECTED_ROWS: [(Icon, &str, &str, &str, &str); 3] = [
     (
         Icon::CameraOff,
         "DisableSharingInfoHeader1",
-        "禁止截屏",
+        "DisableSharingInfoHeader1",
         "DisableSharingInfoText1",
         "在本会话中禁用截屏与录屏。",
     ),
     (
         Icon::Ban,
         "DisableSharingInfoHeader2",
-        "禁止转发",
+        "DisableSharingInfoHeader2",
         "DisableSharingInfoText2",
         "禁止将消息转发到其它会话。",
     ),
     (
         Icon::Save,
         "DisableSharingInfoHeader3",
-        "禁止保存",
+        "DisableSharingInfoHeader3",
         "DisableSharingInfoText3",
         "禁止复制文本、保存照片和视频。",
     ),
@@ -716,6 +710,30 @@ fn protected_content_banner(ui: &mut Ui) {
             .layout(egui::Layout::top_down(egui::Align::Center)),
     );
     sticker::asset(&mut child, TGS_DISABLE_SHARING, 112.0);
+}
+
+/// 横幅下的居中标题。
+///
+/// 官方 DisableSharingPopup 在动画下方还有一行 `DisableSharingInfoHeader` 标题
+/// （Telegram Desktop `boostCenteredTitle` = 17px semibold）。这行是弹窗主标题，
+/// 标题栏因此不再重复同一句话。
+fn protected_content_heading(ui: &mut Ui, text: &str) {
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 20,
+            right: 20,
+            top: 16,
+            bottom: 0,
+        })
+        .show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(text)
+                        .font(theme::bold_font(17.0))
+                        .color(theme::text_primary()),
+                );
+            });
+        });
 }
 
 /// 一行限制说明：24pt 图标 + 15pt 标题 + 14pt 副文案。
@@ -786,7 +804,7 @@ fn protected_content_confirm_button(ui: &mut Ui, label: &str) -> bool {
 
 /// 禁用 / 允许分享的确认弹窗。
 ///
-/// 结构：顶部 112pt 横幅动画 → 「禁用分享」时三行限制说明 → 底部整宽品牌按钮。
+/// 结构：顶部 112pt 横幅动画 → 居中标题 → 「禁用分享」时三行限制说明 → 底部整宽品牌按钮。
 /// 允许分享（`enable = true`）没有说明行。
 fn protected_content_dialog(
     ctx: &egui::Context,
@@ -794,21 +812,22 @@ fn protected_content_dialog(
     out: &mut ProfileOutcome,
     enable: bool,
 ) {
-    let title = if enable {
+    let heading = if enable {
         crate::i18n::tr("EnableSharing", "允许分享")
     } else {
-        crate::i18n::tr("DisableSharingInfoHeader", "禁用分享")
+        crate::i18n::tr("DisableSharingInfoHeader", "DisableSharingInfoButton")
     };
     let button = if enable {
         crate::i18n::tr("EnableSharing", "允许分享")
     } else {
-        crate::i18n::tr("DisableSharingInfoButton", "禁用分享")
+        crate::i18n::tr("DisableSharingInfoButton", "DisableSharingInfoButton")
     };
     let result = settings_kit::modal_dialog_spec(
         ctx,
         settings_kit::ModalSpec {
             id: "profile-protected-content",
-            title: &title,
+            // 主标题画在横幅下方（官方结构）；标题栏仍保留 56pt 与关闭钮，但不再重复标题。
+            title: "",
             with_back: false,
             width: 448.0,
             // 横幅贴卡片边（px-6 灰底条），说明块自己带 px-5 py-4。
@@ -818,6 +837,7 @@ fn protected_content_dialog(
         },
         |ui| {
             protected_content_banner(ui);
+            protected_content_heading(ui, &heading);
             if enable {
                 return;
             }
@@ -864,7 +884,7 @@ fn protected_content_dialog(
 
 fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
     let mut job = egui::text::LayoutJob::single_section(
-        crate::i18n::tr_own(text),
+        crate::i18n::tr_owned(text),
         egui::TextFormat {
             font_id: FontId::proportional(size),
             color,
@@ -942,23 +962,12 @@ pub(super) fn ttl_options(kind: ProfileKind) -> &'static [u32] {
     }
 }
 
-/// 单条时长文案：取语言包复数条目并替换占位符（[`format_ttl`] 的内层，单测复用同一规则）。
-///
-/// 语言包里的复数条目在不同来源里占位符写法不同：打包英文 / 缓存语言包是 `{0}`，
-/// TDLib 直连回来的 `languagePackStringValuePluralized` 是 `{n}`（见 i18n 的解析单测）。
-/// 两种都替换，避免切语言后时长文案里露出占位符。
-///
-/// 单数：打包英文只留了复数形式（`{0} days`），直接用会显示 "1 days"。这里按 CLDR
-/// 复数规则最常见的一档处理——count == 1 且结果以单个 s 结尾时去掉它（中文
-/// 「{0} 天」这类没有 s，不受影响）。
+/// 单条时长文案：取语言包复数条目，按当前语言的 CLDR 规则选形并替换数量占位符。
+/// 打包英文 / 缓存语言包用 `{0}`，TDLib 直连的原始值可能是 `{n}`，解析后的六形态
+/// 两种都能填。
 pub(super) fn ttl_unit(key: &str, fallback: &str, count: u64) -> String {
-    let text = crate::i18n::tr(key, fallback)
-        .replace("{0}", &count.to_string())
-        .replace("{n}", &count.to_string());
-    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
-        return text[..text.len() - 1].to_string();
-    }
-    text
+    let count = count.min(i64::MAX as u64) as i64;
+    crate::i18n::tr_plural(key, fallback, count)
 }
 
 /// 时长文案：
@@ -971,7 +980,7 @@ pub(super) fn ttl_unit(key: &str, fallback: &str, count: u64) -> String {
 /// 「N 周 M 天」、< 365 天按月。31 天因此显示成「1 个月」。
 pub(super) fn format_ttl(seconds: u32) -> String {
     if seconds == 0 {
-        return crate::i18n::tr("ShortMessageLifetimeForever", "关闭");
+        return crate::i18n::tr("ShortMessageLifetimeForever", "Close");
     }
     let unit = ttl_unit;
     let ttl = seconds as u64;

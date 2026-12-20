@@ -199,6 +199,9 @@ pub struct ProfileUiState {
     /// 频道是否有对应讨论组（App 每帧按 `supergroupFullInfo.linked_chat_id` 投影）：
     /// 没有就不画「查看讨论」，避免点了只弹提示。
     pub has_discussion: bool,
+    /// 当前账户是否 Telegram Premium（App 每帧投影）：
+    /// 「禁用分享」的菜单锁与点击判定都读它，不在页面里另查用户缓存。
+    pub viewer_premium: bool,
     pub auto_delete_override: Option<u32>,
     pub tabs: HashMap<ProfileTabKey, ProfileTabUiState>,
     pub emoji_picker: Option<emoji_picker::PickerState>,
@@ -240,6 +243,7 @@ impl ProfileUiState {
             *self = Self {
                 profile_id: Some(data.id),
                 has_discussion: self.has_discussion,
+                viewer_premium: self.viewer_premium,
                 root_tab: self.root_tab,
                 ..Self::default()
             };

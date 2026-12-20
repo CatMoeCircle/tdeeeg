@@ -66,7 +66,7 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
             let name = content
                 .pointer("/document/file_name")
                 .and_then(Value::as_str)
-                .unwrap_or("文件")
+                .unwrap_or("FilesDataUsage")
                 .to_owned();
             let size = content
                 .pointer("/document/document/size")
@@ -90,7 +90,7 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
                 title: content
                     .pointer("/audio/title")
                     .and_then(Value::as_str)
-                    .unwrap_or("音频")
+                    .unwrap_or("AccDescrIVAudio")
                     .to_owned(),
                 performer: content
                     .pointer("/audio/performer")
@@ -121,7 +121,7 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
         }
         "messageVoiceNote" => {
             voice.push(VoiceRow {
-                title: crate::i18n::tr("AttachAudio", "语音消息"),
+                title: crate::i18n::tr("AttachAudio", "AttachAudio"),
                 duration: content
                     .pointer("/voice_note/duration")
                     .and_then(Value::as_i64)
@@ -246,7 +246,7 @@ fn rich_profile_rows(
                 chat_id,
             }),
             RichBlock::VoiceNote(note) => out.4.push(VoiceRow {
-                title: crate::i18n::tr("AttachAudio", "语音消息"),
+                title: crate::i18n::tr("AttachAudio", "AttachAudio"),
                 duration: note.duration.max(0) as u32,
                 chat_id,
                 message_id,
@@ -632,6 +632,16 @@ impl App {
 
     /// 「更多」菜单：保护内容开关。
     pub(crate) fn toggle_profile_protected_content(&mut self, has_protected: bool) {
+        // V1 第二层防御：界面入口已按 Premium 画锁 / 拦截，这里再判一次，
+        // 防止调试钩子或其它直达路径绕过。解除保护（允许分享）不设门槛。
+        if has_protected && !crate::store::profile::can_disable_sharing(self.composer_premium()) {
+            eprintln!("[profile] 非 Telegram Premium 账户尝试禁用分享，已拒绝");
+            crate::ui::components::toast::warning(crate::i18n::tr(
+                "PremiumNeeded",
+                "需要订阅 Telegram 高级版",
+            ));
+            return;
+        }
         let Some(chat_id) = self.profile_page.as_ref().and_then(|data| data.chat_id) else {
             return;
         };
@@ -667,9 +677,9 @@ impl App {
             data.blocked = blocked;
         }
         crate::ui::components::toast::success(if blocked {
-            "已屏蔽该用户"
+            "own.appdata.ser_blocked_d447fbb1"
         } else {
-            "已解除屏蔽"
+            "own.appdata.ser_unblocked_b8f52af5"
         });
     }
 
@@ -701,7 +711,7 @@ impl App {
             }
             profile_store::rebuild_tabs(data);
         }
-        crate::ui::components::toast::success("已更新联系人");
+        crate::ui::components::toast::success("own.profile.ontact_updated_f97f0bc9");
     }
 
     /// 「更多」菜单：删除联系人。
@@ -714,7 +724,7 @@ impl App {
         if let Some(data) = self.profile_page.as_mut() {
             data.is_contact = false;
         }
-        crate::ui::components::toast::success("已删除联系人");
+        crate::ui::components::toast::success("own.appdata.ontact_deleted_2578a893");
     }
 
     /// 「更多」菜单：开发者「复制原始 JSON」（UI 只给种类，这里映射成 TDLib 对象）。
@@ -747,7 +757,7 @@ impl App {
             data.auto_delete_seconds = seconds;
         }
         self.profile_dialog = crate::store::profile::ProfileDialog::None;
-        crate::ui::components::toast::success("已更新自动删除消息时长");
+        crate::ui::components::toast::success("own.appdata.uto_delete_timer_updated_04c481e7");
     }
 
     /// 回复里的 chat_id 是否属于当前打开的资料页。
@@ -1556,7 +1566,7 @@ impl App {
             Priority::High,
             td::get_user_full_info(user_id),
         );
-        crate::ui::components::toast::info(crate::i18n::tr_own("该成员的资料加载中，请稍后再试"));
+        crate::ui::components::toast::info(crate::i18n::tr_owned("该成员的资料加载中，请稍后再试"));
     }
 
     /// 请求体：TDLib 1.8.70 的 JSON 接口里 `sender_id` / `topic_id` 可省略，省略即
@@ -1672,8 +1682,12 @@ impl App {
             data.media_cursor.insert(tab, 0);
         }
         self.profile_ui.set_tab_loading_more(tab, false);
-        self.profile_ui
-            .set_tab_error(tab, Some(crate::i18n::tr_own("加载失败，请重试")));
+        self.profile_ui.set_tab_error(
+            tab,
+            Some(crate::i18n::tr_owned(
+                "own.appdata.ailed_to_load_please_try_again_611b751f",
+            )),
+        );
     }
 
     /// `counts_waiting` / `loading_more` 永远不收敛，页面就一直显示「加载中…」。
@@ -1723,7 +1737,9 @@ impl App {
         }
         self.profile_ui.set_tab_error(
             ProfileTabKey::Groups,
-            Some(crate::i18n::tr_own("加载失败，请重试")),
+            Some(crate::i18n::tr_owned(
+                "own.appdata.ailed_to_load_please_try_again_611b751f",
+            )),
         );
         eprintln!("[tdlib] 共同群组请求失败 / 超时，已给出重试入口");
     }

@@ -89,7 +89,7 @@ fn build_shared_menu(
                 let slot = slot.clone();
                 menu = menu.item(
                     MenuItem::new(
-                        crate::i18n::tr("ViewInChat", "在聊天中查看"),
+                        crate::i18n::tr("ViewInChat", "ShowInChat"),
                         move || {
                             *slot.borrow_mut() = Some(ProfileUiAction::JumpToMessage {
                                 chat_id,
@@ -103,7 +103,7 @@ fn build_shared_menu(
             ProfileMenuItem::OpenExternal(url) => {
                 let slot = slot.clone();
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr("OpenUrlTitle", "打开链接"), move || {
+                    MenuItem::new(crate::i18n::tr("OpenUrlTitle", "OpenUrlTitle"), move || {
                         *slot.borrow_mut() = Some(ProfileUiAction::OpenExternal(url));
                     })
                     .icon(Icon::ExternalLink),
@@ -238,7 +238,7 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
     }
     // 3. 呼叫：每个分组之间都有一条分隔线。
     rows.push(MoreMenuRow {
-        label: crate::i18n::tr("Call", "呼叫"),
+        label: crate::i18n::tr("Call", "Call"),
         icon: Icon::PhoneCall,
         action: MoreMenuAction::Call,
         divider_before: !rows.is_empty(),
@@ -246,7 +246,7 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
     });
     // 4. 自动删除 + 保护内容同组（之后连续两项）。
     rows.push(MoreMenuRow {
-        label: crate::i18n::tr("AutoDeleteMessages", "自动删除消息"),
+        label: crate::i18n::tr("AutoDeleteMessages", "AutoDeleteMessages"),
         icon: Icon::TimerReset,
         action: MoreMenuAction::AutoDelete,
         divider_before: true,
@@ -272,7 +272,7 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
         label: if data.blocked {
             crate::i18n::tr("Unblock", "解除屏蔽")
         } else {
-            crate::i18n::tr("BlockContact", "屏蔽")
+            crate::i18n::tr("BlockContact", "Block")
         },
         icon: Icon::Ban,
         action: MoreMenuAction::ToggleBlock,
@@ -282,14 +282,14 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
     // 6. 仅联系人显示「编辑 / 删除联系人」（`if (isContact)`）。
     if data.is_contact {
         rows.push(MoreMenuRow {
-            label: crate::i18n::tr("EditContact", "编辑联系人"),
+            label: crate::i18n::tr("EditContact", "EditContact"),
             icon: Icon::UserRound,
             action: MoreMenuAction::EditContact,
             divider_before: true,
             danger: false,
         });
         rows.push(MoreMenuRow {
-            label: crate::i18n::tr("DeleteContact", "删除联系人"),
+            label: crate::i18n::tr("DeleteContact", "DeleteContact"),
             icon: Icon::Trash2,
             action: MoreMenuAction::DeleteContact,
             divider_before: false,
@@ -300,13 +300,13 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
     if dev_copy_json {
         let first = rows.len();
         for (label, kind) in [
-            ("复制 chat JSON", ProfileCopyJsonKind::Chat),
-            ("复制 user JSON", ProfileCopyJsonKind::User),
-            ("复制 userFullInfo JSON", ProfileCopyJsonKind::UserFull),
+            ("own.web.copy_chat_json_23573726", ProfileCopyJsonKind::Chat),
+            ("own.web.copy_user_json_f1939de7", ProfileCopyJsonKind::User),
+            ("own.web.copy_userfullinfo_json_acae8a3f", ProfileCopyJsonKind::UserFull),
         ] {
             let divider_before = rows.len() == first && first > 0;
             rows.push(MoreMenuRow {
-                label: crate::i18n::tr_own(label),
+                label: crate::i18n::tr_owned(label),
                 icon: Icon::Copy,
                 action: MoreMenuAction::CopyJson(kind),
                 divider_before,
@@ -503,6 +503,10 @@ pub(super) fn profile_more_menu(
     );
     let mut y = panel.top() + MORE_MENU_PAD;
     let mut picked: Option<MoreMenuAction> = None;
+    let mut picked_locked = false;
+    // 禁用分享仅 Telegram Premium 可用：非会员保留入口并画锁，点击只提示订阅。
+    let disable_sharing_locked = !data.protected_content
+        && !crate::store::profile::can_disable_sharing(state.viewer_premium);
     for row in &rows {
         if row.divider_before {
             y += MORE_MENU_SEP_H * 0.5;
@@ -534,6 +538,8 @@ pub(super) fn profile_more_menu(
         } else {
             theme::text_primary()
         };
+        let locked =
+            disable_sharing_locked && matches!(row.action, MoreMenuAction::ToggleProtectedContent);
         icons::paint(
             ui,
             row.icon,
@@ -553,8 +559,21 @@ pub(super) fn profile_more_menu(
             label,
             row_color,
         );
+        if locked {
+            // 与附件菜单的 Premium 锁同款：右侧 14pt 淡色锁标。
+            icons::paint(
+                ui,
+                Icon::Lock,
+                Rect::from_center_size(
+                    Pos2::new(row_rect.right() - 15.0, row_rect.center().y),
+                    Vec2::splat(14.0),
+                ),
+                theme::text_faint(),
+            );
+        }
         if resp.clicked() {
             picked = Some(row.action);
+            picked_locked = locked;
         }
         y += MORE_MENU_ROW_H;
     }
@@ -581,6 +600,14 @@ pub(super) fn profile_more_menu(
         return;
     };
     state.more_open = false;
+    if picked_locked {
+        eprintln!("[profile] 禁用分享需要 Telegram Premium，已拦截菜单点击");
+        crate::ui::components::toast::warning(crate::i18n::tr(
+            "PremiumNeeded",
+            "需要订阅 Telegram 高级版",
+        ));
+        return;
+    }
     match action {
         MoreMenuAction::StartSecretChat => out.push(ProfileUiAction::StartSecretChat(data.id)),
         MoreMenuAction::Call => out.push(ProfileUiAction::Call(data.chat_id)),
@@ -589,13 +616,16 @@ pub(super) fn profile_more_menu(
             out.push(ProfileUiAction::OpenDialog(ProfileDialog::AutoDelete));
         }
         MoreMenuAction::ToggleProtectedContent => {
-            // openProtectedContentDialog：先弹确认（禁用分享带三条限制说明）
-            // 确认后才由弹窗发 toggleChatHasProtectedContent。
-            let dialog = ProfileDialog::ProtectedContent {
-                enable: !data.protected_content,
-            };
-            state.dialog = dialog;
-            out.push(ProfileUiAction::OpenDialog(dialog));
+            if data.protected_content {
+                // 官方「允许分享」不弹确认：直接解除保护并返回聊天界面。
+                out.push(ProfileUiAction::ToggleProtectedContent(false));
+                out.back = true;
+            } else {
+                // 禁用分享先弹确认（三条限制说明）；确认后才由弹窗发 toggleChatHasProtectedContent。
+                let dialog = ProfileDialog::ProtectedContent { enable: false };
+                state.dialog = dialog;
+                out.push(ProfileUiAction::OpenDialog(dialog));
+            }
         }
         MoreMenuAction::ToggleBlock => out.push(ProfileUiAction::ToggleBlock {
             user_id: data.id,

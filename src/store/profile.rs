@@ -120,16 +120,16 @@ impl ProfileTabKey {
     /// 中文文案（zh-CN 语言包对应key）。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Stories => "动态",
-            Self::Archived => "归档动态",
-            Self::Gifts => "礼物",
-            Self::Groups => "共同群组",
-            Self::Members => "成员",
+            Self::Stories => "PremiumPreviewStories",
+            Self::Archived => "ArchiveStories",
+            Self::Gifts => "Gift2Gift",
+            Self::Groups => "ContactInfoCommonGroups",
+            Self::Members => "ChannelMembers",
             Self::Media => "共享媒体",
-            Self::Files => "文件",
-            Self::Links => "链接",
-            Self::Music => "音乐",
-            Self::Voice => "语音",
+            Self::Files => "FilesDataUsage",
+            Self::Links => "SetUrlPlaceholder",
+            Self::Music => "AttachMusic",
+            Self::Voice => "SharedVoiceTab2",
             Self::Gifs => "GIF",
         }
     }
@@ -854,6 +854,12 @@ impl ProfileData {
         self.can_be_reported && !self.deleted && !self.can_edit_chat_info()
     }
 
+    /// 「禁用分享」（开启私聊保护内容）只有 Telegram Premium 会员才能用；
+    /// 解除保护（允许分享）不受限。资料页菜单的锁与 App 的请求入口共用这条判定。
+    pub fn can_disable_sharing(&self, viewer_premium: bool) -> bool {
+        can_disable_sharing(viewer_premium)
+    }
+
     /// 头像外圈是否画故事环（**唯一**判定入口；资料页 hero 及之后任何头像调用点都必须问它）。
     ///
     /// 只有服务端有
@@ -892,6 +898,13 @@ pub fn can_edit_chat_info(kind: ProfileKind, joined: bool, rights: ProfileChatRi
     }
 }
 
+/// 「禁用分享」（开启私聊保护内容）仅 Telegram Premium 会员可用。
+///
+/// 解除分享限制（允许分享）不设会员门槛（V1：入口与 App 的二次防御共用这条判定）。
+pub fn can_disable_sharing(viewer_premium: bool) -> bool {
+    viewer_premium
+}
+
 // ── 构建入口 ────────────────────────────────────────────────
 
 /// 当前登录用户自己的资料页（设置主页资料卡 / 保存的消息进入）。
@@ -926,7 +939,7 @@ pub fn for_self(
         birthday: Some("2 月 14 日".to_owned()),
         location: Some("杭州 · 中国".to_owned()),
         // 官方 Online（在线 / online）。
-        status: crate::i18n::tr("Online", "在线").to_owned(),
+        status: crate::i18n::tr("Online", "Online").to_owned(),
         online: true,
         accent: user.2,
         profile_background_emoji: None,
@@ -1101,7 +1114,7 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
                     description: "打开设置".to_owned(),
                 },
             ];
-            panel.menu_button_text = Some("打开应用".to_owned());
+            panel.menu_button_text = Some("ProfileBotOpenApp".to_string());
             panel.has_main_web_app = true;
             panel.can_join_groups = true;
         }
@@ -1381,15 +1394,36 @@ fn apply_demo_cards(data: &mut ProfileData) {
         latitude: 30.259_0,
         longitude: 120.130_0,
         hours: vec![
-            ("周一".to_owned(), "09:00 – 18:00".to_owned()),
-            ("周二".to_owned(), "09:00 – 18:00".to_owned()),
-            ("周三".to_owned(), "09:00 – 18:00".to_owned()),
-            ("周四".to_owned(), "09:00 – 18:00".to_owned()),
-            ("周五".to_owned(), "09:00 – 18:00".to_owned()),
-            ("周六".to_owned(), "休息".to_owned()),
-            ("周日".to_owned(), "休息".to_owned()),
+            (
+                "own.legacy.monday_792c34e7".to_owned(),
+                "09:00 – 18:00".to_owned(),
+            ),
+            (
+                "own.legacy.tuesday_8f03441d".to_owned(),
+                "09:00 – 18:00".to_owned(),
+            ),
+            (
+                "own.legacy.wednesday_25455673".to_owned(),
+                "09:00 – 18:00".to_owned(),
+            ),
+            (
+                "own.legacy.thursday_18f1fd9e".to_owned(),
+                "09:00 – 18:00".to_owned(),
+            ),
+            (
+                "own.legacy.friday_4344fc13".to_owned(),
+                "09:00 – 18:00".to_owned(),
+            ),
+            (
+                "own.legacy.saturday_f0c6199a".to_owned(),
+                "BusinessHoursDayClosed".to_owned(),
+            ),
+            (
+                "own.legacy.sunday_c3405710".to_owned(),
+                "BusinessHoursDayClosed".to_owned(),
+            ),
         ],
-        open_text: "营业中".to_owned(),
+        open_text: "BusinessHoursProfileNowOpen".to_owned(),
         is_open: true,
     });
 }
@@ -1431,7 +1465,7 @@ fn user_profile(item: &ChatItem) -> ProfileData {
             None,
             if item.status_text.is_empty() {
                 // 语言包有 Online（在线），没有「离线」这条状态文案：走自有文案表。
-                crate::i18n::tr_text("离线").to_owned()
+                crate::i18n::tr_owned("own.legacy.offline_211357d2").to_owned()
             } else {
                 item.status_text.clone()
             },
@@ -2064,7 +2098,7 @@ fn music_rows(n: usize) -> Vec<MusicRow> {
 }
 
 fn voice_rows(n: usize) -> Vec<VoiceRow> {
-    let rows = [("语音消息 · 会议摘要", 48u32), ("语音消息", 12)];
+    let rows = [("语音消息 · 会议摘要", 48u32), ("AttachAudio", 12)];
     rows.iter()
         .take(n.min(rows.len()))
         .enumerate()
@@ -2729,38 +2763,50 @@ fn parse_business_info(info: &Value) -> Option<BusinessInfo> {
                 format_hm(end_minutes)
             ));
         }
-        const DAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+        const DAYS: [&str; 7] = [
+            "own.legacy.monday_792c34e7",
+            "own.legacy.tuesday_8f03441d",
+            "own.legacy.wednesday_25455673",
+            "own.legacy.thursday_18f1fd9e",
+            "own.legacy.friday_4344fc13",
+            "own.legacy.saturday_f0c6199a",
+            "own.legacy.sunday_c3405710",
+        ];
         for (index, day) in DAYS.iter().enumerate() {
             let text = if per_day[index].is_empty() {
                 // 休息日文案（BusinessHoursDayClosed = 休息 / Closed）。
-                crate::i18n::tr("BusinessHoursDayClosed", "休息").to_owned()
+                crate::i18n::tr("BusinessHoursDayClosed", "BusinessHoursDayClosed").to_owned()
             } else {
                 per_day[index].join("，")
             };
-            // 语言包没有星期名的独立条目：先交 tr_text（/ 自有文案表），落空再保留中文。
-            hours.push((crate::i18n::tr_text(day).to_owned(), text));
+            // 语言包没有星期名的独立条目：先交 tr_owned（/ 自有文案表），落空再保留中文。
+            hours.push((crate::i18n::tr_owned(day).to_owned(), text));
         }
     }
     let is_open = crate::store::models::int_field(info, "next_close_in").unwrap_or(0) > 0;
     let next_open = crate::store::models::int_field(info, "next_open_in").unwrap_or(0);
     let open_text = if is_open {
-        crate::i18n::tr("BusinessHoursProfileNowOpen", "营业中").to_owned()
+        crate::i18n::tr("BusinessHoursProfileNowOpen", "BusinessHoursProfileNowOpen").to_owned()
     } else if next_open > 0 {
         let minutes = (next_open + 59) / 60;
         // 模板串先取译文再填参数（模板原文 → 语言包 key → replace）。
         if minutes >= 60 {
-            crate::i18n::tr("BusinessHoursProfileOpensInHours", "{0} 小时后营业")
-                .replacen("{0}", &(minutes / 60).to_string(), 1)
+            let hours = minutes / 60;
+            crate::i18n::tr_plural("BusinessHoursProfileOpensInHours", "{0} 小时后营业", hours)
                 .replacen("{1}", &(minutes % 60).to_string(), 1)
         } else {
-            crate::i18n::tr("BusinessHoursProfileOpensInMinutes", "{0} 分钟后营业").replacen(
-                "{0}",
-                &minutes.to_string(),
-                1,
+            crate::i18n::tr_plural(
+                "BusinessHoursProfileOpensInMinutes",
+                "{0} 分钟后营业",
+                minutes,
             )
         }
     } else {
-        crate::i18n::tr("BusinessHoursProfileNowClosed", "已关闭").to_owned()
+        crate::i18n::tr(
+            "BusinessHoursProfileNowClosed",
+            "BusinessHoursProfileNowClosed",
+        )
+        .to_owned()
     };
     if address.is_empty() && hours.is_empty() {
         return None;

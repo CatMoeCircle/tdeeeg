@@ -366,6 +366,9 @@ impl App {
         let Some(data) = self.profile_page.take() else {
             return;
         };
+        // 「禁用分享」是 Premium 功能：把当前账户的会员状态投影给页面，菜单据此画锁 / 拦截点击。
+        let viewer_premium = self.composer_premium();
+        self.profile_ui.viewer_premium = viewer_premium;
         let actions = shell::profile_body(
             ui,
             &data,
