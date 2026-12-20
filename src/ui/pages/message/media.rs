@@ -401,9 +401,7 @@ fn draw_media_album(
     let height = cells
         .iter()
         .map(|cell| cell.bottom())
-        .fold(1.0_f32, f32::max)
-        .ceil()
-        .max(1.0);
+        .fold(1.0_f32, f32::max);
 
     // 整块一次性占位，格子按绝对坐标画：出站气泡是 right_to_left 父布局，
     // 用绝对矩形排布可以完全绕开继承来的横向布局与 available_width。
@@ -1710,149 +1708,318 @@ fn media_ratio(media: &MediaContent) -> f32 {
     }
 }
 
-/// 相册宫格排布（块内局部坐标，原点在左上角）
-/// - 2 张：左右并排、等高（横图也不上下叠）；
-/// - 3 张：首张为竖图 → 左一通高右两叠；否则上一条宽图 + 下两小；
-/// - 4 张：2x2 正方形网格（1+3 排布会让右列过窄）；
-/// - 5~6 张：按总高接近相册宽度给行数组合打分，选出最优行数。
+/// 马赛克布局的最小格宽 / 最小格高（布局内部常量）。
+const MOSAIC_MIN_WIDTH: f64 = 68.0;
+const MOSAIC_MIN_HEIGHT: f64 = 81.0;
+
+type CellQuad = [f64; 4];
+
+/// 相册宫格排布（块内局部坐标，原点在左上角）。
+///
+/// 按各图宽高比决定行数与每行格数，保持传入顺序；同一组照片在宽 / 窄气泡里
+/// 使用同一套结构，只做等比缩放。5 张以上以总高接近 `4/3 * 宽度` 为目标挑选
+/// 行数组合，而不是强行排成均匀方格；行高下限按候选行的真实最小高度计算。
+/// 间距用项目的 `ALBUM_GAP`。
+///
+/// 先在最宽（[`ALBUM_MAX_W`]）上计算，再缩到实际气泡宽度，避免窗口变窄后
+/// 同一相册突然切换成另一种行数布局。
 fn album_grid(ratios: &[f32], width: f32) -> Vec<Rect> {
-    match ratios.len() {
-        0 | 1 => Vec::new(),
-        2 => layout_two(ratios, width),
-        3 => layout_three(ratios, width),
-        4 => layout_four(width),
-        count => layout_complex(&ratios[..count], width),
+    if ratios.len() < 2 {
+        return Vec::new();
     }
-}
-
-/// 2 张：左右并排、等高。
-fn layout_two(ratios: &[f32], width: f32) -> Vec<Rect> {
-    let tile = ((width - ALBUM_GAP) * 0.5).floor().max(1.0);
-    let rest = (width - ALBUM_GAP - tile).max(1.0);
-    let height = (tile / ratios[0].max(0.01))
-        .min(tile / ratios[1].max(0.01))
-        .min(width)
-        .round()
-        .max(1.0);
-    vec![
-        Rect::from_min_size(Pos2::ZERO, vec2(tile, height)),
-        Rect::from_min_size(pos2(tile + ALBUM_GAP, 0.0), vec2(rest, height)),
-    ]
-}
-
-/// 3 张：竖图首张走「左一通高 + 右侧两叠」，否则「上宽图 + 下两张」。
-fn layout_three(ratios: &[f32], width: f32) -> Vec<Rect> {
-    let max_h = width;
-    if ratios[0] < 0.8 {
-        let first_h = max_h;
-        let third_h = ((max_h - ALBUM_GAP) * 0.5)
-            .min(ratios[1] * (width - ALBUM_GAP) / (ratios[2] + ratios[1]).max(0.01))
-            .round()
-            .max(1.0);
-        let second_h = (first_h - third_h - ALBUM_GAP).max(1.0);
-        let right_w = ((width - ALBUM_GAP) * 0.5)
-            .min(third_h * ratios[2])
-            .min(second_h * ratios[1])
-            .round()
-            .max(ALBUM_MIN_W);
-        let left_w = (first_h * ratios[0])
-            .round()
-            .min(width - ALBUM_GAP - right_w)
-            .max(1.0);
-        vec![
-            Rect::from_min_size(Pos2::ZERO, vec2(left_w, first_h)),
-            Rect::from_min_size(pos2(left_w + ALBUM_GAP, 0.0), vec2(right_w, second_h)),
+    let base = ALBUM_MAX_W as f64;
+    let raw = mosaic_layout(ratios, base, base);
+    let raw_width = raw
+        .iter()
+        .map(|cell| cell[0] + cell[2])
+        .fold(0.0_f64, f64::max);
+    if raw_width <= 0.0 {
+        return Vec::new();
+    }
+    let scale = width.max(1.0) as f64 / raw_width;
+    raw.into_iter()
+        .map(|[x, y, w, h]| {
             Rect::from_min_size(
-                pos2(left_w + ALBUM_GAP, second_h + ALBUM_GAP),
-                vec2(right_w, third_h),
-            ),
-        ]
-    } else {
-        let first_h = (width / ratios[0].max(0.01))
-            .min((max_h - ALBUM_GAP) * 0.66)
-            .round()
-            .max(1.0);
-        let second_w = ((width - ALBUM_GAP) * 0.5).floor().max(1.0);
-        let second_h = (max_h - first_h - ALBUM_GAP)
-            .min(
-                (second_w / ratios[1].max(0.01))
-                    .min(second_w / ratios[2].max(0.01))
-                    .round(),
+                pos2((x * scale) as f32, (y * scale) as f32),
+                vec2((w * scale) as f32, (h * scale) as f32),
             )
-            .max(1.0);
-        vec![
-            Rect::from_min_size(Pos2::ZERO, vec2(width, first_h)),
-            Rect::from_min_size(pos2(0.0, first_h + ALBUM_GAP), vec2(second_w, second_h)),
-            Rect::from_min_size(
-                pos2(second_w + ALBUM_GAP, first_h + ALBUM_GAP),
-                vec2(width - second_w - ALBUM_GAP, second_h),
-            ),
-        ]
-    }
+        })
+        .collect()
 }
 
-/// 4 张：2x2 正方形网格（真实缩略图按 object-cover 裁切）。
-fn layout_four(width: f32) -> Vec<Rect> {
-    let cell = ((width - ALBUM_GAP) * 0.5).floor().max(1.0);
-    let y = cell + ALBUM_GAP;
-    vec![
-        Rect::from_min_size(Pos2::ZERO, vec2(cell, cell)),
-        Rect::from_min_size(pos2(cell + ALBUM_GAP, 0.0), vec2(cell, cell)),
-        Rect::from_min_size(pos2(0.0, y), vec2(cell, cell)),
-        Rect::from_min_size(pos2(cell + ALBUM_GAP, y), vec2(cell, cell)),
-    ]
-}
-
-/// 一种「每行几格」的候选排布。
-struct RowAttempt {
-    lines: Vec<usize>,
-    heights: Vec<f32>,
-}
-
-/// 计算一种行数组合下每行的高度：一行内按比例分宽度。
-fn push_attempt(attempts: &mut Vec<RowAttempt>, ratios: &[f32], width: f32, lines: Vec<usize>) {
-    let mut offset = 0usize;
-    let mut heights = Vec::with_capacity(lines.len());
-    for &count in &lines {
-        let sum: f32 = ratios[offset..offset + count].iter().sum();
-        offset += count;
-        heights.push((width - (count as f32 - 1.0) * ALBUM_GAP) / sum.max(0.01));
-    }
-    attempts.push(RowAttempt { lines, heights });
-}
-
-/// 5~6 张：枚举 2/3/4 行的组合，按「总高接近相册宽度
-/// 不出现短行、行内列数不递减」打分选最优，再按比例分配每格宽度。
-fn layout_complex(ratios: &[f32], width: f32) -> Vec<Rect> {
+fn mosaic_layout(ratios: &[f32], available_width: f64, available_height: f64) -> Vec<CellQuad> {
+    let ratios: Vec<f64> = ratios
+        .iter()
+        .map(|ratio| (*ratio as f64).max(0.01))
+        .collect();
     let count = ratios.len();
     if count < 2 {
         return Vec::new();
     }
-    let max_h = width;
-    let average = (1.0 + ratios.iter().sum::<f32>()) / count as f32;
-    let clamped: Vec<f32> = ratios
+    let proportions: String = ratios
         .iter()
-        .map(|&ratio| {
-            if average > 1.1 {
-                ratio.clamp(1.0, 2.75)
+        .map(|ratio| {
+            if *ratio > 1.2 {
+                'w'
+            } else if *ratio < 0.8 {
+                'n'
             } else {
-                ratio.clamp(0.6667, 1.0)
+                'q'
             }
         })
         .collect();
-    let mut attempts: Vec<RowAttempt> = Vec::new();
+    let force_calc = ratios.iter().any(|ratio| *ratio > 2.0);
+    let average = (1.0 + ratios.iter().sum::<f64>()) / count as f64;
+    let max_aspect = available_width / available_height.max(1.0);
+
+    if !force_calc {
+        match count {
+            2 => {
+                return mosaic_two(
+                    &ratios,
+                    &proportions,
+                    average,
+                    max_aspect,
+                    available_width,
+                    available_height,
+                )
+            }
+            3 => return mosaic_three(&ratios, &proportions, available_width, available_height),
+            4 => return mosaic_four(&ratios, &proportions, available_width, available_height),
+            _ => {}
+        }
+    }
+    if force_calc || count >= 5 {
+        let cropped: Vec<f64> = ratios
+            .iter()
+            .map(|ratio| {
+                let cropped = if average > 1.1 {
+                    ratio.max(1.0)
+                } else {
+                    ratio.min(1.0)
+                };
+                cropped.clamp(0.66667, 1.7)
+            })
+            .collect();
+        return mosaic_complex(&cropped, available_width, average);
+    }
+    Vec::new()
+}
+
+fn mosaic_two(
+    ratios: &[f64],
+    proportions: &str,
+    average: f64,
+    max_aspect: f64,
+    width: f64,
+    height: f64,
+) -> Vec<CellQuad> {
+    let spacing = ALBUM_GAP as f64;
+    if proportions == "ww" && average > 1.4 * max_aspect && (ratios[1] - ratios[0]).abs() < 0.2 {
+        let height = ((width / ratios[0])
+            .min(width / ratios[1])
+            .min((height - spacing) * 0.5))
+        .floor()
+        .max(1.0);
+        return vec![
+            [0.0, 0.0, width, height],
+            [0.0, height + spacing, width, height],
+        ];
+    }
+    if matches!(proportions, "ww" | "qq") {
+        let cell = (width - spacing) * 0.5;
+        let height = ((cell / ratios[0]).min(cell / ratios[1]).min(height))
+            .floor()
+            .max(1.0);
+        return vec![
+            [0.0, 0.0, cell, height],
+            [cell + spacing, 0.0, cell, height],
+        ];
+    }
+    let second = (0.5 * (width - spacing))
+        .min(((width - spacing) / ratios[0] / (1.0 / ratios[0] + 1.0 / ratios[1])).round())
+        .floor()
+        .max(1.0);
+    let first = (width - second - spacing).max(1.0);
+    let height = ((first / ratios[0]).min(second / ratios[1]))
+        .round()
+        .min(height)
+        .floor()
+        .max(1.0);
+    vec![
+        [0.0, 0.0, first, height],
+        [first + spacing, 0.0, second, height],
+    ]
+}
+
+fn mosaic_three(ratios: &[f64], proportions: &str, width: f64, height: f64) -> Vec<CellQuad> {
+    let spacing = ALBUM_GAP as f64;
+    if proportions.starts_with('n') {
+        let first_height = height;
+        let third_height = ((height - spacing) * 0.5)
+            .min((ratios[1] * (width - spacing) / (ratios[2] + ratios[1]).max(0.01)).round())
+            .max(1.0);
+        let second_height = (first_height - third_height - spacing).max(1.0);
+        let right_width = MOSAIC_MIN_WIDTH.max(
+            ((width - spacing) * 0.5)
+                .min(
+                    (third_height * ratios[2])
+                        .min(second_height * ratios[1])
+                        .round(),
+                )
+                .max(1.0),
+        );
+        let left_width = (first_height * ratios[0])
+            .round()
+            .min(width - spacing - right_width)
+            .max(1.0);
+        vec![
+            [0.0, 0.0, left_width, first_height],
+            [left_width + spacing, 0.0, right_width, second_height],
+            [
+                left_width + spacing,
+                second_height + spacing,
+                right_width,
+                third_height,
+            ],
+        ]
+    } else {
+        let first_height = (width / ratios[0])
+            .min((height - spacing) * 0.66)
+            .floor()
+            .max(1.0);
+        let half = (width - spacing) * 0.5;
+        let second_height = (height - first_height - spacing)
+            .min((half / ratios[1]).min(half / ratios[2]).round())
+            .max(1.0);
+        vec![
+            [0.0, 0.0, width, first_height],
+            [0.0, first_height + spacing, half, second_height],
+            [half + spacing, first_height + spacing, half, second_height],
+        ]
+    }
+}
+
+fn mosaic_four(ratios: &[f64], proportions: &str, width: f64, height: f64) -> Vec<CellQuad> {
+    let spacing = ALBUM_GAP as f64;
+    if proportions.starts_with('w') {
+        let first_height = (width / ratios[0])
+            .min((height - spacing) * 0.66)
+            .round()
+            .max(1.0);
+        let mut lower_height =
+            ((width - 2.0 * spacing) / (ratios[1] + ratios[2] + ratios[3]).max(0.01)).round();
+        let first_width = ((width - 2.0 * spacing) * 0.4)
+            .min(lower_height * ratios[1])
+            .max(MOSAIC_MIN_WIDTH);
+        let mut last_width = ((width - 2.0 * spacing) * 0.33)
+            .max(MOSAIC_MIN_WIDTH)
+            .max(lower_height * ratios[3]);
+        last_width =
+            last_width.min((width - first_width - MOSAIC_MIN_WIDTH - 2.0 * spacing).max(1.0));
+        let middle_width = (width - first_width - last_width - 2.0 * spacing).max(1.0);
+        lower_height = (height - first_height - spacing)
+            .min(lower_height)
+            .max(MOSAIC_MIN_HEIGHT);
+        vec![
+            [0.0, 0.0, width, first_height],
+            [0.0, first_height + spacing, first_width, lower_height],
+            [
+                first_width + spacing,
+                first_height + spacing,
+                middle_width,
+                lower_height,
+            ],
+            [
+                first_width + middle_width + 2.0 * spacing,
+                first_height + spacing,
+                last_width,
+                lower_height,
+            ],
+        ]
+    } else {
+        let left_width = (height * ratios[0])
+            .round()
+            .min((width - spacing) * 0.6)
+            .max(1.0);
+        let mut right_width = ((height - 2.0 * spacing)
+            / (1.0 / ratios[1] + 1.0 / ratios[2] + 1.0 / ratios[3]))
+            // 向下取整，否则高图会把前两张撑高、把第三张压成细条。
+            .floor()
+            .max(1.0);
+        let first_height = (right_width / ratios[1]).floor();
+        let second_height = (right_width / ratios[2]).floor();
+        let third_height = (height - first_height - second_height - 2.0 * spacing).max(1.0);
+        right_width = right_width
+            .min(width - left_width - spacing)
+            .max(MOSAIC_MIN_WIDTH);
+        vec![
+            [0.0, 0.0, left_width, height],
+            [
+                left_width + spacing,
+                0.0,
+                right_width,
+                first_height.max(1.0),
+            ],
+            [
+                left_width + spacing,
+                first_height + spacing,
+                right_width,
+                second_height.max(1.0),
+            ],
+            [
+                left_width + spacing,
+                first_height + second_height + 2.0 * spacing,
+                right_width,
+                third_height,
+            ],
+        ]
+    }
+}
+
+struct MosaicAttempt {
+    lines: Vec<usize>,
+    heights: Vec<f64>,
+}
+
+fn span_height(ratios: &[f64], width: f64) -> f64 {
+    let spacing = ALBUM_GAP as f64;
+    let count = ratios.len() as f64;
+    let sum: f64 = ratios.iter().sum();
+    (width - (count - 1.0) * spacing) / sum.max(0.01)
+}
+
+fn push_attempt(attempts: &mut Vec<MosaicAttempt>, ratios: &[f64], width: f64, lines: Vec<usize>) {
+    let mut offset = 0usize;
+    let mut heights = Vec::with_capacity(lines.len());
+    for &count in &lines {
+        let end = offset + count;
+        heights.push(span_height(&ratios[offset..end], width));
+        offset = end;
+    }
+    attempts.push(MosaicAttempt { lines, heights });
+}
+
+/// 5 张以上：按候选行组合打分，目标总高为 `4/3 * 宽度`。
+fn mosaic_complex(ratios: &[f64], width: f64, average: f64) -> Vec<CellQuad> {
+    let count = ratios.len();
+    if count < 2 {
+        return Vec::new();
+    }
+    let spacing = ALBUM_GAP as f64;
+    let mut attempts = Vec::new();
     for first in 1..count {
         let second = count - first;
         if first <= 3 && second <= 3 {
-            push_attempt(&mut attempts, &clamped, width, vec![first, second]);
+            push_attempt(&mut attempts, ratios, width, vec![first, second]);
         }
     }
     let second_limit = if average < 0.85 { 4 } else { 3 };
     for first in 1..count.saturating_sub(1) {
-        for second in 1..(count - first) {
+        for second in 1..count - first {
             let third = count - first - second;
             if third >= 1 && first <= 3 && second <= second_limit && third <= 3 {
-                push_attempt(&mut attempts, &clamped, width, vec![first, second, third]);
+                push_attempt(&mut attempts, ratios, width, vec![first, second, third]);
             }
         }
     }
@@ -1864,7 +2031,7 @@ fn layout_complex(ratios: &[f32], width: f32) -> Vec<Rect> {
                     if fourth >= 1 && first <= 3 && second <= 3 && third <= 3 && fourth <= 3 {
                         push_attempt(
                             &mut attempts,
-                            &clamped,
+                            ratios,
                             width,
                             vec![first, second, third, fourth],
                         );
@@ -1874,20 +2041,24 @@ fn layout_complex(ratios: &[f32], width: f32) -> Vec<Rect> {
         }
     }
 
-    let mut best: Option<&RowAttempt> = None;
-    let mut best_score = f32::INFINITY;
+    let max_height = (width / 3.0 * 4.0).floor();
+    let mut best: Option<&MosaicAttempt> = None;
+    let mut best_score = f64::INFINITY;
     for attempt in &attempts {
-        let total: f32 =
-            attempt.heights.iter().sum::<f32>() + ALBUM_GAP * (attempt.heights.len() as f32 - 1.0);
-        let short_line = attempt
+        let total = spacing * (attempt.heights.len() as f64 - 1.0)
+            + attempt
+                .heights
+                .iter()
+                .map(|height| height.floor())
+                .sum::<f64>();
+        let min_height = attempt
             .heights
             .iter()
-            .cloned()
-            .fold(f32::INFINITY, f32::min)
-            < ALBUM_MIN_W;
+            .map(|height| height.floor())
+            .fold(f64::INFINITY, f64::min);
         let shrinking = attempt.lines.windows(2).any(|pair| pair[0] > pair[1]);
-        let mut score = (total - max_h).abs();
-        if short_line {
+        let mut score = (total - max_height).abs();
+        if min_height < MOSAIC_MIN_WIDTH {
             score *= 1.5;
         }
         if shrinking {
@@ -1904,29 +2075,30 @@ fn layout_complex(ratios: &[f32], width: f32) -> Vec<Rect> {
 
     let mut cells = Vec::with_capacity(count);
     let mut index = 0usize;
-    let mut y = 0.0f32;
+    let mut y = 0.0_f64;
     for (row, &line_count) in best.lines.iter().enumerate() {
-        let line_height = best.heights[row];
-        let height = line_height.round().max(1.0);
-        let mut x = 0.0f32;
-        for column in 0..line_count {
-            let width_left = (width - x).max(1.0);
-            let cell_w = if column + 1 == line_count {
-                width_left
-            } else {
-                (clamped[index] * line_height)
-                    .round()
-                    .max(1.0)
-                    .min(width_left)
-            };
-            cells.push(Rect::from_min_size(
-                pos2(x, y.round()),
-                vec2(cell_w, height),
-            ));
-            x += cell_w + ALBUM_GAP;
+        let line_height = best.heights[row].ceil().max(1.0);
+        let mut x = 0.0_f64;
+        for _ in 0..line_count {
+            let cell_width = (ratios[index] * line_height).ceil().max(1.0);
+            cells.push([x, y, cell_width, line_height]);
+            x += cell_width + spacing;
             index += 1;
         }
-        y += line_height + ALBUM_GAP;
+        y += line_height + spacing;
+    }
+    let mut max_width = 0.0_f64;
+    let mut row_start = 0usize;
+    for &line_count in &best.lines {
+        let last = cells[row_start + line_count - 1];
+        max_width = max_width.max(last[0] + last[2]);
+        row_start += line_count;
+    }
+    let mut row_start = 0usize;
+    for &line_count in &best.lines {
+        let last = row_start + line_count - 1;
+        cells[last][2] = (max_width - cells[last][0]).max(cells[last][2]);
+        row_start += line_count;
     }
     cells
 }
@@ -1966,6 +2138,17 @@ mod tests {
 
     fn same_ratios(count: usize, ratio: f32) -> Vec<f32> {
         vec![ratio; count]
+    }
+
+    fn rows_of(cells: &[Rect]) -> Vec<Vec<&Rect>> {
+        let mut rows: Vec<Vec<&Rect>> = Vec::new();
+        for cell in cells {
+            match rows.last_mut() {
+                Some(row) if (row[0].top() - cell.top()).abs() < 0.75 => row.push(cell),
+                _ => rows.push(vec![cell]),
+            }
+        }
+        rows
     }
 
     #[test]
@@ -2047,25 +2230,115 @@ mod tests {
     }
 
     #[test]
-    fn album_four_is_two_by_two() {
+    fn album_four_uses_one_large_left_three_stacked_right() {
         let four = album_grid(&same_ratios(4, 1.0), ALBUM_MAX_W);
         assert_eq!(four.len(), 4);
-        assert!((four[0].top() - four[1].top()).abs() < 0.01);
+        // 四张方图走 1+3 马赛克：左侧一张通高，右侧三张上下叠放，不再硬排成 2x2。
+        assert!(four[0].height() > four[1].height() * 2.0, "{four:?}");
+        assert!(four[0].width() > four[1].width() * 1.5, "{four:?}");
+        assert!((four[1].left() - four[2].left()).abs() < 0.01);
+        assert!((four[2].left() - four[3].left()).abs() < 0.01);
+        assert!(four[2].top() > four[1].bottom());
+        assert!(four[3].top() > four[2].bottom());
+        assert!((four[0].bottom() - four[3].bottom()).abs() < 0.05);
+    }
+
+    #[test]
+    fn album_four_landscape_uses_top_row_and_three_below() {
+        let four = album_grid(&same_ratios(4, 1.5), ALBUM_MAX_W);
+        assert_eq!(four.len(), 4);
+        assert!((four[0].width() - ALBUM_MAX_W).abs() < 0.01);
+        assert_eq!(
+            rows_of(&four).iter().map(Vec::len).collect::<Vec<_>>(),
+            [1, 3]
+        );
+        assert!(four[1].top() > four[0].bottom());
+        assert!((four[1].top() - four[2].top()).abs() < 0.01);
         assert!((four[2].top() - four[3].top()).abs() < 0.01);
-        assert!(four[2].top() > four[0].bottom());
-        assert!((four[0].width() - four[1].width()).abs() < 0.01);
+        assert!((four[1].bottom() - four[3].bottom()).abs() < 0.05);
+    }
+
+    /// 四图左一通高分支的右列宽度必须向下取整；向上取整会把第三张挤成 10px 高细条。
+    #[test]
+    fn album_four_left_branch_floors_right_column_width() {
+        let cells = album_grid(&[0.5, 0.125, 0.125, 2.0], ALBUM_MAX_W);
+        assert_eq!(cells.len(), 4);
+        let scale = ALBUM_MAX_W / 285.0;
+        assert!(
+            (cells[1].height() - 200.0 * scale).abs() < 1.0,
+            "{:?}",
+            cells[1]
+        );
+        assert!(
+            (cells[3].height() - 26.0 * scale).abs() < 1.0,
+            "{:?}",
+            cells[3]
+        );
+        assert!(
+            cells[3].height() > 35.0,
+            "第三张不能被压成细条：{:?}",
+            cells[3]
+        );
+        assert!((cells[0].bottom() - cells[3].bottom()).abs() < 0.05);
+    }
+
+    /// 六张等宽高比的横图正是「我的收藏」里实机复现的相册：
+    /// 2x3 均匀网格会让所有图一样大；应按宽高比排成 1+2+3 的非均匀马赛克，
+    /// 保持消息顺序（首张通栏，随后两张、三张），窄窗口只等比缩小不改结构。
+    #[test]
+    fn album_six_landscape_uses_non_uniform_mosaic() {
+        for width in [ALBUM_MAX_W, 420.0, 200.0, 100.0, 90.0] {
+            let cells = album_grid(&same_ratios(6, 1.5), width);
+            assert_eq!(cells.len(), 6);
+
+            let rows = rows_of(&cells);
+            let counts: Vec<usize> = rows.iter().map(Vec::len).collect();
+            assert_eq!(counts, vec![1, 2, 3], "width={width} cells={cells:?}");
+
+            let scale = width / ALBUM_MAX_W;
+            assert!((cells[0].width() - width).abs() < 0.5, "{:?}", cells[0]);
+            assert!(
+                cells[0].height() > cells[1].height() * 1.8,
+                "首张应明显高于第二行：{cells:?}"
+            );
+            assert!(
+                cells[1].height() > cells[3].height() * 1.3,
+                "第二行应明显高于第三行：{cells:?}"
+            );
+            assert!(
+                (cells[1].height() - 142.0 * scale).abs() < 1.0,
+                "{:?}",
+                cells[1]
+            );
+            assert!(
+                (cells[3].height() - 94.0 * scale).abs() < 1.0,
+                "{:?}",
+                cells[3]
+            );
+
+            // 顺序不能被打乱：每一行从左到右、从上到下仍是消息顺序。
+            for row in &rows {
+                let right = row.iter().map(|cell| cell.right()).fold(0.0_f32, f32::max);
+                assert!((right - width).abs() < 0.01, "width={width} row={row:?}");
+                for pair in row.windows(2) {
+                    assert!(pair[1].left() > pair[0].right());
+                }
+            }
+            assert!(rows[1][0].top() > rows[0][0].bottom());
+            assert!(rows[2][0].top() > rows[1][0].bottom());
+        }
     }
 
     #[test]
     fn album_grids_cover_width_without_overlap() {
-        for count in [2usize, 3, 4, 5, 6] {
+        for count in 2usize..=10 {
             for ratio in [0.75f32, 1.0, 1.5, 0.56] {
                 let cells = album_grid(&same_ratios(count, ratio), ALBUM_MAX_W);
                 assert_eq!(cells.len(), count, "count={count} ratio={ratio}");
                 for cell in &cells {
                     assert!(cell.width() >= 1.0 && cell.height() >= 1.0);
                     assert!(
-                        cell.right() <= ALBUM_MAX_W + 1.0,
+                        cell.right() <= ALBUM_MAX_W + 0.01,
                         "count={count} ratio={ratio} cell={cell:?}"
                     );
                 }
@@ -2075,10 +2348,60 @@ mod tests {
                         let overlap_x = a.right().min(b.right()) - a.left().max(b.left());
                         let overlap_y = a.bottom().min(b.bottom()) - a.top().max(b.top());
                         assert!(
-                            overlap_x <= 0.51 || overlap_y <= 0.51,
+                            overlap_x <= 0.01 || overlap_y <= 0.01,
                             "count={count} ratio={ratio} overlap {a:?} / {b:?}"
                         );
                     }
+                }
+            }
+        }
+
+        for count in 2usize..=10 {
+            let ratios: Vec<f32> = (0..count)
+                .map(|index| [0.45f32, 0.75, 1.0, 1.5, 2.4][index % 5])
+                .collect();
+            for width in [90.0f32, 200.0, ALBUM_MAX_W] {
+                let cells = album_grid(&ratios, width);
+                assert_eq!(cells.len(), count, "mixed count={count} width={width}");
+                for cell in &cells {
+                    assert!(cell.width() > 0.0 && cell.height() > 0.0);
+                    assert!(
+                        cell.right() <= width + 0.01,
+                        "mixed count={count} width={width} cell={cell:?}"
+                    );
+                }
+                for (i, a) in cells.iter().enumerate() {
+                    for b in cells.iter().skip(i + 1) {
+                        let overlap_x = a.right().min(b.right()) - a.left().max(b.left());
+                        let overlap_y = a.bottom().min(b.bottom()) - a.top().max(b.top());
+                        assert!(
+                            overlap_x <= 0.01 || overlap_y <= 0.01,
+                            "mixed count={count} width={width} overlap {a:?} / {b:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // 非 forceCalc 的混合比例也必须覆盖 2/3/4 图的专用分支。
+        let mixed: &[&[f32]] = &[
+            &[0.5, 1.5],
+            &[0.5, 0.75, 1.5],
+            &[1.5, 0.75, 1.5],
+            &[1.5, 0.75, 0.75, 0.75],
+            &[0.5, 0.125, 0.125, 2.0],
+        ];
+        for ratios in mixed {
+            for width in [90.0f32, 200.0, ALBUM_MAX_W] {
+                let cells = album_grid(ratios, width);
+                assert_eq!(cells.len(), ratios.len(), "ratios={ratios:?} width={width}");
+                let rows = rows_of(&cells);
+                for row in rows {
+                    let right = row.iter().map(|cell| cell.right()).fold(0.0_f32, f32::max);
+                    assert!(
+                        (right - width).abs() < 0.01,
+                        "ratios={ratios:?} width={width} row={row:?}"
+                    );
                 }
             }
         }
@@ -2097,6 +2420,66 @@ mod tests {
         let radii = cell_radii(block, bottom_right, ALBUM_RADIUS);
         assert_eq!(
             (radii.nw, radii.ne, radii.sw, radii.se),
+            (0, 0, 0, ALBUM_RADIUS)
+        );
+    }
+
+    /// 真实排版结果经过缩放后格子是小数坐标，外缘圆角仍必须只落在整组四角。
+    #[test]
+    fn album_outer_radii_follow_scaled_cells() {
+        for width in [ALBUM_MAX_W, 420.0, 200.0, 100.0, 90.0] {
+            let cells = album_grid(&same_ratios(6, 1.5), width);
+            let height = cells
+                .iter()
+                .map(|cell| cell.bottom())
+                .fold(1.0_f32, f32::max);
+            let block = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
+            let radii: Vec<_> = cells
+                .iter()
+                .map(|cell| cell_radii(block, *cell, ALBUM_RADIUS))
+                .collect();
+            assert_eq!(
+                (radii[0].nw, radii[0].ne, radii[0].sw, radii[0].se),
+                (ALBUM_RADIUS, ALBUM_RADIUS, 0, 0),
+                "width={width}"
+            );
+            assert_eq!(
+                (radii[3].nw, radii[3].ne, radii[3].sw, radii[3].se),
+                (0, 0, ALBUM_RADIUS, 0),
+                "width={width}"
+            );
+            assert_eq!(
+                (radii[4].nw, radii[4].ne, radii[4].sw, radii[4].se),
+                (0, 0, 0, 0),
+                "width={width}"
+            );
+            assert_eq!(
+                (radii[5].nw, radii[5].ne, radii[5].sw, radii[5].se),
+                (0, 0, 0, ALBUM_RADIUS),
+                "width={width}"
+            );
+        }
+
+        let cells = album_grid(&same_ratios(4, 1.0), ALBUM_MAX_W);
+        let height = cells
+            .iter()
+            .map(|cell| cell.bottom())
+            .fold(1.0_f32, f32::max);
+        let block = Rect::from_min_size(Pos2::ZERO, vec2(ALBUM_MAX_W, height));
+        let radii: Vec<_> = cells
+            .iter()
+            .map(|cell| cell_radii(block, *cell, ALBUM_RADIUS))
+            .collect();
+        assert_eq!(
+            (radii[0].nw, radii[0].ne, radii[0].sw, radii[0].se),
+            (ALBUM_RADIUS, 0, ALBUM_RADIUS, 0)
+        );
+        assert_eq!(
+            (radii[1].nw, radii[1].ne, radii[1].sw, radii[1].se),
+            (0, ALBUM_RADIUS, 0, 0)
+        );
+        assert_eq!(
+            (radii[3].nw, radii[3].ne, radii[3].sw, radii[3].se),
             (0, 0, 0, ALBUM_RADIUS)
         );
     }
