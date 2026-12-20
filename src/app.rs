@@ -59,6 +59,8 @@ mod debug_json;
 mod egui_ui;
 mod emoji;
 mod emoji_media;
+#[cfg(target_os = "android")]
+mod file_picks;
 mod group_edit;
 mod helpers;
 mod init;

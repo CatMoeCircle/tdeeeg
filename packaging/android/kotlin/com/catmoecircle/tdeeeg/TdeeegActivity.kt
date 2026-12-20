@@ -39,6 +39,7 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 旧系统（API 26–28）等运行时存储权限期间暂存的另存为请求。 */
 private data class PendingSave(val sourcePath: String, val displayName: String)
@@ -140,6 +141,10 @@ class TdeeegActivity : NativeActivity() {
      */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_PICK_FILES) {
+            handlePickedFiles(resultCode, data)
+            return
+        }
         if (requestCode != REQUEST_PICK_SKILLS) return
         if (resultCode != RESULT_OK || data == null) {
             nativeOnSkillFilesPicked("[]", 0, "")
@@ -213,6 +218,99 @@ class TdeeegActivity : NativeActivity() {
                 android.util.Log.w("TdeeegActivity", "notify skill pick failed", t)
             }
         }.start()
+    }
+
+    /**
+     * 通用文件选择（SAF）返回：把选中的 content:// URI 逐个复制到 cacheDir 下的独立批次目录，
+     * 再通过 nativeOnFilesPicked 把暂存路径交给 Rust（附件 / 头像 / 壁纸 / AI 图片共用）。
+     * 复制在后台线程执行，大文件不会卡住 UI 线程。
+     */
+    private fun handlePickedFiles(resultCode: Int, data: Intent?) {
+        if (resultCode != RESULT_OK || data == null) {
+            notifyFilesPicked("[]", 0, "")
+            return
+        }
+        val uris = ArrayList<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        if (uris.isEmpty()) {
+            notifyFilesPicked("[]", 0, "")
+            return
+        }
+        val appContext = applicationContext
+        Thread {
+            var failed = 0
+            var error = ""
+            val paths = JSONArray()
+            try {
+                val batch = File(
+                    File(appContext.cacheDir, "picked_files"),
+                    "batch-${System.currentTimeMillis()}-${pickBatchCounter.incrementAndGet()}",
+                )
+                if (!batch.exists() && !batch.mkdirs()) {
+                    error = "mkdir_failed"
+                } else {
+                    for ((index, uri) in uris.withIndex()) {
+                        try {
+                            val name = pickedFileName(appContext, uri)
+                            val dir = File(batch, "item-$index")
+                            if (!dir.exists() && !dir.mkdirs()) {
+                                failed++
+                                continue
+                            }
+                            val dest = File(dir, name)
+                            val input = appContext.contentResolver.openInputStream(uri)
+                            if (input == null) {
+                                failed++
+                                continue
+                            }
+                            input.use { source ->
+                                FileOutputStream(dest).use { output ->
+                                    source.copyTo(output, 64 * 1024)
+                                }
+                            }
+                            if (dest.length() <= 0L) {
+                                dest.delete()
+                                failed++
+                                continue
+                            }
+                            paths.put(dest.absolutePath)
+                        } catch (t: Throwable) {
+                            android.util.Log.w("TdeeegActivity", "copy picked file failed: $uri", t)
+                            failed++
+                        }
+                    }
+                    if (paths.length() == 0 && failed > 0) error = "read_failed"
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "prepare picked files failed", t)
+                error = "read_failed"
+            }
+            notifyFilesPicked(paths.toString(), failed, error)
+        }.start()
+    }
+
+    /** 选中文件的落盘文件名：优先 provider 显示名；没有扩展名时按 MIME 类型补一个。 */
+    private fun pickedFileName(context: Context, uri: Uri): String {
+        var name = displayName(context, uri) ?: "file"
+        name = File(name).name
+        if (name.isEmpty() || name == "." || name == "..") name = "file"
+        if (!name.contains('.')) {
+            val mime = try {
+                context.contentResolver.getType(uri)
+            } catch (_: Throwable) {
+                null
+            }
+            val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            if (!ext.isNullOrEmpty()) name = "$name.$ext"
+        }
+        return name
     }
 
     /** SAF 文档的显示名；查询失败时退回 URI 最后一段。 */
@@ -458,6 +556,18 @@ class TdeeegActivity : NativeActivity() {
     /** 另存为结果（JSON）：成功 {"path":"..."}，失败 {"error":"..."}。 */
     private external fun nativeOnSaveToDownloadsResult(resultJson: String)
 
+    /** 通用文件选择结果：paths 是 cacheDir 暂存文件路径的 JSON 数组，error 为空表示正常。 */
+    private external fun nativeOnFilesPicked(paths: String, failed: Int, error: String?)
+
+    /** 把文件选择结果交给 Rust（后台复制线程末尾调用）。 */
+    private fun notifyFilesPicked(paths: String, failed: Int, error: String) {
+        try {
+            nativeOnFilesPicked(paths, failed, error)
+        } catch (t: Throwable) {
+            android.util.Log.w("TdeeegActivity", "notify picked files failed", t)
+        }
+    }
+
     /** 把另存为结果交给 Rust：后台复制线程 / 权限回调都会调用。 */
     private fun notifySaveResult(resultJson: String) {
         try {
@@ -470,8 +580,10 @@ class TdeeegActivity : NativeActivity() {
     companion object {
         private const val REQUEST_POST_NOTIFICATIONS = 0x4e4f
         private const val REQUEST_PICK_SKILLS = 0x534b
+        private const val REQUEST_PICK_FILES = 0x5046
         private const val REQUEST_SAVE_DOWNLOADS = 0x5344
         private const val MAX_SKILL_FILE_BYTES = 1024 * 1024
+        private val pickBatchCounter = AtomicInteger(0)
 
         /** 旧系统等存储权限期间挂起的另存为请求；授权结果回来后继续复制。 */
         @Volatile
@@ -701,6 +813,55 @@ class TdeeegActivity : NativeActivity() {
                 } catch (t: Throwable) {
                     android.util.Log.w("TdeeegActivity", "pick skill files failed", t)
                     activity.nativeOnSkillFilesPicked("[]", 0, "launch_failed")
+                }
+            }
+            return true
+        }
+
+        /**
+         * 拉起系统文档选择器（SAF）选任意类型的文件；specJson 是 JSON：
+         * mimeTypes 为 MIME 类型数组（如 image、video 通配），allowMultiple 为是否多选。
+         * 结果由 nativeOnFilesPicked 回传 Rust；返回 true 表示已启动（或正在异步回传失败）。
+         */
+        @JvmStatic
+        fun pickFiles(specJson: String): Boolean {
+            val activity = current?.get() ?: return false
+            activity.runOnUiThread {
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        activity.notifyFilesPicked("[]", 0, "no_activity")
+                        return@runOnUiThread
+                    }
+                    val spec = try {
+                        JSONObject(specJson)
+                    } catch (_: Throwable) {
+                        JSONObject()
+                    }
+                    val allowMultiple = spec.optBoolean("allowMultiple", false)
+                    val mimeList = ArrayList<String>()
+                    val array = spec.optJSONArray("mimeTypes")
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            val mime = array.optString(i)
+                            if (!mime.isNullOrBlank()) mimeList.add(mime)
+                        }
+                    }
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        if (allowMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        if (mimeList.isEmpty() || mimeList.contains("*/*")) {
+                            type = "*/*"
+                        } else if (mimeList.size == 1) {
+                            type = mimeList[0]
+                        } else {
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, mimeList.toTypedArray())
+                        }
+                    }
+                    activity.startActivityForResult(intent, REQUEST_PICK_FILES)
+                } catch (t: Throwable) {
+                    android.util.Log.w("TdeeegActivity", "pick files failed", t)
+                    activity.notifyFilesPicked("[]", 0, "launch_failed")
                 }
             }
             return true

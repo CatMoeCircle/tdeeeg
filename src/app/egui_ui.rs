@@ -209,6 +209,9 @@ impl App {
         // Android 另存为：Kotlin 后台复制完成后回传结果，这里提示最终路径 / 失败原因。
         #[cfg(target_os = "android")]
         self.poll_android_save_results();
+        // Android 系统文件选择器（SAF）：结果回来后按用途分发到附件 / 头像 / 壁纸等入口。
+        #[cfg(target_os = "android")]
+        self.poll_android_file_picks(ui.ctx());
         // Android 系统返回键有两条入口：
         // 1. API 33+ 预测性返回（manifest 已 opt-in）经 Kotlin onBackInvoked callback → JNI
         //    request_back() 置标记并唤醒本帧；

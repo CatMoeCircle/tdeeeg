@@ -405,13 +405,17 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 paragraph(ui, &format!("上次保存失败：{err}"), 11.0, RED);
             }
             ui.add_space(12.0);
+            // 配置导入 / 导出走桌面文件对话框（Android 没有保存对话框与 JSON 选择回传）。
+            #[cfg(not(target_os = "android"))]
             ui.horizontal(|ui| {
                 if kit::button(ui, "导出配置文件…", false) {
-                    if let Some(path) = crate::filedlg::FileDialog::new()
-                        .set_title("导出配置")
-                        .set_file_name("tdeeeg-settings.json")
-                        .add_filter("JSON", &["json"])
-                        .save_file()
+                    if let Some(path) = crate::filedlg::FileDialog::new(
+                        crate::filedlg::PickPurpose::SettingsImportConfig,
+                    )
+                    .set_title("导出配置")
+                    .set_file_name("tdeeeg-settings.json")
+                    .add_filter("JSON", &["json"])
+                    .save_file()
                     {
                         match persist::export_to(settings, &path) {
                             Ok(()) => {
@@ -427,10 +431,12 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 ui.add_space(8.0);
                 if kit::button(ui, "导入配置文件…", false) {
-                    if let Some(path) = crate::filedlg::FileDialog::new()
-                        .set_title("导入配置")
-                        .add_filter("JSON", &["json"])
-                        .pick_file()
+                    if let crate::filedlg::PickFile::Picked(path) = crate::filedlg::FileDialog::new(
+                        crate::filedlg::PickPurpose::SettingsImportConfig,
+                    )
+                    .set_title("导入配置")
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
                     {
                         match persist::import_from(&path) {
                             Ok(imported) => {

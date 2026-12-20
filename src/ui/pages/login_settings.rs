@@ -672,13 +672,14 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     );
     ui.add_space(12.0);
 
-    field_label(ui, "自定义数据目录");
+    field_label(ui, "own.settings-account.ustom_data_directory_300f157f");
     input_field(ui, "D:\\tdeeeg-data", &mut state.data_path);
     ui.add_space(8.0);
-    if kit::small_button(ui, "选择目录…", false) {
-        if let Some(dir) = crate::filedlg::FileDialog::new()
-            .set_directory(&state.data_current)
-            .pick_folder()
+    if kit::small_button(ui, "own.settings-account.hoose_folder_f60a82ea", false) {
+        if let Some(dir) =
+            crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::PickDataFolder)
+                .set_directory(&state.data_current)
+                .pick_folder()
         {
             state.data_path = dir.display().to_string();
             state.data_error = None;

@@ -1378,26 +1378,29 @@ pub fn edit_profile_page(
                     }
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
-                        if kit::button(ui, "上传", true) {
-                            if let Some(path) = crate::filedlg::FileDialog::new()
-                                .add_filter("图片", &["png", "jpg", "jpeg", "webp"])
+                        if kit::button(ui, "own.web.upload_a977650d", true) {
+                            if let crate::filedlg::PickFile::Picked(path) =
+                                crate::filedlg::FileDialog::new(
+                                    crate::filedlg::PickPurpose::ProfilePhoto,
+                                )
+                                .add_filter("AttachPhoto", &["png", "jpg", "jpeg", "webp"])
                                 .pick_file()
                             {
                                 out.commands.push(SettingsCommand::SetProfilePhoto(path));
                                 settings.account_extra.avatar_editor_open = false;
                             }
                         }
-                        if kit::button(ui, &crate::i18n::tr("Remove", "移除"), false) {
+                        if kit::button(ui, &crate::i18n::tr("Remove", "RemoveWallpaperAction"), false) {
                             if let Some(current) = photo {
                                 if current.id != 0 {
                                     out.commands
                                         .push(SettingsCommand::DeleteProfilePhoto(current.id));
                                     settings.account_extra.avatar_editor_open = false;
                                 } else {
-                                    note = Some("当前头像缺少可删除的照片 ID".to_owned());
+                                    note = Some("own.settings-account.urrent_avatar_has_no_removable_pho_dd8fee6d".to_owned());
                                 }
                             } else {
-                                note = Some("当前没有可删除的头像".to_owned());
+                                note = Some("own.settings-account.here_s_no_avatar_to_remove_75581b64".to_owned());
                             }
                         }
                     });

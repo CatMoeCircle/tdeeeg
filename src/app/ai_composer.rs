@@ -53,10 +53,14 @@ impl App {
                 self.ai_input.focus();
             }
             AiComposerRequest::PickAttachments => {
-                for path in ai_pick_images() {
-                    self.ai_input.add_attachment(path);
+                match ai_pick_images() {
+                    crate::filedlg::PickFiles::Picked(paths) => {
+                        self.ai_apply_picked_images(paths);
+                    }
+                    // 取消无动作；Android 返回 Pending，选完后由 App 轮询调
+                    // [Self::ai_apply_picked_images]。
+                    crate::filedlg::PickFiles::Cancelled | crate::filedlg::PickFiles::Pending => {}
                 }
-                self.ai_input.focus();
             }
             AiComposerRequest::OpenConversations => {
                 self.ai_dialog.open = true;
@@ -76,19 +80,24 @@ impl App {
             }
         }
     }
+
+    /// AI 输入框选好本机图片后的落地：逐个加入附件并聚焦输入框。
+    pub(crate) fn ai_apply_picked_images(&mut self, paths: Vec<std::path::PathBuf>) {
+        for path in paths {
+            self.ai_input
+                .add_attachment(path.to_string_lossy().into_owned());
+        }
+        self.ai_input.focus();
+    }
 }
 
 /// 本机图片选择器。
-fn ai_pick_images() -> Vec<String> {
-    crate::filedlg::FileDialog::new()
-        .set_title("选择图片")
+fn ai_pick_images() -> crate::filedlg::PickFiles {
+    crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::AiImages)
+        .set_title("own.web.choose_image_18104edf")
         .add_filter(
-            "图片",
+            "AttachPhoto",
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif"],
         )
         .pick_files()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect()
 }

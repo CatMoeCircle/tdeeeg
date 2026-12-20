@@ -1237,18 +1237,21 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
             theme::text_faint(),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if kit::small_button(ui, "添加本地壁纸", true) {
-                if let Some(path) = crate::filedlg::FileDialog::new()
-                    .set_title(crate::i18n::tr_text("添加本地壁纸"))
-                    .add_filter(
-                        crate::i18n::tr("AttachPhoto", "图片").as_str(),
-                        &["png", "jpg", "jpeg", "webp", "bmp"],
-                    )
-                    .add_filter(
-                        crate::i18n::tr("AttachVideo", "视频").as_str(),
-                        &["mp4", "m4v", "mov", "webm", "mkv"],
-                    )
-                    .pick_file()
+            if kit::small_button(ui, "own.legacy.add_a_local_wallpaper_f2ce4e9b", true) {
+                if let crate::filedlg::PickFile::Picked(path) =
+                    crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SavedWallpaper)
+                        .set_title(crate::i18n::tr_owned(
+                            "own.legacy.add_a_local_wallpaper_f2ce4e9b",
+                        ))
+                        .add_filter(
+                            crate::i18n::tr("AttachPhoto", "AttachPhoto").as_str(),
+                            &["png", "jpg", "jpeg", "webp", "bmp"],
+                        )
+                        .add_filter(
+                            crate::i18n::tr("AttachVideo", "AttachVideo").as_str(),
+                            &["mp4", "m4v", "mov", "webm", "mkv"],
+                        )
+                        .pick_file()
                 {
                     let ext = path
                         .extension()

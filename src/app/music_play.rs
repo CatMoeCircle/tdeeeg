@@ -305,14 +305,15 @@ impl App {
                     }
                 }
                 #[cfg(not(target_os = "android"))]
-                if let Some(target) = crate::filedlg::FileDialog::new()
-                    .set_file_name(&suggested_name)
-                    .save_file()
+                if let Some(target) =
+                    crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SaveMusicAs)
+                        .set_file_name(&suggested_name)
+                        .save_file()
                 {
                     if let Err(error) = std::fs::copy(&path, &target) {
                         crate::ui::components::toast::error(format!("另存为失败：{error}"));
                     } else {
-                        crate::ui::components::toast::success("已另存为");
+                        crate::ui::components::toast::success("own.web.saved_as_4183ff40");
                     }
                 }
             }

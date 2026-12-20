@@ -876,22 +876,32 @@ impl App {
         }
     }
 
-    /// 头像编辑：rfd 选图后 setChatPhoto（与设置页编辑资料头像同一条路径）。
+    /// 头像编辑：打开文件选择器，选完走 setChatPhoto（与设置页编辑资料头像同一条路径）。
+    /// Android 结果由 App 轮询后调 [Self::group_edit_apply_photo] 落地。
     fn pick_group_edit_photo(&mut self) {
-        let chat_id = self.group_edit.data.chat_id;
         if !self.group_edit.data.can_change_info {
-            crate::ui::components::toast::warning(crate::i18n::web(
-                "groupEdit.noPermission",
-                "没有修改权限",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.profile.o_permission_to_edit_b3c8e1a9",
             ));
             return;
         }
-        let Some(path) = crate::filedlg::FileDialog::new()
+        let dialog = crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::GroupEditPhoto)
             .add_filter("Image", &["jpg", "jpeg", "png", "webp"])
-            .pick_file()
-        else {
+            .pick_file();
+        if let crate::filedlg::PickFile::Picked(path) = dialog {
+            self.group_edit_apply_photo(path);
+        }
+    }
+
+    /// 群组 / 频道头像选好后的落地：二次校验编辑权限后发 setChatPhoto（AGENTS.md V1）。
+    pub(crate) fn group_edit_apply_photo(&mut self, path: std::path::PathBuf) {
+        let chat_id = self.group_edit.data.chat_id;
+        if !self.group_edit.data.can_change_info {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.profile.o_permission_to_edit_b3c8e1a9",
+            ));
             return;
-        };
+        }
         let request = td::set_chat_photo(chat_id).photo(td::InputChatPhoto::inputChatPhotoStatic {
             photo: td::InputFile::inputFileLocal {
                 path: path.display().to_string(),

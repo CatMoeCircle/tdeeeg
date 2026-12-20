@@ -805,6 +805,15 @@ pub fn pick_android_skill_files() -> Result<(), String> {
     }
 }
 
+/// 调 Kotlin `TdeeegActivity.pickFiles(specJson)` 打开系统文档选择器（SAF）。
+///
+/// `spec_json` 形如 `{"mimeTypes":["image/*"],"allowMultiple":true}`；选中的文件由 Kotlin
+/// 后台线程复制到 cacheDir 后经 `nativeOnFilesPicked` 回传（见 `crate::filedlg`）。
+#[cfg(target_os = "android")]
+pub fn pick_android_files(spec_json: &str) -> Result<bool, String> {
+    android_bar::pick_files(spec_json)
+}
+
 /// 取走 Android 文件选择器的回传结果（一次性）。
 #[cfg(target_os = "android")]
 pub fn take_android_skill_pick_result() -> Option<AndroidSkillPickResult> {
@@ -1066,7 +1075,7 @@ pub fn finish_activity_from_back() {
 pub(crate) fn write_android_clipboard(commands: &[eframe::egui::OutputCommand]) {
     for error in write_copy_text_commands(commands, android_bar::write_clipboard_text) {
         eprintln!("[android] 写入系统剪贴板失败：{error}");
-        crate::ui::components::toast::error("复制失败");
+        crate::ui::components::toast::error("own.web.copy_failed_f2c6b516");
     }
 }
 
@@ -1189,6 +1198,16 @@ mod android_bar {
     /// 拉起 Android 系统文件选择器（SAF）选择技能 Markdown。
     pub(super) fn pick_skill_files() -> Result<bool, String> {
         call_static(c"pickSkillFiles", c"()Z", &[], JniReturn::Bool)
+    }
+
+    /// 拉起 Android 系统文档选择器（SAF），参数是 JSON 规格（MIME 类型 + 是否多选）。
+    pub(super) fn pick_files(spec_json: &str) -> Result<bool, String> {
+        call_static(
+            c"pickFiles",
+            c"(Ljava/lang/String;)Z",
+            &[JniArg::Str(spec_json)],
+            JniReturn::Bool,
+        )
     }
 
     /// 另存为：把应用内的本地文件复制到公共下载目录。

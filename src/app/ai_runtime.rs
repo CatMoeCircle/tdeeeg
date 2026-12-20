@@ -2126,9 +2126,9 @@ impl App {
                 Ok(()) => {}
                 Err(error) => {
                     let message = match error.as_str() {
-                        "busy" => crate::i18n::tr_own("正在选择文件"),
-                        "no_activity" => crate::i18n::tr_own("当前没有可用的窗口"),
-                        _ => crate::i18n::tr_fmt("无法打开文件选择器：{}", &[error]),
+                        "busy" => crate::i18n::tr_owned("own.settings-misc.hoosing_files_f51900da"),
+                        "no_activity" => crate::i18n::tr_owned("own.settings-misc.o_window_is_available_right_now_2da9e613"),
+                        _ => crate::i18n::tr_fmt("own.settings-misc.ouldn_t_open_the_file_picker_696d741b", &[error]),
                     };
                     toast::warning(message);
                 }
@@ -2136,14 +2136,16 @@ impl App {
         }
         #[cfg(not(target_os = "android"))]
         {
-            let Some(paths) = crate::filedlg::FileDialog::new()
-                .set_title(crate::i18n::tr_own("选择技能文件"))
-                .add_filter("Markdown", &["md"])
-                .pick_files()
-            else {
-                return;
-            };
-            self.ai_import_skill_files(&paths);
+            if let crate::filedlg::PickFiles::Picked(paths) =
+                crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SkillFiles)
+                    .set_title(crate::i18n::tr_owned(
+                        "own.settings-misc.hoose_skill_files_dd4fb48b",
+                    ))
+                    .add_filter("Markdown", &["md"])
+                    .pick_files()
+            {
+                self.ai_import_skill_files(&paths);
+            }
         }
     }
 
@@ -2169,10 +2171,10 @@ impl App {
         if !result.error.is_empty() {
             let message = match result.error.as_str() {
                 "launch_failed" | "no_activity" | "read_failed" => {
-                    crate::i18n::tr_own("无法打开文件选择器")
+                    crate::i18n::tr_owned("own.settings-misc.ouldn_t_open_the_file_picker_2df59f39")
                 }
-                "mkdir_failed" => crate::i18n::tr_own("无法创建技能目录"),
-                other => crate::i18n::tr_fmt("文件选择失败：{}", &[other.to_string()]),
+                "mkdir_failed" => crate::i18n::tr_owned("own.settings-misc.ouldn_t_create_the_skills_folder_ee62c372"),
+                other => crate::i18n::tr_fmt("own.settings-misc.ile_selection_failed_bf170418", &[other.to_string()]),
             };
             toast::error(message);
             return;

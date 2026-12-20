@@ -693,14 +693,20 @@ impl App {
         }
     }
 
-    /// 「更改头像」：rfd 选图；只记路径，纹理在下一帧 `prepare_community_photo_preview` 里解。
+    /// 「更改头像」：打开文件选择器；选完只记路径，纹理在下一帧
+    /// `prepare_community_photo_preview` 里解。Android 结果由 App 轮询后调
+    /// [Self::community_apply_photo] 落地。
     fn pick_community_photo(&mut self) {
-        let Some(path) = crate::filedlg::FileDialog::new()
+        let dialog = crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::CommunityPhoto)
             .add_filter("Image", &["jpg", "jpeg", "png", "webp"])
-            .pick_file()
-        else {
-            return;
-        };
+            .pick_file();
+        if let crate::filedlg::PickFile::Picked(path) = dialog {
+            self.community_apply_photo(path);
+        }
+    }
+
+    /// 社区头像选好后的落地：写入弹窗草稿并清空旧预览。
+    pub(crate) fn community_apply_photo(&mut self, path: std::path::PathBuf) {
         with_ui(|state| {
             state.settings.picked_photo = Some(path.clone());
             state.photo_preview_path = Some(path);
