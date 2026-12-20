@@ -13,7 +13,10 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::store::attachment::{self, AttachmentItem, AttachmentKind, ClassifyOutcome};
+use crate::filedlg::{PickFile, PickFiles, PickPurpose};
+use crate::store::attachment::{
+    self, AttachmentItem, AttachmentKind, ClassifyOutcome, CoverThumbnail,
+};
 use crate::store::permissions::{Capability, SendRights};
 use crate::ui::components::toast;
 use crate::ui::pages::message::attachments::menu::AttachMenuAction;
@@ -89,7 +92,15 @@ impl ComposerAttachments {
     }
 
     /// 设置 / 清除自定义封面（卡片类附件：文档 / 视频 / 音频）。
-    pub(crate) fn set_cover(&mut self, index: usize, cover: Option<PathBuf>) -> bool {
+    ///
+    /// `thumbnail` 是文档 / 音频本地生成的 TDLib 缩略图（视频为 None，TDLib 自己转）；
+    /// 两者一起写入 / 清除，草稿里不会出现「有封面、发送时却没有缩略图」的状态。
+    pub(crate) fn set_cover(
+        &mut self,
+        index: usize,
+        cover: Option<PathBuf>,
+        thumbnail: Option<CoverThumbnail>,
+    ) -> bool {
         let Some(item) = self.items.get_mut(index) else {
             return false;
         };
@@ -97,6 +108,7 @@ impl ComposerAttachments {
             return false;
         }
         item.cover = cover;
+        item.cover_thumbnail = thumbnail;
         true
     }
 
@@ -163,10 +175,10 @@ impl ComposedContent {
     /// 日志里的中文名字（只进日志，不进 UI 文案）。
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Poll => "投票",
-            Self::Checklist => "清单",
-            Self::Contact => "名片",
-            Self::Location => "位置",
+            Self::Poll => "PublicPoll",
+            Self::Checklist => "MessageTodoList",
+            Self::Contact => "AttachContact",
+            Self::Location => "ChatLocation",
         }
     }
 }
@@ -209,7 +221,7 @@ pub(crate) fn composer_denied_capability(
 fn denied_text(capability: Capability) -> String {
     match capability {
         Capability::BasicMessages => {
-            crate::i18n::tr("GlobalSendMessageRestricted", "此群组不允许发送消息。")
+            crate::i18n::tr("GlobalSendMessageRestricted", "GlobalSendMessageRestricted")
         }
         _ => crate::i18n::tr("GlobalAttachMediaRestricted", "此群组不允许发送媒体。"),
     }
@@ -310,9 +322,8 @@ impl App {
             }
         }
         if gif_added {
-            toast::info(crate::i18n::web(
-                "attachment.gifAsAnimation",
-                "GIF 将以动图方式发送",
+            toast::info(crate::i18n::tr_owned(
+                "own.web.attachment_gifasanimation_995f84b0",
             ));
         }
         eprintln!(
@@ -373,29 +384,41 @@ impl App {
     pub(crate) fn composer_pick_files(&mut self, picker: AttachmentPicker) {
         let title = match picker {
             AttachmentPicker::Photo => {
-                crate::i18n::web("chat.choosePhotoOrVideo", "选择图片或视频")
+                crate::i18n::tr_owned("own.web.chat_choosephotoorvideo_46952cd0")
             }
-            AttachmentPicker::File => crate::i18n::web("attachment.chooseFile", "选择文件"),
-            AttachmentPicker::Music => crate::i18n::web("attachment.chooseMusic", "选择音乐"),
+            AttachmentPicker::File => {
+                crate::i18n::tr_owned("own.web.attachment_choosefile_93d960f4")
+            }
+            AttachmentPicker::Music => {
+                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d")
+            }
         };
-        let mut dialog = crate::filedlg::FileDialog::new().set_title(title);
+        let purpose = match picker {
+            AttachmentPicker::Photo => PickPurpose::ComposerPhoto,
+            AttachmentPicker::File => PickPurpose::ComposerFile,
+            AttachmentPicker::Music => PickPurpose::ComposerMusic,
+        };
+        let mut dialog = crate::filedlg::FileDialog::new(purpose).set_title(title);
         dialog = match picker {
             AttachmentPicker::Photo => dialog.add_filter(
-                crate::i18n::web("chat.photosAndVideos", "图片和视频"),
+                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
                 PHOTO_EXTS,
             ),
             AttachmentPicker::Music => dialog.add_filter(
-                crate::i18n::web("attachment.chooseMusic", "选择音乐"),
+                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
                 MUSIC_EXTS,
             ),
             // 「文件」不设过滤（File 入口同样任意文件）。
             AttachmentPicker::File => dialog,
         };
-        let Some(paths) = dialog.pick_files() else {
+        match dialog.pick_files() {
+            PickFiles::Picked(paths) => {
+                self.composer_add_files(paths, picker == AttachmentPicker::File)
+            }
             // 用户取消：没有动作发生，不需要 toast（V3 针对"点了却什么都不发生"）。
-            return;
-        };
-        self.composer_add_files(paths, picker == AttachmentPicker::File);
+            // Android 返回 Pending：选完后由 App 轮询结果再走同一条落地路径。
+            PickFiles::Cancelled | PickFiles::Pending => {}
+        }
     }
 
     /// 投票弹窗的媒体选择：打开系统对话框，把选中的文件转成 [`PollMedia`] 交给弹窗。
@@ -407,28 +430,39 @@ impl App {
         target: crate::data::poll_media::PollMediaTarget,
         kind: crate::ui::overlays::p0::PollMediaPick,
     ) {
-        use crate::data::poll_media::PollMedia;
         use crate::ui::overlays::p0::PollMediaPick;
 
         let (title, filter, exts) = match kind {
             PollMediaPick::Gallery => (
-                crate::i18n::web("chat.choosePhotoOrVideo", "选择图片或视频"),
-                crate::i18n::web("chat.photosAndVideos", "图片和视频"),
+                crate::i18n::tr_owned("own.web.chat_choosephotoorvideo_46952cd0"),
+                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
                 PHOTO_EXTS,
             ),
             PollMediaPick::Audio => (
-                crate::i18n::web("attachment.chooseMusic", "选择音乐"),
-                crate::i18n::web("attachment.chooseMusic", "选择音乐"),
+                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
+                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
                 MUSIC_EXTS,
             ),
         };
-        let Some(path) = crate::filedlg::FileDialog::new()
+        let purpose = PickPurpose::PollMedia { target, kind };
+        let dialog = crate::filedlg::FileDialog::new(purpose)
             .set_title(title)
-            .add_filter(filter, exts)
-            .pick_file()
-        else {
-            return;
-        };
+            .add_filter(filter, exts);
+        match dialog.pick_file() {
+            PickFile::Picked(path) => self.poll_apply_media(target, kind, path),
+            PickFile::Cancelled | PickFile::Pending => {}
+        }
+    }
+
+    /// 投票弹窗选好本地媒体后的落地：按类型 / 尺寸封装成 [`PollMedia`]，校验组合后交给弹窗。
+    pub(crate) fn poll_apply_media(
+        &mut self,
+        target: crate::data::poll_media::PollMediaTarget,
+        kind: crate::ui::overlays::p0::PollMediaPick,
+        path: std::path::PathBuf,
+    ) {
+        use crate::data::poll_media::PollMedia;
+        use crate::ui::overlays::p0::PollMediaPick;
         let name = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -546,7 +580,10 @@ impl App {
             Some(chat_id) if chat_id != 0 => Some(chat_id),
             _ => {
                 eprintln!("[attach] 没有打开会话，P0 发送弹窗不打开");
-                toast::warning(crate::i18n::tr("SelectChat", "请先选择会话"));
+                toast::warning(crate::i18n::tr(
+                    "SelectChat",
+                    "own.message.elect_a_chat_first_059c9424",
+                ));
                 None
             }
         }
@@ -583,9 +620,8 @@ impl App {
                     self.p0_ui.open_location(chat_id)
                 }
             }
-            AttachMenuAction::PremiumRequired => toast::warning(crate::i18n::web(
-                "attachment.todoNeedsPremium",
-                "发送清单需要 Telegram Premium",
+            AttachMenuAction::PremiumRequired => toast::warning(crate::i18n::tr_owned(
+                "own.web.attachment_todoneedspremium_4f1ee47b",
             )),
         }
     }
@@ -619,7 +655,7 @@ impl App {
                 if !self
                     .chat_actions
                     .composer_attachments
-                    .set_cover(index, None)
+                    .set_cover(index, None, None)
                 {
                     eprintln!("[attach] 清除封面失败：下标 {index} 越界");
                 }
@@ -644,22 +680,61 @@ impl App {
             eprintln!("[attach] 该附件不支持封面：{}", kind.as_str());
             return;
         }
-        let Some(path) = crate::filedlg::FileDialog::new()
-            .set_title(crate::i18n::web("attachment.chooseCover", "选择封面图片"))
+        let dialog = crate::filedlg::FileDialog::new(PickPurpose::AttachmentCover { index })
+            .set_title(crate::i18n::tr_owned(
+                "own.web.attachment_choosecover_8e747dff",
+            ))
             .add_filter(
-                crate::i18n::web("chat.photosAndVideos", "图片和视频"),
+                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
                 PHOTO_EXTS,
-            )
-            .pick_file()
+            );
+        match dialog.pick_file() {
+            PickFile::Picked(path) => self.composer_apply_cover(index, path),
+            PickFile::Cancelled | PickFile::Pending => {}
+        }
+    }
+
+    /// 托盘「添加封面」选好图片后的落地：写入草稿。
+    ///
+    /// 文档 / 音频没有可以交给 TDLib 的 `cover` 字段（只有 `InputThumbnail`），
+    /// 这里先把所选封面压成 ≤320px / <200KB 的 JPEG；生成失败就 toast + 日志并保留原状态
+    /// （V3：不能假装设置成功、发送时再静默丢掉）。视频仍直接把 `cover` 交给 TDLib。
+    pub(crate) fn composer_apply_cover(&mut self, index: usize, path: PathBuf) {
+        let Some(kind) = self
+            .chat_actions
+            .composer_attachments
+            .items
+            .get(index)
+            .map(|item| item.kind)
         else {
+            eprintln!("[attach] 设置封面失败：下标 {index} 越界");
             return;
+        };
+        if !kind.can_cover() {
+            eprintln!("[attach] 该附件不支持封面：{}", kind.as_str());
+            return;
+        }
+        let thumbnail = if matches!(kind, AttachmentKind::Document | AttachmentKind::Audio) {
+            let cache_dir = self.data_dir.join("cover_thumbs");
+            match attachment::cover_thumbnail(&path, &cache_dir) {
+                Ok(thumb) => Some(thumb),
+                Err(error) => {
+                    eprintln!("[attach] 封面处理失败（{}）：{error}", file_label(&path));
+                    toast::error(crate::i18n::tr_owned(
+                        "own.web.cover_processing_failed_4c1a9e27",
+                    ));
+                    return;
+                }
+            }
+        } else {
+            None
         };
         if !self
             .chat_actions
             .composer_attachments
-            .set_cover(index, Some(path))
+            .set_cover(index, Some(path), thumbnail)
         {
-            eprintln!("[attach] 设置封面失败：下标 {index} 越界");
+            eprintln!("[attach] 设置封面失败：下标 {index} 越界或类型不支持");
         }
     }
 }

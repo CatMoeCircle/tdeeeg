@@ -4,6 +4,7 @@
 //! 给出文件分类与大小校验，以及发送时的相册分组。
 //! 不碰 egui、不发 TDLib 请求：UI 只读快照，App 负责发送。
 
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// 附件最终发送类型。
@@ -95,8 +96,129 @@ pub struct AttachmentItem {
     pub caption: String,
     /// 自定义封面（本地路径）。
     pub cover: Option<PathBuf>,
+    /// 文档 / 音频的自定义封面生成的 TDLib 缩略图（视频直接把 `cover` 交给 TDLib）。
+    ///
+    /// 与 `cover` 一起由 `ComposerAttachments::set_cover` 写入 / 清除：
+    /// `InputDocument.thumbnail` 与 `InputAudio.album_cover_thumbnail` 只收
+    /// `InputThumbnail`（本地 JPEG + 尺寸），不能直接传封面原图。
+    pub cover_thumbnail: Option<CoverThumbnail>,
     /// 发送时以剧透遮挡（仅图片 / 视频）。
     pub spoiler: bool,
+}
+
+/// 文档 / 音频自定义封面生成的缩略图（TDLib `InputThumbnail` 的本地文件 + 尺寸）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverThumbnail {
+    pub path: PathBuf,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// 封面缩略图长边上限（TDLib `InputThumbnail`：宽高不应超过 320）。
+const COVER_THUMB_MAX_EDGE: u32 = 320;
+/// 封面缩略图大小上限（TDLib `InputThumbnail`：小于 200 KB）。
+const COVER_THUMB_MAX_BYTES: usize = 200 * 1024;
+/// 封面源文件大小上限（超过就不解码，避免把超大文件整张读进内存）。
+const COVER_SOURCE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// 把用户选的封面图压成 TDLib `InputThumbnail` 可接受的 JPEG：长边 ≤ 320、
+/// 白底合成透明通道（透明 PNG 不会变黑底）、体积 < 200 KB，落在 `cache_dir` 下。
+///
+/// TDLib 的 `InputVideo.cover` 可以直接收本地封面文件，但 `InputDocument.thumbnail` /
+/// `InputAudio.album_cover_thumbnail` 只收 `InputThumbnail`，所以文档 / 音频的封面
+/// 必须在客户端先生成缩略图；否则用户选了封面也会在发送时被静默丢弃。
+pub fn cover_thumbnail(cover: &Path, cache_dir: &Path) -> Result<CoverThumbnail, String> {
+    let meta = std::fs::metadata(cover).map_err(|error| format!("读取封面文件失败: {error}"))?;
+    if meta.len() > COVER_SOURCE_MAX_BYTES {
+        return Err(format!("封面文件过大（{} 字节）", meta.len()));
+    }
+    let frame = image::ImageReader::open(cover)
+        .map_err(|error| format!("打开封面失败: {error}"))?
+        .with_guessed_format()
+        .map_err(|error| format!("识别封面格式失败: {error}"))?
+        .decode()
+        .map_err(|error| format!("解码封面失败: {error}"))?;
+    let (src_w, src_h) = (frame.width(), frame.height());
+    if src_w == 0 || src_h == 0 {
+        return Err("封面图片尺寸为空".to_string());
+    }
+    let resized = if src_w.max(src_h) > COVER_THUMB_MAX_EDGE {
+        let scale = f64::from(COVER_THUMB_MAX_EDGE) / f64::from(src_w.max(src_h));
+        let width = ((f64::from(src_w) * scale).round() as u32).max(1);
+        let height = ((f64::from(src_h) * scale).round() as u32).max(1);
+        frame.resize_exact(width, height, image::imageops::FilterType::Lanczos3)
+    } else {
+        frame
+    };
+    let (width, height) = (resized.width(), resized.height());
+    let bytes = encode_cover_jpeg(&resized)?;
+    // 文件名由源文件身份（路径 + 大小 + 修改时间）决定：同一张封面重复选择复用同一份缩略图。
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    cover.hash(&mut hasher);
+    meta.len().hash(&mut hasher);
+    if let Ok(modified) = meta.modified() {
+        modified.hash(&mut hasher);
+    }
+    let hash = hasher.finish();
+    let path = cache_dir.join(format!("cover-{hash:016x}.jpg"));
+    if std::fs::metadata(&path)
+        .map(|existing| existing.len() == bytes.len() as u64)
+        .unwrap_or(false)
+    {
+        return Ok(CoverThumbnail {
+            path,
+            width: width as i32,
+            height: height as i32,
+        });
+    }
+    std::fs::create_dir_all(cache_dir).map_err(|error| format!("创建封面缓存目录失败: {error}"))?;
+    // 先写临时文件再改名：TDLib 读到的总是完整 JPEG。
+    let tmp = cache_dir.join(format!("cover-{hash:016x}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, &bytes).map_err(|error| format!("写入封面缩略图失败: {error}"))?;
+    if let Err(error) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("保存封面缩略图失败: {error}"));
+    }
+    Ok(CoverThumbnail {
+        path,
+        width: width as i32,
+        height: height as i32,
+    })
+}
+
+/// 白底合成 alpha 后编码 JPEG；质量逐级下调直到 < 200 KB。
+fn encode_cover_jpeg(frame: &image::DynamicImage) -> Result<Vec<u8>, String> {
+    let (width, height) = (frame.width(), frame.height());
+    let rgba = frame.to_rgba8();
+    let mut rgb = image::RgbImage::from_pixel(width, height, image::Rgb([255, 255, 255]));
+    for (x, y, pixel) in rgba.enumerate_pixels() {
+        let alpha = f32::from(pixel[3]) / 255.0;
+        let target = rgb.get_pixel_mut(x, y);
+        for channel in 0..3 {
+            let blended = f32::from(pixel[channel]) * alpha + 255.0 * (1.0 - alpha);
+            target.0[channel] = blended.round() as u8;
+        }
+    }
+    let mut bytes = Vec::new();
+    for quality in [85u8, 75, 65, 55, 45, 35, 25, 15] {
+        bytes.clear();
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality);
+        image::ImageEncoder::write_image(
+            encoder,
+            rgb.as_raw(),
+            width,
+            height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| format!("封面缩略图编码失败: {error}"))?;
+        if bytes.len() < COVER_THUMB_MAX_BYTES {
+            return Ok(bytes);
+        }
+    }
+    Err(format!(
+        "封面缩略图超过 {} KB",
+        COVER_THUMB_MAX_BYTES / 1024
+    ))
 }
 
 impl AttachmentItem {
@@ -184,14 +306,13 @@ impl ClassifyRejection {
     pub fn text(self) -> String {
         match self {
             ClassifyRejection::TooLarge4Gb => {
-                crate::i18n::web("preview.fileTooLarge4gb", "文件超过 4GB 上限，无法发送")
+                crate::i18n::tr_owned("own.web.preview_filetoolarge4gb_22bf16b4")
             }
-            ClassifyRejection::NeedsPremium2Gb => crate::i18n::web(
-                "preview.fileNeedPremium2gb",
-                "发送超过 2GB 的文件需要 Telegram Premium",
-            ),
+            ClassifyRejection::NeedsPremium2Gb => {
+                crate::i18n::tr_owned("own.web.preview_fileneedpremium2gb_1bb619fe")
+            }
             ClassifyRejection::TooLargeToAlbum => {
-                crate::i18n::web("preview.fileTooLargeToAlbum", "文件太大无法添加")
+                crate::i18n::tr_owned("own.web.preview_filetoolargetoalbum_9c906846")
             }
         }
     }

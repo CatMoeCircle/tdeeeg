@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::Value;
 
 use super::*;
-use crate::store::attachment::{AttachmentItem, AttachmentKind};
+use crate::store::attachment::{AttachmentItem, AttachmentKind, CoverThumbnail};
 use crate::store::message::{MessageContent, TextContent};
 use crate::store::models::{ChatKind, MessageView};
 use crate::tdlib::api::td_api as td;
@@ -359,6 +359,18 @@ pub(super) fn local_file(path: &Path) -> td::InputFile {
     }
 }
 
+/// 文档 / 音频的自定义封面缩略图 → TDLib `InputThumbnail`。
+///
+/// TDLib 要求缩略图是本地 JPEG（≤320px、<200KB）；文件由
+/// `store::attachment::cover_thumbnail` 在用户选封面时生成。
+fn input_thumbnail(thumb: &CoverThumbnail) -> td::InputThumbnail {
+    td::InputThumbnail::inputThumbnail {
+        thumbnail: local_file(&thumb.path),
+        width: thumb.width,
+        height: thumb.height,
+    }
+}
+
 /// 一个附件 → TDLib 输入内容（按 `AttachmentItem::kind` 选构造器）。
 ///
 /// 宽高 / 时长取分类时探测到的值（0 = 交给 TDLib 服务端探测）；
@@ -398,8 +410,6 @@ fn attachment_content(
                 video: file,
                 thumbnail: None,
                 // 自定义封面（托盘「添加封面」）走 inputFileLocal，TDLib 自己转缩略图。
-                // 只有视频能这样传：inputDocument / inputAudio 只有缩略图字段，需要本地生成
-                // 缩略图（未实现，未验证）——文档 / 音频的 cover 目前只保存在草稿里。
                 cover: item.cover.as_deref().map(local_file),
                 start_timestamp: 0,
                 added_sticker_file_ids: Vec::new(),
@@ -430,7 +440,8 @@ fn attachment_content(
         AttachmentKind::Audio => td::InputMessageContent::inputMessageAudio {
             audio: td::InputAudio::inputAudio {
                 audio: file,
-                album_cover_thumbnail: None,
+                // 音频只收 InputThumbnail（本地生成的 JPEG），见 cover_thumbnail。
+                album_cover_thumbnail: item.cover_thumbnail.as_ref().map(input_thumbnail),
                 duration: item.duration,
                 title: String::new(),
                 performer: String::new(),
@@ -440,7 +451,9 @@ fn attachment_content(
         AttachmentKind::Document => td::InputMessageContent::inputMessageDocument {
             document: td::InputDocument::inputDocument {
                 document: file,
-                thumbnail: None,
+                // 文档只收 InputThumbnail（本地生成的 JPEG），见 cover_thumbnail。
+                // 相册里改成文档发送的音乐也走这里，自定义封面同样带上。
+                thumbnail: item.cover_thumbnail.as_ref().map(input_thumbnail),
                 disable_content_type_detection: false,
             },
             caption: Some(caption),
