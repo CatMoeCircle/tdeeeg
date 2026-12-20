@@ -118,18 +118,21 @@ pub fn day_label(ts: i64) -> String {
         .unwrap_or(ts);
     let (today, day) = (day_index(now), day_index(ts));
     match today - day {
-        0 => crate::i18n::tr("ShortToday", "今天"),
-        1 => crate::i18n::tr("ShortYesterday", "昨天"),
+        0 => crate::i18n::tr("ShortToday", "SearchTipToday"),
+        1 => crate::i18n::tr("ShortYesterday", "ShortYesterday"),
         // 天序号 0 = 1970-01-01 = 周四 → 下标要 +4 才能对齐星期。
         2..=6 => weekday_name((day + 4).rem_euclid(7) as usize),
         _ => {
             let (year, month, date) = civil_from_days(day);
             let (this_year, _, _) = civil_from_days(today);
             if year == this_year {
-                crate::i18n::tr_fmt("{}月{}日", &[month.to_string(), date.to_string()])
+                crate::i18n::tr_fmt(
+                    "own.appdata.text_fda787c1",
+                    &[month.to_string(), date.to_string()],
+                )
             } else {
                 crate::i18n::tr_fmt(
-                    "{}年{}月{}日",
+                    "own.appdata.text_1d8b2c91",
                     &[year.to_string(), month.to_string(), date.to_string()],
                 )
             }
@@ -139,12 +142,20 @@ pub fn day_label(ts: i64) -> String {
 
 /// 完整星期名：语言包没有独立星期条目（只有 formatterWeek 这类格式串），
 /// 因此按整词登记自有文案，避免「周」+「X」拼接后无法整句翻译。
-const WEEKDAYS: [&str; 7] = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const WEEKDAYS: [&str; 7] = [
+    "own.legacy.sunday_c3405710",
+    "own.legacy.monday_792c34e7",
+    "own.legacy.tuesday_8f03441d",
+    "own.legacy.wednesday_25455673",
+    "own.legacy.thursday_18f1fd9e",
+    "own.legacy.friday_4344fc13",
+    "own.legacy.saturday_f0c6199a",
+];
 
 /// 星期几的显示名：语言包没有独立的星期条目（只有 `formatterWeek` 这类格式串），
-/// 所以先按中文原文反查 / 自有文案表，仍落空时保留「周X」。
+/// WEEKDAYS 里是自有 `own.legacy.*` key；按当前语言直查。
 fn weekday_name(index: usize) -> String {
-    crate::i18n::tr_text(WEEKDAYS[index % 7])
+    crate::i18n::tr_owned(WEEKDAYS[index % 7])
 }
 
 /// 时间戳 → 天序号（东八区自然日，用于日期分组比较）。
@@ -292,7 +303,7 @@ pub fn date_entity_text(unix_time: i64, formatting: DateFormatting, now: i64) ->
                     format!("{year:04}-{month:02}-{day:02}")
                 }
                 (DatePart::Long, Some((year, month, day))) => {
-                    crate::i18n::tr_text("{year}年{month}月{day}日")
+                    crate::i18n::tr_owned("own.appdata.month_day_year_4c887784")
                         .replace("{year}", &year.to_string())
                         .replace("{month}", &month.to_string())
                         .replace("{day}", &day.to_string())
@@ -345,7 +356,7 @@ pub fn relative_date_text(ts: i64, now: i64) -> String {
     }
     let secs = (ts - now).abs();
     // 过去时：分钟 / 小时 / 天 / 个月 / 年在 zh-hans 语言包里都有对应key（*Ago），走 tr；
-    // 秒级与全部将来时中文语言包没有条目（只有英文 In* / SecondsAgo），走 tr_text ——
+    // 秒级与全部将来时中文语言包没有条目（只有英文 In* / SecondsAgo），走 tr_owned ——
     // 模板串交给 / 自有文案表，避免中文界面露英文、英文界面露中文。
     let (value, template, key) = if secs < 60 {
         (secs, "{0} 秒", None)
@@ -371,9 +382,8 @@ pub fn relative_date_text(ts: i64, now: i64) -> String {
     } else {
         format!("{template}前")
     };
-    let text = match (key, future) {
-        (Some(key), false) => crate::i18n::tr(key, &template),
-        _ => crate::i18n::tr_text(&template),
-    };
-    text.replacen("{0}", &value.to_string(), 1)
+    match (key, future) {
+        (Some(key), false) => crate::i18n::tr_plural(key, &template, value),
+        _ => crate::i18n::tr_owned(&template).replacen("{0}", &value.to_string(), 1),
+    }
 }

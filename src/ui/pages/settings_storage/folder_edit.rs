@@ -168,7 +168,7 @@ fn name_field(ui: &mut Ui, state: &mut FolderEditUi, value: &mut String, icon: u
         ui,
         field,
         value,
-        &crate::i18n::tr("FilterNameHint", "文件夹名称"),
+        &crate::i18n::tr("FilterNameHint", "FilterNameHint"),
     );
     if value.chars().count() > NAME_MAX {
         *value = value.chars().take(NAME_MAX).collect();
@@ -313,7 +313,7 @@ fn chat_rows(ui: &mut Ui, ids: &mut Vec<usize>, chats: &[MockChat], scope: &str)
         widgets::text(
             ui,
             Pos2::new(row.left() + 12.0, row.top() + 6.0),
-            &crate::i18n::tr_own("还没有添加对话"),
+            &crate::i18n::tr_owned("还没有添加对话"),
             12.0,
             theme::text_faint(),
         );
@@ -382,7 +382,7 @@ fn chat_picker_panel(
     widgets::text(
         ui,
         Pos2::new(head.left(), head.top() + 8.0),
-        &crate::i18n::tr("FilterAddChats", "添加聊天"),
+        &crate::i18n::tr("FilterAddChats", "FilterAddChats"),
         14.0,
         theme::text_primary(),
     );
@@ -395,14 +395,14 @@ fn chat_picker_panel(
             .layout(Layout::right_to_left(Align::Center)),
     );
     let done_label = if picked.is_empty() {
-        crate::i18n::tr("Done", "完成")
+        crate::i18n::tr("Done", "AIEditorStyleDone")
     } else {
-        format!("{} ({})", crate::i18n::tr("Done", "完成"), picked.len())
+        format!("{} ({})", crate::i18n::tr("Done", "AIEditorStyleDone"), picked.len())
     };
     if kit::small_button(&mut child, &done_label, !picked.is_empty()) {
         result = Some(true);
     }
-    if kit::small_button(&mut child, &crate::i18n::tr("Cancel", "取消"), false) {
+    if kit::small_button(&mut child, &crate::i18n::tr("Cancel", "Cancel"), false) {
         result = Some(false);
     }
     ui.add_space(8.0);
@@ -415,7 +415,7 @@ fn chat_picker_panel(
         Stroke::new(1.0, theme::divider()),
         StrokeKind::Inside,
     );
-    flat_input(ui, srect, query, "搜索");
+    flat_input(ui, srect, query, "Search");
     ui.add_space(10.0);
 
     let needle = query.trim().to_lowercase();
@@ -434,7 +434,7 @@ fn chat_picker_panel(
             let (row, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_text("没有可添加的对话"),
+                crate::i18n::tr_owned("own.legacy.no_chats_available_to_add_2b230b79"),
                 FontId::proportional(14.0),
                 theme::text_faint(),
             );
@@ -524,7 +524,7 @@ fn tag_preview(ui: &mut Ui, name: &str, color: i32, premium: bool) {
         )
     } else {
         let text = if premium {
-            crate::i18n::tr("FolderTagNoColor", "无标签")
+            crate::i18n::tr("FolderTagNoColor", "FolderTagNoColor")
         } else {
             crate::i18n::tr("FolderTagNoColorPremium", "会员已过期")
         };
@@ -565,11 +565,11 @@ fn tag_color_section(
     let mut changed = false;
     kit::section_header(
         ui,
-        &crate::i18n::tr("FolderTagColor", "聊天列表中的文件夹颜色"),
+        &crate::i18n::tr("FolderTagColor", "FolderTagColor"),
     );
     kit::caption(
         ui,
-        &crate::i18n::tr("FolderTagColorInfo", "为此文件夹的标签选择颜色。"),
+        &crate::i18n::tr("FolderTagColorInfo", "FolderTagColorInfo"),
     );
     ui.add_space(6.0);
     kit::card(ui, |ui| {
@@ -617,7 +617,7 @@ fn tag_color_section(
                     changed = true;
                 } else {
                     // 会员功能：不给静默失败（V3），明确说清为什么点不动。
-                    *note = Some(crate::i18n::tr_own("标签颜色是 Telegram Premium 功能"));
+                    *note = Some(crate::i18n::tr_owned("标签颜色是 Telegram Premium 功能"));
                 }
             }
         }
@@ -661,7 +661,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
     let editing = settings.storage_extra.folder_editing;
     let existing_folder = editing.and_then(|index| settings.folders.get(index).cloned());
     let title = if editing.is_some() {
-        crate::i18n::tr("FilterEdit", "编辑文件夹")
+        crate::i18n::tr("FilterEdit", "FilterEdit")
     } else {
         crate::i18n::tr("FilterNew", "新建文件夹")
     };
@@ -678,7 +678,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
     }
 
     out.back = kit::page_header(ui, &title, |right| {
-        if kit::button(right, &crate::i18n::tr("Save", "保存"), true) {
+        if kit::button(right, &crate::i18n::tr("Save", "Save"), true) {
             save = true;
         }
     });
@@ -768,16 +768,16 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
         ui.add_space(18.0);
 
         // B. 包含的聊天
-        kit::section_header(ui, &crate::i18n::tr("FilterInclude", "包含的聊天"));
+        kit::section_header(ui, &crate::i18n::tr("FilterInclude", "FilterInclude"));
         ui.add_space(6.0);
         kit::card(ui, |ui| {
             ui.add_space(4.0);
             let labels = [
-                crate::i18n::tr("FilterContacts", "联系人"),
-                crate::i18n::tr("FilterNonContacts", "非联系人"),
-                crate::i18n::tr("FilterBots", "机器人"),
-                crate::i18n::tr("FilterGroups", "群组"),
-                crate::i18n::tr("FilterChannels", "频道"),
+                crate::i18n::tr("FilterContacts", "AutodownloadContacts"),
+                crate::i18n::tr("FilterNonContacts", "FilterNonContacts"),
+                crate::i18n::tr("FilterBots", "ChannelBots"),
+                crate::i18n::tr("FilterGroups", "FilterGroups"),
+                crate::i18n::tr("FilterChannels", "FilterChannels"),
             ];
             let flags = [
                 &mut ex.folder_draft.include_contacts,
@@ -803,7 +803,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 changed = true;
             }
             // 会话选择走页内会话选择面板。
-            if kit::button(ui, &crate::i18n::tr("FilterAddChats", "添加聊天"), false) {
+            if kit::button(ui, &crate::i18n::tr("FilterAddChats", "FilterAddChats"), false) {
                 ex.folder_picker = ChatPickerTarget::Include;
                 ex.folder_picker_picked.clear();
                 ex.folder_picker_query.clear();
@@ -815,7 +815,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
             ui,
             &crate::i18n::tr(
                 "FilterIncludeInfo",
-                "选择将出现在此文件夹的聊天和聊天类型。",
+                "FilterIncludeInfo",
             ),
         );
         ui.add_space(20.0);
@@ -823,14 +823,14 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
         // C. 排除的聊天（文件夹被分享时整段收起）
         let share_links = &ex.folder_draft.share_links;
         if share_links.is_empty() {
-            kit::section_header(ui, &crate::i18n::tr("FilterExclude", "排除的聊天"));
+            kit::section_header(ui, &crate::i18n::tr("FilterExclude", "FilterExclude"));
             ui.add_space(6.0);
             kit::card(ui, |ui| {
                 ui.add_space(4.0);
                 let labels = [
-                    crate::i18n::tr("FilterMuted", "已静音"),
-                    crate::i18n::tr("FilterRead", "已读"),
-                    crate::i18n::tr("FilterArchived", "已归档"),
+                    crate::i18n::tr("FilterMuted", "AccDescrNotificationsMuted"),
+                    crate::i18n::tr("FilterRead", "FilterRead"),
+                    crate::i18n::tr("FilterArchived", "FilterArchived"),
                 ];
                 let flags = [
                     &mut ex.folder_draft.exclude_muted,
@@ -853,7 +853,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 ) {
                     changed = true;
                 }
-                if kit::button(ui, &crate::i18n::tr("FilterAddChats", "添加聊天"), false) {
+                if kit::button(ui, &crate::i18n::tr("FilterAddChats", "FilterAddChats"), false) {
                     ex.folder_picker = ChatPickerTarget::Exclude;
                     ex.folder_picker_picked.clear();
                     ex.folder_picker_query.clear();
@@ -865,7 +865,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 ui,
                 &crate::i18n::tr(
                     "FilterExcludeInfo",
-                    "选择不在此文件夹出现的聊天或聊天类型。",
+                    "FilterExcludeInfo",
                 ),
             );
             ui.add_space(20.0);
@@ -878,7 +878,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
 
         // E. 分享链接（仅已有文件夹），走 TDLib get/create/deleteChatFolderInviteLink
         if let Some(folder) = existing_folder.as_ref() {
-            kit::section_header(ui, &crate::i18n::tr("FilterShare", "分享文件夹"));
+            kit::section_header(ui, &crate::i18n::tr("FilterShare", "FilterShare"));
             kit::caption(
                 ui,
                 &crate::i18n::tr(
@@ -890,7 +890,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
             kit::card(ui, |ui| {
                 if kit::switch_row(
                     ui,
-                    &crate::i18n::tr_own("允许分享文件夹"),
+                    &crate::i18n::tr_owned("own.settings-misc.llow_sharing_the_folder_f9b5f9c8"),
                     None,
                     &mut ex.folder_draft.is_shareable,
                 ) {
@@ -919,20 +919,20 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                             ))
                             .layout(Layout::right_to_left(Align::Center)),
                     );
-                    if kit::small_button(&mut child, &crate::i18n::tr("Delete", "删除"), false) {
+                    if kit::small_button(&mut child, &crate::i18n::tr("Delete", "Delete"), false) {
                         out.commands.push(SettingsCommand::DeleteFolderInviteLink {
                             folder_id: folder.id,
                             invite_link: link.clone(),
                         });
                     }
-                    if kit::small_button(&mut child, &crate::i18n::tr("Copy", "复制"), false) {
+                    if kit::small_button(&mut child, &crate::i18n::tr("Copy", "Copy"), false) {
                         ui.ctx().copy_text(link.clone());
-                        note = Some(crate::i18n::tr_own("邀请链接已复制"));
+                        note = Some(crate::i18n::tr_owned("own.legacy.invite_link_copied_eed0343a"));
                     }
                 }
                 kit::divider(ui);
                 ui.add_space(4.0);
-                if kit::button(ui, &crate::i18n::tr("CreateLink", "创建链接"), false) {
+                if kit::button(ui, &crate::i18n::tr("CreateLink", "StoryLinkCreate"), false) {
                     out.commands.push(SettingsCommand::CreateFolderInviteLink {
                         folder_id: folder.id,
                         name: ex.folder_draft.name.trim().to_string(),
@@ -956,10 +956,10 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 || draft.include_groups
                 || draft.include_channels;
             if name_len == 0 || name_len > NAME_MAX {
-                note = Some(crate::i18n::tr_text("保存失败：文件夹名称需为 1–12 个字符"));
+                note = Some(crate::i18n::tr_owned("own.legacy.save_failed_the_folder_name_must_b_a299d106"));
             } else if !has_include {
-                note = Some(crate::i18n::tr_text(
-                    "保存失败：请至少选择一个对话或一类对话",
+                note = Some(crate::i18n::tr_owned(
+                    "own.legacy.save_failed_select_at_least_one_ch_d8f5e31d",
                 ));
             } else {
                 let index = editing.filter(|index| *index < settings.folders.len());

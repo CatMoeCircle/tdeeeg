@@ -200,12 +200,12 @@ fn header(ui: &mut Ui, state: &mut LoginSettings) -> bool {
     );
 
     let mut labels = vec![
-        crate::i18n::tr("Language", "语言"),
+        crate::i18n::tr("Language", "Language"),
         "API".to_owned(),
-        crate::i18n::tr("ProxySettings", "代理设置"),
+        crate::i18n::tr("ProxySettings", "ProxySettings"),
     ];
     #[cfg(not(target_os = "android"))]
-    labels.push(crate::i18n::tr("DataSettings", "数据"));
+    labels.push(crate::i18n::tr("DataSettings", "WalletSigningData"));
     let mut x = rect.left() + 8.0;
     for (i, label) in labels.iter().enumerate() {
         let on = state.tab == i;
@@ -311,7 +311,7 @@ fn language_tab(
     }
     note(
         ui,
-        "选择后立即切换；未缓存的语言包会从 Telegram 下载并缓存到本地。",
+        "own.settings-account.witches_immediately_after_selectio_2c0ab86f",
         11.0,
         theme::text_faint(),
     );
@@ -333,7 +333,7 @@ fn language_row(ui: &mut Ui, label: &str, selected: bool, installed: bool) -> eg
     } else {
         theme::text_faint()
     };
-    // 语言名是 native_name，不能被 tr_own 再翻译一次。
+    // 语言名是 native_name，不能被 tr_owned 再翻译一次。
     let g = ui
         .painter()
         .layout_no_wrap(label.to_owned(), FontId::proportional(14.0), color);
@@ -361,25 +361,25 @@ fn language_row(ui: &mut Ui, label: &str, selected: bool, installed: bool) -> eg
 fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
-        "更改后需重建 TDLib 客户端才会生效，可能需重新登录。",
+        "own.web.changes_take_effect_after_rebuildi_0d4ab4de",
         12.0,
         theme::text_faint(),
     );
     ui.add_space(12.0);
-    info_bar(ui, "这些设置仅影响当前正在登录的新账户，已有账户不受影响。");
+    info_bar(ui, "own.web.these_settings_only_affect_the_new_66ee914a");
     ui.add_space(12.0);
 
     kit::switch_card(
         ui,
-        "使用测试数据中心",
-        "连接到 Telegram 测试服务器",
+        "own.web.use_test_data_center_9307d83d",
+        "own.web.connect_to_telegram_test_servers_414ffce8",
         &mut state.test_dc,
         Vec2::new(38.0, 22.0),
     );
     if kit::switch_card(
         ui,
-        "自定义 API ID / Hash",
-        "使用自定义 API 凭据连接 Telegram",
+        "own.web.custom_api_id_hash_a34c5be3",
+        "own.settings-account.onnect_to_telegram_with_custom_api_838a8c1d",
         &mut state.custom_api,
         Vec2::new(38.0, 22.0),
     ) {
@@ -392,20 +392,20 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         input_field(ui, "12345", &mut state.api_id);
         ui.add_space(8.0);
         field_label(ui, "API Hash");
-        input_field(ui, "32 位十六进制字符串", &mut state.api_hash);
+        input_field(ui, "own.web.32_character_hex_string_286f87ea", &mut state.api_hash);
     }
 
     ui.add_space(8.0);
     let error: Option<String> = ui.ctx().data(|d| d.get_temp(api_error_id()));
     if let Some(error) = error.filter(|e| !e.is_empty()) {
-        // 校验文案以中文原文入表，绘制时统一翻译（note 走自绘，不会自动 tr_own）。
-        note(ui, &crate::i18n::tr_text(&error), 12.0, theme::error());
+        // 校验文案以中文原文入表，绘制时统一翻译（note 走自绘，不会自动 tr_owned）。
+        note(ui, &crate::i18n::tr_owned(&error), 12.0, theme::error());
         ui.add_space(4.0);
     }
 
     let clicked = ui
         .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            kit::button(ui, "应用并重启", true)
+            kit::button(ui, "own.web.apply_and_restart_af2ac28b", true)
         })
         .inner;
     if clicked {
@@ -413,11 +413,11 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         if state.custom_api {
             let id = state.api_id.trim();
             if !id.parse::<i64>().map(|v| v > 0).unwrap_or(false) {
-                invalid = Some(crate::i18n::tr_text("API ID 必须是正整数"));
+                invalid = Some(crate::i18n::tr_owned("own.legacy.api_id_must_be_a_positive_integer_e3a04f71"));
             } else {
                 let hash = state.api_hash.trim();
                 if hash.len() != 32 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-                    invalid = Some(crate::i18n::tr_text("API Hash 必须是 32 位十六进制字符串"));
+                    invalid = Some(crate::i18n::tr_owned("own.legacy.api_hash_must_be_a_32_character_he_35ee8f60"));
                 }
             }
         }
@@ -455,41 +455,41 @@ fn proxy_tab(
     let system_text = state
         .system_proxy
         .clone()
-        .map(|p| crate::i18n::tr_text("当前系统代理：{}").replacen("{}", &p, 1))
-        .unwrap_or_else(|| crate::i18n::tr_text("未检测到系统代理"));
+        .map(|p| crate::i18n::tr_owned("own.settings-account.urrent_system_proxy_c45abba0").replacen("{}", &p, 1))
+        .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_7f91b605"));
 
     proxy_mode_row(
         ui,
         state,
         0,
-        "跟随系统代理",
-        "系统代理开启时自动使用，关闭时直连",
+        "own.settings-account.ollow_system_proxy_25d62636",
+        "own.web.use_system_proxy_when_enabled_dire_ff79f5ca",
     );
     proxy_mode_row(
         ui,
         state,
         1,
-        &crate::i18n::tr("UseSystemProxySettings", "使用系统代理设置"),
+        &crate::i18n::tr("UseSystemProxySettings", "UseSystemProxySettings"),
         &system_text,
     );
     proxy_mode_row(
         ui,
         state,
         2,
-        &crate::i18n::tr("DisableProxy", "停用代理"),
-        "直接连接 Telegram，不使用代理",
+        &crate::i18n::tr("DisableProxy", "DisableProxy"),
+        "own.settings-account.onnect_to_telegram_directly_withou_14ff2a41",
     );
     proxy_mode_row(
         ui,
         state,
         3,
-        "自定义代理",
-        "手动填写 SOCKS5 / HTTP / Web 代理",
+        "own.web.custom_proxies_98cb41ab",
+        "own.settings-account.anually_enter_a_socks5_http_web_pr_d5229578",
     );
 
     if state.proxy_mode == 3 {
         ui.add_space(10.0);
-        note(ui, "类型", 12.0, theme::text_muted());
+        note(ui, "own.web.type_e4e46c72", 12.0, theme::text_muted());
         ui.add_space(6.0);
         kit::segment_compact(
             ui,
@@ -502,26 +502,26 @@ fn proxy_tab(
         field_label(
             ui,
             if state.proxy_kind == 2 {
-                "域名"
+                "own.settings-account.omain_282d6846"
             } else {
-                "主机"
+                "UseProxyAddress"
             },
         );
         input_field(ui, "127.0.0.1", &mut state.proxy_host);
         ui.add_space(8.0);
-        field_label(ui, "端口");
+        field_label(ui, "UseProxyPort");
         input_field(ui, "443", &mut state.proxy_port);
 
         if state.proxy_kind == 2 {
             ui.add_space(8.0);
-            field_label(ui, "路径（可选）");
+            field_label(ui, "own.settings-account.ath_optional_98213f7c");
             input_field(ui, "/", &mut state.proxy_path);
             ui.add_space(8.0);
-            field_label(ui, "Secret（可选）");
-            input_field(ui, "Web 代理 secret", &mut state.proxy_secret);
+            field_label(ui, "own.settings-account.ecret_optional_a1c6826a");
+            input_field(ui, "own.settings-account.roxy_secret_6db2d852", &mut state.proxy_secret);
             note(
                 ui,
-                "TDLib proxyTypeWeb：域名 + 443；路径/secret 由代理提供。",
+                "own.settings-account.dlib_proxytypeweb_domain_port_443_39906ffe",
                 11.0,
                 theme::text_faint(),
             );
@@ -536,7 +536,7 @@ fn proxy_tab(
 
     let clicked = ui
         .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            kit::button(ui, "应用", true)
+            kit::button(ui, "ApplyTheme", true)
         })
         .inner;
     if clicked {
@@ -547,14 +547,14 @@ fn proxy_tab(
         let mut port = 0_u16;
         if mode == 3 {
             if host.is_empty() {
-                invalid = Some(crate::i18n::tr_text("请填写代理主机地址"));
+                invalid = Some(crate::i18n::tr_owned("own.legacy.enter_the_proxy_host_58b55821"));
             } else if kind == 2 {
                 // proxyTypeWeb 固定 443。
                 port = 443;
             } else {
                 match state.proxy_port.trim().parse::<u16>() {
                     Ok(p) if p > 0 => port = p,
-                    _ => invalid = Some(crate::i18n::tr_text("端口需为 1-65535 的数字")),
+                    _ => invalid = Some(crate::i18n::tr_owned("own.legacy.port_must_be_a_number_between_1_an_2e0dc6b6")),
                 }
             }
         }
@@ -596,7 +596,7 @@ fn proxy_mode_row(ui: &mut Ui, state: &mut LoginSettings, mode: usize, title: &s
         13.5,
         color,
     );
-    let desc = crate::i18n::tr_own(desc);
+    let desc = crate::i18n::tr_owned(desc);
     let desc_color = if selected {
         theme::brand()
     } else {
@@ -641,7 +641,7 @@ fn proxy_mode_row(ui: &mut Ui, state: &mut LoginSettings, mode: usize, title: &s
 fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
-        &crate::i18n::tr_text("当前数据目录：{}").replacen("{}", &state.data_current, 1),
+        &crate::i18n::tr_owned("own.settings-misc.urrent_data_folder_8004574e").replacen("{}", &state.data_current, 1),
         12.0,
         theme::text_muted(),
     );
@@ -649,7 +649,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     let (release_dir, dev_dir) = crate::paths::portable_dir_names();
     note(
         ui,
-        &crate::i18n::tr_text("默认便携目录：{}（exe 同级 {}/；开发构建为仓库 {}/）")
+        &crate::i18n::tr_owned("own.settings-account.efault_portable_directory_same_lev_03be2bd7")
             .replacen(
                 "{}",
                 &crate::paths::portable_data_dir().display().to_string(),
@@ -662,7 +662,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     );
     note(
         ui,
-        &crate::i18n::tr_text("系统兜底目录：{}（exe 目录不可写时自动使用）").replacen(
+        &crate::i18n::tr_owned("own.settings-misc.ystem_fallback_folder_used_automat_22c4ea36").replacen(
             "{}",
             &crate::paths::system_data_dir().display().to_string(),
             1,
@@ -694,7 +694,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
 
     note(
         ui,
-        "修改后需要重启应用生效；不会自动迁移旧数据。留空并点「恢复默认」可回到便携目录。",
+        "own.settings-account.akes_effect_after_restarting_the_a_d1ccba15",
         11.0,
         theme::text_faint(),
     );
@@ -702,8 +702,8 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
 
     let reset = ui
         .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            let apply = kit::button(ui, "应用", true);
-            let reset = kit::small_button(ui, "恢复默认", false);
+            let apply = kit::button(ui, "ApplyTheme", true);
+            let reset = kit::small_button(ui, "Reset", false);
             (apply, reset)
         })
         .inner;
@@ -713,9 +713,9 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     if reset.0 {
         let path = state.data_path.trim().to_owned();
         if path.is_empty() {
-            state.data_error = Some(crate::i18n::tr_text("请填写数据目录，或点「恢复默认」"));
+            state.data_error = Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_or_tap_rest_efd59052"));
         } else if !std::path::Path::new(&path).is_absolute() {
-            state.data_error = Some(crate::i18n::tr_text("数据目录必须是绝对路径"));
+            state.data_error = Some(crate::i18n::tr_owned("own.legacy.the_data_directory_must_be_an_abso_c1528d1a"));
         } else {
             state.data_error = None;
             actions.push(AuthAction::SetDataLocation { path: Some(path) });
@@ -727,7 +727,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
 
 /// 可换行说明文字，返回占用高度。
 fn note(ui: &mut Ui, text: &str, size: f32, color: Color32) -> f32 {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let width = ui.available_width();
     let galley = ui
         .painter()
@@ -740,7 +740,7 @@ fn note(ui: &mut Ui, text: &str, size: f32, color: Color32) -> f32 {
 
 /// 品牌浅底的说明条（Icon::Info + 12pt 品牌色）。
 fn info_bar(ui: &mut Ui, text: &str) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let width = ui.available_width();
     let galley = ui.painter().layout(
         text,
@@ -775,8 +775,8 @@ fn field_label(ui: &mut Ui, label: &str) {
 
 /// 40pt 高的单行输入框（segmented_track 底 + 1px 描边 + 圆角 8）。
 fn input_field(ui: &mut Ui, hint: &str, value: &mut String) {
-    // 占位提示是自绘 hint_text，不会自动 tr_own（AGENTS §7.1）。
-    let hint = crate::i18n::tr_own(hint);
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1）。
+    let hint = crate::i18n::tr_owned(hint);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::hover());
     ui.painter()

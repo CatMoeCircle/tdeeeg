@@ -208,7 +208,7 @@ pub fn show(
                         theme::text_primary(),
                     );
                     let subtitle = if profile.1.is_empty() {
-                        crate::i18n::tr_own("当前账户")
+                        crate::i18n::tr_owned("当前账户")
                     } else {
                         format!("@{}", profile.1.trim_start_matches('@'))
                     };
@@ -260,7 +260,7 @@ pub fn show(
                     ui.painter().text(
                         section.min + Vec2::new(16.0, 8.0),
                         egui::Align2::LEFT_TOP,
-                        crate::i18n::tr_own("账户"),
+                        crate::i18n::tr_owned("own.web.accounts_c3d92b20"),
                         egui::FontId::proportional(12.0),
                         theme::text_faint(),
                     );
@@ -284,7 +284,7 @@ pub fn show(
                                     ui.painter().text(
                                         empty.min + Vec2::new(16.0, 12.0),
                                         egui::Align2::LEFT_TOP,
-                                        crate::i18n::tr_own("暂无账户"),
+                                        crate::i18n::tr_owned("own.overlays.o_accounts_d125522f"),
                                         egui::FontId::proportional(14.0),
                                         theme::text_faint(),
                                     );
@@ -433,7 +433,7 @@ pub fn show(
                     ui.painter().text(
                         Pos2::new(foot.left() + 64.0, foot.center().y - 8.0),
                         egui::Align2::LEFT_TOP,
-                        crate::i18n::tr_own("添加账户"),
+                        crate::i18n::tr_owned("AddAccount"),
                         egui::FontId::proportional(14.0),
                         theme::brand(),
                     );
@@ -551,7 +551,7 @@ pub fn show_mobile(
     }
     let screen = ui.ctx().viewport_rect();
     let safe = crate::ui::safe_area_rect(ui.ctx(), screen);
-    let label = crate::i18n::tr("UserColorTabProfile", "个人资料");
+    let label = crate::i18n::tr("UserColorTabProfile", "UserColorTabProfile");
     let label_font = egui::FontId::proportional(15.0);
     let label_w = ui
         .painter()
@@ -674,7 +674,7 @@ pub fn show_mobile(
                         ui.painter().text(
                             Pos2::new(empty.left() + 8.0, empty.center().y),
                             egui::Align2::LEFT_CENTER,
-                            crate::i18n::tr_own("暂无账户"),
+                            crate::i18n::tr_owned("own.overlays.o_accounts_d125522f"),
                             egui::FontId::proportional(15.0),
                             theme::text_faint(),
                         );
@@ -1090,7 +1090,7 @@ pub fn show_sender_card(
                 Vec2::new(btn_w, 32.0),
             );
 
-            let mention_label = crate::i18n::web("lng_context_mention", "提及");
+            let mention_label = crate::i18n::tr_owned("Mention");
             let mention_enabled = data.can_mention;
             let mention_response = area_ui.interact(
                 mention_rect,

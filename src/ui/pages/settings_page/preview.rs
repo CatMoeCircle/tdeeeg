@@ -155,7 +155,7 @@ pub(super) fn draw_window_mock(
         );
         x += 16.0 + 6.0;
         let name = if account.name.trim().is_empty() {
-            crate::i18n::tr_text("我")
+            crate::i18n::tr_owned("own.web.me_34f201bc")
         } else {
             account.name.to_string()
         };

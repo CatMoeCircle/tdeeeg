@@ -3483,7 +3483,7 @@ fn message_from_json_legacy(
     // 发送者名：自己 → 「我」；频道贴文 → 频道标题（TDLib 不给频道名）；
     // 其它按 users 表，表还没到时先占位，updateUser 到达后会重建。
     let sender = if outgoing {
-        crate::i18n::tr_own("我").to_owned()
+        crate::i18n::tr_owned("own.web.me_34f201bc").to_owned()
     } else if channel_post {
         chat_title
             .map(str::trim)
@@ -3498,12 +3498,12 @@ fn message_from_json_legacy(
             .unwrap_or_default()
     } else if sender_chat {
         // 群组内的频道 / 群组身份：App 按 sender_id 从会话表补标题与头像。
-        crate::i18n::tr_own("对方").to_owned()
+        crate::i18n::tr_owned("own.web.them_51c29d67").to_owned()
     } else {
         users
             .get(&sender_id)
             .map(UserInfo::display)
-            .unwrap_or_else(|| crate::i18n::tr_own("对方").to_owned())
+            .unwrap_or_else(|| crate::i18n::tr_owned("own.web.them_51c29d67").to_owned())
     };
     let content_value = message.get("content").cloned().unwrap_or(Value::Null);
     let mut content = content_from_json(&content_value);

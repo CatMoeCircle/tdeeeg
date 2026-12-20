@@ -45,18 +45,18 @@ impl GroupKind {
     /// 「成员 / 订阅者」文案：频道叫订阅者。
     pub(super) fn members_label(self) -> String {
         if self.is_channel() {
-            crate::i18n::web("groupEdit.subscribers", "订阅者")
+            crate::i18n::tr_owned("ChannelSubscribers")
         } else {
-            crate::i18n::tr("ChannelMembers", "成员")
+            crate::i18n::tr("ChannelMembers", "ChannelMembers")
         }
     }
 
     /// 主编辑页标题。
     pub(super) fn edit_title(self) -> String {
         if self.is_channel() {
-            crate::i18n::web("groupEdit.channelTitle", "编辑频道")
+            crate::i18n::tr_owned("own.profile.dit_channel_68412ae7")
         } else {
-            crate::i18n::web("groupEdit.groupTitle", "编辑群组")
+            crate::i18n::tr_owned("own.profile.dit_group_dcafe08c")
         }
     }
 }
@@ -104,24 +104,26 @@ impl GroupEditPage {
             Self::Root => kind.edit_title(),
             Self::Type => {
                 if kind.is_channel() {
-                    crate::i18n::tr("ChannelTypeHeader", "频道类型")
+                    crate::i18n::tr("ChannelTypeHeader", "ChannelType")
                 } else {
-                    crate::i18n::tr("GroupType", "群组类型")
+                    crate::i18n::tr("GroupType", "GroupType")
                 }
             }
-            Self::LinkedChat => crate::i18n::tr("Discussion", "讨论组"),
-            Self::Permissions => crate::i18n::tr("ChannelPermissions", "权限"),
-            Self::Admins => crate::i18n::tr("ChannelAdministrators", "管理员"),
+            Self::LinkedChat => crate::i18n::tr("Discussion", "Discussion"),
+            Self::Permissions => crate::i18n::tr("ChannelPermissions", "ChannelPermissions"),
+            Self::Admins => {
+                crate::i18n::tr("ChannelAdministrators", "ChannelAdministrators")
+            }
             Self::Members => kind.members_label(),
             Self::Blacklist => crate::i18n::tr("ChannelBlacklist", "被移除用户"),
-            Self::EventLog => crate::i18n::tr("EventLog", "近期操作"),
+            Self::EventLog => crate::i18n::tr("EventLog", "EventLog"),
             Self::Appearance => crate::i18n::tr("lng_edit_channel_color", "更改颜色"),
-            Self::DirectMessages => crate::i18n::tr("PostSuggestions", "私信"),
-            Self::Topics => crate::i18n::tr("Topics", "话题"),
-            Self::InviteLinks => crate::i18n::tr("InviteLinks", "邀请链接"),
-            Self::Boost => crate::i18n::tr("Boosts", "助推"),
-            Self::Stats => crate::i18n::tr("Statistics", "统计"),
-            Self::Reactions => crate::i18n::tr("Reactions", "表情回应"),
+            Self::DirectMessages => crate::i18n::tr("PostSuggestions", "MonoforumMessages"),
+            Self::Topics => crate::i18n::tr("Topics", "Topics"),
+            Self::InviteLinks => crate::i18n::tr("InviteLinks", "InviteLink"),
+            Self::Boost => crate::i18n::tr("Boosts", "BoostLinkButton"),
+            Self::Stats => crate::i18n::tr("Statistics", "Statistics"),
+            Self::Reactions => crate::i18n::tr("Reactions", "ReactionsByEmotionChartTitle"),
         }
     }
 
@@ -664,14 +666,14 @@ pub const REACTION_EMOJI_POOL: [&str; 16] = [
 
 /// 慢速模式可选秒数。
 pub const SLOW_MODE_OPTIONS: [(u32, &str); 8] = [
-    (0, "关闭"),
+    (0, "Close"),
     (5, "5 秒"),
     (10, "10 秒"),
     (30, "30 秒"),
     (60, "1 分钟"),
     (300, "5 分钟"),
-    (900, "15 分钟"),
-    (3600, "1 小时"),
+    (900, "own.web.15_minutes_cfc1d0a5"),
+    (3600, "own.web.1_hour_c8fb1c7a"),
 ];
 
 /// 慢速模式选项文案：官方 Seconds / Minutes / Hours 复数条目，中文兜底沿用 SLOW_MODE_OPTIONS。
@@ -682,8 +684,5 @@ pub fn slow_mode_label(seconds: u32, fallback: &str) -> String {
         60 | 300 | 900 => ("Minutes", seconds / 60),
         _ => ("Hours", seconds / 3600),
     };
-    let count = count.to_string();
-    crate::i18n::tr(key, fallback)
-        .replacen("{0}", &count, 1)
-        .replacen("{n}", &count, 1)
+    crate::i18n::tr_plural(key, fallback, i64::from(count))
 }

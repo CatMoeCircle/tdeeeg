@@ -119,7 +119,7 @@ fn draw_widget(ui: &mut Ui, raw: &RawContent, msg: &MessageView) {
             ui.add_space(8.0);
             let label = text_ptr(&raw.data, "/url")
                 .map(|url| shorten(&url, 42))
-                .unwrap_or_else(|| crate::i18n::tr_text("机器人下发的网页小部件"));
+                .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.web_widget_sent_by_the_bot_62476c6d"));
             placeholder_box(ui, Vec2::new(inner, 132.0), &label, msg.accent, false);
         });
 }
@@ -413,7 +413,7 @@ fn draw_centered(ui: &mut Ui, raw: &RawContent, msg: &MessageView, width: f32) {
         placeholder_box(
             ui,
             Vec2::splat(size),
-            &crate::i18n::tr_own(media_label(raw.kind.as_str())),
+            &crate::i18n::tr_owned(media_label(raw.kind.as_str())),
             msg.accent,
             false,
         );
@@ -422,7 +422,7 @@ fn draw_centered(ui: &mut Ui, raw: &RawContent, msg: &MessageView, width: f32) {
     centered_paragraph(
         ui,
         width,
-        &crate::i18n::tr_own(title),
+        &crate::i18n::tr_owned(title),
         14.0,
         theme::text_primary(),
         true,
@@ -588,7 +588,8 @@ fn stats_text(done: usize, total: usize) -> Option<String> {
     if total == 0 {
         return None;
     }
-    let template = crate::i18n::tr("TodoCompleted", "{1} of {0} completed");
+    let template = crate::i18n::lookup_plural("TodoCompleted", done as i64)
+        .unwrap_or_else(|| "{1} of {0} completed".to_string());
     Some(
         template
             .replace("{0}", &total.to_string())
@@ -603,7 +604,7 @@ fn header_row(ui: &mut Ui, icon: Icon, title: &str, width: f32) {
     let text_w = (width - 44.0).max(40.0);
     let color = theme::text_primary();
     // 类型名是自定义常量表，进 egui 自绘前在这里统一翻译。
-    let title = crate::i18n::tr_own(title);
+    let title = crate::i18n::tr_owned(title);
     let galley = ui
         .painter()
         .layout(title, FontId::proportional(14.0), color, text_w);
@@ -686,37 +687,37 @@ fn centered_paragraph(ui: &mut Ui, width: f32, text: &str, size: f32, color: Col
 /// 类型名 → (图标, 中文标题)。
 fn icon_title(kind: &str) -> (Icon, &'static str) {
     match kind {
-        "messageRichMessage" => (Icon::Type, "富文本消息"),
-        "messageWidget" => (Icon::Code, "网页小部件"),
-        "messageInvoice" => (Icon::FileText, "账单"),
-        "messageGift" => (Icon::Star, "礼物"),
-        "messageUpgradedGift" => (Icon::Star, "升级礼物"),
-        "messageRefundedUpgradedGift" => (Icon::Star, "礼物已退款"),
-        "messageTonWalletTransfer" => (Icon::Star, "Gram 转账"),
-        "messageGame" | "messageGameScore" => (Icon::Smile, "游戏"),
+        "messageRichMessage" => (Icon::Type, "own.legacy.rich_message_dc82fbdc"),
+        "messageWidget" => (Icon::Code, "own.legacy.web_widget_ab4d2365"),
+        "messageInvoice" => (Icon::FileText, "PaymentInvoice"),
+        "messageGift" => (Icon::Star, "Gift2Gift"),
+        "messageUpgradedGift" => (Icon::Star, "Gift2UpgradeTitle"),
+        "messageRefundedUpgradedGift" => (Icon::Star, "Gift2TransactionRefundedSent"),
+        "messageTonWalletTransfer" => (Icon::Star, "own.legacy.gram_transfer_6abb2ee9"),
+        "messageGame" | "messageGameScore" => (Icon::Smile, "AttachGame"),
         "messageGiveaway"
         | "messageGiveawayCreated"
         | "messageGiveawayCompleted"
         | "messageGiveawayWinners"
-        | "messageGiveawayPrizeStars" => (Icon::Sparkles, "抽奖活动"),
-        "messagePaidMedia" => (Icon::Lock, "付费媒体"),
-        "messageStory" => (Icon::Image, "动态"),
-        "messageUnsupported" => (Icon::Info, "不支持的消息"),
-        _ => (Icon::Info, "未适配内容"),
+        | "messageGiveawayPrizeStars" => (Icon::Sparkles, "BoostingGiveaway"),
+        "messagePaidMedia" => (Icon::Lock, "own.legacy.paid_media_a7ef4ad9"),
+        "messageStory" => (Icon::Image, "PremiumPreviewStories"),
+        "messageUnsupported" => (Icon::Info, "UnsupportedMessageTitle"),
+        _ => (Icon::Info, "own.legacy.unsupported_content_cca8092d"),
     }
 }
 
 /// 顶部媒体占位的标签（真实缩略图接入前显示在这里）。
 fn media_label(kind: &str) -> &'static str {
     match kind {
-        "messagePaidMedia" => "付费媒体",
-        "messageGift" | "messageUpgradedGift" => "礼物贴纸",
+        "messagePaidMedia" => "own.legacy.paid_media_a7ef4ad9",
+        "messageGift" | "messageUpgradedGift" => "own.legacy.gift_sticker_3e305306",
         "messageGiveaway"
         | "messageGiveawayCreated"
         | "messageGiveawayCompleted"
         | "messageGiveawayWinners"
-        | "messageGiveawayPrizeStars" => "抽奖奖品",
-        _ => "媒体",
+        | "messageGiveawayPrizeStars" => "own.legacy.giveaway_prize_b3badfbd",
+        _ => "SharedMediaTab2",
     }
 }
 
@@ -747,7 +748,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
             {
-                lines.push(crate::i18n::tr_text("小部件已锁定，确认后才会加载").to_owned());
+                lines.push(crate::i18n::tr_owned("own.message.he_widget_is_locked_and_will_load_0065b4be").to_owned());
             }
         }
         "messageChecklist" => {
@@ -780,7 +781,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 lines.push(comment);
             }
             if let Some(address) = text_ptr(data, "/peer_address") {
-                lines.push(crate::i18n::tr_text("收款地址 {}").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.allet_address_a6b5e0e5").replacen(
                     "{}",
                     &shorten(&address, 20),
                     1,
@@ -795,7 +796,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 lines.push(description);
             }
             if let Some(score) = data.pointer("/score").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("得分 {}").replacen("{}", &score.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.core_d7b1c8db").replacen("{}", &score.to_string(), 1));
             }
         }
         "messageGiveaway" => {
@@ -808,7 +809,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .pointer("/parameters/winner_count")
                 .and_then(Value::as_i64)
             {
-                lines.push(crate::i18n::tr_text("{} 位中奖者").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -819,7 +820,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if months > 0 {
-                    lines.push(crate::i18n::tr_text("奖励 {} 个月 Premium").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.months_of_premium_b806decd").replacen(
                         "{}",
                         &months.to_string(),
                         1,
@@ -831,7 +832,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if stars > 0 {
-                    lines.push(crate::i18n::tr_text("{} 颗星星").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen(
                         "{}",
                         &stars.to_string(),
                         1,
@@ -841,7 +842,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayWinners" => {
             if let Some(count) = data.pointer("/winner_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("{} 位中奖者").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -853,12 +854,12 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayCreated" => {
             if let Some(stars) = data.pointer("/prize_star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("{} 颗星星").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen("{}", &stars.to_string(), 1));
             }
         }
         "messageGiveawayCompleted" => {
             if let Some(count) = data.pointer("/winner_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("{} 位中奖者").replacen(
+                lines.push(crate::i18n::tr_owned("own.message.winners_57e8de50").replacen(
                     "{}",
                     &count.to_string(),
                     1,
@@ -869,7 +870,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .and_then(Value::as_i64)
             {
                 if unclaimed > 0 {
-                    lines.push(crate::i18n::tr_text("{} 份奖品未领取").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.unclaimed_prizes_9d8d59fc").replacen(
                         "{}",
                         &unclaimed.to_string(),
                         1,
@@ -879,7 +880,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageGiveawayPrizeStars" => {
             if let Some(stars) = data.pointer("/star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("{} 颗星星").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars_6c0e8035").replacen("{}", &stars.to_string(), 1));
             }
         }
         "messagePaidMedia" => {
@@ -889,7 +890,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                 .map(|media| media.len())
             {
                 if count > 0 {
-                    lines.push(crate::i18n::tr_text("{} 项付费媒体").replacen(
+                    lines.push(crate::i18n::tr_owned("own.message.paid_media_5e6a1f4e").replacen(
                         "{}",
                         &count.to_string(),
                         1,
@@ -902,7 +903,7 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         "messageStory" => {
             if let Some(id) = data.pointer("/story_id").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_text("动态 #{}").replacen("{}", &id.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.tory_803a2558").replacen("{}", &id.to_string(), 1));
             }
         }
         _ => {}
@@ -912,9 +913,9 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         if let Some(summary) = readable_summary(msg) {
             lines.push(summary.to_owned());
         } else if raw.kind.is_empty() {
-            lines.push(crate::i18n::tr_text("内容暂未适配").to_owned());
+            lines.push(crate::i18n::tr_owned("own.message.ontent_not_supported_yet_102f471e").to_owned());
         } else {
-            lines.push(crate::i18n::tr_text("暂未适配的消息类型：{}").replacen("{}", &raw.kind, 1));
+            lines.push(crate::i18n::tr_owned("own.message.nsupported_message_type_79a19dca").replacen("{}", &raw.kind, 1));
         }
     }
     lines.join("\n")

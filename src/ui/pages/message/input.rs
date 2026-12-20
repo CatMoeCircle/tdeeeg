@@ -518,12 +518,12 @@ pub fn bar_with_context(
             .min_size(egui::vec2(field_w, field_h))
             .align(egui::Align2::LEFT_TOP)
             .hint_text(if drag_active {
-                crate::i18n::tr_own("松开以添加附件").to_owned()
+                crate::i18n::tr_owned("own.message.elease_to_attach_e05d1b3b").to_owned()
             } else {
                 context
                     .placeholder
                     .clone()
-                    .unwrap_or_else(|| crate::i18n::web("lng_message_ph", "写点什么…"))
+                    .unwrap_or_else(|| crate::i18n::tr_owned("own.web.lng_message_ph_4ba416c8"))
             })
             .text_color(theme::text_primary())
             .desired_rows(1)
@@ -808,12 +808,12 @@ fn draw_mode_banner(ui: &mut Ui, rect: Rect, context: &InputContext<'_>) -> bool
     let (icon, label, accent) = match context.mode {
         ComposerMode::Reply => (
             Icon::Reply,
-            crate::i18n::tr("Reply", "回复"),
+            crate::i18n::tr("Reply", "Reply"),
             theme::peer_accent_color(context.reply_accent),
         ),
         ComposerMode::Edit => (
             Icon::Pencil,
-            crate::i18n::tr("Edit", "编辑"),
+            crate::i18n::tr("Edit", "Edit"),
             theme::warning(),
         ),
         ComposerMode::Compose => return false,
@@ -921,7 +921,7 @@ fn field_height(
 ) -> f32 {
     let wrap = field_width(full_w, show_ai, show_sender).max(80.0);
     let text = if draft.is_empty() {
-        crate::i18n::web("lng_message_ph", "写点什么…")
+        crate::i18n::tr_owned("own.web.lng_message_ph_4ba416c8")
     } else {
         draft.to_owned()
     };

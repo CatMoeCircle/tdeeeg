@@ -121,16 +121,16 @@ impl App {
                 action: PillAction::Join,
             },
             BarKind::Joining => BarCenter::Progress {
-                label: crate::i18n::tr("Loading", "加载中…"),
+                label: crate::i18n::tr("Loading", "Loading"),
             },
             BarKind::RequestSent => BarCenter::Info {
-                text: crate::i18n::tr("RequestToJoinSent", "加入请求已发送"),
+                text: crate::i18n::tr("RequestToJoinSent", "RequestToJoinSent"),
             },
             BarKind::Mute { muted } => BarCenter::Action {
                 label: if muted {
-                    crate::i18n::tr("ChannelUnmute", "取消静音")
+                    crate::i18n::tr("ChannelUnmute", "PlayerAudioUnmute")
                 } else {
-                    crate::i18n::tr("ChannelMute", "静音")
+                    crate::i18n::tr("ChannelMute", "Mute")
                 },
                 action: PillAction::ToggleMute,
             },
@@ -138,21 +138,21 @@ impl App {
             //（「Delete and leave」），不是禁用的加入钮。
             BarKind::Banned { basic_group } => BarCenter::Action {
                 label: if basic_group {
-                    crate::i18n::tr("DeleteThisGroup", "删除群组")
+                    crate::i18n::tr("DeleteThisGroup", "DeleteThisGroup")
                 } else {
-                    crate::i18n::tr("DeleteChat", "删除并退出")
+                    crate::i18n::tr("DeleteChat", "DeleteChat")
                 },
                 action: PillAction::DeleteChat,
             },
             BarKind::DeletedAccount => BarCenter::Action {
-                label: crate::i18n::tr("DeleteThisChat", "删除此次聊天"),
+                label: crate::i18n::tr("DeleteThisChat", "DeleteThisChat"),
                 action: PillAction::DeleteChat,
             },
             BarKind::Blocked { bot } => BarCenter::Action {
                 label: if bot {
-                    crate::i18n::tr("BotUnblock", "重新启用")
+                    crate::i18n::tr("BotUnblock", "BotUnblock")
                 } else {
-                    crate::i18n::tr("Unblock", "取消屏蔽用户")
+                    crate::i18n::tr("Unblock", "Unblock")
                 },
                 action: PillAction::Unblock,
             },
@@ -347,7 +347,7 @@ impl App {
             self.membership.note_join_request_sent(chat_id);
             crate::ui::components::toast::success(crate::i18n::tr(
                 "RequestToJoinSent",
-                "加入请求已发送",
+                "RequestToJoinSent",
             ));
             return;
         }
@@ -366,24 +366,24 @@ impl App {
 /// （频道也会显示成群组）；所以审核态统一用名词中性的 `RequestToJoin`（请求加入）。
 fn join_label(channel: bool, by_request: bool) -> String {
     if by_request {
-        return crate::i18n::tr("RequestToJoin", "请求加入");
+        return crate::i18n::tr("RequestToJoin", "RequestToJoin2");
     }
     if channel {
-        crate::i18n::tr("ChannelJoin", "加入")
+        crate::i18n::tr("ChannelJoin", "GroupJoin")
     } else {
-        crate::i18n::tr("JoinGroup", "加入群组")
+        crate::i18n::tr("JoinGroup", "JoinGroup")
     }
 }
 
 /// 被禁止发言的说明。
 fn restricted_text(until: i64, personal: bool) -> String {
     if !personal {
-        return crate::i18n::tr("GlobalSendMessageRestricted", "此群组不允许发送消息。");
+        return crate::i18n::tr("GlobalSendMessageRestricted", "GlobalSendMessageRestricted");
     }
     if until <= 0 {
         return crate::i18n::tr(
             "SendMessageRestrictedForever",
-            "此群组的管理员已限制您发送消息。",
+            "SendMessageRestrictedForever",
         );
     }
     let date = crate::data::text::day_label(until);

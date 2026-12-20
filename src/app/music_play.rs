@@ -363,16 +363,16 @@ impl App {
         while let Some(result) = crate::app_lifecycle::take_android_save_result() {
             if result.error.is_empty() {
                 crate::ui::components::toast::success(crate::i18n::tr_fmt(
-                    "已保存到路径{}",
+                    "own.overlays.aved_to_ef6802de",
                     &[result.path],
                 ));
             } else {
                 let message = match result.error.as_str() {
                     "permission_denied" => {
-                        crate::i18n::tr_text("没有存储权限，无法保存到下载")
+                        crate::i18n::tr_owned("own.overlays.torage_permission_is_required_to_s_43d43e7a")
                     }
-                    "source_missing" => crate::i18n::tr_text("本地文件不存在"),
-                    "no_activity" => crate::i18n::tr_own("当前没有可用的窗口"),
+                    "source_missing" => crate::i18n::tr_owned("own.overlays.he_local_file_no_longer_exists_64106b9b"),
+                    "no_activity" => crate::i18n::tr_owned("own.settings-misc.o_window_is_available_right_now_2da9e613"),
                     other => format!("另存为失败：{other}"),
                 };
                 crate::ui::components::toast::error(message);

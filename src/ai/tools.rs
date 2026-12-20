@@ -469,7 +469,7 @@ fn build_tools() -> Vec<ToolMeta> {
             returns_list: false,
             needs_approval: true,
             risk: Some(ToolRisk::Destructive),
-            desc: "删除消息",
+            desc: "DeleteSingleMessagesTitle",
             params: leak_params(vec![
                 chat(),
                 p("message_id", ParamKind::Number, true, "要删除的消息 id"),

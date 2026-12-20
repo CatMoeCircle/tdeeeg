@@ -55,14 +55,14 @@ pub fn submenu(
         menu = menu.item(item);
     }
     // 日期不是纯格式位：要先选时间点，再插入带 unix_time 的实体。
-    let date_label = crate::i18n::tr("AccDescrIVInsertDate", "插入日期");
+    let date_label = crate::i18n::tr("AccDescrIVInsertDate", "AccDescrIVInsertDate");
     let emit_date = Rc::clone(&emit);
     menu = menu.item(
         MenuItem::new(date_label, move || emit_date(FormatMenuAction::InsertDate))
             .icon(Icon::Calendar),
     );
     // 「常规」= 清除格式（Ctrl+Shift+N）。
-    let regular = crate::i18n::tr("Regular", "常规");
+    let regular = crate::i18n::tr("Regular", "Regular");
     menu = menu.item(
         MenuItem::new(regular, move || emit(FormatMenuAction::Clear))
             .icon(Icon::Eraser)

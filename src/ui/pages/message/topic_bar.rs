@@ -104,7 +104,7 @@ pub fn horizontal(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
             center_text(
                 ui,
                 ui.max_rect(),
-                &crate::i18n::web("topicTag.noTopics", "暂无话题"),
+                &crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"),
             );
         }
         return action;
@@ -186,11 +186,11 @@ fn sidebar_header(ui: &mut Ui) {
         Vec2::new(ui.available_width(), SIDEBAR_HEAD_H),
         Sense::hover(),
     );
-    // 文案走 widgets::text：内部 tr_own 把「话题」映射到语言包的 TopicsTitle
+    // 文案走 widgets::text：内部 tr_owned 把「话题」映射到语言包的 TopicsTitle
     widgets::text(
         ui,
         Pos2::new(head.left() + SIDE_PAD, head.center().y - 8.0),
-        "话题",
+        "Topics",
         14.0,
         theme::text_primary(),
     );
@@ -234,7 +234,7 @@ fn all_topics_entry(ui: &mut Ui, active: bool) -> egui::Response {
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     child.add(
         Label::new(
-            RichText::new(crate::i18n::web("topicTag.all", "全部"))
+            RichText::new(crate::i18n::tr_owned("AllTopicsShort"))
                 .size(12.0)
                 .color(if active {
                     theme::brand()
@@ -271,7 +271,11 @@ pub fn mode_button(ui: &mut Ui, rect: Rect, icon: Icon, flip: bool) -> egui::Res
 fn empty_hint(ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
-    center_text(ui, rect, &crate::i18n::web("topicTag.noTopics", "暂无话题"));
+    center_text(
+        ui,
+        rect,
+        &crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"),
+    );
 }
 
 /// 在一片矩形里居中画 12pt text_faint 文字（空态提示）。

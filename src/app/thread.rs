@@ -102,9 +102,9 @@ impl CommentThread {
         // 硬编码中文兜底，换语言后标题仍是中文），且把未知计数当成 0。
         let count = self.reply_info.reply_count;
         if count > 0 {
-            crate::i18n::tr("Comments", "{0} Comments").replace("{0}", &count.to_string())
+            crate::i18n::tr_plural("Comments", "{0} Comments", i64::from(count))
         } else {
-            crate::i18n::tr("Comment", "评论")
+            crate::i18n::tr("Comment", "Comment")
         }
     }
 }
@@ -222,7 +222,7 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("加载评论失败")
+                .unwrap_or("own.appdata.ouldn_t_load_comments_f93c1c90")
                 .to_owned();
             if let Some(thread) = self.thread.as_mut() {
                 thread.loading = false;
@@ -361,7 +361,7 @@ impl App {
         let thread_id = int_field(update, "message_thread_id").unwrap_or(0);
         if discussion_chat_id == 0 || thread_id == 0 {
             thread.loading = false;
-            thread.error = Some("帖子没有可用的评论区".to_owned());
+            thread.error = Some("own.appdata.his_post_has_no_comment_section_2b04f050".to_owned());
             return;
         }
         thread.discussion_chat_id = discussion_chat_id;
@@ -536,7 +536,7 @@ impl App {
         let message = update
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or("加载评论失败")
+            .unwrap_or("own.appdata.ouldn_t_load_comments_f93c1c90")
             .to_string();
         let Some(thread) = self.thread.as_mut() else {
             return;
@@ -1009,7 +1009,7 @@ impl App {
             thread.comments.push(MessageView {
                 id,
                 outgoing: true,
-                sender: "我".to_owned(),
+                sender: "own.web.me_34f201bc".to_owned(),
                 text: text.clone(),
                 content: crate::store::message::MessageContent::Text(
                     crate::store::message::TextContent {

@@ -1102,11 +1102,11 @@ pub fn toolbar(ui: &Ui, pane: Rect) {
                     ui.set_min_height(TOOLBAR_H - 12.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        copy = toolbar_button(ui, "复制", Icon::Copy, 74.0);
+                        copy = toolbar_button(ui, "Copy", Icon::Copy, 74.0);
                         if quote_allowed {
-                            quote = toolbar_button(ui, "引用", Icon::Quote, 74.0);
+                            quote = toolbar_button(ui, "ArticleQuote", Icon::Quote, 74.0);
                         }
-                        select_all = toolbar_button(ui, "全选", Icon::Check, 92.0);
+                        select_all = toolbar_button(ui, "SelectAll", Icon::Check, 92.0);
                     });
                 });
         });

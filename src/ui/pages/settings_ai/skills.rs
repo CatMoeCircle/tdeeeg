@@ -16,7 +16,7 @@ pub(super) fn skills_section(
     changed: &mut bool,
     commands: &mut Vec<SettingsCommand>,
 ) {
-    kit::section_header(ui, "技能");
+    kit::section_header(ui, "own.settings-misc.kills_53da139b");
     pad_card(ui, 16.0, |ui| {
         #[cfg(not(target_os = "android"))]
         {
@@ -38,14 +38,14 @@ pub(super) fn skills_section(
             ui.add_space(8.0);
         }
         ui.horizontal(|ui| {
-            if kit::small_button(ui, "选择技能文件", true) {
+            if kit::small_button(ui, "own.settings-misc.hoose_skill_files_dd4fb48b", true) {
                 commands.push(SettingsCommand::AiPickSkillFiles);
             }
-            if kit::small_button(ui, "重新扫描", false) {
+            if kit::small_button(ui, "own.settings-misc.escan_7b3a48e2", false) {
                 commands.push(SettingsCommand::AiRefreshSkills);
             }
             #[cfg(not(target_os = "android"))]
-            if kit::small_button(ui, "打开技能目录", false) {
+            if kit::small_button(ui, "own.settings-misc.pen_skills_folder_a44375e0", false) {
                 commands.push(SettingsCommand::AiOpenSkillsDir);
             }
         });
@@ -53,7 +53,7 @@ pub(super) fn skills_section(
     ui.add_space(12.0);
 
     if extra.skills.is_empty() {
-        let text = crate::i18n::tr_own("暂无技能");
+        let text = crate::i18n::tr_owned("own.settings-misc.o_skills_yet_6386d83f");
         wrapped(ui, &text, 12.0, theme::text_faint(), 0.0);
         return;
     }

@@ -57,10 +57,10 @@ fn detail_pair(ui: &Ui, x: f32, y: f32, label: &str, value: &str) {
 
 fn ttl_summary(index: usize) -> String {
     match index.min(3) {
-        0 => crate::i18n::tr_text("不活跃 1 个月后自动终止"),
-        1 => crate::i18n::tr_text("不活跃 3 个月后自动终止"),
-        2 => crate::i18n::tr_text("不活跃 6 个月后自动终止"),
-        _ => crate::i18n::tr_text("不活跃 12 个月后自动终止"),
+        0 => crate::i18n::tr_owned("不活跃 1 个月后自动终止"),
+        1 => crate::i18n::tr_owned("own.settings-misc.erminate_after_3_months_of_inactiv_6bb6ec49"),
+        2 => crate::i18n::tr_owned("own.settings-misc.erminate_after_6_months_of_inactiv_42074bfa"),
+        _ => crate::i18n::tr_owned("own.settings-misc.erminate_after_12_months_of_inacti_dc751146"),
     }
 }
 
@@ -119,11 +119,11 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut changed = false;
     let mut commands = Vec::new();
 
-    out.back = kit::page_scaffold(ui, &crate::i18n::tr("SessionsTitle", "设备"), |ui| {
+    out.back = kit::page_scaffold(ui, &crate::i18n::tr("SessionsTitle", "Devices"), |ui| {
         let ex = &mut settings.storage_extra;
 
         // A. 本设备
-        kit::section_header(ui, &crate::i18n::tr("CurrentSession", "此设备"));
+        kit::section_header(ui, &crate::i18n::tr("CurrentSession", "CurrentSession"));
         ui.add_space(16.0);
         let current = settings.devices.iter().find(|d| d.current).cloned();
         if let Some(device) = current {
@@ -161,9 +161,9 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             14.0,
                             theme::text_primary(),
                         );
-                        detail_pair(ui, x, rect.top() + 26.0, "应用程序", &device.platform);
-                        detail_pair(ui, x, rect.top() + 46.0, "位置", &device.location);
-                        let badge = crate::i18n::tr_text("当前");
+                        detail_pair(ui, x, rect.top() + 26.0, "Application", &device.platform);
+                        detail_pair(ui, x, rect.top() + 46.0, "ChatLocation", &device.location);
+                        let badge = crate::i18n::tr_owned("own.web.current_25e74dce");
                         let g =
                             ui.painter()
                                 .layout_no_wrap(badge, FontId::proportional(10.0), TEAL);
@@ -177,15 +177,15 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(12.0);
             if danger_outline_button(
                 ui,
-                &crate::i18n::tr("TerminateAllSessions", "注销所有其它设备上的会话"),
+                &crate::i18n::tr("TerminateAllSessions", "TerminateAllSessions"),
             ) {
                 ex.device_terminate_all_confirm = true;
             }
             if ex.device_terminate_all_confirm {
                 if let Some(ok) = confirm_strip(
                     ui,
-                    &crate::i18n::tr("AreYouSureSessions", "您确定要终止所有其它设备上的会话吗？"),
-                    &crate::i18n::tr("Terminate", "结束"),
+                    &crate::i18n::tr("AreYouSureSessions", "AreYouSureSessions"),
+                    &crate::i18n::tr("Terminate", "VoipEnd2"),
                 ) {
                     ex.device_terminate_all_confirm = false;
                     if ok {
@@ -197,7 +197,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(8.0);
             hint_paragraph(
                 ui,
-                &crate::i18n::tr("ClearOtherSessionsHelp", "登出除此设备外的所有设备。"),
+                &crate::i18n::tr("ClearOtherSessionsHelp", "ClearOtherSessionsHelp"),
             );
         } else {
             // 会话列表（getActiveSessions）还在路上时给指示器，不要直接报空。
@@ -213,7 +213,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(rect.center().x - 14.0, rect.center().y - 8.0),
-                "正在获取设备信息…",
+                "own.settings-misc.etching_device_information_fcc4fb6b",
                 12.0,
                 theme::text_faint(),
             );
@@ -225,7 +225,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(24.0);
 
         // B. 活动会话
-        kit::section_header(ui, &crate::i18n::tr("OtherSessions", "活跃会话"));
+        kit::section_header(ui, &crate::i18n::tr("OtherSessions", "OtherSessions"));
         ui.add_space(16.0);
         let others: Vec<(usize, DeviceSession)> = settings
             .devices
@@ -238,7 +238,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_text("没有其它活跃会话"),
+                crate::i18n::tr_owned("own.web.no_other_active_sessions_900e2f24"),
                 FontId::proportional(14.0),
                 theme::text_faint(),
             );
@@ -294,7 +294,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         12.0,
                         theme::text_faint(),
                     );
-                    let label = crate::i18n::tr("Terminate", "结束");
+                    let label = crate::i18n::tr("Terminate", "VoipEnd2");
                     let g = ui.painter().layout_no_wrap(
                         label.to_owned(),
                         FontId::proportional(12.0),
@@ -335,8 +335,8 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if let Some(i) = ex.device_terminate_confirm {
                 if let Some(ok) = confirm_strip(
                     ui,
-                    &crate::i18n::tr("TerminateSessionQuestion", "是否登出此次会话？"),
-                    &crate::i18n::tr("Terminate", "结束"),
+                    &crate::i18n::tr("TerminateSessionQuestion", "TerminateSessionQuestion"),
+                    &crate::i18n::tr("Terminate", "VoipEnd2"),
                 ) {
                     ex.device_terminate_confirm = None;
                     if ok {
@@ -348,13 +348,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
         }
         ui.add_space(8.0);
-        hint_paragraph(
-            ui,
-            &crate::i18n::tr(
-                "SessionsListInfo",
-                "Telegram 官方应用可用于 iPhone、iPad、Android、macOS、Windows 和 Linux。",
-            ),
-        );
+        hint_paragraph(ui, &crate::i18n::tr("SessionsListInfo", "SessionsListInfo"));
 
         ui.add_space(24.0);
         kit::divider(ui);
@@ -363,7 +357,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // C. 自动终止旧会话
         kit::section_header(
             ui,
-            &crate::i18n::tr("TerminateOldSessionHeader", "自动终止旧会话"),
+            &crate::i18n::tr("TerminateOldSessionHeader", "TerminateOldSessionHeader"),
         );
         ui.add_space(16.0);
         let ttl_id = ui.scope_id().with("device_ttl_open");
@@ -387,7 +381,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(x, rect.top() + 16.0),
-                &crate::i18n::tr("IfInactiveFor", "如果我不上线"),
+                &crate::i18n::tr("IfInactiveFor", "IfInactiveFor"),
                 14.0,
                 theme::text_primary(),
             );
@@ -411,7 +405,15 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.data_mut(|d| d.insert_temp(ttl_id, ttl_open));
         if ttl_open {
             ui.add_space(12.0);
-            for (i, label) in ["1 个月", "3 个月", "6 个月", "12 个月"].iter().enumerate() {
+            for (i, label) in [
+                "own.web.1_month_1788026c",
+                "own.web.3_months_6b6de0b2",
+                "own.web.6_months_d96c41e6",
+                "own.web.12_months_f5b25c2c",
+            ]
+            .iter()
+            .enumerate()
+            {
                 if i > 0 {
                     ui.add_space(8.0);
                 }

@@ -175,7 +175,7 @@ fn month_header(ui: &mut Ui, state: &mut DatePickerState, cell: f32) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if text_button(ui, &crate::i18n::tr("ShortToday", "今天"), 40.0, cell) {
+        if text_button(ui, &crate::i18n::tr("ShortToday", "SearchTipToday"), 40.0, cell) {
             state.jump_to_today(now_unix());
             changed = true;
         }
@@ -187,7 +187,7 @@ fn month_header(ui: &mut Ui, state: &mut DatePickerState, cell: f32) -> bool {
         ui.add_space(left_pad);
         if text_button(
             ui,
-            &format!("{} {}", state.year, crate::i18n::tr("Year", "年")),
+            &format!("{} {}", state.year, crate::i18n::tr("Year", "SecretChatTimerYears")),
             year_w,
             cell,
         ) {
@@ -195,7 +195,7 @@ fn month_header(ui: &mut Ui, state: &mut DatePickerState, cell: f32) -> bool {
         }
         if text_button(
             ui,
-            &format!("{} {}", state.month, crate::i18n::tr("Month", "月")),
+            &format!("{} {}", state.month, crate::i18n::tr("Month", "DateMonth")),
             month_w,
             cell,
         ) {
@@ -282,7 +282,7 @@ fn months_panel(ui: &mut Ui, state: &mut DatePickerState) -> bool {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for column in 0..3 {
                     let month = (row * 3 + column + 1) as i32;
-                    let label = format!("{month} {}", crate::i18n::tr("Month", "月"));
+                    let label = format!("{month} {}", crate::i18n::tr("Month", "DateMonth"));
                     if panel_cell(ui, col_w, &label, month == state.month) {
                         state.set_month(state.year, month);
                         state.panel = Panel::None;
@@ -330,7 +330,7 @@ fn panel_cell(ui: &mut Ui, width: f32, label: &str, selected: bool) -> bool {
 /// 表头：一 二 三 四 五 六 日（周一开头，与 `calendar::weekday_monday_first` 一致）。
 /// 表头只放得下短星期名：英文取前三个字母（Mon / Tue …），其它语言原样。
 fn weekday_short(label: &str) -> String {
-    let name = crate::i18n::tr_text(label);
+    let name = crate::i18n::tr_owned(label);
     if name.chars().all(|ch| ch.is_ascii_alphabetic()) {
         name.chars().take(3).collect()
     } else {
@@ -339,7 +339,7 @@ fn weekday_short(label: &str) -> String {
 }
 
 fn weekday_header(ui: &mut Ui, cell: f32) {
-    const LABELS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+    const LABELS: [&str; 7] = ["own.legacy.monday_792c34e7", "own.legacy.tuesday_8f03441d", "own.legacy.wednesday_25455673", "own.legacy.thursday_18f1fd9e", "own.legacy.friday_4344fc13", "own.legacy.saturday_f0c6199a", "own.legacy.sunday_c3405710"];
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for label in LABELS {
@@ -442,7 +442,7 @@ fn time_row(ui: &mut Ui, state: &mut DatePickerState) -> bool {
         ui.painter().text(
             label_rect.left_center(),
             egui::Align2::LEFT_CENTER,
-            crate::i18n::tr("Time", "时间"),
+            crate::i18n::tr("Time", "Time"),
             egui::FontId::proportional(12.0),
             theme::text_primary(),
         );
@@ -639,7 +639,7 @@ pub fn date_popup(
                     show_with_time(ui, state, false);
                     ui.add_space(6.0);
                     ui.vertical_centered(|ui| {
-                        if text_button(ui, &crate::i18n::tr("OK", "确定"), 96.0, 26.0) {
+                        if text_button(ui, &crate::i18n::tr("OK", "OK"), 96.0, 26.0) {
                             picked = state.to_timestamp();
                         }
                     });

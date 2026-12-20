@@ -90,7 +90,7 @@ pub(super) fn section_label_desc(ui: &mut Ui, label: &str, desc: &str) {
 
 /// 一整段可换行小字。
 pub(super) fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     ui.add(
         egui::Label::new(egui::RichText::new(text).size(size).color(color))
             .wrap()
@@ -239,8 +239,8 @@ pub(super) fn paint_radio(ui: &Ui, center: Pos2, on: bool) {
 
 /// 复选框行（添加代理弹窗的「添加后立即启用」）。
 pub(super) fn checkbox_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
-    // 裸 layout_no_wrap 不会自动 tr_own（AGENTS §7.1），这里显式翻译一次。
-    let label = crate::i18n::tr_own(label);
+    // 裸 layout_no_wrap 不会自动 tr_owned（AGENTS §7.1），这里显式翻译一次。
+    let label = crate::i18n::tr_owned(label);
     let g = ui.painter().layout_no_wrap(
         label.to_owned(),
         FontId::proportional(14.0),
@@ -280,8 +280,8 @@ pub(super) fn checkbox_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
 
 /// 输入框上方的 12px 标签。
 pub(super) fn field_label(ui: &mut Ui, label: &str) {
-    // 裸 layout_no_wrap 不会自动 tr_own（AGENTS §7.1），这里显式翻译一次。
-    let label = crate::i18n::tr_own(label);
+    // 裸 layout_no_wrap 不会自动 tr_owned（AGENTS §7.1），这里显式翻译一次。
+    let label = crate::i18n::tr_owned(label);
     let g = ui.painter().layout_no_wrap(
         label.to_owned(),
         FontId::proportional(12.0),
@@ -373,8 +373,8 @@ pub(super) fn fields_two(
 
 /// 空态文案（py-6 居中 text-sm text-gray-400）。
 pub(super) fn empty_block(ui: &mut Ui, text: &str) {
-    // 空态文案是裸 layout_no_wrap 绘制，不会自动 tr_own（AGENTS §7.1）。
-    let text = crate::i18n::tr_own(text);
+    // 空态文案是裸 layout_no_wrap 绘制，不会自动 tr_owned（AGENTS §7.1）。
+    let text = crate::i18n::tr_owned(text);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::hover());
     let g = ui.painter().layout_no_wrap(
         text.to_owned(),

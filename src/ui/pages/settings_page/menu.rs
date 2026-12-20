@@ -39,8 +39,8 @@ enum MenuBalance {
 enum Seg {
     /// 当前语言包 → 打包英文 → 中文兜底。
     Uni(&'static str, &'static str),
-    /// `assets/locales/*.json` 自有 key（`t()` 那一层）：当前语言 → 英文 → 中文兜底。
-    Own(&'static str, &'static str),
+    /// `own.*` 自有文案 key：直接查 own.json。
+    Own(&'static str),
     /// 不可翻译的数据（@用户名 这类）。
     Lit(&'static str),
 }
@@ -49,7 +49,7 @@ impl Seg {
     fn text(self) -> String {
         match self {
             Self::Uni(key, zh) => crate::i18n::tr(key, zh),
-            Self::Own(key, zh) => crate::i18n::web(key, zh),
+            Self::Own(key) => crate::i18n::tr_owned(key),
             Self::Lit(text) => text.to_string(),
         }
     }
@@ -174,7 +174,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
 
     let all = vec![
         vec![MenuItem::balance(
-            "钱包",
+            "WalletTitle",
             Icon::Star,
             MenuBalance::Wallet,
             SettingsPage::Wallet,
@@ -182,11 +182,11 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
         )
         .with_key("WalletAttachMoney")],
         vec![MenuItem::nav(
-            "我的资料",
+            "MyProfile",
             &[
-                Seg::Uni("FirstNameSmall", "名字"),
-                Seg::Own("settingsList.profilePhoto", "头像"),
-                Seg::Uni("Username", "用户名"),
+                Seg::Uni("FirstNameSmall", "FirstNameSmall"),
+                Seg::Own("AccDescrProfilePicture"),
+                Seg::Uni("Username", "UseProxyUsername"),
             ],
             Icon::User,
             TEAL,
@@ -195,10 +195,10 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
         .with_key("MyProfile")],
         vec![
             MenuItem::nav(
-                "外观",
+                "ChangeChannelNameColor2",
                 &[
-                    Seg::Uni("ChatSettings", "聊天设置"),
-                    Seg::Uni("ChatWallpaper", "聊天壁纸"),
+                    Seg::Uni("ChatSettings", "ChatSettings"),
+                    Seg::Uni("ChatWallpaper", "ChatBackground"),
                 ],
                 Icon::Palette,
                 PURPLE,
@@ -206,18 +206,18 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             )
             .with_key("Appearance"),
             MenuItem::nav(
-                "聊天文件夹",
-                &[Seg::Own("settingsList.myFolders", "我的文件夹")],
+                "Filters",
+                &[Seg::Own("own.web.settingslist_myfolders_e7e74b1d")],
                 Icon::Folder,
                 AMBER,
                 SettingsPage::Folders,
             )
             .with_key("Filters"),
             MenuItem::nav(
-                "通知和声音",
+                "NotificationsAndSounds",
                 &[
-                    Seg::Own("settingsList.desktopNotifications", "桌面通知"),
-                    Seg::Own("settingsList.notificationSettings", "通知设置"),
+                    Seg::Own("own.web.settingslist_desktopnotifications_2bdcc489"),
+                    Seg::Own("own.web.settingslist_notificationsettings_5a42a53c"),
                 ],
                 Icon::Bell,
                 ROSE,
@@ -227,11 +227,11 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
         ],
         vec![
             MenuItem::nav(
-                "隐私和安全",
+                "PrivacySettings",
                 &[
-                    Seg::Uni("TwoStepVerification", "两步验证"),
-                    Seg::Uni("BlockedUsers", "已屏蔽的用户"),
-                    Seg::Uni("PrivacyTitle", "隐私"),
+                    Seg::Uni("TwoStepVerification", "TwoStepVerification"),
+                    Seg::Uni("BlockedUsers", "BlockedUsers"),
+                    Seg::Uni("PrivacyTitle", "PrivacyTitle"),
                 ],
                 Icon::Shield,
                 INDIGO,
@@ -239,10 +239,10 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             )
             .with_key("PrivacySettings"),
             MenuItem::nav(
-                "数据和存储",
+                "DataSettings",
                 &[
-                    Seg::Uni("AutomaticMediaDownload", "自动下载媒体文件"),
-                    Seg::Own("settingsList.manageLocalStorage", "管理本地存储"),
+                    Seg::Uni("AutomaticMediaDownload", "AutoDownloadMedia"),
+                    Seg::Own("own.web.settingslist_managelocalstorage_c049c593"),
                 ],
                 Icon::Database,
                 GREEN,
@@ -250,10 +250,10 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             )
             .with_key("DataSettings"),
             MenuItem::nav(
-                "设备",
+                "Devices",
                 &[
-                    Seg::Own("settingsList.showSessions", "显示会话"),
-                    Seg::Uni("TerminateSession", "终止会话"),
+                    Seg::Own("own.web.settingslist_showsessions_e46a22b2"),
+                    Seg::Uni("TerminateSession", "TerminateSession"),
                 ],
                 Icon::Monitor,
                 ORANGE,
@@ -263,10 +263,10 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
         ],
         vec![
             MenuItem::nav(
-                "代理设置",
+                "ProxySettings",
                 &[
-                    Seg::Uni("DisableProxy", "停用代理"),
-                    Seg::Uni("AddProxy", "添加代理"),
+                    Seg::Uni("DisableProxy", "DisableProxy"),
+                    Seg::Uni("AddProxy", "AddProxy"),
                 ],
                 Icon::Wifi,
                 CYAN,
@@ -274,36 +274,30 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             )
             .with_key("ProxySettings"),
             MenuItem::nav(
-                "语言",
-                &[Seg::Lit("简体中文")],
+                "Language",
+                &[Seg::Lit("LanguageName")],
                 Icon::Globe,
                 BLUE,
                 SettingsPage::Language,
             )
             .with_key("Language"),
             MenuItem::nav(
-                "AI 助手",
-                &[Seg::Own("aiSettings.listSubtitle", "供应商与模型")],
+                "own.settings-misc.i_assistant_5341ec29",
+                &[Seg::Own("own.web.aisettings_listsubtitle_c63ebe47")],
                 Icon::Sparkles,
                 PURPLE,
                 SettingsPage::Ai,
             ),
             MenuItem::nav(
-                "翻译",
-                &[Seg::Own(
-                    "translateSettings.listSubtitle",
-                    "目标语言、提供方接口、消息翻译",
-                )],
+                "TranslateMessages",
+                &[Seg::Own("own.web.translatesettings_listsubtitle_93e3ed69")],
                 Icon::Languages,
                 VIOLET,
                 SettingsPage::Translate,
             ),
             MenuItem::nav(
-                "高级",
-                &[Seg::Own(
-                    "settingsList.systemSubtitle",
-                    "Test DC, API ID / Hash",
-                )],
+                "PrivacyAdvanced",
+                &[Seg::Own("own.web.settingslist_systemsubtitle_aa31f129")],
                 Icon::Settings,
                 SLATE,
                 SettingsPage::Advanced,
@@ -312,7 +306,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
         ],
         vec![
             MenuItem::balance(
-                "我的星星",
+                "MenuTelegramStars",
                 Icon::Star,
                 MenuBalance::Stars,
                 SettingsPage::Stars,
@@ -320,7 +314,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             )
             .with_key("MenuTelegramStars"),
             MenuItem::balance(
-                "TON 收入",
+                "GramEarnings",
                 Icon::Sparkles,
                 MenuBalance::GramRevenue,
                 SettingsPage::GramRevenue,
@@ -329,7 +323,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             .with_key("GramEarnings"),
         ],
         vec![MenuItem::action(
-            "TDEEEG 官方群组",
+            "own.web.tdeeeg_official_group_084423be",
             &[Seg::Lit("@tdeeeg")],
             Icon::MessagesSquare,
             AMBER,
@@ -341,7 +335,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
     let all = if include_developer {
         let mut all = all;
         all.push(vec![MenuItem::nav(
-            "开发者选项",
+            "own.web.developer_options_e3046cc9",
             // 开发者选项文案硬编码，不接翻译键（H9）。
             &[Seg::Lit("发送 TDLib 方法, 更新日志, 开发者工具")],
             Icon::Code,
@@ -417,18 +411,14 @@ fn nav_row(
     let title = match item.title_key {
         Some(key) => crate::i18n::tr(key, item.title),
         // 没挂语言包 key 的条目（AI 助手 / 翻译等）也要走一次翻译表。
-        None => crate::i18n::tr_own(item.title),
+        None => crate::i18n::tr_owned(item.title),
     };
-    // 标题 / 副标题都已按翻译键解析成最终文案，直接排版（不再走 tr_own 的二次翻译）。
+    // 标题 / 副标题都已按翻译键解析成最终文案，直接排版（不再走 tr_owned 的二次翻译）。
     // 自动换行：英文长副标题 / 窄屏不再被单行省略（paint_truncated）截断。
     let title_g = widgets::wrap_galley_raw(ui, &title, 14.0, theme::text_primary(), text_max);
-    let sub_g = has_sub.then(|| {
-        widgets::wrap_galley_raw(ui, subtitle, 12.0, theme::text_muted(), text_max)
-    });
-    let text_h = title_g.size().y
-        + sub_g
-            .as_ref()
-            .map_or(0.0, |galley| 2.0 + galley.size().y);
+    let sub_g = has_sub
+        .then(|| widgets::wrap_galley_raw(ui, subtitle, 12.0, theme::text_muted(), text_max));
+    let text_h = title_g.size().y + sub_g.as_ref().map_or(0.0, |galley| 2.0 + galley.size().y);
     // px-3 py-2.5（12/10），最小行高保持原值；内容多行时随行数增长。
     let height = (text_h + 20.0).max(if has_sub { 58.0 } else { 40.0 });
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
@@ -492,12 +482,7 @@ fn nav_row(
     }
 
     let top = rect.center().y - text_h * 0.5;
-    widgets::paint_wrapped(
-        ui,
-        Pos2::new(x, top),
-        &title_g,
-        theme::text_primary(),
-    );
+    widgets::paint_wrapped(ui, Pos2::new(x, top), &title_g, theme::text_primary());
     if let Some(g) = &sub_g {
         widgets::paint_wrapped(
             ui,
@@ -538,17 +523,16 @@ fn nav_row(
 /// 菜单行的副标题：跟随当前设置值（语言 / 代理 / AI / 翻译的状态），
 /// 其余条目按翻译键拼装。
 fn menu_subtitle(item: &MenuItem, settings: &Settings) -> String {
-    let state = |key: &'static str, zh: &'static str| Seg::Own(key, zh).text();
     match item.page {
         Some(SettingsPage::Language) => settings.language.label().to_string(),
         Some(SettingsPage::Proxy) if settings.proxy.enabled => {
-            state("settingsList.proxyEnabled", "已启用代理")
+            crate::i18n::tr_owned("own.web.settingslist_proxyenabled_f2f0528f")
         }
         Some(SettingsPage::Ai) if !settings.ai.enabled => {
-            state("settingsList.stateDisabled", "已关闭")
+            crate::i18n::tr_owned("own.web.settingslist_statedisabled_f005ad40")
         }
         Some(SettingsPage::Translate) if !settings.translate.enabled => {
-            state("settingsList.stateDisabled", "已关闭")
+            crate::i18n::tr_owned("own.web.settingslist_statedisabled_f005ad40")
         }
         _ => item.subtitle.map(join_segments).unwrap_or_default(),
     }

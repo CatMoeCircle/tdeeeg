@@ -22,16 +22,16 @@ impl GroupConfirm {
         match self {
             Self::Delete => {
                 if kind.is_channel() {
-                    crate::i18n::web("groupEdit.deleteChannel", "删除频道")
+                    crate::i18n::tr_owned("ChannelDelete")
                 } else {
-                    crate::i18n::web("groupEdit.deleteGroup", "删除群组")
+                    crate::i18n::tr_owned("DeleteThisGroup")
                 }
             }
             Self::Leave => {
                 if kind.is_channel() {
-                    crate::i18n::web("groupEdit.leaveChannel", "退出频道")
+                    crate::i18n::tr_owned("LeaveChannelMenu")
                 } else {
-                    crate::i18n::web("groupEdit.leaveGroup", "退出群组")
+                    crate::i18n::tr_owned("LeaveMegaMenu")
                 }
             }
             Self::RevokeInviteLink => crate::i18n::tr("InviteLinksRevokeTitle", "撤销邀请链接"),
@@ -42,34 +42,21 @@ impl GroupConfirm {
         match self {
             Self::Delete => {
                 if kind.is_channel() {
-                    crate::i18n::web(
-                        "groupEdit.deleteChannelConfirm",
-                        "删除频道会同时删除所有消息，确定继续？",
-                    )
+                    crate::i18n::tr_owned("own.profile.eleting_the_channel_will_also_dele_2414609d")
                 } else {
-                    crate::i18n::web(
-                        "groupEdit.deleteGroupConfirm",
-                        "删除群组会同时删除所有消息，确定继续？",
-                    )
+                    crate::i18n::tr_owned("own.profile.eleting_the_group_will_also_delete_810e9253")
                 }
             }
             Self::Leave => {
                 if kind.is_channel() {
-                    crate::i18n::web(
-                        "groupEdit.leaveChannelConfirm",
-                        "退出后，该频道将从你的聊天列表中移除。",
-                    )
+                    crate::i18n::tr_owned("own.profile.he_channel_will_be_removed_from_yo_3b75de83")
                 } else {
-                    crate::i18n::web(
-                        "groupEdit.leaveGroupConfirm",
-                        "退出后，该群组将从你的聊天列表中移除。",
-                    )
+                    crate::i18n::tr_owned("own.profile.he_group_will_be_removed_from_your_802da210")
                 }
             }
-            Self::RevokeInviteLink => crate::i18n::web(
-                "inviteLinkEdit.revokeConfirm",
-                "撤销后该链接将立即失效，确定继续？",
-            ),
+            Self::RevokeInviteLink => {
+                crate::i18n::tr_owned("own.profile.he_link_will_stop_working_immediat_af5e48a9")
+            }
         }
     }
 
@@ -77,19 +64,21 @@ impl GroupConfirm {
         match self {
             Self::Delete => {
                 if kind.is_channel() {
-                    crate::i18n::web("groupEdit.deleteChannel", "删除频道")
+                    crate::i18n::tr_owned("ChannelDelete")
                 } else {
-                    crate::i18n::web("groupEdit.deleteGroup", "删除群组")
+                    crate::i18n::tr_owned("DeleteThisGroup")
                 }
             }
             Self::Leave => {
                 if kind.is_channel() {
-                    crate::i18n::web("groupEdit.leaveChannel", "退出频道")
+                    crate::i18n::tr_owned("LeaveChannelMenu")
                 } else {
-                    crate::i18n::web("groupEdit.leaveGroup", "退出群组")
+                    crate::i18n::tr_owned("LeaveMegaMenu")
                 }
             }
-            Self::RevokeInviteLink => crate::i18n::tr("InviteLinksRevoke", "撤销"),
+            Self::RevokeInviteLink => {
+                crate::i18n::tr("InviteLinksRevoke", "own.profile.evoke_9fcefd8d")
+            }
         }
     }
 }

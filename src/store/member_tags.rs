@@ -153,7 +153,7 @@ impl ChatMemberTags {
                 if admin.is_owner {
                     crate::i18n::tr("ChatTagOwner", "群主")
                 } else {
-                    crate::i18n::tr("ChatTagAdmin", "管理员")
+                    crate::i18n::tr("ChatTagAdmin", "ChannelAdministrators")
                 }
             } else {
                 admin.custom_title.clone()
@@ -203,7 +203,7 @@ pub fn resolve_member_tag(
             });
         }
         return (chat_id != 0 && sender_id == chat_id).then(|| MemberTag {
-            text: crate::i18n::tr("ChannelAdmin", "管理员"),
+            text: crate::i18n::tr("ChannelAdmin", "ChannelAdministrators"),
             rank: MemberTagRank::Member,
         });
     }

@@ -756,7 +756,7 @@ fn paint_tile(ui: &Ui, tile: Tile<'_>) -> super::media_cache::Preview {
                     ui,
                     rect.left_top() + vec2(6.0, 6.0),
                     Align2::LEFT_TOP,
-                    &crate::i18n::tr("PaidMedia", "付费媒体"),
+                    &crate::i18n::tr("PaidMedia", "own.legacy.paid_media_a7ef4ad9"),
                     compact,
                 );
             }
@@ -907,7 +907,7 @@ fn paint_preview_error(ui: &Ui, rect: Rect, radii: CornerRadius, compact: bool) 
         ui.painter().text(
             rect.center() + vec2(0.0, 10.0),
             Align2::CENTER_CENTER,
-            crate::i18n::tr("Retry", "重试"),
+            crate::i18n::tr("Retry", "Retry"),
             FontId::proportional(11.0),
             scrim_text(),
         );

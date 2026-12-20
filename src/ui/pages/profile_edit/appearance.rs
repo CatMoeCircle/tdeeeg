@@ -42,18 +42,18 @@ pub(super) fn appearance_page(
         truncate_text(
             ui,
             Pos2::new(x, cy - 19.0),
-            &crate::i18n::tr("lng_boosts_title", "助推"),
+            &crate::i18n::tr("lng_boosts_title", "BoostLinkButton"),
             14.0,
             theme::text_primary(),
             text_max,
         );
         // 语言包里的 BoostLevel 自带 {0} 占位符，直接拼接会露出 "{0}"；改用文案反查。
-        let level_label = crate::i18n::tr_own("等级");
+        let level_label = crate::i18n::tr_owned("BoostsLevel2");
         let mut about = format!("{level_label} {}", data.boost_level);
         if data.next_level_boost_count > 0 {
             about.push_str(&format!(
                 " · {}: {}",
-                crate::i18n::tr_own("下一级"),
+                crate::i18n::tr_owned("BoostsToLevel"),
                 data.next_level_boost_count
             ));
         }
@@ -71,15 +71,12 @@ pub(super) fn appearance_page(
     // ── 名称色（标题 + mt-2 说明 + mt-4 色板）──
     section_head(
         ui,
-        &crate::i18n::tr("lng_admin_log_change_color", "名称颜色"),
+        &crate::i18n::tr("lng_admin_log_change_color", "YourNameColor"),
     );
     ui.add_space(8.0); // mt-2
     page_hint(
         ui,
-        &crate::i18n::web(
-            "groupEdit.nameColorHelp",
-            "名称色只在群组 / 频道的部分位置显示。",
-        ),
+        &crate::i18n::tr_owned("own.profile.he_name_color_appears_only_in_some_18069dbc"),
     );
     ui.add_space(16.0); // mt-4
     color_swatch_grid(ui, 8, &mut state.name_color, false, "name");
@@ -93,10 +90,7 @@ pub(super) fn appearance_page(
     ui.add_space(8.0);
     page_hint(
         ui,
-        &crate::i18n::web(
-            "groupEdit.profileColorHelp",
-            "封面色会用作资料页顶部的渐变色。",
-        ),
+        &crate::i18n::tr_owned("own.profile.he_cover_color_is_used_as_the_grad_a6690f2e"),
     );
     ui.add_space(16.0);
     color_swatch_grid(ui, 7, &mut state.profile_color, true, "profile");
@@ -218,10 +212,9 @@ pub(super) fn direct_messages_page(
         |ui| {
             switch_flat_row(
                 ui,
-                &crate::i18n::tr("lng_profile_direct_messages", "私信"),
-                Some(&crate::i18n::web(
-                    "lng_admin_log_about_text_channel",
-                    "允许用户直接向频道管理员发送消息，并可设置每条消息的收费。",
+                &crate::i18n::tr("lng_profile_direct_messages", "MonoforumMessages"),
+                Some(&crate::i18n::tr_owned(
+                    "own.profile.et_users_message_channel_administr_8815f9e4",
                 )),
                 lock,
                 &mut state.dm_enabled,
@@ -281,7 +274,7 @@ pub(super) fn topics_page(
         |ui| {
             switch_flat_row(
                 ui,
-                &crate::i18n::tr("TopicsEnable", "启用话题"),
+                &crate::i18n::tr("TopicsEnable", "TopicsEnable"),
                 Some(&crate::i18n::tr("TopicsInfo", "按话题组织群组消息。")),
                 !data.can_change_info,
                 &mut state.topics_enabled,
@@ -291,12 +284,12 @@ pub(super) fn topics_page(
     if state.topics_enabled {
         // 两个 section 之间只有 space-y-6 24，没有 border-b。
         ui.add_space(24.0);
-        section_title(ui, &crate::i18n::tr("TopicsLayout", "话题布局"));
+        section_title(ui, &crate::i18n::tr("TopicsLayout", "TopicsLayout"));
         app_card(ui, |ui| {
             let layouts = [
                 crate::i18n::tr("TopicsLayoutTabs", "标签页"),
-                crate::i18n::tr("TopicsSidebar", "侧边栏"),
-                crate::i18n::tr("TopicsLayoutList", "对话列表"),
+                crate::i18n::tr("TopicsSidebar", "TopicsSidebar"),
+                crate::i18n::tr("TopicsLayoutList", "own.settings-misc.hat_list_13d00fbc"),
             ];
             for (index, label) in layouts.iter().enumerate() {
                 if index > 0 {

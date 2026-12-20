@@ -159,12 +159,12 @@ pub(super) fn profile_top_bar(args: TopBarArgs<'_>) {
     }
 
     let title = if data.deleted {
-        crate::i18n::tr_own("已注销账户")
+        crate::i18n::tr_owned("HiddenName")
     } else {
         data.title.clone()
     };
     let status = if data.kind == ProfileKind::Secret {
-        crate::i18n::tr_own("秘密聊天")
+        crate::i18n::tr_owned("AccDescrSecretChat")
     } else {
         data.status.clone()
     };

@@ -283,7 +283,7 @@ pub fn history_sentinel(ui: &mut Ui, loading: bool, has_more: bool) -> HistorySe
         crate::ui::components::widgets::spinner(&mut content, 18.0);
     } else {
         content.label(
-            egui::RichText::new(crate::i18n::tr("Loading", "加载中…"))
+            egui::RichText::new(crate::i18n::tr("Loading", "Loading"))
                 .size(12.0)
                 .color(theme::text_muted()),
         );
@@ -306,7 +306,7 @@ pub fn unread_separator(ui: &mut Ui, count: usize) {
         Sense::hover(),
     );
     let y = rect.center().y;
-    let label = crate::i18n::tr("UnreadMessages", "未读消息");
+    let label = crate::i18n::tr("UnreadMessages", "UnreadMessages");
     let color = brand_soft_line();
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),

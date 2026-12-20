@@ -114,7 +114,7 @@ pub(super) fn hero(
     }
 
     let title = if data.deleted {
-        crate::i18n::tr_own("已注销账户")
+        crate::i18n::tr_owned("HiddenName")
     } else {
         data.title.clone()
     };
@@ -234,7 +234,7 @@ pub(super) fn identity_column(
     }
     // 整列一起淡（调用方用 ui.scope + set_opacity 包住），徽章 / 状态行不会比昵称先消失。
     let name_y = name_y.ceil();
-    let scam_label = crate::i18n::tr("ScamMessage", "诈骗");
+    let scam_label = crate::i18n::tr("ScamMessage", "ScamMessage");
     let fake_label = crate::i18n::tr("FakeMessage", "虚假");
     let verify_w = if !data.deleted && data.verify_emoji.is_some() {
         26.0
@@ -390,7 +390,7 @@ pub(super) fn identity_column(
         }
         // 纯会员无 emoji 状态时给 ⭐ 槽位加 lng_premium_summary_title 悬浮说明。
         let resp = if data.emoji_status.is_none() {
-            resp.on_hover_text(crate::i18n::tr_own("会员"))
+            resp.on_hover_text(crate::i18n::tr_owned("会员"))
         } else {
             resp
         };
@@ -546,9 +546,9 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
                     "VoipGroupOpenGroup"
                 },
                 if data.is_channel() {
-                    "打开频道"
+                    "OpenChannel2"
                 } else {
-                    "打开群组"
+                    "OpenGroup2"
                 },
                 Icon::MessageSquare,
             ));
@@ -556,7 +556,7 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
             v.push(button(
                 ProfileAction::Join,
                 "ChannelJoin2",
-                "加入",
+                "GroupJoin",
                 Icon::MessageSquare,
             ));
         }
@@ -564,14 +564,14 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
         v.push(button(
             ProfileAction::ToggleMute,
             if muted { "ChatsUnmute" } else { "ChatsMute" },
-            if muted { "开启通知" } else { "静音" },
+            if muted { "UnmuteNotifications" } else { "Mute" },
             if muted { Icon::BellOff } else { Icon::Bell },
         ));
         if data.is_channel() && state.has_discussion {
             v.push(button(
                 ProfileAction::Discuss,
                 "ViewDiscussion",
-                "查看讨论",
+                "ViewDiscussion",
                 Icon::Users,
             ));
         }
@@ -584,21 +584,21 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
             v.push(button(
                 ProfileAction::Edit,
                 "ChannelEdit",
-                "编辑",
+                "Edit",
                 Icon::Pencil,
             ));
         } else if data.can_report() {
             v.push(button(
                 ProfileAction::Report,
                 "ReportChat",
-                "举报",
+                "Report2",
                 Icon::Flag,
             ));
         }
         v.push(button(
             ProfileAction::More,
             "PremiumMore",
-            "更多",
+            "PremiumMore",
             Icon::MoreHorizontal,
         ));
         v
@@ -608,21 +608,21 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
             button(
                 ProfileAction::Message,
                 "VoipGroupOpenChat",
-                "打开聊天",
+                "AccDescrOpenChat",
                 Icon::Send,
             ),
-            button(ProfileAction::Call, "Call", "呼叫", Icon::PhoneCall),
+            button(ProfileAction::Call, "Call", "Call", Icon::PhoneCall),
             button(
                 ProfileAction::ToggleMute,
                 if muted { "ChatsUnmute" } else { "ChatsMute" },
-                if muted { "开启通知" } else { "静音" },
+                if muted { "UnmuteNotifications" } else { "Mute" },
                 if muted { Icon::BellOff } else { Icon::Bell },
             ),
-            button(ProfileAction::Search, "Search", "搜索", Icon::Search),
+            button(ProfileAction::Search, "Search", "Search", Icon::Search),
             button(
                 ProfileAction::More,
                 "PremiumMore",
-                "更多",
+                "PremiumMore",
                 Icon::MoreHorizontal,
             ),
         ]
@@ -653,7 +653,7 @@ pub(super) fn handle_action(
         ProfileAction::Call => {
             out.push(ProfileUiAction::Call(chat_id));
             // 通话（VoIP）未实现，提示必须说人话，不写「待 App 接线」这种开发者口吻。
-            out.note = Some(crate::i18n::tr_own("通话功能暂未支持"));
+            out.note = Some(crate::i18n::tr_owned("通话功能暂未支持"));
         }
         ProfileAction::ToggleMute => {
             state.muted_override = Some(!state.effective_muted(data));

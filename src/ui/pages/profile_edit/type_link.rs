@@ -29,36 +29,24 @@ pub(super) fn type_page(
     let channel = data.kind.is_channel();
     // ── 公开 / 私密 ──
     let type_title = if channel {
-        crate::i18n::tr("ChannelTypeHeader", "频道类型")
+        crate::i18n::tr("ChannelTypeHeader", "ChannelType")
     } else {
-        crate::i18n::tr("GroupType", "群组类型")
+        crate::i18n::tr("GroupType", "GroupType")
     };
     section_title(ui, &type_title);
     let (public, public_about, private, private_about) = if channel {
         (
-            crate::i18n::tr("ChannelPublic", "公开频道"),
-            crate::i18n::web(
-                "groupEdit.publicChannelAbout",
-                "任何人都可以通过链接或搜索找到该频道。",
-            ),
-            crate::i18n::tr("ChannelPrivate", "私密频道"),
-            crate::i18n::web(
-                "groupEdit.privateChannelAbout",
-                "只有通过邀请链接才能加入该频道。",
-            ),
+            crate::i18n::tr("ChannelPublic", "SavedOpenChannel"),
+            crate::i18n::tr_owned("own.profile.nyone_can_find_the_channel_by_link_8c16a95d"),
+            crate::i18n::tr("ChannelPrivate", "ChannelPrivate"),
+            crate::i18n::tr_owned("own.profile.nly_people_with_an_invite_link_can_6ef13418"),
         )
     } else {
         (
-            crate::i18n::web("groupEdit.publicGroup", "公开群组"),
-            crate::i18n::web(
-                "groupEdit.publicGroupAbout",
-                "任何人都可以通过链接或搜索加入该群组。",
-            ),
-            crate::i18n::web("groupEdit.privateGroup", "私密群组"),
-            crate::i18n::web(
-                "groupEdit.privateGroupAbout",
-                "只有通过邀请链接才能加入该群组。",
-            ),
+            crate::i18n::tr_owned("MegaPublic"),
+            crate::i18n::tr_owned("own.profile.nyone_can_join_the_group_by_link_o_20adf42d"),
+            crate::i18n::tr_owned("MegaPrivate"),
+            crate::i18n::tr_owned("own.profile.nly_people_with_an_invite_link_can_9bd54125"),
         )
     };
     app_card(ui, |ui| {
@@ -74,7 +62,10 @@ pub(super) fn type_page(
 
     // ── 公开链接（t.me/ 前缀与输入合为一个输入框）──
     if state.is_public {
-        section_title(ui, &crate::i18n::tr("UsernamesChannelHeader", "公开链接"));
+        section_title(
+            ui,
+            &crate::i18n::tr("UsernamesChannelHeader", "ChannelLinkTitle"),
+        );
         card_pad(ui, Margin::same(16), |ui| {
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
@@ -128,7 +119,10 @@ pub(super) fn type_page(
     }
 
     // ── 邀请链接：无条件显示；链接信息卡 + 管理入口卡（space-y-3 = 12）──
-    section_title(ui, &crate::i18n::web("groupEdit.inviteLink", "邀请链接"));
+    section_title(
+        ui,
+        &crate::i18n::tr_owned("InviteLink"),
+    );
     card_pad(ui, Margin::same(16), |ui| {
         let link = if data.invite_link.is_empty() {
             crate::i18n::tr("InviteLinksEmpty", "暂无邀请链接")
@@ -148,10 +142,7 @@ pub(super) fn type_page(
         ui.add_space(4.0);
         page_hint(
             ui,
-            &crate::i18n::web(
-                "groupEdit.inviteLinkHelp",
-                "任何拥有该链接的人都可以加入该群组。",
-            ),
+            &crate::i18n::tr_owned("own.web.groupedit_invitelinkhelp_f2ab84f1"),
         );
     });
     ui.add_space(12.0);
@@ -159,10 +150,9 @@ pub(super) fn type_page(
         if nav_row(
             ui,
             Icon::Link2,
-            &crate::i18n::tr("InviteLinks", "邀请链接"),
-            Some(&crate::i18n::web(
-                "groupEdit.inviteLinkAbout",
-                "创建邀请链接并管理已有链接。",
+            &crate::i18n::tr("InviteLinks", "InviteLink"),
+            Some(&crate::i18n::tr_owned(
+                "own.profile.reate_invite_links_and_manage_exis_845e247a",
             )),
             None,
             true,
@@ -176,7 +166,7 @@ pub(super) fn type_page(
     if !channel {
         section_title(
             ui,
-            &crate::i18n::tr("ChannelSettingsJoinTitle", "谁可以发送消息？"),
+            &crate::i18n::tr("ChannelSettingsJoinTitle", "ChannelSettingsJoinTitle"),
         );
         app_card(ui, |ui| {
             let mut join_to_send = data.joined_to_send_messages;
@@ -197,7 +187,7 @@ pub(super) fn type_page(
                 let mut join_by_request = data.join_by_request;
                 if switch_text_row(
                     ui,
-                    &crate::i18n::tr("ChannelSettingsJoinRequest", "需要管理员批准"),
+                    &crate::i18n::tr("ChannelSettingsJoinRequest", "ApproveNewMembers"),
                     Some(&crate::i18n::tr(
                         "ChannelSettingsJoinRequestInfo",
                         "加入请求需要管理员批准后才能加入。",
@@ -215,24 +205,18 @@ pub(super) fn type_page(
     // ── 限制保存内容 ──
     section_title(
         ui,
-        &crate::i18n::tr("RestrictSavingContent", "限制保存内容"),
+        &crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
     );
     app_card(ui, |ui| {
         let about = if channel {
-            crate::i18n::web(
-                "groupEdit.protectedAboutChannel",
-                "开启后，成员无法转发或保存频道内容。",
-            )
+            crate::i18n::tr_owned("own.profile.hen_on_members_can_t_forward_or_sa_8268bfe0")
         } else {
-            crate::i18n::web(
-                "groupEdit.protectedAboutGroup",
-                "开启后，成员无法转发或保存群组内容。",
-            )
+            crate::i18n::tr_owned("own.profile.hen_on_members_can_t_forward_or_sa_d1f1334a")
         };
         let mut value = state.protected_content;
         if switch_text_row(
             ui,
-            &crate::i18n::tr("RestrictSavingContent", "限制保存内容"),
+            &crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
             Some(&about),
             !data.can_change_info,
             &mut value,
@@ -253,7 +237,10 @@ pub(super) fn linked_chat_page(
     _state: &mut GroupEditState,
     out: &mut GroupEditOutcome,
 ) {
-    section_head(ui, &crate::i18n::tr("Discussion", "讨论组"));
+    section_head(
+        ui,
+        &crate::i18n::tr("Discussion", "Discussion"),
+    );
     ui.add_space(8.0);
     page_hint(
         ui,
@@ -286,7 +273,7 @@ pub(super) fn linked_chat_page(
                 false,
                 crate::tdlib::queue::Priority::Low,
             );
-            let label = crate::i18n::tr("DiscussionUnlinkGroup", "取消关联");
+            let label = crate::i18n::tr("DiscussionUnlinkGroup", "DiscussionUnlink");
             let label_w = ui
                 .painter()
                 .layout_no_wrap(
@@ -328,7 +315,7 @@ pub(super) fn linked_chat_page(
             truncate_text(
                 ui,
                 Pos2::new(x, top + 22.0),
-                &crate::i18n::tr("Discussion", "讨论组"),
+                &crate::i18n::tr("Discussion", "Discussion"),
                 12.0,
                 theme::text_faint(),
                 text_max,
@@ -416,7 +403,10 @@ pub(super) fn linked_chat_page(
                 }
             }
             if data.linked_candidates.is_empty() {
-                empty_hint(ui, &crate::i18n::web("groupEdit.empty", "暂无结果"));
+                empty_hint(
+                    ui,
+                    &crate::i18n::tr_owned("NoResult"),
+                );
             }
         }
     });
@@ -424,7 +414,7 @@ pub(super) fn linked_chat_page(
     if data.kind.is_channel() && data.linked_chat_id != 0 {
         section_title(
             ui,
-            &crate::i18n::tr("ChannelSettingsJoinTitle", "谁可以发送消息？"),
+            &crate::i18n::tr("ChannelSettingsJoinTitle", "ChannelSettingsJoinTitle"),
         );
         app_card(ui, |ui| {
             let mut join_to_send = data.joined_to_send_messages;
@@ -445,7 +435,7 @@ pub(super) fn linked_chat_page(
                 let mut join_by_request = data.join_by_request;
                 if switch_text_row(
                     ui,
-                    &crate::i18n::tr("ChannelSettingsJoinRequest", "需要管理员批准"),
+                    &crate::i18n::tr("ChannelSettingsJoinRequest", "ApproveNewMembers"),
                     Some(&crate::i18n::tr(
                         "ChannelSettingsJoinRequestInfo",
                         "加入请求需要管理员批准后才能加入。",
@@ -509,7 +499,7 @@ pub(super) fn member_page(
         egui::TextEdit::singleline(&mut query)
             .frame(egui::Frame::NONE)
             .margin(Margin::same(0))
-            .hint_text(crate::i18n::tr("Search", "搜索"))
+            .hint_text(crate::i18n::tr("Search", "Search"))
             .font(FontId::proportional(14.0))
             .desired_width(inner.width()),
     );
@@ -534,7 +524,10 @@ pub(super) fn member_page(
             return;
         }
         if filtered.is_empty() {
-            empty_hint(ui, &crate::i18n::web("groupEdit.empty", "没有结果"));
+            empty_hint(
+                ui,
+                &crate::i18n::tr_owned("NoResult"),
+            );
             return;
         }
         for (index, member) in filtered.iter().enumerate() {

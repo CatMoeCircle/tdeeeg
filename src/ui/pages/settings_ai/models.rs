@@ -14,14 +14,14 @@ use eframe::egui::{
 // ── 模型列表 ─────────────────────────────────────────────────
 
 const CONTEXT_OPTIONS: [(&str, u32); 4] = [
-    ("未设置", 0),
+    ("own.web.not_set_55a04b58", 0),
     ("256K", 256_000),
     ("512K", 512_000),
     ("1M", 1_000_000),
 ];
 
 const OUTPUT_OPTIONS: [(&str, u32); 4] = [
-    ("未设置", 0),
+    ("own.web.not_set_55a04b58", 0),
     ("32K", 32_000),
     ("64K", 64_000),
     ("128K", 128_000),
@@ -138,17 +138,15 @@ fn remote_model_meta(model: &RemoteModel) -> String {
     let mut parts = Vec::new();
     if model.context_length > 0 {
         let value = format_token_count(model.context_length);
-        parts.push(crate::i18n::web_fmt(
-            "aiSettings.metaContext",
-            "上下文 {n}",
+        parts.push(crate::i18n::tr_named(
+            "own.web.aisettings_metacontext_6a112323",
             &[("n", value.as_str())],
         ));
     }
     if model.max_output > 0 {
         let value = format_token_count(model.max_output);
-        parts.push(crate::i18n::web_fmt(
-            "aiSettings.metaOutput",
-            "输出 {n}",
+        parts.push(crate::i18n::tr_named(
+            "own.web.aisettings_metaoutput_569c3bfc",
             &[("n", value.as_str())],
         ));
     }
@@ -391,7 +389,14 @@ pub(super) fn models_panel(
                 *open = false;
                 return;
             }
-            let resp = field_rect_resp(ui, search_rect, "搜索模型…", query, false, 12.0);
+            let resp = field_rect_resp(
+                ui,
+                search_rect,
+                "own.web.search_models_cab3d98b",
+                query,
+                false,
+                12.0,
+            );
             changed |= egui::Frame::new()
                 .inner_margin(egui::Margin {
                     left: 16,
@@ -536,7 +541,14 @@ fn models_panel_contents(
                     }
                     let (r, _) = ui.allocate_exact_size(Vec2::new(w_name, 32.0), Sense::hover());
                     let before = p.models[mi].name.clone();
-                    field_rect(ui, r, "例如 GPT-4o", &mut p.models[mi].name, false, 13.0);
+                    field_rect(
+                        ui,
+                        r,
+                        "own.web.e_g_gpt_4o_4cfce57b",
+                        &mut p.models[mi].name,
+                        false,
+                        13.0,
+                    );
                     if p.models[mi].name != before {
                         changed = true;
                     }
@@ -584,7 +596,7 @@ fn models_panel_contents(
                         widgets::text(
                             ui,
                             Pos2::new(lr.left(), lr.top()),
-                            "上下文长度",
+                            "own.web.context_length_f163cfa1",
                             12.0,
                             theme::text_muted(),
                         );
@@ -606,7 +618,7 @@ fn models_panel_contents(
                         widgets::text(
                             ui,
                             Pos2::new(lr.left(), lr.top()),
-                            "最大输出",
+                            "own.web.max_output_880c2295",
                             12.0,
                             theme::text_muted(),
                         );
@@ -626,7 +638,7 @@ fn models_panel_contents(
                 widgets::text(
                     ui,
                     Pos2::new(lr.left(), lr.top()),
-                    "模态",
+                    "own.web.modality_525b0a38",
                     12.0,
                     theme::text_muted(),
                 );
@@ -663,7 +675,7 @@ fn models_panel_contents(
                             widgets::text(
                                 ui,
                                 Pos2::new(lr.left(), lr.top() + 1.0),
-                                "推理等级",
+                                "own.web.reasoning_levels_650153f2",
                                 12.0,
                                 theme::text_muted(),
                             );
@@ -698,7 +710,7 @@ fn models_panel_contents(
                                 widgets::text(
                                     ui,
                                     Pos2::new(r.left(), r.top()),
-                                    "档位",
+                                    "own.web.level_2cfe7e40",
                                     11.0,
                                     theme::text_faint(),
                                 );
@@ -707,7 +719,7 @@ fn models_panel_contents(
                                 widgets::text(
                                     ui,
                                     Pos2::new(r.left(), r.top()),
-                                    "API 参数值",
+                                    "own.web.api_value_f950d8ef",
                                     11.0,
                                     theme::text_faint(),
                                 );
@@ -746,7 +758,7 @@ fn models_panel_contents(
                                     field_rect(
                                         ui,
                                         r,
-                                        "留空 = 关闭思考",
+                                        "own.web.empty_thinking_off_00581819",
                                         &mut m.thinking[li].value,
                                         false,
                                         12.5,
@@ -787,7 +799,7 @@ fn models_panel_contents(
                                     changed = true;
                                 }
                             }
-                            if kit::small_button(ui, "添加档位", false) {
+                            if kit::small_button(ui, "own.web.add_level_b168879a", false) {
                                 let used: Vec<String> =
                                     m.thinking.iter().map(|l| l.level.clone()).collect();
                                 let mut next = format!("level{}", m.thinking.len() + 1);
@@ -813,7 +825,7 @@ fn models_panel_contents(
                             widgets::text(
                                 ui,
                                 Pos2::new(lr.left(), lr.top() + 2.0),
-                                "已关闭：该模型不显示思考等级",
+                                "own.web.off_this_model_shows_no_reasoning_cfbb7283",
                                 11.0,
                                 theme::text_faint(),
                             );

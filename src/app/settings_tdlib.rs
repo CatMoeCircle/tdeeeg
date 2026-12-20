@@ -165,7 +165,7 @@ impl App {
         let is_action = is_settings_action_key(key);
         if is_action {
             if !queued && !self.queue.contains(&queue_key) {
-                self.handle_settings_error(&queue_key, "请求队列繁忙，请稍后重试", 429);
+                self.handle_settings_error(&queue_key, "own.appdata.he_request_queue_is_busy_please_tr_799faf35", 429);
             }
             return;
         }
@@ -176,7 +176,7 @@ impl App {
             } else if self.server.loads.is_loading(page_key) {
                 self.server.loads.mark_failed(
                     page_key,
-                    "请求队列繁忙，请稍后重试".to_owned(),
+                    "own.appdata.he_request_queue_is_busy_please_tr_799faf35".to_owned(),
                     self.clock + 3.0,
                 );
             }
@@ -718,10 +718,10 @@ impl App {
                             }
                         }
                         self.apply_privacy_exception(index);
-                        crate::ui::components::toast::success("隐私例外已提交");
+                        crate::ui::components::toast::success("own.appdata.rivacy_exception_submitted_22f7253a");
                     }
                 } else {
-                    crate::ui::components::toast::warning("当前只支持把用户加入隐私例外");
+                    crate::ui::components::toast::warning("own.appdata.nly_users_can_be_added_as_privacy_43a33ba9");
                 }
                 true
             }
@@ -776,7 +776,7 @@ impl App {
                 let chat = update.get("chat").unwrap_or(update);
                 match srv::chat_private_user_id(chat) {
                     Some(user_id) if user_id != 0 => self.set_business_bot_user(user_id),
-                    _ => crate::ui::components::toast::warning("请选择有效的 Bot 用户名"),
+                    _ => crate::ui::components::toast::warning("own.appdata.hoose_a_valid_bot_username_ca5eba3a"),
                 }
                 true
             }
@@ -785,16 +785,16 @@ impl App {
                 match srv::chat_private_user_id(chat) {
                     Some(user_id) if user_id != 0 => {
                         self.block_sender(user_id);
-                        crate::ui::components::toast::success("已提交屏蔽请求");
+                        crate::ui::components::toast::success("own.appdata.lock_request_sent_c0bd453e");
                     }
                     Some(_) => {
-                        crate::ui::components::toast::warning("未找到该用户");
+                        crate::ui::components::toast::warning("own.web.user_not_found_11d76c8a");
                     }
                     None => {
                         let chat_id = srv::chat_id(chat).unwrap_or(0);
                         if chat_id != 0 {
                             self.block_chat(chat_id);
-                            crate::ui::components::toast::success("已提交屏蔽请求");
+                            crate::ui::components::toast::success("own.appdata.lock_request_sent_c0bd453e");
                         }
                     }
                 }
@@ -1075,7 +1075,7 @@ impl App {
                 true
             }
             "tonWalletTransferResult" if key == "wallet_send" => {
-                crate::ui::components::toast::success("转账已广播，等待确认");
+                crate::ui::components::toast::success("own.appdata.ransfer_broadcast_waiting_for_conf_063f0777");
                 // 上一单的收款人解析结果必须清掉：下一单若还用用户名，必须重新解析。
                 self.reset_wallet_recipient();
                 self.refresh_settings_page(SettingsPage::Wallet);
@@ -1122,7 +1122,7 @@ impl App {
                     .unwrap_or_default();
                 self.server.stars.pending_purchase = None;
                 if success {
-                    crate::ui::components::toast::success("Stars 充值成功");
+                    crate::ui::components::toast::success("StarsPurchaseCompleted");
                     self.refresh_settings_page(SettingsPage::Stars);
                 } else if !verification_url.is_empty() {
                     if let Err(error) = open_url(verification_url) {
@@ -1136,7 +1136,7 @@ impl App {
             }
             "ok" if key == "stars_purchase_send" => {
                 self.server.stars.pending_purchase = None;
-                crate::ui::components::toast::success("Stars 充值成功");
+                crate::ui::components::toast::success("StarsPurchaseCompleted");
                 self.refresh_settings_page(SettingsPage::Stars);
                 true
             }
@@ -1152,7 +1152,7 @@ impl App {
             "seconds" if key == "act:ping_proxy" => {
                 let seconds = srv::parse_seconds(update);
                 crate::ui::components::toast::success(crate::i18n::tr_fmt(
-                    "代理延迟 {} ms",
+                    "own.appdata.roxy_latency_ms_59d0ee35",
                     &[seconds.max(0).to_string()],
                 ));
                 true
@@ -1178,7 +1178,7 @@ impl App {
                 if self.settings.account_extra.personal_chat_id != 0 {
                     crate::ui::components::toast::success(crate::i18n::tr(
                         "EditProfileChannelSet",
-                        "个人主页频道已更新",
+                        "own.web.profile_channel_updated_16291407",
                     ));
                 }
                 true
@@ -1338,7 +1338,7 @@ impl App {
             key,
             "act:name" | "act:bio" | "act:username" | "act:username_toggle" | "act:personal_chat"
         ) {
-            crate::ui::components::toast::success("设置已同步");
+            crate::ui::components::toast::success("own.appdata.ettings_synced_7e83a6ba");
         }
     }
 
@@ -1416,7 +1416,7 @@ impl App {
         let text = if is_action {
             crate::i18n::tr_named("设置操作失败：{message}", &[("message", &message)])
         } else {
-            crate::i18n::tr_named("加载设置失败：{message}", &[("message", &message)])
+            crate::i18n::tr_named("own.appdata.ailed_to_load_settings_message_01093f5d", &[("message", &message)])
         };
         crate::ui::components::toast::error(text);
     }
@@ -1852,7 +1852,7 @@ impl App {
                         if sender.is_chat {
                             crate::i18n::tr_named("频道 {id}", &[("id", &sender.id.to_string())])
                         } else {
-                            crate::i18n::tr_named("用户 {id}", &[("id", &sender.id.to_string())])
+                            crate::i18n::tr_named("own.appdata.ser_id_19e4a453", &[("id", &sender.id.to_string())])
                         }
                     } else {
                         sender.name.clone()
@@ -2254,7 +2254,7 @@ impl App {
                 true,
             ),
         ];
-        self.settings.wallet_extra.stars_updated = String::from("刚刚");
+        self.settings.wallet_extra.stars_updated = String::from("LessMinuteAgo");
     }
 
     pub(super) fn project_revenue(&mut self) {
@@ -2650,18 +2650,18 @@ fn bytes_to_mb(bytes: i64) -> u32 {
 
 fn storage_type_label(file_type: &str) -> &'static str {
     match file_type {
-        "fileTypePhoto" => "图片",
-        "fileTypeVideo" => "视频",
-        "fileTypeAnimation" => "动图",
-        "fileTypeDocument" => "文件",
-        "fileTypeAudio" => "音乐",
-        "fileTypeVoiceNote" => "语音",
-        "fileTypeVideoNote" => "视频消息",
-        "fileTypeSticker" => "贴纸",
-        "fileTypeProfilePhoto" => "头像",
-        "fileTypeWallpaper" => "壁纸",
-        "fileTypePhotoStory" | "fileTypeVideoStory" => "动态",
-        _ => "其他",
+        "fileTypePhoto" => "AttachPhoto",
+        "fileTypeVideo" => "AttachVideo",
+        "fileTypeAnimation" => "own.web.animations_de9dcfdf",
+        "fileTypeDocument" => "FilesDataUsage",
+        "fileTypeAudio" => "AttachMusic",
+        "fileTypeVoiceNote" => "SharedVoiceTab2",
+        "fileTypeVideoNote" => "AttachRound",
+        "fileTypeSticker" => "AttachSticker",
+        "fileTypeProfilePhoto" => "AccDescrProfilePicture",
+        "fileTypeWallpaper" => "ColorPickerBackground",
+        "fileTypePhotoStory" | "fileTypeVideoStory" => "PremiumPreviewStories",
+        _ => "LocalOther",
     }
 }
 
@@ -3001,7 +3001,7 @@ impl App {
                 {
                     crate::ui::components::toast::info("TDLib 方法已发送");
                 } else {
-                    crate::ui::components::toast::error("请求队列繁忙，请稍后重试");
+                    crate::ui::components::toast::error("own.appdata.he_request_queue_is_busy_please_tr_799faf35");
                 }
             }
             SettingsCommand::LogOut => {
@@ -3805,8 +3805,8 @@ impl App {
         self.settings.proxy.enabled = applied;
         if !applied {
             match mode {
-                0 => crate::ui::components::toast::info("未检测到系统代理，已直连"),
-                1 => crate::ui::components::toast::warning("未检测到系统代理，已直连"),
+                0 => crate::ui::components::toast::info("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
+                1 => crate::ui::components::toast::warning("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
                 _ => {}
             }
         }

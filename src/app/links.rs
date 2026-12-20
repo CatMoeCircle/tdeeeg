@@ -252,15 +252,15 @@ impl App {
             "chatJoinResultSuccess" => {
                 let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
                 if chat_id != 0 {
-                    crate::ui::components::toast::success(crate::i18n::tr_own("已加入会话"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.oined_the_chat_144b88c6"));
                     self.finish_link_chat(chat_id, false);
                 }
             }
             "chatJoinResultRequestSent" => {
-                crate::ui::components::toast::info(crate::i18n::tr_own("已提交加入申请"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("已提交加入申请"));
             }
             "chatJoinResultDeclined" => {
-                crate::ui::components::toast::error(crate::i18n::tr_own("加入申请被拒绝"));
+                crate::ui::components::toast::error(crate::i18n::tr_owned("加入申请被拒绝"));
             }
             "chat" => {
                 let chat = update.get("chat").unwrap_or(update);
@@ -409,7 +409,7 @@ impl App {
                 if let Some(user_id) = self.self_user_id {
                     self.link_open_private_chat(user_id);
                 } else {
-                    crate::ui::components::toast::info(crate::i18n::tr_own("自己的资料还没加载完"));
+                    crate::ui::components::toast::info(crate::i18n::tr_owned("自己的资料还没加载完"));
                 }
             }
             "internalLinkTypeMyProfilePage" => {
@@ -450,8 +450,8 @@ impl App {
                 self.route = Route::Chats;
             }
             "internalLinkTypeCallsPage" => {
-                crate::ui::components::toast::info(crate::i18n::tr_own(
-                    "通话功能暂不支持（尚未实现语音与视频通话）",
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.legacy.calls_aren_t_supported_yet_voice_a_75e077c1",
                 ));
             }
             "internalLinkTypeUnknownDeepLink" => {
@@ -459,20 +459,20 @@ impl App {
                 if link.starts_with("http://") || link.starts_with("https://") {
                     self.queue_open_external(&link);
                 } else {
-                    crate::ui::components::toast::warning(crate::i18n::tr_own("无法打开该链接"));
+                    crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.ouldn_t_open_this_link_0df465dd"));
                 }
             }
             "internalLinkTypeOauth" | "internalLinkTypePassportDataRequest" => {
                 // 从聊天里点到的 OAuth / Passport 链接不处理（也只在外部来源时处理）。
             }
             "internalLinkTypeQrCodeAuthentication" | "internalLinkTypeAuthenticationCode" => {
-                crate::ui::components::toast::info(crate::i18n::tr_own(
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
                     "请从登录页扫描二维码 / 输入验证码",
                 ));
             }
             other => {
                 eprintln!("[links] 暂不支持 {other}");
-                crate::ui::components::toast::info(crate::i18n::tr_own("该链接类型暂未支持"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("该链接类型暂未支持"));
             }
         }
     }

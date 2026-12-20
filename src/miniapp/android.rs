@@ -582,7 +582,7 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_MiniAppSheet_00024Companion_
     session: jni_sys::jlong,
     message: jni_sys::jstring,
 ) {
-    let message = callback_string(env, message).unwrap_or_else(|| "未知错误".to_owned());
+    let message = callback_string(env, message).unwrap_or_else(|| "own.web.unknown_error_5f76edc5".to_owned());
     with_bridge(|bridge| bridge.page_failed(session, message));
     crate::app_lifecycle::wake_ui();
 }

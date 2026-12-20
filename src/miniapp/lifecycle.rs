@@ -184,8 +184,8 @@ impl OpenReject {
             OpenReject::InvalidLaunchId => "Mini App 启动 ID 无效".to_owned(),
             OpenReject::InvalidUrl(e) => e.reason_zh().to_owned(),
             OpenReject::BackendUnavailable(reason) => reason.clone(),
-            OpenReject::TooManySessions => "同时打开的 Mini App 过多".to_owned(),
-            OpenReject::ConsentExpired => "Mini App 启动确认已过期".to_owned(),
+            OpenReject::TooManySessions => "own.legacy.too_many_mini_apps_are_open_at_onc_76ed6e12".to_owned(),
+            OpenReject::ConsentExpired => "own.legacy.the_mini_app_launch_confirmation_h_4a6e6f77".to_owned(),
         }
     }
 }

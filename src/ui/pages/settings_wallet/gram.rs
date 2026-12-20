@@ -31,7 +31,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut header_refresh = false;
     out.back = kit::page_header(
         ui,
-        &crate::i18n::tr("MenuTelegramStars", "我的星星"),
+        &crate::i18n::tr("MenuTelegramStars", "MenuTelegramStars"),
         |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
@@ -47,7 +47,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if header_refresh {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::Stars));
-        note = Some(crate::i18n::tr_text("正在刷新 Stars…"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_stars_c2c56486"));
     }
 
     let balance = settings.wallet.stars_balance;
@@ -100,7 +100,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             cx,
             y,
-            &crate::i18n::tr("StarsYourBalance", "您的余额"),
+            &crate::i18n::tr("StarsYourBalance", "StarsYourBalance"),
             14.0,
             theme::text_muted(),
         );
@@ -109,7 +109,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             cx,
             y,
-            "可用于礼物、表情回应与订阅",
+            "own.web.used_for_gifts_reactions_and_subsc_db32a8de",
             13.0,
             theme::text_faint(),
         );
@@ -137,14 +137,14 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             topup_rect,
             "stars_topup",
-            &crate::i18n::tr("StarsBuyMore", "购买更多星星"),
+            &crate::i18n::tr("StarsBuyMore", "StarsBuyMore"),
             true,
         );
         scroll_to_tx = kit::action_button_at(
             ui,
             history_rect,
             "stars_history",
-            &crate::i18n::tr("MonetizationTransactions", "交易历史"),
+            &crate::i18n::tr("MonetizationTransactions", "MonetizationTransactions"),
             false,
         );
         y += 48.0;
@@ -156,7 +156,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui,
                 withdraw_rect,
                 "stars_withdraw",
-                &crate::i18n::tr("BotStarsButtonWithdrawUntil", "通过 Fragment 提现"),
+                &crate::i18n::tr("BotStarsButtonWithdrawUntil", "BotStarsButtonWithdrawUntil"),
                 false,
             );
         }
@@ -170,9 +170,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         }
         let mut filter = settings.wallet_extra.stars_tx_filter;
         let star_filters = [
-            crate::i18n::tr("StarsTransactionsAll", "所有交易"),
-            crate::i18n::tr("StarsTransactionsIncoming", "进账"),
-            crate::i18n::tr("StarsTransactionsOutgoing", "出账"),
+            crate::i18n::tr("StarsTransactionsAll", "StarsTransactionsAll"),
+            crate::i18n::tr("StarsTransactionsIncoming", "StarsTransactionsIncoming"),
+            crate::i18n::tr("StarsTransactionsOutgoing", "StarsTransactionsOutgoing"),
         ];
         let star_filter_refs: Vec<&str> = star_filters.iter().map(String::as_str).collect();
         if kit::segment_bar(
@@ -191,15 +191,15 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             &star_txs,
             filter,
             TxUnit::Stars,
-            "暂无交易记录",
-            "没有符合条件的交易",
+            "own.web.no_transactions_yet_fe493ec3",
+            "own.web.no_matching_transactions_2c981982",
         ) {
             settings.wallet_extra.stars_detail_id = id;
         }
         ui.add_space(12.0);
         if settings.wallet.stars_has_more {
             ui.vertical_centered(|ui| {
-                if kit::button(ui, &crate::i18n::tr("ShowMore", "加载更多"), false) {
+                if kit::button(ui, &crate::i18n::tr("ShowMore", "own.web.load_more_3a0fab49"), false) {
                     out.commands.push(SettingsCommand::LoadMoreStars);
                 }
             });
@@ -227,7 +227,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .show(&ctx, |ui| {
                 ui.set_width(512.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                modal_title(ui, "充值 Stars");
+                modal_title(ui, "own.web.buy_stars_ecd9f0e8");
                 let visible: Vec<&crate::settings::wallet::StarPlan> = plans
                     .iter()
                     .filter(|plan| show_all || !plan.additional)
@@ -246,7 +246,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     widgets::text(
                         ui,
                         Pos2::new(rect.center().x - 14.0, rect.center().y - 8.0),
-                        "正在加载充值档位…",
+                        "own.settings-misc.oading_top_up_options_02d577ae",
                         12.0,
                         theme::text_faint(),
                     );
@@ -257,7 +257,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         ui,
                         rect.center().x,
                         rect.center().y - 7.0,
-                        "当前地区没有可用的支付渠道",
+                        "own.web.no_payment_options_are_available_i_326c735a",
                         12.0,
                         theme::text_faint(),
                     );
@@ -269,9 +269,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     toggle = text_link(
                         ui,
                         if show_all {
-                            "收起其他档位"
+                            "own.web.show_fewer_options_096ab22c"
                         } else {
-                            "显示全部档位"
+                            "own.web.show_all_options_f5387386"
                         },
                         theme::brand(),
                     );
@@ -279,11 +279,11 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 paragraph(
                     ui,
-                    "选择充值档位后点击购买，支付由 Telegram 处理。",
+                    "own.settings-misc.hoose_a_top_up_option_and_tap_buy_5b4c30a7",
                     11.0,
                     theme::text_faint(),
                 );
-                let (buy, close) = modal_footer(ui, Some("购买"), Some("关闭"));
+                let (buy, close) = modal_footer(ui, Some("own.settings-misc.uy_7cf40bbd"), Some("Close"));
                 purchase = buy;
                 close
             });
@@ -304,10 +304,10 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         stars: i64::from(plan.stars),
                     });
                     settings.wallet_extra.stars_topup_open = false;
-                    note = Some(crate::i18n::tr_text("正在创建 Telegram 支付…"));
+                    note = Some(crate::i18n::tr_owned("own.legacy.creating_the_telegram_payment_feab7717"));
                 }
             } else {
-                note = Some(crate::i18n::tr_text("请选择充值档位"));
+                note = Some(crate::i18n::tr_owned("own.legacy.choose_a_top_up_amount_8f8352d5"));
             }
         }
         if toggle {
@@ -322,13 +322,13 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // 壳走全站统一弹窗（kit::modal_dialog）；文案取 提现流程的真 key：
         // 标题 BotStarsButtonWithdrawUntil / 数量占位 BotStarsWithdrawPlaceholder /
         // 密码字段 LoginPassword / 密码提示 PleaseEnterCurrentPasswordWithdraw / 按钮 OK、Close。
-        let title = crate::i18n::tr("BotStarsButtonWithdrawUntil", "通过 Fragment 提现");
+        let title = crate::i18n::tr("BotStarsButtonWithdrawUntil", "BotStarsButtonWithdrawUntil");
         let amount_label = crate::i18n::tr("BotStarsWithdrawPlaceholder", "输入提现金额");
-        let password_label = crate::i18n::tr("LoginPassword", "密码");
+        let password_label = crate::i18n::tr("LoginPassword", "UseProxyPassword");
         let password_hint =
             crate::i18n::tr("PleaseEnterCurrentPasswordWithdraw", "请输入密码以完成提现");
-        let ok_label = crate::i18n::tr("OK", "确定");
-        let close_label = crate::i18n::tr("Close", "关闭");
+        let ok_label = crate::i18n::tr("OK", "OK");
+        let close_label = crate::i18n::tr("Close", "Close");
         let extra = &mut settings.wallet_extra;
         let modal = kit::modal_dialog(
             &ctx,
@@ -380,7 +380,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(4.0);
                 paragraph(
                     ui,
-                    "提现页面将在系统浏览器中打开。",
+                    "own.web.the_withdrawal_page_opens_in_your_115de5e0",
                     11.0,
                     theme::text_faint(),
                 );
@@ -410,7 +410,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let min = settings.wallet_extra.stars_withdraw_min as i64;
             let max = settings.wallet_extra.stars_withdraw_max as i64;
             if stars <= 0 || stars > i64::from(balance) {
-                note = Some(crate::i18n::tr_text("请输入不超过当前余额的有效提现数量"));
+                note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_withdrawal_amount_wi_9b2b3f2a"));
             } else if min > 0 && stars < min {
                 note = Some(format!("单次至少提现 {min} 个 Stars"));
             } else if max > 0 && stars > max {
@@ -420,7 +420,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 out.commands
                     .push(SettingsCommand::RequestStarWithdrawal { stars, password });
                 settings.wallet_extra.stars_withdraw_open = false;
-                note = Some(crate::i18n::tr_text("正在获取提现链接…"));
+                note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_withdrawal_link_7a20e375"));
             }
         }
     }
@@ -465,7 +465,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut note: Option<String> = None;
 
     let mut header_refresh = false;
-    out.back = kit::page_header(ui, "Gram 收入", |ui| {
+    out.back = kit::page_header(ui, "GramEarnings", |ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
         header_refresh = kit::icon_button(
@@ -479,7 +479,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if header_refresh {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::GramRevenue));
-        note = Some(crate::i18n::tr_text("正在刷新 Gram 收益…"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings_8d4f2f17"));
     }
 
     let balance_raw = settings.wallet.gram_revenue.clone();
@@ -531,21 +531,21 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let withdraw_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(half, 48.0));
             let refresh_rect =
                 Rect::from_min_size(Pos2::new(left + half + 8.0, y), Vec2::new(half, 48.0));
-            open_withdraw = kit::action_button_at(ui, withdraw_rect, "gram_withdraw", "提现", true);
+            open_withdraw = kit::action_button_at(ui, withdraw_rect, "gram_withdraw", "own.web.withdraw_a471daf0", true);
             refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "刷新", false);
+                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.web.refresh_38108eaa", false);
         } else {
             let refresh_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(inner_w, 48.0));
             refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "刷新", false);
+                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.web.refresh_38108eaa", false);
         }
         y += 48.0 + 12.0;
         // withdrawal_enabled 状态行（mt-3：6px 圆点 + 13px 文案）
         let state_color = if enabled { GREEN } else { theme::text_muted() };
         let state_text = if enabled {
-            crate::i18n::tr_text("当前可以提现")
+            crate::i18n::tr_owned("own.web.withdrawals_are_available_d13f38a2")
         } else {
-            crate::i18n::tr_text("暂不可提现")
+            crate::i18n::tr_owned("own.web.withdrawals_are_not_available_yet_a78c6339")
         };
         let state_galley = ui.painter().layout_no_wrap(
             state_text.to_owned(),
@@ -567,7 +567,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if kit::segment_bar(
             ui,
             "gram_tx_tabs",
-            &["全部交易", "收入", "支出"],
+            &["StarsTransactionsAll", "ChannelAffiliateProgramProgramsSortRevenue", "StarsTransactionsOutgoing"],
             &mut filter,
             360.0,
             40.0,
@@ -581,8 +581,8 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             &revenue_txs,
             filter,
             TxUnit::Gram,
-            "暂无交易",
-            "暂无交易",
+            "own.web.no_transactions_yet_b547ceb5",
+            "own.web.no_transactions_yet_b547ceb5",
         );
     });
 
@@ -592,7 +592,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if refresh_clicked {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::GramRevenue));
-        note = Some(crate::i18n::tr_text("正在刷新 Gram 收益…"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings_8d4f2f17"));
     }
 
     // ── 提现说明弹窗（withdrawOpen：TDLib 无 Gram 提现接口，只展示 Fragment 说明）──
@@ -603,7 +603,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .show(&ctx, |ui| {
                 ui.set_width(512.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                modal_title(ui, "提现 Gram");
+                modal_title(ui, "own.web.withdraw_gram_d8886aa6");
                 let (icon_row, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::hover());
                 let diamond_rect =
@@ -618,7 +618,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.add_space(8.0);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new("Gram 收益需要通过 Fragment 提取。")
+                            egui::RichText::new("own.web.gram_earnings_are_withdrawn_throug_26969917")
                                 .size(14.0)
                                 .color(theme::text_primary()),
                         )
@@ -627,14 +627,14 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.add_space(8.0);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new("本页仅展示收益统计，实际提现请在 Fragment 完成。")
+                            egui::RichText::new("own.web.this_page_only_shows_revenue_stati_ff5080a5")
                                 .size(13.0)
                                 .color(theme::text_faint()),
                         )
                         .wrap(),
                     );
                 });
-                let (_, close) = modal_footer(ui, None, Some("关闭"));
+                let (_, close) = modal_footer(ui, None, Some("Close"));
                 close
             });
         if modal.should_close() || modal.inner {

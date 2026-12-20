@@ -52,14 +52,14 @@ fn custom_mode_card(ui: &mut Ui, settings: &Settings, selected: bool) -> bool {
     widgets::text(
         ui,
         Pos2::new(x, rect.top() + 16.0),
-        "使用代理列表中的代理",
+        "own.settings-account.se_a_proxy_from_the_list_16d0ed11",
         14.0,
         theme::text_primary(),
     );
     widgets::text(
         ui,
         Pos2::new(x, rect.top() + 38.0),
-        "从下方代理列表中选择一个使用",
+        "own.web.pick_one_from_the_proxy_list_below_e7d14f74",
         12.0,
         theme::text_faint(),
     );
@@ -85,7 +85,7 @@ fn custom_mode_card(ui: &mut Ui, settings: &Settings, selected: bool) -> bool {
                 widgets::text(
                     ui,
                     Pos2::new(rect.left() + 16.0, body_y),
-                    "尚未选择代理，请在下方列表中选择一个代理启用。",
+                    "own.web.no_proxy_selected_choose_one_from_a7d7ae20",
                     14.0,
                     theme::text_faint(),
                 );
@@ -95,7 +95,7 @@ fn custom_mode_card(ui: &mut Ui, settings: &Settings, selected: bool) -> bool {
                 bx += widgets::text(
                     ui,
                     Pos2::new(bx, body_y),
-                    "当前使用：",
+                    "own.web.currently_using_9ce7f4a4",
                     14.0,
                     theme::text_muted(),
                 );
@@ -200,7 +200,7 @@ fn proxy_row_ui(ui: &mut Ui, row: &ProxyRow, selected: bool) -> ProxyAction {
     let use_text_w = ui
         .painter()
         .layout_no_wrap(
-            crate::i18n::tr_text("使用"),
+            crate::i18n::tr_owned("own.web.use_0e2d3a3c"),
             FontId::proportional(12.0),
             GREEN,
         )
@@ -246,7 +246,7 @@ fn proxy_row_ui(ui: &mut Ui, row: &ProxyRow, selected: bool) -> ProxyAction {
                 use_rect.left() + 9.0 + 14.0 + 5.0,
                 use_rect.center().y - 8.0,
             ),
-            "使用",
+            "own.web.use_0e2d3a3c",
             12.0,
             GREEN,
         );
@@ -360,7 +360,7 @@ fn proxy_row_ui(ui: &mut Ui, row: &ProxyRow, selected: bool) -> ProxyAction {
     widgets::text(
         ui,
         Pos2::new(x, rect.top() + 34.0),
-        &format!("{} {}", crate::i18n::tr("UseProxyPort", "端口"), row.port),
+        &format!("{} {}", crate::i18n::tr("UseProxyPort", "UseProxyPort"), row.port),
         12.0,
         theme::text_faint(),
     );
@@ -385,7 +385,7 @@ fn proxy_form(
         widgets::text(
             ui,
             Pos2::new(hrect.left() + 16.0, hrect.center().y - 9.0),
-            &crate::i18n::tr("AddProxy", "添加代理"),
+            &crate::i18n::tr("AddProxy", "AddProxy"),
             14.0,
             theme::text_primary(),
         );
@@ -408,7 +408,7 @@ fn proxy_form(
             .inner_margin(Margin::symmetric(16, 0))
             .show(ui, |ui| {
                 ui.set_width((width - 32.0).max(100.0));
-                field_label(ui, "代理类型");
+                field_label(ui, "own.web.proxy_type_6caded15");
                 if kit::pill_group(ui, "proxy_add_kind", NetExtra::proxy_types(), &mut kind) {
                     settings.proxy.kind_index = kind;
                 }
@@ -422,15 +422,15 @@ fn proxy_form(
                     |ui| {
                         let _ = labeled_input(
                             ui,
-                            &crate::i18n::tr("UseProxyAddress", "服务器"),
-                            "例如 127.0.0.1 或 proxy.example.com",
+                            &crate::i18n::tr("UseProxyAddress", "UseProxyAddress"),
+                            "own.web.e_g_127_0_0_1_or_proxy_example_com_e504c8f4",
                             &mut settings.proxy.host,
                         );
                     },
                     |ui| {
                         let _ = labeled_input(
                             ui,
-                            &crate::i18n::tr("UseProxyPort", "端口"),
+                            &crate::i18n::tr("UseProxyPort", "UseProxyPort"),
                             "8080",
                             &mut settings.proxy.port,
                         );
@@ -440,8 +440,8 @@ fn proxy_form(
                     ui.add_space(12.0);
                     let _ = labeled_input(
                         ui,
-                        "路径（Path）",
-                        "relay 的基础路径，可留空",
+                        "own.web.path_f4f33f27",
+                        "own.web.base_path_of_the_relay_may_be_empt_6ccff7c0",
                         &mut settings.net_extra.form_path,
                     );
                 }
@@ -449,8 +449,8 @@ fn proxy_form(
                     ui.add_space(12.0);
                     let _ = labeled_secret(
                         ui,
-                        &crate::i18n::tr("UseProxySecret", "密钥"),
-                        "代理的十六进制 secret",
+                        &crate::i18n::tr("UseProxySecret", "UseProxySecret"),
+                        "own.web.hex_secret_of_the_proxy_15a33995",
                         &mut settings.net_extra.form_secret,
                     );
                 }
@@ -463,9 +463,9 @@ fn proxy_form(
                         |ui| {
                             let _ = labeled_input(
                                 ui,
-                                &crate::i18n::tr_text("{}（可选）").replacen(
+                                &crate::i18n::tr_owned("own.settings-account.optional_27ed11ba").replacen(
                                     "{}",
-                                    &crate::i18n::tr("UseProxyUsername", "用户名"),
+                                    &crate::i18n::tr("UseProxyUsername", "UseProxyUsername"),
                                     1,
                                 ),
                                 "",
@@ -475,9 +475,9 @@ fn proxy_form(
                         |ui| {
                             let _ = labeled_secret(
                                 ui,
-                                &crate::i18n::tr_text("{}（可选）").replacen(
+                                &crate::i18n::tr_owned("own.settings-account.optional_27ed11ba").replacen(
                                     "{}",
-                                    &crate::i18n::tr("UseProxyPassword", "密码"),
+                                    &crate::i18n::tr("UseProxyPassword", "UseProxyPassword"),
                                     1,
                                 ),
                                 "",
@@ -489,29 +489,29 @@ fn proxy_form(
                 ui.add_space(12.0);
                 let _ = labeled_input(
                     ui,
-                    "备注（可选）",
-                    "用于标识该代理",
+                    "own.web.comment_optional_dde95eb3",
+                    "own.web.used_to_identify_this_proxy_b9929f4e",
                     &mut settings.net_extra.form_comment,
                 );
                 ui.add_space(12.0);
-                let _ = checkbox_row(ui, "添加后立即启用", &mut settings.net_extra.form_enable);
+                let _ = checkbox_row(ui, "own.web.enable_immediately_after_adding_5db4363b", &mut settings.net_extra.form_enable);
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     let total = ui.available_width();
                     let btns = 2.0 * 96.0 + 12.0;
                     ui.add_space((total - btns).max(0.0));
-                    if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                    if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                         settings.net_extra.form_open = false;
                         settings.net_extra.form_path.clear();
                         settings.net_extra.form_secret.clear();
                         settings.net_extra.form_comment.clear();
                     }
-                    if kit::button(ui, &crate::i18n::tr("Add", "添加"), true) {
+                    if kit::button(ui, &crate::i18n::tr("Add", "TodoAddTasksButton"), true) {
                         match save_proxy_form(settings) {
                             Ok(command) => {
                                 settings.net_extra.form_open = false;
                                 commands.push(command);
-                                note = Some(crate::i18n::tr_text("正在添加代理…"));
+                                note = Some(crate::i18n::tr_owned("own.legacy.adding_proxy_bd0f9891"));
                             }
                             Err(err) => note = Some(err),
                         }
@@ -526,14 +526,14 @@ fn proxy_form(
 fn save_proxy_form(settings: &mut Settings) -> Result<kit::SettingsCommand, String> {
     let server = settings.proxy.host.trim().to_owned();
     if server.is_empty() {
-        return Err(crate::i18n::tr_text("请输入服务器地址"));
+        return Err(crate::i18n::tr_owned("own.web.enter_a_server_address_7cbf35ff"));
     }
     let port_text = settings.proxy.port.trim().to_owned();
     let port: u32 = port_text
         .parse()
-        .map_err(|_| crate::i18n::tr_text("请输入有效的端口"))?;
+        .map_err(|_| crate::i18n::tr_owned("own.web.enter_a_valid_port_b30293fa"))?;
     if port == 0 || port > 65535 {
-        return Err(crate::i18n::tr_text("请输入有效的端口"));
+        return Err(crate::i18n::tr_owned("own.web.enter_a_valid_port_b30293fa"));
     }
     let kind = settings.proxy.kind_index.min(3);
     let command = kit::SettingsCommand::AddProxy {
@@ -564,9 +564,9 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut note: Option<String> = None;
     let mut commands = Vec::new();
 
-    out.back = kit::page_scaffold(ui, &crate::i18n::tr("ProxySettings", "代理设置"), |ui| {
+    out.back = kit::page_scaffold(ui, &crate::i18n::tr("ProxySettings", "ProxySettings"), |ui| {
         // ── 代理模式：保持一致 ──
-        kit::section_header(ui, "代理模式");
+        kit::section_header(ui, "own.web.proxy_mode_7414c412");
         let mode = settings.proxy.mode_index();
         if settings.proxy.mode != mode {
             settings.proxy.mode = mode;
@@ -580,22 +580,22 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         let system_text = system_proxy
             .as_ref()
             .map(|proxy| {
-                crate::i18n::tr_text("当前系统代理：{}").replacen(
+                crate::i18n::tr_owned("own.settings-account.urrent_system_proxy_c45abba0").replacen(
                     "{}",
-                    &crate::i18n::tr_text(&proxy.label()),
+                    &crate::i18n::tr_owned(&proxy.label()),
                     1,
                 )
             })
-            .unwrap_or_else(|| crate::i18n::tr_text("未检测到系统代理"));
+            .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_7f91b605"));
         let system_warn = (mode == 1 && system_proxy.is_none())
-            .then(|| crate::i18n::tr_text("未检测到系统代理，将直连"));
+            .then(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_connectin_d7ecc981"));
         let mut pick: Option<usize> = None;
         if mode_card(
             ui,
             Icon::Smartphone,
             PURPLE,
-            "跟随系统代理",
-            "系统代理开启时自动使用，关闭时直连",
+            "own.settings-account.ollow_system_proxy_25d62636",
+            "own.web.use_system_proxy_when_enabled_dire_ff79f5ca",
             None,
             mode == 0,
         ) {
@@ -606,8 +606,8 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::ShieldAlert,
             theme::text_muted(),
-            &crate::i18n::tr("DisableProxy", "停用代理"),
-            "直接连接 Telegram 服务器，不使用任何代理",
+            &crate::i18n::tr("DisableProxy", "DisableProxy"),
+            "own.web.connect_to_telegram_servers_direct_788ee50e",
             None,
             mode == 2,
         ) {
@@ -618,7 +618,7 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::Monitor,
             CYAN,
-            &crate::i18n::tr("UseSystemProxySettings", "使用系统代理设置"),
+            &crate::i18n::tr("UseSystemProxySettings", "UseSystemProxySettings"),
             &system_text,
             system_warn.as_deref(),
             mode == 1,
@@ -660,10 +660,10 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 changed = true;
                 note = Some(match i {
-                    0 => crate::i18n::tr_text("正在跟随系统代理…"),
-                    1 => crate::i18n::tr_text("正在应用系统代理设置…"),
-                    2 => crate::i18n::tr_text("正在停用代理…"),
-                    _ => crate::i18n::tr_text("正在启用代理…"),
+                    0 => crate::i18n::tr_owned("own.legacy.following_the_system_proxy_5b0c1bb6"),
+                    1 => crate::i18n::tr_owned("own.legacy.applying_system_proxy_settings_3442b623"),
+                    2 => crate::i18n::tr_owned("own.legacy.disabling_the_proxy_c03ca1ee"),
+                    _ => crate::i18n::tr_owned("own.legacy.enabling_the_proxy_8bb62a7c"),
                 });
             }
         }
@@ -674,7 +674,7 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr("ProxyConnections", "代理连接"),
+                crate::i18n::tr("ProxyConnections", "ProxyConnections"),
                 FontId::proportional(14.0),
                 theme::text_muted(),
             );
@@ -691,11 +691,11 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             );
             let mut add_clicked = false;
             let mut refresh_clicked = false;
-            if kit::small_button(&mut child, &crate::i18n::tr("AddProxy", "添加代理"), true) {
+            if kit::small_button(&mut child, &crate::i18n::tr("AddProxy", "AddProxy"), true) {
                 add_clicked = true;
             }
             child.add_space(8.0);
-            if kit::small_button(&mut child, "刷新", false) {
+            if kit::small_button(&mut child, "own.web.refresh_38108eaa", false) {
                 refresh_clicked = true;
             }
             let small_btn_w = |label: &str| {
@@ -710,8 +710,8 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     + 22.0)
                     .max(56.0)
             };
-            let add_w = small_btn_w(&crate::i18n::tr("AddProxy", "添加代理"));
-            let ref_w = small_btn_w(&crate::i18n::tr_text("刷新"));
+            let add_w = small_btn_w(&crate::i18n::tr("AddProxy", "AddProxy"));
+            let ref_w = small_btn_w(&crate::i18n::tr_owned("own.web.refresh_38108eaa"));
             let line_right = rect.right() - add_w - ref_w - 8.0 - 12.0;
             let line = Rect::from_min_max(
                 Pos2::new(rect.left() + title_w + 12.0, rect.center().y),
@@ -727,7 +727,7 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
             if refresh_clicked {
                 commands.push(kit::SettingsCommand::RefreshProxies);
-                note = Some(crate::i18n::tr_text("正在刷新代理列表…"));
+                note = Some(crate::i18n::tr_owned("own.legacy.refreshing_the_proxy_list_fc02e7b6"));
             }
         }
         ui.add_space(12.0);
@@ -742,10 +742,10 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
         // ── 代理列表 ──
         if settings.net_extra.proxies.is_empty() {
-            empty_block(ui, "暂无已添加的代理");
+            empty_block(ui, "own.web.no_proxies_added_yet_66c13b08");
             empty_block(
                 ui,
-                "点击右上角「添加代理」手动添加，或直接点击 proxy.t.me 链接添加。",
+                "own.web.click_add_proxy_in_the_top_right_o_9171e8ce",
             );
         } else {
             let mut action: Option<(usize, ProxyAction)> = None;
@@ -764,16 +764,16 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ProxyAction::Use => {
                         let id = settings.net_extra.proxies[i].id;
                         if id == 0 {
-                            note = Some(crate::i18n::tr_text("代理尚未同步，无法启用"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.proxy_not_synced_yet_cannot_enable_19349df6"));
                         } else {
                             commands.push(kit::SettingsCommand::EnableProxy(id));
-                            note = Some(crate::i18n::tr_text("正在启用代理…"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.enabling_the_proxy_8bb62a7c"));
                         }
                     }
                     ProxyAction::Ping => {
                         let row = settings.net_extra.proxies[i].clone();
                         commands.push(kit::SettingsCommand::PingProxy(row));
-                        note = Some(crate::i18n::tr_text("正在检测代理延迟…"));
+                        note = Some(crate::i18n::tr_owned("own.legacy.measuring_proxy_latency_1e5e02ff"));
                     }
                     ProxyAction::Share => {
                         let row = &settings.net_extra.proxies[i];
@@ -791,15 +791,15 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             link.push_str(&format!("&path={}", row.path));
                         }
                         ui.ctx().copy_text(link);
-                        note = Some(crate::i18n::tr_text("代理分享链接已复制"));
+                        note = Some(crate::i18n::tr_owned("own.web.proxy_share_link_copied_f62e27df"));
                     }
                     ProxyAction::Delete => {
                         let id = settings.net_extra.proxies[i].id;
                         if id == 0 {
-                            note = Some(crate::i18n::tr_text("代理尚未同步，无法删除"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.proxy_not_synced_yet_cannot_delete_2ff9abee"));
                         } else {
                             commands.push(kit::SettingsCommand::RemoveProxy(id));
-                            note = Some(crate::i18n::tr_text("正在删除代理…"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.deleting_the_proxy_3bb55f42"));
                         }
                     }
                     ProxyAction::None => {}

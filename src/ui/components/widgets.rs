@@ -23,7 +23,7 @@ use crate::ui::components::icons::{self, Icon};
 /// 其余字符仍用系统字体；见 `ui::components::emoji::paint_text`。
 /// 不翻译的单行文字（开发者选项等内部调试页专用）。
 ///
-/// `text` 会自动 `tr_own`；开发者选项按 H9 要求文案硬编码、不接翻译键，
+/// `text` 会自动 `tr_owned`；开发者选项按 H9 要求文案硬编码、不接翻译键，
 /// 所以那边一律用这个版本，连查表都不做。
 pub fn raw_text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32 {
     crate::ui::components::emoji::paint_text(ui, pos, content, size, color)
@@ -33,7 +33,7 @@ pub fn text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32
     // release 构建不需要原文（标记代码整段编不进去），用 cfg 避免 unused 警告。
     #[cfg(debug_assertions)]
     let original = content;
-    let content = crate::i18n::tr_own(content);
+    let content = crate::i18n::tr_owned(content);
     let width = crate::ui::components::emoji::paint_text(ui, pos, &content, size, color);
     // debug：没走到任何语言包的文案画一条橙色下划线（悬停显示调用点），
     // 对应egui 调试模式下标记 ID 冲突红框的思路。整段只在 debug 构建编译。
@@ -63,7 +63,7 @@ pub fn text_left_vcenter(
     size: f32,
     color: Color32,
 ) -> f32 {
-    let translated = crate::i18n::tr_own(content);
+    let translated = crate::i18n::tr_owned(content);
     let height = ui
         .painter()
         .layout_no_wrap(translated, FontId::proportional(size), color)
@@ -78,7 +78,7 @@ pub fn text_left_vcenter(
     )
 }
 
-/// 按最大宽度自动换行的文字 galley（内容先走 `tr_own`，与 `text` 同口径）。
+/// 按最大宽度自动换行的文字 galley（内容先走 `tr_owned`，与 `text` 同口径）。
 ///
 /// `break_anywhere` 让长 URL / API Key 这类没有空格的串也能在容器内折行，不会像
 /// `layout_no_wrap` 那样直接溢出卡片被裁掉。调用方用 `galley.size().y` 决定行高。
@@ -89,7 +89,7 @@ pub fn wrap_galley(
     color: Color32,
     max_width: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let content = crate::i18n::tr_own(content);
+    let content = crate::i18n::tr_owned(content);
     wrap_galley_raw(ui, &content, size, color, max_width)
 }
 
@@ -258,8 +258,8 @@ pub fn settings_row(
 ) -> Response {
     // 设置行的标题 / 副标题在这里过翻译表：调用方常直接传中文常量，而下面走的是
     // paint_truncated（它不翻译，也用于会话标题等用户数据，不能在那里加）。
-    let title = crate::i18n::tr_own(title);
-    let subtitle = subtitle.map(crate::i18n::tr_own);
+    let title = crate::i18n::tr_owned(title);
+    let subtitle = subtitle.map(crate::i18n::tr_owned);
     let width = ui.available_width();
     // 标题 / 副标题按可用宽度自动换行（不再单行省略）：窄屏和长文案不会被截断。
     let left_pad = 10.0 + if icon.is_some() { 42.0 } else { 0.0 };
@@ -502,7 +502,7 @@ pub fn avatar_row_with_subtitle(
     resp
 }
 
-/// 单行省略号绘制（不走 `tr_own`：调用方给的已是最终文案）。
+/// 单行省略号绘制（不走 `tr_owned`：调用方给的已是最终文案）。
 pub fn paint_truncated(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32, max_w: f32) {
     let mut job = egui::text::LayoutJob::single_section(
         content.to_owned(),
@@ -530,8 +530,8 @@ pub fn toggle_row_fixed(
 ) -> bool {
     let before = *value;
     // 同 settings_row：标题 / 副标题在这里过翻译表，paint_truncated 本身不翻译。
-    let title = crate::i18n::tr_own(title);
-    let subtitle = subtitle.map(crate::i18n::tr_own);
+    let title = crate::i18n::tr_owned(title);
+    let subtitle = subtitle.map(crate::i18n::tr_owned);
     let width = ui.available_width();
     // 与 settings_row 同口径：标题 / 副标题自动换行，行高随内容增长。
     let left_pad = 12.0 + if icon.is_some() { 34.0 } else { 0.0 };
@@ -915,14 +915,14 @@ pub fn placeholder(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) {
         );
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(crate::i18n::tr_own(title))
+            egui::RichText::new(crate::i18n::tr_owned(title))
                 .size(15.0)
                 .color(theme::text_muted()),
         );
         if !subtitle.is_empty() {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(crate::i18n::tr_own(subtitle))
+                egui::RichText::new(crate::i18n::tr_owned(subtitle))
                     .size(12.0)
                     .color(theme::text_faint()),
             );

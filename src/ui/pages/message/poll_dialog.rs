@@ -83,20 +83,20 @@ impl PollDraft {
 
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.question.trim().is_empty() || self.question.chars().count() > QUESTION_LIMIT {
-            return Some("请输入投票问题");
+            return Some("own.message.nter_a_poll_question_836b79e8");
         }
         if self.description.chars().count() > DESCRIPTION_LIMIT {
-            return Some("投票描述过长");
+            return Some("own.message.escription_is_too_long_5fe0d1b9");
         }
         if self.options.len() < 2 || self.options.len() > MAX_OPTIONS {
-            return Some("投票需要 2 到 10 个选项");
+            return Some("own.message.poll_needs_2_to_10_options_1faf3baa");
         }
         if self
             .options
             .iter()
             .any(|option| option.trim().is_empty() || option.chars().count() > OPTION_LIMIT)
         {
-            return Some("请完整填写每个投票选项");
+            return Some("own.message.ill_in_every_poll_option_be3cbed8");
         }
         let mut seen = HashSet::new();
         if self
@@ -104,23 +104,23 @@ impl PollDraft {
             .iter()
             .any(|option| !seen.insert(option.trim().to_string()))
         {
-            return Some("投票选项不能重复");
+            return Some("own.message.oll_options_can_t_be_duplicated_767bbe77");
         }
         if self.duration < 0 {
-            return Some("投票时长不能为负数");
+            return Some("own.message.oll_duration_can_t_be_negative_1bb46a78");
         }
         if self.country_codes.len() > MAX_COUNTRIES {
-            return Some("最多选择 50 个国家");
+            return Some("own.message.ou_can_select_up_to_50_countries_086f1580");
         }
         if self.quiz {
             if self
                 .correct_option
                 .is_none_or(|index| index >= self.options.len())
             {
-                return Some("请选择正确答案");
+                return Some("own.message.elect_the_correct_answer_64702652");
             }
             if self.solution.trim().is_empty() || self.solution.chars().count() > SOLUTION_LIMIT {
-                return Some("测验模式需要答案解析");
+                return Some("own.message.uiz_mode_requires_an_explanation_3052d090");
             }
         }
         None
@@ -267,12 +267,9 @@ impl PollDraft {
             28800 => ("Hours", "{0} 小时", 8),
             86400 => ("Days", "{0} 天", 1),
             259200 => ("Days", "{0} 天", 3),
-            _ => return crate::i18n::tr_own("永不"),
+            _ => return crate::i18n::tr_owned("own.message.ever_292eea58"),
         };
-        let count = count.to_string();
-        crate::i18n::tr(key, fallback)
-            .replacen("{0}", &count, 1)
-            .replacen("{n}", &count, 1)
+        crate::i18n::tr_plural(key, fallback, i64::from(count))
     }
 
     pub fn cycle_duration(&mut self) {
@@ -411,121 +408,121 @@ pub fn country_matches(query: &str, code: &str, name: &str) -> bool {
 /// 不外扩全局状态」的要求退化成本地常用国家列表，先完成「限制投票国家」的最小闭环。
 /// 要接全量数据时把它换成业务层传入的列表即可。
 pub const COUNTRY_PRESETS: &[(&str, &str)] = &[
-    ("AE", "阿联酋"),
-    ("AF", "阿富汗"),
-    ("AL", "阿尔巴尼亚"),
-    ("AM", "亚美尼亚"),
-    ("AO", "安哥拉"),
-    ("AR", "阿根廷"),
-    ("AT", "奥地利"),
-    ("AU", "澳大利亚"),
-    ("AZ", "阿塞拜疆"),
-    ("BA", "波黑"),
-    ("BD", "孟加拉国"),
-    ("BE", "比利时"),
-    ("BG", "保加利亚"),
-    ("BH", "巴林"),
-    ("BO", "玻利维亚"),
-    ("BR", "巴西"),
-    ("BY", "白俄罗斯"),
-    ("CA", "加拿大"),
-    ("CH", "瑞士"),
-    ("CI", "科特迪瓦"),
-    ("CL", "智利"),
-    ("CM", "喀麦隆"),
-    ("CN", "中国"),
-    ("CO", "哥伦比亚"),
-    ("CZ", "捷克"),
-    ("DE", "德国"),
-    ("DK", "丹麦"),
-    ("DZ", "阿尔及利亚"),
-    ("EC", "厄瓜多尔"),
-    ("EE", "爱沙尼亚"),
-    ("EG", "埃及"),
-    ("ES", "西班牙"),
-    ("ET", "埃塞俄比亚"),
-    ("FI", "芬兰"),
-    ("FR", "法国"),
-    ("GB", "英国"),
-    ("GE", "格鲁吉亚"),
-    ("GH", "加纳"),
-    ("GR", "希腊"),
-    ("HK", "中国香港"),
-    ("HR", "克罗地亚"),
-    ("HU", "匈牙利"),
-    ("ID", "印度尼西亚"),
-    ("IE", "爱尔兰"),
-    ("IL", "以色列"),
-    ("IN", "印度"),
-    ("IQ", "伊拉克"),
-    ("IR", "伊朗"),
-    ("IS", "冰岛"),
-    ("IT", "意大利"),
-    ("JO", "约旦"),
-    ("JP", "日本"),
-    ("KE", "肯尼亚"),
-    ("KG", "吉尔吉斯斯坦"),
-    ("KH", "柬埔寨"),
-    ("KR", "韩国"),
-    ("KW", "科威特"),
-    ("KZ", "哈萨克斯坦"),
-    ("LA", "老挝"),
-    ("LB", "黎巴嫩"),
-    ("LK", "斯里兰卡"),
-    ("LT", "立陶宛"),
-    ("LU", "卢森堡"),
-    ("LV", "拉脱维亚"),
-    ("LY", "利比亚"),
-    ("MA", "摩洛哥"),
-    ("MD", "摩尔多瓦"),
-    ("ME", "黑山"),
-    ("MK", "北马其顿"),
-    ("MM", "缅甸"),
-    ("MN", "蒙古"),
-    ("MO", "中国澳门"),
-    ("MX", "墨西哥"),
-    ("MY", "马来西亚"),
-    ("MZ", "莫桑比克"),
-    ("NG", "尼日利亚"),
-    ("NL", "荷兰"),
-    ("NO", "挪威"),
-    ("NP", "尼泊尔"),
-    ("NZ", "新西兰"),
-    ("OM", "阿曼"),
-    ("PE", "秘鲁"),
-    ("PH", "菲律宾"),
-    ("PK", "巴基斯坦"),
-    ("PL", "波兰"),
-    ("PT", "葡萄牙"),
-    ("PY", "巴拉圭"),
-    ("QA", "卡塔尔"),
-    ("RO", "罗马尼亚"),
-    ("RS", "塞尔维亚"),
-    ("RU", "俄罗斯"),
-    ("SA", "沙特阿拉伯"),
-    ("SD", "苏丹"),
-    ("SE", "瑞典"),
-    ("SG", "新加坡"),
-    ("SI", "斯洛文尼亚"),
-    ("SK", "斯洛伐克"),
-    ("SN", "塞内加尔"),
-    ("SY", "叙利亚"),
-    ("TH", "泰国"),
-    ("TJ", "塔吉克斯坦"),
-    ("TM", "土库曼斯坦"),
-    ("TN", "突尼斯"),
-    ("TR", "土耳其"),
-    ("TW", "中国台湾"),
-    ("TZ", "坦桑尼亚"),
-    ("UA", "乌克兰"),
-    ("UG", "乌干达"),
-    ("US", "美国"),
-    ("UY", "乌拉圭"),
-    ("UZ", "乌兹别克斯坦"),
-    ("VE", "委内瑞拉"),
-    ("VN", "越南"),
-    ("ZA", "南非"),
-    ("ZW", "津巴布韦"),
+    ("AE", "own.message.nited_arab_emirates_90d79063"),
+    ("AF", "own.message.fghanistan_a3ee9166"),
+    ("AL", "own.message.lbania_7c3776de"),
+    ("AM", "own.message.rmenia_b4d00111"),
+    ("AO", "own.message.ngola_aa578589"),
+    ("AR", "own.message.rgentina_c3b039f0"),
+    ("AT", "own.message.ustria_3d183f71"),
+    ("AU", "own.message.ustralia_d07c1765"),
+    ("AZ", "own.message.zerbaijan_b8065368"),
+    ("BA", "own.message.osnia_and_herzegovina_b3abe584"),
+    ("BD", "own.message.angladesh_fde3280b"),
+    ("BE", "own.message.elgium_bd0de3fc"),
+    ("BG", "own.message.ulgaria_0110c5df"),
+    ("BH", "own.message.ahrain_a9101ff3"),
+    ("BO", "own.message.olivia_46ffaaff"),
+    ("BR", "own.message.razil_d661381e"),
+    ("BY", "own.message.elarus_7da38302"),
+    ("CA", "own.message.anada_d8a2b457"),
+    ("CH", "own.message.witzerland_757106f1"),
+    ("CI", "own.message.ote_d_ivoire_8bab2edc"),
+    ("CL", "own.message.hile_917c5fbd"),
+    ("CM", "own.message.ameroon_78359e9e"),
+    ("CN", "own.message.hina_101806f5"),
+    ("CO", "own.message.olombia_34d84443"),
+    ("CZ", "own.message.zech_republic_3c342080"),
+    ("DE", "own.message.ermany_503a462f"),
+    ("DK", "own.message.enmark_478d8934"),
+    ("DZ", "own.message.lgeria_79befff6"),
+    ("EC", "own.message.cuador_f4ced5b0"),
+    ("EE", "own.message.stonia_70b85acc"),
+    ("EG", "own.message.gypt_4a9524a5"),
+    ("ES", "own.message.pain_b332b9e3"),
+    ("ET", "own.message.thiopia_edefe3f5"),
+    ("FI", "own.message.inland_845e27b6"),
+    ("FR", "own.message.rance_d4ac6048"),
+    ("GB", "own.message.nited_kingdom_ec90e84c"),
+    ("GE", "own.message.eorgia_69991ebb"),
+    ("GH", "own.message.hana_c3830ab3"),
+    ("GR", "own.message.reece_a7284acc"),
+    ("HK", "own.message.ong_kong_8ee05be6"),
+    ("HR", "own.message.roatia_36c835eb"),
+    ("HU", "own.message.ungary_d08d254c"),
+    ("ID", "own.message.ndonesia_f8db3892"),
+    ("IE", "own.message.reland_0d651b0a"),
+    ("IL", "own.message.srael_8c9d1eac"),
+    ("IN", "own.message.ndia_4866e189"),
+    ("IQ", "own.message.raq_c28a6772"),
+    ("IR", "own.message.ran_a62d3d72"),
+    ("IS", "own.message.celand_933f735c"),
+    ("IT", "own.message.taly_bb2c6ade"),
+    ("JO", "own.message.ordan_b2f993d7"),
+    ("JP", "own.message.apan_44da6bbc"),
+    ("KE", "own.message.enya_bcfe4a16"),
+    ("KG", "own.message.yrgyzstan_f22fec2c"),
+    ("KH", "own.message.ambodia_835be395"),
+    ("KR", "own.message.outh_korea_56ca73c9"),
+    ("KW", "own.message.uwait_bc745a55"),
+    ("KZ", "own.message.azakhstan_a92429f5"),
+    ("LA", "own.message.aos_1e531759"),
+    ("LB", "own.message.ebanon_1f383add"),
+    ("LK", "own.message.ri_lanka_873b2a7d"),
+    ("LT", "own.message.ithuania_6be06f9b"),
+    ("LU", "own.message.uxembourg_2ee6ed97"),
+    ("LV", "own.message.atvia_92aae2a3"),
+    ("LY", "own.message.ibya_8b665d05"),
+    ("MA", "own.message.orocco_1b6c4d34"),
+    ("MD", "own.message.oldova_df279454"),
+    ("ME", "own.message.ontenegro_c81cb193"),
+    ("MK", "own.message.orth_macedonia_e72a937d"),
+    ("MM", "own.message.yanmar_e0e6d37a"),
+    ("MN", "own.message.ongolia_96f8b4b0"),
+    ("MO", "own.message.acau_4abd415c"),
+    ("MX", "own.message.exico_c48a80cc"),
+    ("MY", "own.message.alaysia_5a8479a1"),
+    ("MZ", "own.message.ozambique_43898f90"),
+    ("NG", "own.message.igeria_5378ff53"),
+    ("NL", "own.message.etherlands_9969b6e7"),
+    ("NO", "own.message.orway_c4ec67ec"),
+    ("NP", "own.message.epal_5ff58075"),
+    ("NZ", "own.message.ew_zealand_1e960cae"),
+    ("OM", "own.message.man_8c69b5bb"),
+    ("PE", "own.message.eru_e34f5a01"),
+    ("PH", "own.message.hilippines_4014d8b5"),
+    ("PK", "own.message.akistan_326207e6"),
+    ("PL", "own.message.oland_87fd853b"),
+    ("PT", "own.message.ortugal_40d0fd09"),
+    ("PY", "own.message.araguay_7838c4a1"),
+    ("QA", "own.message.atar_4ca6fea8"),
+    ("RO", "own.message.omania_23475f50"),
+    ("RS", "own.message.erbia_d75766f7"),
+    ("RU", "own.message.ussia_5bdcf826"),
+    ("SA", "own.message.audi_arabia_88359829"),
+    ("SD", "own.message.udan_96c499d7"),
+    ("SE", "own.message.weden_8e03384d"),
+    ("SG", "own.message.ingapore_feada698"),
+    ("SI", "own.message.lovenia_64a8ba69"),
+    ("SK", "own.message.lovakia_e68014fc"),
+    ("SN", "own.message.enegal_4d3ad39b"),
+    ("SY", "own.message.yria_6038c86d"),
+    ("TH", "own.message.hailand_ccc78906"),
+    ("TJ", "own.message.ajikistan_d3e276ed"),
+    ("TM", "own.message.urkmenistan_d6b5ae4f"),
+    ("TN", "own.message.unisia_ef81a2f5"),
+    ("TR", "own.message.urkey_0fa1d347"),
+    ("TW", "own.message.aiwan_20f30ffb"),
+    ("TZ", "own.message.anzania_9518972b"),
+    ("UA", "own.message.kraine_16e2eda5"),
+    ("UG", "own.message.ganda_9712a8cf"),
+    ("US", "own.message.nited_states_2d109355"),
+    ("UY", "own.message.ruguay_96000f38"),
+    ("UZ", "own.message.zbekistan_596b95e4"),
+    ("VE", "own.message.enezuela_e7e27c67"),
+    ("VN", "own.message.ietnam_13d4f703"),
+    ("ZA", "own.message.outh_africa_e890feb7"),
+    ("ZW", "own.message.imbabwe_0a259a53"),
 ];
 
 /// 语言包 key（均已确认出现在
@@ -689,7 +686,7 @@ fn field(ui: &mut Ui, value: &mut String, spec: FieldSpec<'_>) -> FieldReply {
                 egui::TextEdit::singleline(value)
             }
             .id_salt(spec.id)
-            .hint_text(crate::i18n::tr_own(spec.placeholder))
+            .hint_text(crate::i18n::tr_owned(spec.placeholder))
             .font(FontId::proportional(14.0))
             .text_color(theme::text_primary())
             .desired_width((inner_width - trailing).max(48.0));
@@ -982,7 +979,7 @@ pub fn render(
             let mut draft = draft_cell.borrow_mut();
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 12.0);
 
-            label(&mut *ui, &tr("Question", "问题"));
+            label(&mut *ui, &tr("Question", "Question"));
             let question = field(
                 &mut *ui,
                 &mut draft.question,
@@ -1057,7 +1054,7 @@ pub fn render(
                 DESCRIPTION_LIMIT,
             );
 
-            label(&mut *ui, &tr("PollOptions", "投票选项"));
+            label(&mut *ui, &tr("PollOptions", "PollOptions"));
             let option_count = draft.options.len();
             let quiz = draft.quiz;
             let mut remove_option = None;
@@ -1076,7 +1073,7 @@ pub fn render(
                     // 行内固定项：正确项按钮（可选）+ 上移 + 下移 + 「移除」按钮 + 各自间距，
                     // 剩下的宽度全给输入框。移除按钮用同一把尺子量出来的真实宽度，不再写死 56：
                     // 写死会在中文「移除」时偏窄、在英文 Remove 时偏宽，行右侧就会挤出边界。
-                    let remove_w = settings_kit::small_button_width(&crate::i18n::tr_own("移除"));
+                    let remove_w = settings_kit::small_button_width(&crate::i18n::tr_owned("RemoveWallpaperAction"));
                     let width = (ui.available_width()
                         - quiz_w
                         - REORDER_BTN * 2.0
@@ -1141,7 +1138,7 @@ pub fn render(
                     ) {
                         moved_option = Some((index, 1));
                     }
-                    if settings_kit::small_button(&mut *ui, &crate::i18n::tr_own("移除"), false) {
+                    if settings_kit::small_button(&mut *ui, &crate::i18n::tr_owned("RemoveWallpaperAction"), false) {
                         remove_option = Some(index);
                     }
                 });
@@ -1165,7 +1162,7 @@ pub fn render(
                     draft.add_option();
                 }
             } else {
-                hint(&mut *ui, "最多 10 个选项", theme::text_faint());
+                hint(&mut *ui, "own.message.aximum_10_options_505ab4a7", theme::text_faint());
             }
             if quiz {
                 hint(
@@ -1175,21 +1172,21 @@ pub fn render(
                 );
             }
 
-            label(&mut *ui, &tr("Settings", "设置"));
+            label(&mut *ui, &tr("Settings", "Settings"));
             // 频道里投票是匿名的
             // 所以「匿名投票」这一行和「允许添加选项」一样，频道里不显示。
             if !is_channel {
                 switch_line(
                     &mut *ui,
-                    &tr("EditAdminSendAnonymously", "匿名投票"),
-                    &crate::i18n::tr_own("不显示投票者身份"),
+                    &tr("EditAdminSendAnonymously", "AnonymousPoll"),
+                    &crate::i18n::tr_owned("own.message.on_t_show_who_voted_5371c89c"),
                     &mut draft.anonymous,
                 );
             }
             if draft.quiz {
                 settings_kit::switch_card_readonly(
                     &mut *ui,
-                    &tr("PollV2AllowMultipleAnswers", "允许多选"),
+                    &tr("PollV2AllowMultipleAnswers", "PollV2AllowMultipleAnswers"),
                     &tr("PollV2AllowMultipleAnswersInfo", "测验模式只能选择一个答案"),
                     false,
                     Vec2::new(40.0, 24.0),
@@ -1197,7 +1194,7 @@ pub fn render(
             } else {
                 switch_line(
                     &mut *ui,
-                    &tr("PollV2AllowMultipleAnswers", "允许多选"),
+                    &tr("PollV2AllowMultipleAnswers", "PollV2AllowMultipleAnswers"),
                     &tr("PollV2AllowMultipleAnswersInfo", "每条消息可以选择多个选项"),
                     &mut draft.multiple,
                 );
@@ -1206,7 +1203,7 @@ pub fn render(
                 if draft.quiz {
                     settings_kit::switch_card_readonly(
                         &mut *ui,
-                        &tr("PollV2AllowAddingOptions", "允许添加选项"),
+                        &tr("PollV2AllowAddingOptions", "PollV2AllowAddingOptions"),
                         &tr("PollV2AllowAddingOptionsInfo", "测验模式不能追加选项"),
                         false,
                         Vec2::new(40.0, 24.0),
@@ -1214,7 +1211,7 @@ pub fn render(
                 } else {
                     switch_line(
                         &mut *ui,
-                        &tr("PollV2AllowAddingOptions", "允许添加选项"),
+                        &tr("PollV2AllowAddingOptions", "PollV2AllowAddingOptions"),
                         &tr("PollV2AllowAddingOptionsInfo", "允许其他参与者补充选项"),
                         &mut draft.allow_adding,
                     );
@@ -1223,7 +1220,7 @@ pub fn render(
             if !draft.quiz {
                 switch_line(
                     &mut *ui,
-                    &tr("PollV2AllowRevoting", "允许重新投票"),
+                    &tr("PollV2AllowRevoting", "PollV2AllowRevoting"),
                     &tr("PollV2AllowRevotingInfo", "允许在投票结束前更改选择"),
                     &mut draft.allow_revoting,
                 );
@@ -1259,15 +1256,15 @@ pub fn render(
                 );
                 let count = draft.country_codes.len();
                 let summary = if count == 0 {
-                    tr("SearchCountriesSelect", "选择")
+                    tr("SearchCountriesSelect", "SearchCountriesSelect")
                 } else {
-                    crate::i18n::tr_text("{} 个国家").replacen("{}", &count.to_string(), 1)
+                    crate::i18n::tr_owned("own.message.countries_8974865f").replacen("{}", &count.to_string(), 1)
                 };
                 ui.horizontal(|ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
                     inline_label(
                         ui,
-                        &tr("PollV2AllowedCountries", "允许的国家"),
+                        &tr("PollV2AllowedCountries", "PollV2AllowedCountries"),
                         14.0,
                         theme::text_primary(),
                     );
@@ -1282,7 +1279,7 @@ pub fn render(
                 ui.spacing_mut().item_spacing.x = 12.0;
                 inline_label(
                     ui,
-                    &tr("PollV2PollDuration", "投票时长"),
+                    &tr("PollV2PollDuration", "PollV2PollDuration"),
                     14.0,
                     theme::text_primary(),
                 );
@@ -1293,7 +1290,7 @@ pub fn render(
             if draft.duration != 0 {
                 switch_line(
                     &mut *ui,
-                    &tr("PollV2HideResults", "隐藏结果"),
+                    &tr("PollV2HideResults", "PollV2HideResults"),
                     &tr("PollV2HideResultsInfo", "投票结束前不显示结果"),
                     &mut draft.hide_results,
                 );
@@ -1332,13 +1329,13 @@ pub fn render(
             if show_errors_cell.get() {
                 if let Some(error) = draft.validation_error() {
                     ui.label(
-                        egui::RichText::new(crate::i18n::tr_own(error))
+                        egui::RichText::new(crate::i18n::tr_owned(error))
                             .size(12.0)
                             .color(theme::error()),
                     );
                 } else if chat_id == 0 {
                     ui.label(
-                        egui::RichText::new(crate::i18n::tr_own("请先选择会话"))
+                        egui::RichText::new(crate::i18n::tr_owned("own.message.elect_a_chat_first_059c9424"))
                             .size(12.0)
                             .color(theme::error()),
                     );
@@ -1358,7 +1355,7 @@ pub fn render(
             }
             if submitted {
                 ModalChoice::Close
-            } else if settings_kit::button(&mut *ui, &crate::i18n::tr_own("取消"), false) {
+            } else if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -1570,7 +1567,7 @@ fn media_menu(ctx: &egui::Context, target: PollMediaTarget, anchor: Rect) -> Med
         let slot: Rc<RefCell<Option<PollMediaMenuAction>>> = Rc::new(RefCell::new(None));
         let mut menu = Menu::new()
             .width(196.0)
-            .header(crate::i18n::tr_own("附加媒体"));
+            .header(crate::i18n::tr_owned("own.message.ttach_media_f540c84c"));
         for action in menu_actions(target) {
             let slot = Rc::clone(&slot);
             menu = menu.item(
@@ -1630,22 +1627,22 @@ fn link_dialog(ctx: &egui::Context, current: &str) -> LinkDialogOutcome {
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-poll-link",
-        &crate::i18n::tr_own("添加链接"),
+        &crate::i18n::tr_owned("StoryLinkAdd"),
         420.0,
         |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 10.0);
             settings_kit::text_row(
                 &mut *ui,
-                &crate::i18n::tr_own("链接"),
+                &crate::i18n::tr_owned("SetUrlPlaceholder"),
                 "https://",
                 &mut text.borrow_mut(),
             );
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &crate::i18n::tr_own("确定"), true) {
+            if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("OK"), true) {
                 submitted.set(true);
             }
-            if settings_kit::button(&mut *ui, &crate::i18n::tr_own("取消"), false) {
+            if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -1682,13 +1679,13 @@ fn country_dialog(ctx: &egui::Context, state: &mut PollDialogState, draft: &mut 
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-poll-countries",
-        &tr("PollV2AllowedCountries", "允许的国家"),
+        &tr("PollV2AllowedCountries", "PollV2AllowedCountries"),
         460.0,
         |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 8.0);
             settings_kit::text_row(
                 &mut *ui,
-                &tr("Search", "搜索"),
+                &tr("Search", "Search"),
                 &tr("SearchCountriesSelect", "输入国家名称或代码"),
                 &mut query.borrow_mut(),
             );
@@ -1716,14 +1713,14 @@ fn country_dialog(ctx: &egui::Context, state: &mut PollDialogState, draft: &mut 
             let count = picked.borrow().len();
             let (note, color) = if count >= MAX_COUNTRIES {
                 (
-                    crate::i18n::tr_text("最多选择 {} 个国家（已选 {}）")
+                    crate::i18n::tr_owned("own.message.ou_can_select_up_to_countries_sele_b45a007a")
                         .replacen("{}", &MAX_COUNTRIES.to_string(), 1)
                         .replacen("{}", &count.to_string(), 1),
                     theme::error(),
                 )
             } else {
                 (
-                    crate::i18n::tr_text("已选 {}/{}")
+                    crate::i18n::tr_owned("own.message.selected_1f68958b")
                         .replacen("{}", &count.to_string(), 1)
                         .replacen("{}", &MAX_COUNTRIES.to_string(), 1),
                     theme::text_faint(),
@@ -1733,11 +1730,11 @@ fn country_dialog(ctx: &egui::Context, state: &mut PollDialogState, draft: &mut 
         },
         Some(|ui: &mut Ui| -> ModalChoice {
             let mut closed = false;
-            if settings_kit::button(&mut *ui, &tr("OK", "确定"), true) {
+            if settings_kit::button(&mut *ui, &tr("OK", "OK"), true) {
                 apply.set(true);
                 closed = true;
             }
-            if settings_kit::button(&mut *ui, &crate::i18n::tr_own("取消"), false) {
+            if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("Cancel"), false) {
                 closed = true;
             }
             if closed {

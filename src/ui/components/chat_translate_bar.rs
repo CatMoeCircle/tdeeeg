@@ -74,12 +74,9 @@ pub fn chat_translate_bar(
     hover_fill(ui, close_rect, close_hovered, theme::error(), 0.10);
 
     let label = if translating {
-        crate::i18n::web("lng_translate_show_original", "显示原文").to_string()
+        crate::i18n::tr_owned("ShowOriginalButton").to_string()
     } else {
-        format!(
-            "{} {target_label}",
-            crate::i18n::web("lng_translate_bar_to", "翻译为")
-        )
+        format!("{} {target_label}", crate::i18n::tr_owned("TranslateTo"))
     };
     let label_color = if translating {
         theme::text_primary()
@@ -225,7 +222,7 @@ pub fn chat_translate_menu(ui: &mut Ui, target: usize) -> Option<ChatTranslateMe
     ui.painter().text(
         Pos2::new(rect.left() + 12.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::web("lng_translate_menu_hide", "隐藏翻译栏"),
+        crate::i18n::tr_owned("own.web.lng_translate_menu_hide_5547ed0b"),
         FontId::proportional(13.0),
         theme::text_primary(),
     );

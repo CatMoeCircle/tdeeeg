@@ -130,7 +130,7 @@ pub fn archive_row_ex(
     paint_text(
         ui,
         Pos2::new(text_x, line_top),
-        &crate::i18n::tr("ArchivedChats", "已归档的聊天"),
+        &crate::i18n::tr("ArchivedChats", "ArchivedChats"),
         14.0,
         theme::text_primary(),
         text_max,
@@ -723,10 +723,10 @@ fn paint_preview_text(
 fn media_label(media: Option<MediaKind>) -> &'static str {
     match media {
         Some(MediaKind::Photo) => "[照片]",
-        Some(MediaKind::Video) => "[视频]",
-        Some(MediaKind::Sticker) => "[贴纸]",
-        Some(MediaKind::Voice) => "[语音]",
-        Some(MediaKind::File) => "[文件]",
+        Some(MediaKind::Video) => "own.legacy.video_37cd7df0",
+        Some(MediaKind::Sticker) => "own.legacy.sticker_89167fc4",
+        Some(MediaKind::Voice) => "own.legacy.voice_message_de4af49d",
+        Some(MediaKind::File) => "own.legacy.file_dab7e76a",
         Some(MediaKind::Link) => "[链接]",
         None => "",
     }

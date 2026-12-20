@@ -541,7 +541,7 @@ pub fn deleted_colors() -> (Color32, Color32) {
 /// 这时用这个判定兜底，避免把隐藏账户名当成普通昵称画成首字母。
 pub fn is_deleted_account_name(title: &str) -> bool {
     let title = title.trim();
-    !title.is_empty() && title == crate::i18n::tr("HiddenName", "已注销账户")
+    !title.is_empty() && title == crate::i18n::tr("HiddenName", "HiddenName")
 }
 
 /// 已注销 / 空账户（TDLib `userTypeDeleted` / `userTypeUnknown`）头像：

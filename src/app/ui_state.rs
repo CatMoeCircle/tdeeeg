@@ -75,7 +75,7 @@ pub(crate) fn apply_debug_env(app: &mut App) {
         app.media_smoke_qualities = vec![
             crate::ui::overlays::media_viewer::Quality {
                 id: 0,
-                label: "原画".to_owned(),
+                label: "QualityOriginal".to_owned(),
                 codec: String::new(),
                 size: 24_700_000,
             },
@@ -190,7 +190,7 @@ pub(crate) fn apply_debug_env(app: &mut App) {
                 crate::ui::components::toast::set_duration_ms(v);
             }
         }
-        let content = "Toast 预览 · 悬停暂停，下滑关闭";
+        let content = "own.web.toast_preview_hover_to_pause_swipe_ef6f03a9";
         let count = std::env::var("TD_TOAST_COUNT")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())

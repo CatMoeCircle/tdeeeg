@@ -86,13 +86,13 @@ pub fn ai_takeover_page(
     settings.ai_extra.ensure_defaults();
     let extra = &mut settings.ai_extra;
 
-    out.back = kit::page_scaffold(ui, "私聊 AI 接管", |ui| {
+    out.back = kit::page_scaffold(ui, "own.web.private_chat_ai_takeover_7948be02", |ui| {
         // ── A. 总开关 / 接管时机 / 接管模型（单张卡片 p-4）──
         pad_card(ui, 16.0, |ui| {
             if kit::switch_row(
                 ui,
-                "启用私聊 AI 接管",
-                Some("总开关。关掉后所有聊天暂停接管，配置保留。"),
+                "own.web.enable_private_chat_takeover_25ceead2",
+                Some("own.web.master_switch_turning_it_off_pause_0c011363"),
                 &mut extra.takeover_enabled,
             ) {
                 changed = true;
@@ -101,10 +101,10 @@ pub fn ai_takeover_page(
             ui.add_space(12.0);
             // 接管时机：什么情况下才真的自动回复
             inset_panel(ui, field_bg(), |ui| {
-                widgets::text(ui, ui.cursor().min, "接管时机", 12.0, theme::text_primary());
+                widgets::text(ui, ui.cursor().min, "own.web.when_to_take_over_9cc6f093", 12.0, theme::text_primary());
                 ui.add_space(20.0);
                 let mut activation = extra.takeover_activation.min(2);
-                let activation_refs = ["始终接管", "仅 App 在后台时", "闲置一段时间后"];
+                let activation_refs = ["own.web.always_2925020d", "own.web.only_while_the_app_is_in_the_backg_92ad82b5", "own.web.after_being_idle_for_a_while_c5951663"];
                 let idle_labels: Vec<String> = IDLE_MINUTES
                     .iter()
                     .map(|n| format!("闲置 {n} 分钟"))
@@ -163,7 +163,7 @@ pub fn ai_takeover_page(
             ui.add_space(12.0);
             wrapped(
                 ui,
-                "接管会复用同一段会话（保留最近 24 条），更早的自动压成摘要；也可以点「立即压缩」手动压一次",
+                "own.settings-misc.akeover_reuses_the_same_conversati_1a46d368",
                 11.0,
                 theme::text_faint(),
                 0.0,
@@ -180,7 +180,7 @@ pub fn ai_takeover_page(
                 12.0,
                 theme::text_muted(),
             );
-            let reset_w = chip_width(ui, "恢复默认");
+            let reset_w = chip_width(ui, "Reset");
             let reset_rect = Rect::from_center_size(
                 Pos2::new(label_row.right() - reset_w * 0.5, label_row.center().y),
                 Vec2::new(reset_w, 26.0),
@@ -190,7 +190,7 @@ pub fn ai_takeover_page(
             if chip_button(
                 ui,
                 reset_rect,
-                "恢复默认",
+                "Reset",
                 0,
                 !is_builtin,
                 ui.scope_id().with("takeover_compress_prompt_reset"),
@@ -262,12 +262,12 @@ pub fn ai_takeover_page(
                     widgets::text(
                         ui,
                         Pos2::new(row.left(), row.center().y - 8.0),
-                        "接管模型",
+                        "own.web.takeover_model_dfba53a1",
                         12.0,
                         theme::text_primary(),
                     );
                     if !has_any_model {
-                        let bw = chip_width(ui, "去设置");
+                        let bw = chip_width(ui, "own.web.open_settings_1f2998c9");
                         let btn = Rect::from_min_size(
                             Pos2::new(row.right() - bw, row.center().y - 13.0),
                             Vec2::new(bw, 26.0),
@@ -275,7 +275,7 @@ pub fn ai_takeover_page(
                         if chip_button(
                             ui,
                             btn,
-                            "去设置",
+                            "own.web.open_settings_1f2998c9",
                             1,
                             true,
                             ui.scope_id().with("takeover_go_config"),
@@ -286,20 +286,20 @@ pub fn ai_takeover_page(
                     if has_any_model {
                         ui.add_space(8.0);
                         ui.columns(2, |cols| {
-                            value_box(&mut cols[0], "供应商", &provider_name);
-                            let model_placeholder = crate::i18n::tr_text("未选模型");
+                            value_box(&mut cols[0], "own.web.provider_703c9eb0", &provider_name);
+                            let model_placeholder = crate::i18n::tr_owned("own.legacy.no_model_selected_fbb8b240");
                             let model_text = if model_name.is_empty() {
                                 model_placeholder.as_str()
                             } else {
                                 model_name.as_str()
                             };
-                            value_box(&mut cols[1], "模型", model_text);
+                            value_box(&mut cols[1], "GiftPreviewModels", model_text);
                         });
                     } else {
                         ui.add_space(2.0);
                         wrapped(
                             ui,
-                            "未配置 AI 供应商 / 模型：请先在 AI 设置里添加供应商和模型",
+                            "own.web.no_ai_provider_model_configured_ad_c04877aa",
                             11.0,
                             AMBER,
                             0.0,
@@ -331,7 +331,7 @@ pub fn ai_takeover_page(
         if count == 0 {
             wrapped(
                 ui,
-                "还没有接管任何聊天：在下方「添加聊天」里选一个。",
+                "own.web.no_chats_yet_pick_one_under_add_ch_ef80cf95",
                 12.0,
                 theme::text_faint(),
                 0.0,
@@ -373,13 +373,13 @@ pub fn ai_takeover_page(
         ui.add_space(20.0);
 
         // ── C. 添加聊天：只列私聊，点一下加入接管 ──
-        kit::section_header(ui, "添加聊天");
+        kit::section_header(ui, "FilterAddChats");
         let (search_row, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
         if field_rect(
             ui,
             search_row,
-            "按名字 / 用户名搜索私聊…",
+            "own.web.search_private_chats_by_name_or_us_1e3cf3ce",
             &mut extra.takeover_query,
             false,
             13.5,
@@ -397,11 +397,11 @@ pub fn ai_takeover_page(
             .collect();
         if candidates.is_empty() {
             let msg = if q.is_empty() {
-                crate::i18n::tr_text(
-                    "列表里还没有可添加的私聊：先在聊天列表里加载出来（或换个关键词）。",
+                crate::i18n::tr_owned(
+                    "own.web.no_private_chats_available_yet_let_cd2d45a7",
                 )
             } else {
-                crate::i18n::tr_text("没有匹配的私聊")
+                crate::i18n::tr_owned("own.web.no_matching_private_chat_320eab26")
             };
             wrapped(ui, &msg, 12.0, theme::text_faint(), 0.0);
         }
@@ -454,7 +454,7 @@ pub fn ai_takeover_page(
                     title: name.clone(),
                     enabled: cfg!(feature = "demo"),
                     delay_sec: 6,
-                    status: "还没回复过".to_owned(),
+                    status: "own.web.no_reply_yet_62876aa5".to_owned(),
                     ..Default::default()
                 });
                 note = Some(format!(
@@ -481,11 +481,11 @@ pub fn ai_takeover_page(
 /// 接管时机提示。
 fn takeover_activation_hint(extra: &AiExtra) -> String {
     match extra.takeover_activation {
-        1 => crate::i18n::tr_text("只有窗口不在前台（切到别的应用 / 最小化）时才回；你正在用这个 App 时，对方的消息会先留着，切走后再回。"),
-        2 => crate::i18n::tr_text(
+        1 => crate::i18n::tr_owned("只有窗口不在前台（切到别的应用 / 最小化）时才回；你正在用这个 App 时，对方的消息会先留着，切走后再回。"),
+        2 => crate::i18n::tr_owned(
             "连续 {} 分钟没有鼠标 / 键盘操作才回；你一回来操作就先不回，消息留着等你再次闲置。",
         )
         .replacen("{}", &extra.takeover_idle_minutes.to_string(), 1),
-        _ => crate::i18n::tr_text("收到对方消息就自动回（你在用这个 App 时也会回）。"),
+        _ => crate::i18n::tr_owned("own.web.reply_whenever_the_other_side_writ_65ca263b"),
     }
 }

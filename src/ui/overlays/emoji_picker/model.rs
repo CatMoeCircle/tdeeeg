@@ -468,19 +468,19 @@ pub(super) fn grid_pitch(width: f32) -> f32 {
 
 fn category_title(category: EmojiCategory) -> String {
     let (en, zh) = match category {
-        EmojiCategory::Recent => ("RecentStickers", "最近使用"),
-        EmojiCategory::SmileysPeople => ("Emoji1", "表情与人物"),
-        EmojiCategory::AnimalsNature => ("Emoji2", "动物与自然"),
-        EmojiCategory::FoodDrink => ("Emoji3", "食物与饮品"),
-        EmojiCategory::Activities => ("Emoji4", "活动"),
-        EmojiCategory::TravelPlaces => ("Emoji5", "旅行与地点"),
-        EmojiCategory::Objects => ("Emoji6", "物品"),
-        EmojiCategory::Symbols => ("Emoji7", "符号"),
-        EmojiCategory::Flags => ("Emoji8", "旗帜"),
+        EmojiCategory::Recent => ("RecentStickers", "RecentStickers"),
+        EmojiCategory::SmileysPeople => ("Emoji1", "own.legacy.smileys_people_d22c1e91"),
+        EmojiCategory::AnimalsNature => ("Emoji2", "Emoji2"),
+        EmojiCategory::FoodDrink => ("Emoji3", "own.legacy.food_drink_a52f3f32"),
+        EmojiCategory::Activities => ("Emoji4", "Emoji4"),
+        EmojiCategory::TravelPlaces => ("Emoji5", "Emoji5"),
+        EmojiCategory::Objects => ("Emoji6", "Emoji6"),
+        EmojiCategory::Symbols => ("Emoji7", "Gift2AttributeSymbol"),
+        EmojiCategory::Flags => ("Emoji8", "Emoji8"),
     };
-    // 分类名在 zh-hans 语言包里有语言包 key（RecentStickers / Emoji2 …），
-    // 先按中文原文反查，找不到再退回英文 key、最后用中文原文兜底。
-    let translated = crate::i18n::tr_own(zh);
+    // 分类名在 zh-hans 语言包里有语言包 key（RecentStickers / Emoji2 …）；
+    // zh 已是显式 key，找不到时再用英文 key 兜底。
+    let translated = crate::i18n::tr_owned(zh);
     if translated != zh {
         return translated;
     }
@@ -651,7 +651,7 @@ pub(super) fn build_rows(state: &PickerState) -> RowModel {
                 &state.reaction_top,
             ),
             (
-                crate::i18n::tr("RecentStickers", "最近使用"),
+                crate::i18n::tr("RecentStickers", "RecentStickers"),
                 &state.reaction_recent,
             ),
         ] {
@@ -699,7 +699,10 @@ pub(super) fn build_rows(state: &PickerState) -> RowModel {
             push_row(
                 &mut rows,
                 &mut y,
-                RowKind::Notice(crate::i18n::tr("emojiPanel.noRecent", "还没有最近使用")),
+                RowKind::Notice(crate::i18n::tr(
+                    "emojiPanel.noRecent",
+                    "own.web.no_recent_emoji_yet_64a12214",
+                )),
                 RECENT_EMPTY_HEIGHT,
             );
         } else {

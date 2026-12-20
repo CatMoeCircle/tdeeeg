@@ -380,7 +380,7 @@ impl App {
                 }
             });
         }
-        let title = crate::i18n::tr("ChatsAndContacts", "聊天和联系人");
+        let title = crate::i18n::tr("ChatsAndContacts", "ChatsAndContacts");
         self.search.upsert_slot(1, &title, ids, true);
         self.rebuild_search_sections();
     }
@@ -582,19 +582,25 @@ impl App {
                     }
                     "top" => {
                         let (rank, title) = if category == Category::Channels {
-                            (3, crate::i18n::tr("SimilarChannelsTab", "相似频道"))
+                            (
+                                3,
+                                crate::i18n::tr("SimilarChannelsTab", "SimilarChannelsTab"),
+                            )
                         } else {
                             (1, crate::i18n::tr("Recent", "常用"))
                         };
                         self.search.upsert_slot(rank, &title, ids, false);
                     }
                     "server" => {
-                        let title = crate::i18n::tr("GlobalSearch", "全局搜索");
+                        let title = crate::i18n::tr("GlobalSearch", "SearchPostsTitle");
                         self.search.upsert_slot(2, &title, ids, false);
                     }
                     _ => {
                         // 本地 / 联系人：并入「聊天和联系人」一段。
-                        let title = crate::i18n::tr("ChatsAndContacts", "聊天和联系人");
+                        let title = crate::i18n::tr(
+                            "ChatsAndContacts",
+                            "ChatsAndContacts",
+                        );
                         self.search.upsert_slot(1, &title, ids, true);
                     }
                 }
@@ -891,37 +897,39 @@ fn preview_fallback(view: &crate::store::models::MessageView) -> String {
     use crate::store::message::MessageContent;
     let label = match &view.content {
         MessageContent::Media(media) => match media.media {
-            crate::store::message::MediaType::Photo => "图片",
-            crate::store::message::MediaType::Video => "视频",
-            crate::store::message::MediaType::Animation => "动图",
-            crate::store::message::MediaType::Story => "动态",
-            crate::store::message::MediaType::Paid => "付费媒体",
+            crate::store::message::MediaType::Photo => "AttachPhoto",
+            crate::store::message::MediaType::Video => "AttachVideo",
+            crate::store::message::MediaType::Animation => "own.web.animations_de9dcfdf",
+            crate::store::message::MediaType::Story => "PremiumPreviewStories",
+            crate::store::message::MediaType::Paid => "own.legacy.paid_media_a7ef4ad9",
         },
-        MessageContent::Rich(_) => "富文本",
+        MessageContent::Rich(_) => "own.legacy.rich_text_8368f027",
         MessageContent::File(file) => {
             if file.audio {
-                "音频"
+                "AccDescrIVAudio"
             } else {
-                "文件"
+                "ChatDocument"
             }
         }
         MessageContent::Voice(voice) => {
             if voice.video_note {
-                "视频消息"
+                "AttachRound"
             } else {
-                "语音消息"
+                "AttachAudio"
             }
         }
-        MessageContent::Sticker(_) => "贴纸",
-        MessageContent::Dice(_) => "骰子",
-        MessageContent::Location(_) => "位置",
-        MessageContent::Contact(_) => "联系人",
-        MessageContent::Poll(_) => "投票",
-        MessageContent::Call(_) => "通话",
-        MessageContent::Service(_) => "服务消息",
+        MessageContent::Sticker(_) => "AttachSticker",
+        MessageContent::Dice(_) => "own.legacy.dice_2e38ca4d",
+        MessageContent::Location(_) => "ChatLocation",
+        MessageContent::Contact(_) => "AutodownloadContacts",
+        MessageContent::Poll(_) => "PublicPoll",
+        MessageContent::Call(_) => "CallsDataUsage",
+        MessageContent::Service(_) => "own.legacy.service_message_ab6135fe",
         MessageContent::Text(_) => "",
-        MessageContent::Raw(_) | MessageContent::Unsupported(_) => "消息",
+        MessageContent::Raw(_) | MessageContent::Unsupported(_) => {
+            "StarsTransactionFloodskipNumberName"
+        }
     };
     // 占位类型名按当前语言取译文（tr("") 查不到 key，会退回中文原文）。
-    crate::i18n::tr_text(label)
+    crate::i18n::tr_owned(label)
 }

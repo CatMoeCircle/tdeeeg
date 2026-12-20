@@ -145,13 +145,13 @@ fn item(label: &'static str, icon: Icon, action: MessageAction, danger: bool) ->
 }
 
 /// 菜单文案：翻译相关两项走 key（TranslateMessage / ShowOriginalButton）
-/// 其余沿用 tr_own 的中文反查表。
+/// 其余 label 已是显式 key，直接走 tr_owned。
 fn menu_label(label: &'static str) -> String {
     match label {
-        "翻译" => crate::i18n::tr("TranslateMessage", "翻译"),
-        "显示原文" => crate::i18n::tr("ShowOriginalButton", "显示原文"),
-        "引用" => crate::i18n::tr("QuoteSelectedPart", "引用"),
-        _ => crate::i18n::tr_own(label),
+        "TranslateMessages" => crate::i18n::tr("TranslateMessage", "TranslateMessages"),
+        "ShowOriginalButton" => crate::i18n::tr("ShowOriginalButton", "ShowOriginalButton"),
+        "ArticleQuote" => crate::i18n::tr("QuoteSelectedPart", "ArticleQuote"),
+        _ => crate::i18n::tr_owned(label),
     }
 }
 
@@ -223,12 +223,12 @@ fn menu_entries_with_rights(
     // 菜单里不再重复「回应」项——Telegram 也没有这一项，对吧。
 
     if !saved_or_secret && props.can_reply() {
-        entries.push(item("回复", Icon::Reply, MessageAction::Reply(id), false));
+        entries.push(item("Reply", Icon::Reply, MessageAction::Reply(id), false));
         // 只有真的选了正文片段才出现；没有选区时菜单里不该多出一条「引用」。
         if let Some((text, position)) = selected_text.as_ref() {
             if !text.trim().is_empty() {
                 entries.push(item(
-                    "引用",
+                    "ArticleQuote",
                     Icon::Quote,
                     MessageAction::Quote {
                         id,
@@ -240,7 +240,12 @@ fn menu_entries_with_rights(
             }
         }
     }
-    entries.push(item("选择", Icon::Check, MessageAction::Select(id), false));
+    entries.push(item(
+        "SearchCountriesSelect",
+        Icon::Check,
+        MessageAction::Select(id),
+        false,
+    ));
 
     // 编辑入口：TDLib `can_be_edited`（明确拒绝一律不给，未知只对自己的消息乐观）+
     // 内容本身可编辑（正文 / 媒体说明，见 `MessageContent::edit_target`）。
@@ -249,7 +254,12 @@ fn menu_entries_with_rights(
         && props.can_edit(msg.outgoing)
         && msg.content.edit_target().is_some()
     {
-        entries.push(item("编辑", Icon::Pencil, MessageAction::Edit(id), false));
+        entries.push(item(
+            "Edit",
+            Icon::Pencil,
+            MessageAction::Edit(id),
+            false,
+        ));
     }
     let copy_target = selected_text
         .as_ref()
@@ -266,7 +276,7 @@ fn menu_entries_with_rights(
     }
     if props.can_forward() {
         entries.push(item(
-            "转发",
+            "Forward",
             Icon::Share2,
             MessageAction::Forward(vec![id]),
             false,
@@ -274,7 +284,7 @@ fn menu_entries_with_rights(
     }
     if !saved_or_secret && props.can_save() {
         entries.push(item(
-            "保存到收藏",
+            "own.web.save_to_saved_messages_c5641877",
             Icon::Bookmark,
             MessageAction::Save(id),
             false,
@@ -284,14 +294,14 @@ fn menu_entries_with_rights(
     if show_translate && !copy_text.is_empty() {
         if translated {
             entries.push(item(
-                "显示原文",
+                "ShowOriginalButton",
                 Icon::Languages,
                 MessageAction::ShowOriginal(id),
                 false,
             ));
         }
         entries.push(item(
-            "翻译",
+            "TranslateMessages",
             Icon::Languages,
             MessageAction::Translate(id),
             false,
@@ -299,7 +309,7 @@ fn menu_entries_with_rights(
     }
     if props.can_get_link() && !saved_or_secret {
         entries.push(item(
-            "复制链接",
+            "FragmentUsernameCopy",
             Icon::Link2,
             MessageAction::CopyLink(id),
             false,
@@ -307,7 +317,7 @@ fn menu_entries_with_rights(
     }
     if props.can_get_viewers() {
         entries.push(item(
-            "查看回应者",
+            "own.web.view_reactors_af2709e0",
             Icon::Eye,
             MessageAction::Viewers(id),
             false,
@@ -315,7 +325,7 @@ fn menu_entries_with_rights(
     }
     if props.can_get_author() {
         entries.push(item(
-            "查看真实作者",
+            "own.web.view_real_author_1f749616",
             Icon::BadgeCheck,
             MessageAction::Author(id),
             false,
@@ -331,7 +341,7 @@ fn menu_entries_with_rights(
     }
     if props.can_recognize_speech() {
         entries.push(item(
-            "语音转文字",
+            "PremiumPreviewVoiceToText",
             Icon::Mic,
             MessageAction::RecognizeSpeech(id),
             false,
@@ -344,7 +354,7 @@ fn menu_entries_with_rights(
             entries.push(MessageMenuEntry::Separator);
             if retract {
                 entries.push(item(
-                    "撤回投票",
+                    "Unvote",
                     Icon::RefreshCw,
                     MessageAction::PollRetract(id),
                     false,
@@ -352,7 +362,7 @@ fn menu_entries_with_rights(
             }
             if stop {
                 entries.push(item(
-                    "停止投票",
+                    "StopPoll",
                     Icon::Ban,
                     MessageAction::PollStop(id),
                     true,
@@ -361,13 +371,13 @@ fn menu_entries_with_rights(
         }
     }
     if !msg.outgoing && !saved_or_secret && props.can_report() {
-        entries.push(item("举报", Icon::Flag, MessageAction::Report(id), true));
+        entries.push(item("Report2", Icon::Flag, MessageAction::Report(id), true));
     }
     if !saved_or_secret {
         entries.push(MessageMenuEntry::Separator);
         if props.can_pin() {
             entries.push(item(
-                if pinned { "取消置顶" } else { "置顶" },
+                if pinned { "Gift2Unpin" } else { "PinToTop" },
                 if pinned { Icon::PinOff } else { Icon::Pin },
                 MessageAction::Pin { id, unpin: pinned },
                 false,
@@ -376,7 +386,7 @@ fn menu_entries_with_rights(
     }
     if props.can_delete() {
         entries.push(item(
-            "删除",
+            "Delete",
             Icon::Trash2,
             MessageAction::Delete(vec![id]),
             true,

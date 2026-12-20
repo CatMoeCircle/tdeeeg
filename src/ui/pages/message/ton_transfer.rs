@@ -244,7 +244,7 @@ fn gram_number(amount: i64) -> String {
 
 fn amount_with_unit(amount: i64) -> String {
     // 动作文案里的金额是「数字 + Grams」的复数模板（外币卡面才用全大写单位）。
-    i18n::tr("Grams", "{0} Grams").replace("{0}", &gram_number(amount))
+    i18n::tr_plural_with_count_text("Grams", "{0} Grams", &gram_number(amount))
 }
 
 fn ticker() -> String {

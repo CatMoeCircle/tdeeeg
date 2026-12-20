@@ -20,7 +20,7 @@ impl FolderTab {
 /// 主列表标签（真实模式下按 TDLib 的 main_chat_list_position 插入分组栏）。
 pub fn main_tab() -> FolderTab {
     FolderTab {
-        name: crate::i18n::tr("FilterAllChats", "所有聊天"),
+        name: crate::i18n::tr("FilterAllChats", "FilterAllChats"),
         icon: Icon::Chat,
         source: FolderSource::Main,
     }
@@ -80,27 +80,27 @@ pub fn default_tabs() -> Vec<FolderTab> {
     vec![
         main_tab(),
         FolderTab {
-            name: crate::i18n::tr_own("官方频道"),
+            name: crate::i18n::tr_owned("官方频道"),
             icon: Icon::Megaphone,
             source: FolderSource::Folder(DEMO_OFFICIAL_CHANNELS_FOLDER_ID),
         },
         FolderTab {
-            name: crate::i18n::tr_own("私聊"),
+            name: crate::i18n::tr_owned("AutodownloadPrivateChats"),
             icon: Icon::Contacts,
             source: FolderSource::Category(FolderKind::Private),
         },
         FolderTab {
-            name: crate::i18n::tr_own("群组"),
+            name: crate::i18n::tr_owned("FilterGroups"),
             icon: Icon::MessagesSquare,
             source: FolderSource::Category(FolderKind::Group),
         },
         FolderTab {
-            name: crate::i18n::tr_own("频道"),
+            name: crate::i18n::tr_owned("FilterChannels"),
             icon: Icon::Megaphone,
             source: FolderSource::Category(FolderKind::Channel),
         },
         FolderTab {
-            name: crate::i18n::tr_own("机器人"),
+            name: crate::i18n::tr_owned("ChannelBots"),
             icon: Icon::Bot,
             source: FolderSource::Category(FolderKind::Bot),
         },

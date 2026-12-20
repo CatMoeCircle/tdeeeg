@@ -405,7 +405,7 @@ impl App {
     pub(crate) fn open_stories_for_chat(&mut self, chat_id: i64) {
         let items = self.story_store.items(chat_id);
         if items.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_own("该会话暂无动态"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("该会话暂无动态"));
             return;
         }
         let (title, accent, photo, is_bot, is_group) = match self.chats.get(chat_id) {
@@ -458,7 +458,7 @@ impl App {
             &data.stories
         };
         if tiles.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_own("该资料暂无动态"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("该资料暂无动态"));
             return;
         }
         let items: Vec<StoryItem> = tiles.iter().map(StoryItem::from_profile_tile).collect();
@@ -558,10 +558,10 @@ impl App {
             Action::ToggleMute => self.story_viewer.muted = !self.story_viewer.muted,
             Action::CopyCaption(text) => {
                 if text.is_empty() {
-                    crate::ui::components::toast::info(crate::i18n::tr_own("没有可复制的文案"));
+                    crate::ui::components::toast::info(crate::i18n::tr_owned("没有可复制的文案"));
                 } else {
                     ctx.copy_text(text);
-                    crate::ui::components::toast::success(crate::i18n::tr_own("已复制"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.web.copied_e381a576"));
                 }
             }
             Action::CopyLink { story_id } => self.copy_story_link(story_id),
@@ -594,11 +594,11 @@ impl App {
                 Some(link) => {
                     // 剪贴板只能在 UI 上下文写：这里入队，下一帧统一 flush（同 msg_link）。
                     self.clipboard_pending.push(link.to_owned());
-                    crate::ui::components::toast::success(crate::i18n::tr_own("已复制"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.web.copied_e381a576"));
                 }
                 None => {
                     eprintln!("[story] getInternalLink 回包没有链接（{rest} / {kind}）");
-                    crate::ui::components::toast::error(crate::i18n::tr_own("复制链接失败"));
+                    crate::ui::components::toast::error(crate::i18n::tr_owned("own.web.couldn_t_copy_the_link_f438fb75"));
                 }
             }
             return;
@@ -608,7 +608,7 @@ impl App {
                 // 发送成功：清空输入框（播放器不关，用户可以接着看下一条）。
                 self.story_viewer.reply_text.clear();
                 self.story_viewer.live_reply.clear();
-                crate::ui::components::toast::success(crate::i18n::tr_own("已发送"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned("已发送"));
             }
             return;
         }
@@ -623,7 +623,7 @@ impl App {
         if extra.starts_with("story_share:") {
             if kind == "message" {
                 self.story_viewer.share = None;
-                crate::ui::components::toast::success(crate::i18n::tr_own("已分享"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned("已分享"));
             }
             return;
         }
@@ -647,7 +647,7 @@ impl App {
             }
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_own("设置反应失败")
+                crate::i18n::tr_owned("设置反应失败")
             ));
             return;
         }
@@ -657,14 +657,14 @@ impl App {
             }
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_own("加载观看者失败")
+                crate::i18n::tr_owned("加载观看者失败")
             ));
             return;
         }
         if extra.starts_with("story_link:") {
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_own("复制链接失败")
+                crate::i18n::tr_owned("own.web.couldn_t_copy_the_link_f438fb75")
             ));
             return;
         }
@@ -672,14 +672,14 @@ impl App {
             self.story_viewer.share = None;
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_own("分享失败")
+                crate::i18n::tr_owned("分享失败")
             ));
             return;
         }
         if extra.starts_with("story_reply:") {
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_own("回复失败")
+                crate::i18n::tr_owned("回复失败")
             ));
         }
     }
@@ -718,11 +718,11 @@ impl App {
             .filter(|name| !name.is_empty())
         else {
             eprintln!("[story] 复制链接被拒绝：故事 {story_id} 没有公开用户名");
-            crate::ui::components::toast::error(crate::i18n::tr_own("这个故事没有可复制的链接"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("这个故事没有可复制的链接"));
             return;
         };
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_own("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
             return;
         }
         self.queue.push(
@@ -745,18 +745,18 @@ impl App {
     fn send_story_reply(&mut self, story_id: i32, text: String) {
         let chat_id = self.story_viewer.poster.chat_id;
         if text.trim().is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_own("没有可回复的内容"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("没有可回复的内容"));
             return;
         }
         if chat_id == 0 {
             eprintln!("[story] 回复被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_own("这个故事无法回复"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("这个故事无法回复"));
             return;
         }
         if self.mock {
             self.story_viewer.reply_text.clear();
             self.story_viewer.live_reply.clear();
-            crate::ui::components::toast::info(crate::i18n::tr_own("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
             return;
         }
         let content = td::InputMessageContent::inputMessageText {
@@ -785,7 +785,7 @@ impl App {
         let chat_id = self.story_viewer.poster.chat_id;
         if chat_id == 0 {
             eprintln!("[story] 反应被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_own("这个故事无法反应"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("这个故事无法反应"));
             return;
         }
         // 先改 store（带在飞保护：连点第二下直接返回 None），再同步到播放器快照。
@@ -794,7 +794,7 @@ impl App {
             .begin_reaction(chat_id, story_id, emoji.as_deref())
             .is_none()
         {
-            crate::ui::components::toast::info(crate::i18n::tr_own("正在提交上一次反应"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("正在提交上一次反应"));
             return;
         }
         self.sync_viewer_reaction(chat_id, story_id);
@@ -862,7 +862,7 @@ impl App {
             });
         }
         if targets.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_own("没有可用会话"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("没有可用会话"));
             return;
         }
         self.story_viewer.share = Some(crate::ui::overlays::story_viewer::ShareState {
@@ -877,12 +877,12 @@ impl App {
         let poster_chat_id = self.story_viewer.poster.chat_id;
         if poster_chat_id == 0 {
             eprintln!("[story] 分享被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_own("这个故事无法分享"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("这个故事无法分享"));
             return;
         }
         if self.mock {
             self.story_viewer.share = None;
-            crate::ui::components::toast::info(crate::i18n::tr_own("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
             return;
         }
         self.queue.push(
@@ -914,7 +914,7 @@ impl App {
             String::new()
         };
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_own("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
             return;
         }
         let state = self.story_viewer.viewers.get_or_insert_with(|| {
@@ -975,12 +975,12 @@ impl App {
             if let Some(user) = self.users.get(&entry.user_id) {
                 return (user.display(), user.accent, user.photo.clone());
             }
-            return (crate::i18n::tr_own("未知用户"), 0, None);
+            return (crate::i18n::tr_owned("StarsTransactionUnknown"), 0, None);
         }
         if let Some(chat) = self.chats.get(entry.chat_id) {
             return (chat.title.clone(), chat.accent, chat.photo.clone());
         }
-        (crate::i18n::tr_own("未知会话"), 0, None)
+        (crate::i18n::tr_owned("未知会话"), 0, None)
     }
 
     /// 删除当前故事：先按 deleteStory 发请求，再从本地列表 / store 移除（乐观）。
@@ -1007,7 +1007,7 @@ impl App {
             items.retain(|item| item.story_id != story_id);
             self.story_store.replace_items(chat_id, items);
         }
-        crate::ui::components::toast::success(crate::i18n::tr_own("已删除"));
+        crate::ui::components::toast::success(crate::i18n::tr_owned("own.web.deleted_fb5fe1e2"));
     }
 
     /// 每帧把故事状态发布成 UI 线程局部快照（标题栏叠加 / 列表横条 / 行头像环读它）。

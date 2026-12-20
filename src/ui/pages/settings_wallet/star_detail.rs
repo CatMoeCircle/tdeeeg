@@ -32,16 +32,16 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
     use crate::i18n::tr;
     match kind {
         "starTransactionTypeUserDeposit" => {
-            tr("lng_credits_box_history_entry_gift_name", "收到礼物")
+            tr("lng_credits_box_history_entry_gift_name", "StarsGiveawayPrizeReceived")
         }
         "starTransactionTypeGiftPurchase"
         | "starTransactionTypeGiftAuctionBid"
         | "starTransactionTypeGiftUpgradePurchase" => {
-            tr("lng_credits_box_history_entry_gift_bought", "礼物")
+            tr("lng_credits_box_history_entry_gift_bought", "Gift2Gift")
         }
         "starTransactionTypeGiftSale" => tr(
             "lng_credits_box_history_entry_gift_converted",
-            "已转换的礼物",
+            "Gift2TransactionConverted",
         ),
         "starTransactionTypeGiftTransfer" => {
             tr("lng_credits_box_history_entry_gift_transfer", "礼物转发")
@@ -53,14 +53,14 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
             tr("lng_credits_box_history_entry_premium_bot", "Stars 充值")
         }
         "starTransactionTypeAppStoreDeposit" | "starTransactionTypeGooglePlayDeposit" => {
-            tr("lng_credits_summary_history_entry_inner_in", "程序内购买")
+            tr("lng_credits_summary_history_entry_inner_in", "StarsTransactionUnsupported")
         }
         "starTransactionTypeFragmentDeposit" => tr(
             "lng_credits_currency_summary_in_button",
-            "通过 Fragment 充值",
+            "TopUpViaFragment",
         ),
         "starTransactionTypeFragmentWithdrawal" | "starTransactionTypeTelegramAdsWithdrawal" => {
-            tr("lng_wallet_row_withdrawal", "提现")
+            tr("lng_wallet_row_withdrawal", "own.web.withdraw_a471daf0")
         }
         "starTransactionTypeTelegramApiUsage" => tr(
             "lng_credits_box_history_entry_floodskip_about",
@@ -68,20 +68,21 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
         )
         .replace("{count}", &format!("{}", count.max(0))),
         "starTransactionTypePublicPostSearch" => {
-            tr("lng_credits_box_history_entry_posts_search", "帖子搜索")
+            tr("lng_credits_box_history_entry_posts_search", "StarsTransactionPostsSearch")
         }
         "starTransactionTypePaidMessageSend"
         | "starTransactionTypePaidMessageReceive"
         | "starTransactionTypePaidGroupCallMessageSend"
-        | "starTransactionTypePaidGroupCallMessageReceive" => {
-            tr("StarsTransactionMessageFee", "{0} 条消息的费用")
-                .replace("{0}", &format!("{}", count.max(1)))
-        }
+        | "starTransactionTypePaidGroupCallMessageReceive" => crate::i18n::tr_plural(
+            "StarsTransactionMessageFee",
+            "{0} 条消息的费用",
+            i64::from(count.max(1)),
+        ),
         "starTransactionTypeChannelPaidReactionSend"
         | "starTransactionTypeChannelPaidReactionReceive"
         | "starTransactionTypePaidGroupCallReactionSend"
         | "starTransactionTypePaidGroupCallReactionReceive" => {
-            tr("lng_credits_box_history_entry_reaction_name", "星星回应")
+            tr("lng_credits_box_history_entry_reaction_name", "StarsReactionsSent")
         }
         "starTransactionTypeBotSubscriptionPurchase"
         | "starTransactionTypeBotSubscriptionSale"
@@ -93,7 +94,7 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
         | "starTransactionTypeBotPaidMediaSale"
         | "starTransactionTypeChannelPaidMediaPurchase"
         | "starTransactionTypeChannelPaidMediaSale" => {
-            tr("lng_credits_box_history_entry_media", "媒体")
+            tr("lng_credits_box_history_entry_media", "SharedMediaTab2")
         }
         "starTransactionTypePremiumPurchase" => {
             tr("StarsTransactionPremiumGift", "Telegram Premium")
@@ -103,7 +104,7 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
         }
         "starTransactionTypeSuggestedPostPaymentSend"
         | "starTransactionTypeSuggestedPostPaymentReceive" => {
-            tr("StarsTransactionSuggestedPost", "推荐帖子")
+            tr("StarsTransactionSuggestedPost", "PostSuggestionsOfferTitle")
         }
         "starTransactionTypeGiveawayDeposit" => {
             tr("lng_credits_box_history_entry_giveaway_name", "收到奖品")
@@ -141,7 +142,7 @@ enum RowKind {
 /// 弹「交易详情」弹窗（每帧调用；关闭由调用方清状态）。
 pub(super) fn show(ctx: &egui::Context, tx: &Transaction) -> DetailOutcome {
     let title = star_kind_label(&tx.star_kind, tx.star_count);
-    let ok_label = crate::i18n::tr("OK", "确定");
+    let ok_label = crate::i18n::tr("OK", "OK");
     let mut copied = false;
     let modal = kit::modal_dialog(
         ctx,
@@ -290,7 +291,7 @@ fn hint_lines(tx: &Transaction) -> Vec<String> {
         );
     }
     if tx.refund {
-        lines.push(crate::i18n::tr("lng_channel_earn_history_return", "退款"));
+        lines.push(crate::i18n::tr("lng_channel_earn_history_return", "MonetizationTransactionRefund"));
     }
     lines
 }
@@ -403,7 +404,7 @@ fn paint_table(ui: &mut Ui, tx: &Transaction, width: f32) -> bool {
                         .circle_filled(avatar.center(), 11.0, theme::segmented_track());
                 }
                 let name = if row.value.is_empty() {
-                    crate::i18n::tr("StarsTransactionUnknown", "未知用户")
+                    crate::i18n::tr("StarsTransactionUnknown", "StarsTransactionUnknown")
                 } else {
                     row.value.clone()
                 };
@@ -499,9 +500,9 @@ fn detail_rows(tx: &Transaction) -> Vec<DetailRow> {
                 "starTransactionTypeGiftSale" | "starTransactionTypeGiftUpgrade"
             );
         let label = if to {
-            crate::i18n::tr("lng_credits_box_history_entry_gift_sold_to", "到")
+            crate::i18n::tr("lng_credits_box_history_entry_gift_sold_to", "BoostingTo")
         } else {
-            crate::i18n::tr("StarsTransactionRecipient", "来自")
+            crate::i18n::tr("StarsTransactionRecipient", "Gift2From")
         };
         rows.push(DetailRow {
             label,
@@ -519,7 +520,7 @@ fn detail_rows(tx: &Transaction) -> Vec<DetailRow> {
                 | TxPlatform::Ads
         ) {
             rows.push(DetailRow {
-                label: crate::i18n::tr("StarsTransactionSource", "通过"),
+                label: crate::i18n::tr("StarsTransactionSource", "StarsTransactionSource"),
                 value: platform_icons::label(platform),
                 kind: RowKind::Text,
             });
@@ -527,21 +528,21 @@ fn detail_rows(tx: &Transaction) -> Vec<DetailRow> {
     }
     if !tx.full_price.is_empty() {
         rows.push(DetailRow {
-            label: crate::i18n::tr("StarsTransactionFullPrice", "原价"),
+            label: crate::i18n::tr("StarsTransactionFullPrice", "StarsTransactionFullPrice"),
             value: tx.full_price.clone(),
             kind: RowKind::Stars,
         });
     }
     if !tx.tx_id.is_empty() {
         rows.push(DetailRow {
-            label: crate::i18n::tr("StarsTransactionID", "交易号"),
+            label: crate::i18n::tr("StarsTransactionID", "StarsTransactionID"),
             value: tx.tx_id.clone(),
             kind: RowKind::Id,
         });
     }
     if !tx.date_text.is_empty() {
         rows.push(DetailRow {
-            label: crate::i18n::tr("StarsTransactionDate", "日期"),
+            label: crate::i18n::tr("StarsTransactionDate", "ChannelAffiliateProgramProgramsSortDate"),
             value: tx.date_text.clone(),
             kind: RowKind::Text,
         });

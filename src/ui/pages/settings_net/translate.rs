@@ -29,7 +29,7 @@ pub(super) fn effective_target(settings: &Settings) -> (String, &'static str) {
             NetExtra::target_langs()
                 .get(i)
                 .copied()
-                .unwrap_or("简体中文")
+                .unwrap_or("LanguageName")
                 .to_owned(),
             target_lang_code(i),
         )
@@ -51,7 +51,7 @@ fn ready_ai_providers(settings: &Settings) -> Vec<usize> {
 /// 文字链接。
 fn text_link(ui: &mut Ui, label: &str) -> bool {
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         FontId::proportional(12.0),
         theme::brand(),
     );
@@ -151,7 +151,7 @@ fn provider_header(
     );
     if in_use {
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_text("使用中"),
+            crate::i18n::tr_owned("own.web.in_use_e6aa2cbd"),
             FontId::proportional(11.0),
             theme::brand(),
         );
@@ -179,17 +179,17 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut changed = false;
     let mut open: Option<SettingsPage> = None;
 
-    out.back = kit::page_scaffold(ui, "翻译", |ui| {
+    out.back = kit::page_scaffold(ui, "TranslateMessages", |ui| {
         // ── 显示方式 ──
-        section_label_desc(ui, "显示方式", "单条消息翻译结果的展示方式");
+        section_label_desc(ui, "own.web.display_75589922", "own.web.how_single_message_translations_ar_5c1f221a");
         let mode = settings.translate.mode.min(2);
         let mut pick_mode: Option<usize> = None;
         if mode_card(
             ui,
             Icon::Languages,
             theme::brand(),
-            "弹窗显示",
-            "右键翻译在独立弹窗中展示；「全部翻译」时结果原位替换",
+            "own.web.popup_fd42435b",
+            "own.web.right_click_translate_opens_a_popu_145e9f19",
             None,
             mode == 0,
         ) {
@@ -200,8 +200,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::MessageSquare,
             GREEN,
-            "在原消息中显示",
-            "译文直接显示在消息气泡内，可随时移除",
+            "own.web.inline_in_message_e3c0d115",
+            "own.web.show_the_translation_inside_the_me_54ad8e19",
             None,
             mode == 1,
         ) {
@@ -212,8 +212,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::Type,
             PURPLE,
-            "原位替换（官方样式）",
-            "译文直接顶替原文，翻译时原文扫光提示，可随时显示原文",
+            "own.web.replace_in_place_official_62f61cba",
+            "own.web.replace_the_original_text_with_the_77b00645",
             None,
             mode == 2,
         ) {
@@ -226,22 +226,22 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 基础行为 ──
-        section_label_desc(ui, "基础行为", "控制翻译按钮与默认目标语言");
+        section_label_desc(ui, "own.web.behavior_448d3d7d", "own.web.control_the_message_translate_butt_6ebbd549");
         let (eff_label, eff_code) = effective_target(settings);
         let current_target = settings.translate.target.min(12);
         card_frame(ui, false, |ui| {
             let mut opts: Vec<(&str, bool)> = Vec::with_capacity(13);
-            opts.push(("跟随语言包", true));
+            opts.push(("own.web.follow_language_pack_ccbab9ba", true));
             for l in NetExtra::target_langs() {
                 opts.push((l, true));
             }
-            let desc = crate::i18n::tr_text("未单独设置时跟随当前语言包。当前生效：{} ({})")
+            let desc = crate::i18n::tr_owned("own.settings-account.ses_the_current_language_pack_unle_58cf0c13")
                 .replacen("{}", &eff_label, 1)
                 .replacen("{}", eff_code, 1);
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_target",
-                "翻译为",
+                "TranslateTo",
                 &desc,
                 &opts,
                 current_target,
@@ -254,8 +254,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(12.0);
         if kit::switch_card(
             ui,
-            "显示翻译按钮",
-            "含文本的消息右键菜单里会显示「翻译」按钮。",
+            "ShowTranslateButton",
+            "TranslateMessagesInfo1",
             &mut settings.net_extra.show_translate_button,
             Vec2::new(40.0, 24.0),
         ) {
@@ -265,7 +265,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         card_frame(ui, false, |ui| {
             paragraph(
                 ui,
-                "「全部翻译」栏不是设置项：当 chat.is_translatable 为 true 时自动显示在置顶栏底部 / 音乐下方；开启后仅翻译视口内可见消息。",
+                "own.settings-account.he_translate_entire_chats_bar_isn_55e53ff1",
                 12.0,
                 theme::text_muted(),
             );
@@ -273,7 +273,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 不翻译的语言 ──
-        section_label_desc(ui, "不翻译的语言", "命中列表中的语言不会被自动翻译");
+        section_label_desc(ui, "DoNotTranslate", "own.web.messages_in_these_languages_are_ne_22816bca");
         let mut add_lang: Option<usize> = None;
         let mut remove_lang: Option<usize> = None;
         card_frame(ui, false, |ui| {
@@ -284,7 +284,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .map(|i| (*i, NetExtra::target_langs().get(*i).copied().unwrap_or("—")))
                 .collect();
             if items.is_empty() {
-                paragraph(ui, "暂无排除语言", 12.0, theme::text_faint());
+                paragraph(ui, "own.web.no_excluded_languages_4b9e2a18", 12.0, theme::text_faint());
             } else if let Some(removed) = chips_remove(ui, &items) {
                 remove_lang = Some(removed);
             }
@@ -300,7 +300,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 None
             };
             let mut opts: Vec<(&str, bool)> = Vec::with_capacity(14);
-            opts.push(("添加语言", true));
+            opts.push(("own.web.add_language_ca67a1c6", true));
             for (i, label) in NetExtra::target_langs().iter().enumerate() {
                 let blocked =
                     settings.net_extra.do_not_translate.contains(&i) || target_lang == Some(i);
@@ -331,14 +331,14 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         section_label_desc(
             ui,
             "翻译提供方",
-            "配置覆盖整套翻译；默认官方 Telegram。可分别覆盖右键翻译与全部翻译。",
+            "own.web.applies_to_the_whole_translation_s_297a08cb",
         );
         let ready = ready_ai_providers(settings);
         let ai_ready = !ready.is_empty();
         let ai_label = if ai_ready {
-            crate::i18n::tr_text("AI 翻译")
+            crate::i18n::tr_owned("own.web.ai_translation_77179444")
         } else {
-            crate::i18n::tr_text("AI 翻译 (未配置)")
+            crate::i18n::tr_owned("own.legacy.ai_translation_not_configured_91f792fd")
         };
         let provider_card_x = ui.cursor().min.x;
         let provider_card_w = ui.available_width();
@@ -353,8 +353,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_message",
-                "右键翻译提供方",
-                "消息右键「翻译」使用的接口",
+                "own.web.message_translate_provider_b401b43d",
+                "own.web.provider_for_right_click_translate_f2f23b0f",
                 &opts,
                 cur_msg,
                 200.0,
@@ -374,8 +374,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_chat",
-                "全部翻译提供方",
-                "聊天「全部翻译」栏使用的接口",
+                "own.web.chat_translate_provider_28876ad9",
+                "own.web.provider_for_the_chat_translate_ba_c8a52410",
                 &opts,
                 cur_chat,
                 200.0,
@@ -420,9 +420,9 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui,
                 Icon::Sparkles,
                 PURPLE,
-                "AI 翻译",
-                "可接入大语言模型进行翻译",
-                if ai_ready { None } else { Some("未配置") },
+                "own.web.ai_translation_77179444",
+                "own.web.use_an_llm_for_translation_561ca789",
+                if ai_ready { None } else { Some("own.web.not_configured_63595e95") },
                 ai_active,
             );
             ui.add_space(12.0);
@@ -431,12 +431,12 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if !ai_ready {
                 paragraph(
                     ui,
-                    "尚未配置 AI 供应商。请先在「AI 设置」里添加供应商与 API Key，再回来选择供应商与模型。",
+                    "own.settings-account.o_ai_provider_is_configured_yet_ad_ac297121",
                     12.0,
                     theme::text_faint(),
                 );
                 ui.add_space(8.0);
-                if text_link(ui, "前往 AI 设置") {
+                if text_link(ui, "own.settings-account.o_to_ai_settings_37178049") {
                     open = Some(SettingsPage::Ai);
                 }
             } else {
@@ -476,7 +476,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     None,
                     48.0,
                     |ui| {
-                        field_label(ui, "供应商");
+                        field_label(ui, "own.web.provider_703c9eb0");
                         if let Some(i) = kit::select_outline(
                             ui,
                             "translate_ai_provider",
@@ -489,7 +489,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     },
                     |ui| {
                         if !model_opts.is_empty() {
-                            field_label(ui, "模型");
+                            field_label(ui, "GiftPreviewModels");
                             if let Some(i) = kit::select_outline(
                                 ui,
                                 "translate_ai_model",
@@ -505,11 +505,11 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 paragraph(
                     ui,
-                    "供应商与模型在「AI 设置」中配置，修改后立即生效。",
+                    "own.settings-account.roviders_and_models_are_configured_b3f7b43d",
                     11.0,
                     theme::text_faint(),
                 );
-                if text_link(ui, "前往 AI 设置") {
+                if text_link(ui, "own.settings-account.o_to_ai_settings_37178049") {
                     open = Some(SettingsPage::Ai);
                 }
             }
@@ -528,15 +528,15 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // 聊天翻译栏被「隐藏」后的恢复入口（由 ChatDetailHeader 的翻译入口恢复
         // 原生版放到设置页，避免用户找不到入口）。
         if !settings.translate.chat_bar_hidden.is_empty() {
-            field_label(ui, "聊天翻译栏");
+            field_label(ui, "own.settings-account.hat_translation_bar_c418afb3");
             paragraph(
                 ui,
-                "有聊天在消息页隐藏了「全部翻译」栏，可在这里统一恢复。",
+                "own.settings-account.ome_chats_hid_the_translate_entire_4c772df7",
                 11.0,
                 theme::text_muted(),
             );
             ui.add_space(8.0);
-            if kit::small_button(ui, "恢复所有聊天翻译栏", false) {
+            if kit::small_button(ui, "own.settings-account.estore_all_chat_translation_bars_a99e2209", false) {
                 settings.translate.chat_bar_hidden.clear();
                 changed = true;
             }
@@ -546,7 +546,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // 底部说明
         paragraph(
             ui,
-            "开启「全部翻译」后，仅会翻译当前视口内可见的消息，滚动时对新进入视口的消息按需翻译。",
+            "own.web.when_translate_chat_is_on_only_mes_8d729768",
             12.0,
             theme::text_faint(),
         );

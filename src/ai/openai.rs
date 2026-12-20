@@ -161,7 +161,7 @@ impl ChatStream {
             let msg = err
                 .get("message")
                 .and_then(|m| m.as_str())
-                .unwrap_or("未知错误");
+                .unwrap_or("own.web.unknown_error_5f76edc5");
             return Err(format!("AI 对话失败: {msg}"));
         }
         if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
@@ -308,7 +308,7 @@ pub fn parse_chat_reply(v: &Value) -> Result<ChatReply, String> {
         let msg = err
             .get("message")
             .and_then(|m| m.as_str())
-            .unwrap_or("未知错误");
+            .unwrap_or("own.web.unknown_error_5f76edc5");
         return Err(format!("AI 对话失败: {msg}"));
     }
     let mut reply = ChatReply::default();
@@ -803,7 +803,7 @@ pub fn parse_responses_reply(v: &Value) -> Result<ChatReply, String> {
         let msg = err
             .get("message")
             .and_then(|m| m.as_str())
-            .unwrap_or("未知错误");
+            .unwrap_or("own.web.unknown_error_5f76edc5");
         return Err(format!("AI 对话失败: {msg}"));
     }
     let mut reply = ChatReply::default();

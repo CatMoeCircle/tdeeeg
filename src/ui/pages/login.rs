@@ -163,11 +163,11 @@ fn duplicate_login_dialog(
         return;
     };
     let title = crate::i18n::tr("AppName", "Telegram");
-    let body = crate::i18n::tr("AccountAlreadyLoggedIn", "该帐号已在此应用中登录。");
+    let body = crate::i18n::tr("AccountAlreadyLoggedIn", "AccountAlreadyLoggedIn");
     let detail = format!("{} · {}", prompt.account_name, prompt.account_subtitle);
     let phone = prompt.phone.clone();
-    let switch_label = crate::i18n::tr("AccountSwitch", "切换");
-    let cancel_label = crate::i18n::tr("Cancel", "取消");
+    let switch_label = crate::i18n::tr("AccountSwitch", "AccountSwitch");
+    let cancel_label = crate::i18n::tr("Cancel", "Cancel");
 
     let outcome = settings_kit::modal_dialog(
         ctx,
@@ -270,7 +270,7 @@ fn settings_entry(ui: &mut Ui, area: Rect, actions: &mut Vec<AuthAction>) {
         ),
         color,
     );
-    let settings_label = crate::i18n::tr("Settings", "设置");
+    let settings_label = crate::i18n::tr("Settings", "Settings");
     let g = ui
         .painter()
         .layout_no_wrap(settings_label, FontId::proportional(12.0), color);
@@ -326,7 +326,7 @@ fn back_entry(ui: &mut Ui, area: Rect) -> bool {
         ),
         color,
     );
-    let back_label = crate::i18n::tr("Back", "返回");
+    let back_label = crate::i18n::tr("Back", "Back");
     let g = ui
         .painter()
         .layout_no_wrap(back_label, FontId::proportional(12.0), color);
@@ -395,10 +395,10 @@ fn left_column(
     let mut y = rect.center().y - total_h * 0.5;
 
     // 标题 / 说明：
-    let title = crate::i18n::tr("YourPhone", "您的手机号码");
+    let title = crate::i18n::tr("YourPhone", "YourPhone");
     centered_line(ui, cx, y, &title, 20.0, theme::text_primary());
     y += 24.0 + 8.0;
-    let start = crate::i18n::tr("StartText", "请确认您的国际电话区号并输入您的手机号码。");
+    let start = crate::i18n::tr("StartText", "StartText");
     let mut start_lines = start.lines();
     let line1 = start_lines.next().unwrap_or_default();
     let line2 = start_lines.next().unwrap_or_default();
@@ -465,7 +465,7 @@ fn account_switch(
     accounts: &[AccountMenuRow],
     actions: &mut Vec<AuthAction>,
 ) -> f32 {
-    let hint = crate::i18n::web("login.switchBackHint", "已登录其他账户？点击切换");
+    let hint = crate::i18n::tr_owned("own.web.login_switchbackhint_eeae59c4");
     let hint_color = theme::text_faint();
     let hint_galley = ui
         .painter()
@@ -710,7 +710,7 @@ fn country_button(ui: &mut Ui, rect: Rect, auth: &mut AuthSession) {
     } else {
         theme::text_faint()
     };
-    let text = label.unwrap_or_else(|| crate::i18n::tr("ChooseCountry", "选择国家/地区"));
+    let text = label.unwrap_or_else(|| crate::i18n::tr("ChooseCountry", "ChooseCountry"));
     let text_rect = Rect::from_min_max(
         Pos2::new(rect.left() + 34.0, rect.top()),
         Pos2::new(rect.right() - 34.0, rect.bottom()),
@@ -770,7 +770,7 @@ fn phone_field(ui: &mut Ui, rect: Rect, auth: &mut AuthSession) -> bool {
                 .margin(egui::Margin::same(0))
                 .text_color(theme::text_primary())
                 .hint_text(
-                    egui::RichText::new(crate::i18n::tr("PhoneNumber", "手机号码"))
+                    egui::RichText::new(crate::i18n::tr("PhoneNumber", "ActionBotDocumentPhone"))
                         .color(theme::text_faint()),
                 )
                 .font(FontId::proportional(14.0))
@@ -853,7 +853,7 @@ fn next_button(ui: &mut Ui, rect: Rect, auth: &mut AuthSession, actions: &mut Ve
     } else {
         theme::text_faint()
     };
-    let next_label = crate::i18n::tr("Next", "下一步");
+    let next_label = crate::i18n::tr("Next", "Next");
     let g = ui
         .painter()
         .layout_no_wrap(next_label, FontId::proportional(14.0), text_color);
@@ -943,7 +943,7 @@ fn country_dropdown(
                             .hint_text(
                                 egui::RichText::new(crate::i18n::tr(
                                     "ChooseCountry",
-                                    "选择国家/地区",
+                                    "ChooseCountry",
                                 ))
                                 .color(theme::text_faint()),
                             )
@@ -989,7 +989,9 @@ fn country_dropdown(
                                 );
                                 let color = theme::text_faint();
                                 let g = ui.painter().layout_no_wrap(
-                                    crate::i18n::tr_text("没有匹配的国家/地区"),
+                                    crate::i18n::tr_owned(
+                                        "own.legacy.no_matching_country_or_region_32ec8a3a",
+                                    ),
                                     FontId::proportional(12.0),
                                     color,
                                 );
@@ -1084,17 +1086,11 @@ fn right_column(
 ) {
     let cx = rect.center().x;
     let qr_side = QR_SIDE.min((rect.width() - 48.0).max(120.0));
-    let title = crate::i18n::tr(
-        "LoginWithQrCodeTitle",
-        "使用移动设备上的 Telegram 客户端扫码登录",
-    );
+    let title = crate::i18n::tr("LoginWithQrCodeTitle", "LoginWithQrCodeTitle");
     let steps = [
-        crate::i18n::tr("LoginWithQrCodeStep1", "打开您手机上的 Telegram"),
-        crate::i18n::tr(
-            "LoginWithQrCodeStep2",
-            "请转到“设置” > “设备” > “关联桌面设备”",
-        ),
-        crate::i18n::tr("LoginWithQrCodeStep3", "扫描二维码以登录"),
+        crate::i18n::tr("LoginWithQrCodeStep1", "LoginWithQrCodeStep1"),
+        crate::i18n::tr("LoginWithQrCodeStep2", "LoginWithQrCodeStep2"),
+        crate::i18n::tr("LoginWithQrCodeStep3", "LoginWithQrCodeStep3"),
     ];
 
     let step_wrap = (rect.width() - 48.0).max(160.0).min(340.0);
@@ -1147,9 +1143,9 @@ fn right_column(
                 Rect::from_center_size(Pos2::new(cx, qr_rect.center().y - 14.0), Vec2::splat(28.0)),
             );
             let label = if online {
-                crate::i18n::tr_own("正在获取二维码…")
+                crate::i18n::tr_owned("正在获取二维码…")
             } else {
-                crate::i18n::tr_own("正在连接 Telegram…")
+                crate::i18n::tr_owned("own.shell.onnecting_to_telegram_ca0c2a54")
             };
             centered_line(
                 ui,
@@ -1169,7 +1165,7 @@ fn right_column(
                     ui,
                     cx,
                     qr_rect.center().y + 44.0,
-                    &crate::i18n::tr_own("无法连接 Telegram，请检查网络或代理设置"),
+                    &crate::i18n::tr_owned("own.shell.ouldn_t_connect_to_telegram_check_220d7e57"),
                     12.0,
                     theme::text_faint(),
                 );
@@ -1185,7 +1181,7 @@ fn right_column(
                 ui,
                 cx,
                 qr_rect.center().y + 22.0,
-                &crate::i18n::web("login.clickToShowQr", "点击显示二维码"),
+                &crate::i18n::tr_owned("own.web.login_clicktoshowqr_c8538f38"),
                 14.0,
                 theme::text_muted(),
             );
@@ -1219,9 +1215,11 @@ fn right_column(
 
 /// 单行文字水平居中（top 为文字顶部）。
 fn centered_line(ui: &Ui, cx: f32, top: f32, text: &str, size: f32, color: Color32) -> Rect {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(crate::i18n::tr_own(text), FontId::proportional(size), color);
+    let galley = ui.painter().layout_no_wrap(
+        crate::i18n::tr_owned(text),
+        FontId::proportional(size),
+        color,
+    );
     let pos = Pos2::new(cx - galley.size().x * 0.5, top);
     let rect = Rect::from_min_size(pos, galley.size());
     ui.painter().galley(pos, galley, color);

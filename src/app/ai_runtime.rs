@@ -63,15 +63,15 @@ fn report_skill_import(imported: usize, skipped: usize) {
         return;
     }
     if imported == 0 {
-        toast::warning(crate::i18n::tr_own("没有可导入的 .md 技能文件"));
+        toast::warning(crate::i18n::tr_owned("own.settings-misc.o_importable_md_skill_files_were_s_680882d8"));
     } else if skipped > 0 {
         toast::success(crate::i18n::tr_fmt(
-            "已导入 {} 个技能文件，跳过 {} 个",
+            "own.settings-misc.mported_skill_files_skipped_84702a15",
             &[imported.to_string(), skipped.to_string()],
         ));
     } else {
         toast::success(crate::i18n::tr_fmt(
-            "已导入 {} 个技能文件",
+            "own.settings-misc.mported_skill_files_d371f7a5",
             &[imported.to_string()],
         ));
     }
@@ -297,18 +297,18 @@ impl App {
             .cloned()
             .ok_or_else(|| {
                 crate::i18n::tr_fmt(
-                    "模型 {} 不在供应商 {} 的模型列表里",
+                    "own.appdata.odel_is_not_in_the_model_list_of_p_e6b4dce9",
                     &[payload.model.clone(), provider.name.clone()],
                 )
             })?;
         if provider.endpoint.trim().is_empty() {
-            return Err("接口地址为空".to_string());
+            return Err("own.appdata.ndpoint_is_empty_02bb6293".to_string());
         }
         if model.id.trim().is_empty() {
-            return Err("模型 ID 为空".to_string());
+            return Err("own.appdata.odel_id_is_empty_b932392e".to_string());
         }
         if provider.api_key.trim().is_empty() {
-            return Err("未保存 API Key：请在设置 → AI 供应商里填写".to_string());
+            return Err("own.appdata.o_api_key_saved_fill_it_in_under_s_35c6927e".to_string());
         }
         Ok((provider, model))
     }
@@ -625,7 +625,7 @@ impl App {
                     Ok(result) => Some(result),
                     Err(std::sync::mpsc::TryRecvError::Empty) => None,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        Some(Err("后台任务异常结束".to_string()))
+                        Some(Err("own.settings-misc.he_background_task_ended_unexpecte_f7afeab2".to_string()))
                     }
                 });
         if let Some(Some(result)) = probe_outcome {
@@ -644,7 +644,7 @@ impl App {
                             provider.available_models = models;
                         }
                         toast::success(crate::i18n::tr_fmt(
-                            "已获取 {} 个模型",
+                            "own.settings-misc.models_fetched_bdd35c44",
                             &[count.to_string()],
                         ));
                     }
@@ -659,7 +659,7 @@ impl App {
                             provider.test_state = 2;
                             provider.available_models.clear();
                         }
-                        toast::error(crate::i18n::tr_fmt("连接失败：{}", &[error]));
+                        toast::error(crate::i18n::tr_fmt("own.settings-misc.onnection_failed_74d7e29f", &[error]));
                     }
                 }
             }
@@ -792,7 +792,7 @@ impl App {
             let _ = self.ai.store.clear_turn(chat_id);
         }
         if error.is_none() && !stopped {
-            toast::success("AI 已完成这一轮");
+            toast::success("own.appdata.i_finished_this_turn_981b8fa1");
         }
     }
 
@@ -1020,7 +1020,7 @@ impl App {
             self.ai.pending_reply(
                 id,
                 HostResult::Err {
-                    message: "TDLib 请求超时".to_string(),
+                    message: "own.appdata.dlib_request_timed_out_cdccdfb6".to_string(),
                 },
             );
         }
@@ -1046,7 +1046,7 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("TDLib 请求失败")
+                .unwrap_or("own.appdata.dlib_request_failed_1e43e1a1")
                 .to_string();
             let code = update.get("code").and_then(Value::as_i64).unwrap_or(0);
             self.ai.pending_reply(
@@ -1067,7 +1067,7 @@ impl App {
 
     fn ai_save_image(&self, bytes: &[u8]) -> Result<String, String> {
         if bytes.is_empty() {
-            return Err("图片数据为空".to_string());
+            return Err("own.appdata.mage_data_is_empty_c24a80ec".to_string());
         }
         let dir = self.data_dir.join("ai_images");
         std::fs::create_dir_all(&dir).map_err(|error| format!("创建图片目录失败: {error}"))?;
@@ -1329,7 +1329,7 @@ fn relative_time(ms: u64) -> String {
     let now = crate::ai::store::now_ms();
     let secs = now.saturating_sub(ms) / 1000;
     if secs < 60 {
-        "刚刚".to_string()
+        "LessMinuteAgo".to_string()
     } else if secs < 3600 {
         format!("{} 分钟前", secs / 60)
     } else if secs < 86_400 {
@@ -1723,13 +1723,13 @@ impl App {
         };
         let endpoint = provider.endpoint.trim().to_string();
         if endpoint.is_empty() {
-            toast::warning(crate::i18n::tr_text("接口地址为空"));
+            toast::warning(crate::i18n::tr_owned("own.appdata.ndpoint_is_empty_02bb6293"));
             return;
         }
         let custom_headers = match crate::ai::protocol::parse_custom_headers(&provider.headers) {
             Ok(headers) => headers,
             Err(error) => {
-                toast::error(crate::i18n::tr_fmt("自定义请求头格式错误：{}", &[error]));
+                toast::error(crate::i18n::tr_fmt("own.settings-misc.nvalid_custom_request_headers_348c5417", &[error]));
                 return;
             }
         };
@@ -1769,7 +1769,7 @@ impl App {
                     entry.test_state = 2;
                 }
                 toast::error(crate::i18n::tr_fmt(
-                    "连接测试启动失败：{}",
+                    "own.settings-misc.ailed_to_start_connection_test_7b3ee125",
                     &[error.to_string()],
                 ));
             }
@@ -1928,7 +1928,7 @@ impl App {
             }
         };
         let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
-            self.ai_takeover_status(&job.title, "上次失败：AI 供应商 / 模型未配置（设置 → AI）");
+            self.ai_takeover_status(&job.title, "own.appdata.ast_failure_ai_provider_model_not_eed0e13d");
             return;
         };
         let title = job.title.clone();
@@ -2063,13 +2063,13 @@ impl App {
         for item in &mut self.settings.ai_extra.mcp_servers {
             if item.name == name {
                 item.probe_state = 1;
-                item.probe_text = crate::i18n::tr_own("测试中…");
+                item.probe_text = crate::i18n::tr_owned("own.web.testing_49562bf1");
             }
         }
         if let Some(draft) = &mut self.settings.ai_extra.mcp_draft {
             if draft.name == name {
                 draft.probe_state = 1;
-                draft.probe_text = crate::i18n::tr_own("测试中…");
+                draft.probe_text = crate::i18n::tr_owned("own.web.testing_49562bf1");
             }
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2096,11 +2096,11 @@ impl App {
         let (state, text) = match result {
             Ok(tools) => (
                 2u8,
-                crate::i18n::tr_fmt("连接成功，{} 个工具", &[tools.len().to_string()]),
+                crate::i18n::tr_fmt("own.settings-misc.onnected_tools_3ef58227", &[tools.len().to_string()]),
             ),
             Err(error) => {
                 eprintln!("[mcp] 测试连接 {name} 失败：{error}");
-                (3u8, crate::i18n::tr_fmt("连接失败：{}", &[error]))
+                (3u8, crate::i18n::tr_fmt("own.settings-misc.onnection_failed_74d7e29f", &[error]))
             }
         };
         for server in &mut self.settings.ai_extra.mcp_servers {

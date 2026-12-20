@@ -57,7 +57,7 @@ pub fn panel(ctx: &egui::Context, draft: &mut DateTimeDraft, _now: i64) -> Optio
     // 最后由外层写回（与 schedule_dialog 同构）。
     let cell = RefCell::new(std::mem::take(draft));
     // 标题要先落成局部变量：ModalSpec 借用它，临时值活不过这一句（E0716）。
-    let title = i18n::tr("RelativeDateAddDate", "添加日期");
+    let title = i18n::tr("RelativeDateAddDate", "RelativeDateAddDate");
     let spec = ModalSpec::new("composer-insert-date", &title, 304.0)
         .content_pad(12.0)
         .dividers(false);
@@ -71,7 +71,7 @@ pub fn panel(ctx: &egui::Context, draft: &mut DateTimeDraft, _now: i64) -> Optio
         // 底部只留「确认」：取消就是点右上角的关闭（或点遮罩），不再单独放按钮。
         Some(|ui: &mut Ui| -> ModalChoice {
             let state = cell.borrow();
-            if settings_kit::button(ui, &i18n::tr("OK", "确定"), true) {
+            if settings_kit::button(ui, &i18n::tr("OK", "OK"), true) {
                 if let Some(at) = state.unix_time() {
                     result = Some(DateTimeAction::Picked {
                         unix_time: at,

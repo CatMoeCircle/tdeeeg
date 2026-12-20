@@ -265,7 +265,7 @@ impl AiStripState {
             let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
             let thought = &mut self.thought;
             child.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let _ = thought.show(ui, now, "正在思考…", "已思考");
+                let _ = thought.show(ui, now, "own.web.thinking_4cc57deb", "own.web.thought_for_5339f4d9");
             });
             self.expand_button(ui, rect, actions);
             return;
@@ -308,7 +308,7 @@ impl AiStripState {
             Pos2::new(expand_rect.left() - 4.0, rect.bottom()),
         );
         let (text, color) = match latest {
-            None => (crate::i18n::tr_own("暂无 AI 活动"), theme::text_muted()),
+            None => (crate::i18n::tr_owned("own.web.no_ai_activity_b0099caf"), theme::text_muted()),
             Some(entry) => {
                 let text = if entry.kind == AiEntryKind::Output {
                     ai_markdown::plain_preview(&entry.text)
@@ -370,7 +370,7 @@ impl AiStripState {
         let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
         let thought = &mut self.thought;
         child.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let _ = thought.show(ui, now, "正在思考…", "已思考");
+            let _ = thought.show(ui, now, "own.web.thinking_4cc57deb", "own.web.thought_for_5339f4d9");
         });
     }
 
@@ -474,7 +474,7 @@ impl AiStripState {
         let text_left = rect.left() + PAD_X + ROW_ICON + 8.0;
         let text_right = rect.right() - PAD_X - ROW_ICON;
         let title =
-            crate::i18n::tr_text("{} 次工具调用").replacen("{}", &items.len().to_string(), 1);
+            crate::i18n::tr_owned("own.overlays.tool_calls_5e4b1944").replacen("{}", &items.len().to_string(), 1);
         let title_w = measure_width(ui, &title, BODY_SIZE);
         paint_single_line(
             ui,
@@ -500,7 +500,7 @@ impl AiStripState {
             );
         }
         if failures > 0 {
-            let fail = crate::i18n::tr_text("{} 次失败").replacen("{}", &failures.to_string(), 1);
+            let fail = crate::i18n::tr_owned("own.overlays.failed_ba666057").replacen("{}", &failures.to_string(), 1);
             paint_single_line(
                 ui,
                 Rect::from_min_max(
@@ -653,7 +653,7 @@ impl AiStripState {
                     if let Some(ms) = entry.thought_ms {
                         let label = format!(
                             "{} {}",
-                            crate::i18n::tr_own("已思考"),
+                            crate::i18n::tr_owned("own.web.thought_for_5339f4d9"),
                             crate::ui::components::ai_thought_line::format_elapsed(
                                 ms as f64 / 1000.0
                             )
@@ -772,7 +772,7 @@ impl AiStripState {
                     left,
                     y,
                     content_w,
-                    crate::i18n::tr_own("输入"),
+                    crate::i18n::tr_owned("输入"),
                     entry.input.as_deref(),
                 );
                 let _ = paint_pre_block(
@@ -780,7 +780,7 @@ impl AiStripState {
                     left,
                     y,
                     content_w,
-                    crate::i18n::tr_own("输出"),
+                    crate::i18n::tr_owned("own.web.output_ded698ae"),
                     entry.output.as_deref(),
                 );
             }
@@ -802,7 +802,7 @@ impl AiStripState {
         ui.painter()
             .line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, line));
 
-        let label = crate::i18n::tr_own("确认");
+        let label = crate::i18n::tr_owned("Confirm");
         let label_w = measure_width(ui, &label, BODY_SIZE) + 4.0;
         paint_single_line(
             ui,
@@ -835,7 +835,7 @@ impl AiStripState {
             theme::text_muted(),
         );
 
-        let approve = crate::i18n::tr_own("允许");
+        let approve = crate::i18n::tr_owned("Allow");
         let approve_resp = ui.interact(
             approve_rect,
             ui.scope_id().with("ai_approve"),

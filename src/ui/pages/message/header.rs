@@ -347,7 +347,7 @@ fn subtitle_color(info: &HeaderInfo<'_>) -> Color32 {
     // 否则切到英文/俄文后输入状态的品牌色会失效。
     if info
         .subtitle
-        .starts_with(&crate::i18n::tr("Typing", "正在输入…"))
+        .starts_with(&crate::i18n::tr("Typing", "AreTyping"))
     {
         theme::brand()
     } else {
@@ -371,9 +371,9 @@ fn icon_button(ui: &mut Ui, rect: Rect, icon: Icon, id: &str) -> bool {
         theme::text_muted()
     };
     let tooltip = match id {
-        "chat_header_search" => crate::i18n::tr("Search", "搜索"),
-        "chat_header_topics" => crate::i18n::tr("Topics", "话题"),
-        _ => crate::i18n::tr("More", "更多"),
+        "chat_header_search" => crate::i18n::tr("Search", "Search"),
+        "chat_header_topics" => crate::i18n::tr("Topics", "Topics"),
+        _ => crate::i18n::tr("More", "PremiumMore"),
     };
     response.clone().on_hover_text(tooltip);
     icons::paint(
@@ -409,7 +409,7 @@ fn back_button(ui: &mut Ui, rect: Rect) -> bool {
     };
     response
         .clone()
-        .on_hover_text(crate::i18n::tr("Back", "返回"));
+        .on_hover_text(crate::i18n::tr("Back", "Back"));
     icons::paint(
         ui,
         Icon::ArrowLeft,

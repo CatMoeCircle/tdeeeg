@@ -168,7 +168,7 @@ pub(super) fn dev_update_row(ui: &mut Ui, u: &DevUpdate) -> bool {
             ))
             .layout(Layout::right_to_left(Align::Center)),
     );
-    kit::small_button(&mut child, "复制", false)
+    kit::small_button(&mut child, "Copy", false)
 }
 
 /// Option 状态行：name = value（mono）。
@@ -246,9 +246,9 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
                 if failed {
                     "识别失败"
                 } else if should {
-                    "应翻译"
+                    "own.web.should_translate_a53a70b6"
                 } else {
-                    "跳过翻译"
+                    "own.web.skip_translation_f0d0b4e3"
                 },
                 14.0,
                 head_fg,
@@ -288,7 +288,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
             widgets::raw_text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 12.0),
-                "识别语言",
+                "own.web.detected_8385b75b",
                 12.0,
                 theme::text_muted(),
             );
@@ -308,7 +308,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
             widgets::raw_text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 35.0),
-                "置信度",
+                "own.web.confidence_b78c2dc2",
                 12.0,
                 theme::text_muted(),
             );
@@ -334,7 +334,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
                 widgets::raw_text(
                     ui,
                     Pos2::new(crect.left() + 16.0, crect.top() + 6.0),
-                    "候选语言",
+                    "own.web.candidates_48cb30a1",
                     11.0,
                     theme::text_faint(),
                 );

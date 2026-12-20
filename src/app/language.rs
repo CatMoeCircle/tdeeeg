@@ -48,7 +48,7 @@ impl App {
     /// 切换界面语言：本地有包立刻生效；没有就先回退英文，再去 TDLib 下载。
     ///
     /// 先应用已有缓存（离线也能切）
-    /// 再在线补齐当前语言包；`I18n::set_pack_strings` 是全局的，下一帧全站重绘。
+    /// 再在线补齐当前语言包；`I18n::set_pack` 是全局的，下一帧全站重绘。
     pub(super) fn apply_language(&mut self, pack_id: String, native_name: String) {
         if let Some(index) = Self::builtin_index_for_pack(&pack_id) {
             self.settings.language.index = index;
@@ -59,19 +59,23 @@ impl App {
         // 先切文案层，再换语言包：两者一起生效，下一帧全站重绘。
         self.i18n.set_pack_locale(&pack_id);
         match crate::i18n::load_pack(&self.data_dir, &pack_id) {
-            Some(strings) => {
-                self.i18n.set_pack_strings(strings);
-                let text = crate::i18n::web_fmt(
-                    "language.switched",
-                    "已切换到 {name}",
+            Some(pack) => {
+                let legacy_cache = pack.plurals.is_empty();
+                self.i18n.set_pack(pack);
+                let text = crate::i18n::tr_named(
+                    "own.web.language_switched_5b69537a",
                     &[("name", &native_name)],
                 );
                 crate::ui::components::toast::success(text);
+                if legacy_cache {
+                    // 旧版平面缓存没有复数六形态：先照常显示，再静默补拉当前包。
+                    self.request_language_pack(pack_id, native_name, true);
+                }
             }
             None => {
                 // 没缓存：先清空覆盖，让语言包 key 走打包英文兜底（不残留上一门语言），
                 // 再在线拉取；下载完成会自动应用。
-                self.i18n.set_pack_strings(HashMap::new());
+                self.i18n.set_pack(crate::i18n::LanguagePack::default());
                 self.request_language_pack(pack_id, native_name, false);
             }
         }
@@ -162,11 +166,11 @@ impl App {
             .lang_packs
             .iter()
             .any(|pack| pack.id == current && pack.is_installed);
-        if !installed
-            && current != "en"
-            && crate::i18n::load_pack(&self.data_dir, &current).is_none()
-        {
-            let name = self.settings.language.label().to_owned();
+        let cached = crate::i18n::load_pack(&self.data_dir, &current);
+        let missing = !installed && cached.is_none();
+        let legacy_cache = cached.as_ref().is_some_and(|pack| pack.plurals.is_empty());
+        if current != "en" && (missing || legacy_cache) {
+            let name = self.settings.language.label().to_string();
             self.request_language_pack(current, name, true);
         }
     }
@@ -178,18 +182,18 @@ impl App {
             return;
         }
         self.lang_pack_pending = None;
-        let flat = language_pack_strings_legacy(update);
-        self.apply_language_pack_strings(pack_id, flat);
+        let pack = language_pack_strings_legacy(update);
+        self.apply_language_pack_strings(pack_id, pack);
     }
 
-    fn apply_language_pack_strings(&mut self, pack_id: String, flat: HashMap<String, String>) {
-        if flat.is_empty() {
+    fn apply_language_pack_strings(&mut self, pack_id: String, pack: crate::i18n::LanguagePack) {
+        if pack.strings.is_empty() && pack.plurals.is_empty() {
             eprintln!("[i18n] {pack_id}: getLanguagePackStrings 返回空");
-            let text = crate::i18n::web("language.switchFailed", "语言切换失败");
+            let text = crate::i18n::tr_owned("own.web.language_switchfailed_808dc2a1");
             crate::ui::components::toast::warning(format!("{text} ({pack_id})"));
             return;
         }
-        if let Err(e) = crate::i18n::save_pack(&self.data_dir, &pack_id, &flat) {
+        if let Err(e) = crate::i18n::save_pack(&self.data_dir, &pack_id, &pack) {
             eprintln!("[i18n] 保存语言包 {pack_id} 失败: {e}");
         }
         if let Some(pack) = self.lang_packs.iter_mut().find(|pack| pack.id == pack_id) {
@@ -199,11 +203,11 @@ impl App {
         crate::i18n::sort_packs(&mut self.lang_packs);
         if self.settings.language.effective_pack_id() == pack_id {
             let name = self.settings.language.native_name.clone();
-            self.i18n.set_pack_strings(flat);
+            self.i18n.set_pack(pack);
             self.i18n.set_pack_locale(&pack_id);
             self.relocalize_cached_texts();
             let text =
-                crate::i18n::web_fmt("language.switched", "已切换到 {name}", &[("name", &name)]);
+                crate::i18n::tr_named("own.web.language_switched_5b69537a", &[("name", &name)]);
             crate::ui::components::toast::success(text);
         }
     }
@@ -234,7 +238,7 @@ impl App {
         &mut self,
         pack_id: &str,
         strings_len: usize,
-        delta: HashMap<String, String>,
+        delta: crate::i18n::LanguagePack,
     ) {
         if pack_id.is_empty() || self.settings.language.effective_pack_id() != pack_id {
             return;
@@ -245,17 +249,18 @@ impl App {
         let Some(mut pack) = crate::i18n::load_pack(&self.data_dir, pack_id) else {
             return;
         };
-        pack.extend(delta);
+        pack.strings.extend(delta.strings);
+        pack.plurals.extend(delta.plurals);
         if let Err(e) = crate::i18n::save_pack(&self.data_dir, pack_id, &pack) {
             eprintln!("[i18n] 合并语言包 {pack_id} 失败: {e}");
         }
-        self.i18n.set_pack_strings(pack);
+        self.i18n.set_pack(pack);
         self.relocalize_cached_texts();
     }
 }
 
 /// JSON 实现：getLanguagePackStrings 回复的 strings 数组。
-fn language_pack_strings_legacy(update: &Value) -> HashMap<String, String> {
+fn language_pack_strings_legacy(update: &Value) -> crate::i18n::LanguagePack {
     let strings = update
         .get("strings")
         .and_then(Value::as_array)

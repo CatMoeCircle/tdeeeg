@@ -320,7 +320,7 @@ impl StickerSetUi {
             .as_ref()
             .map(|data| data.title.clone())
             .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| crate::i18n::tr_own("贴纸"));
+            .unwrap_or_else(|| crate::i18n::tr_owned("AttachSticker"));
         let loading = self.loading;
         let busy = self.busy;
         let error = self.error.clone();
@@ -358,7 +358,7 @@ impl StickerSetUi {
                         ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
                     response
                         .clone()
-                        .on_hover_text(crate::i18n::tr("More", "更多"));
+                        .on_hover_text(crate::i18n::tr("More", "PremiumMore"));
                     if response.hovered() {
                         ui.painter()
                             .circle_filled(rect.center(), 16.0, theme::list_hover());
@@ -396,7 +396,7 @@ impl StickerSetUi {
                 Some(|ui: &mut Ui| {
                     if data.is_some() {
                         let label = if installed {
-                            crate::i18n::tr("Remove", "移除")
+                            crate::i18n::tr("Remove", "RemoveWallpaperAction")
                         } else {
                             crate::i18n::tr("AddStickers", "添加贴纸")
                         };
@@ -453,13 +453,13 @@ impl StickerSetUi {
         let menu = Menu::new()
             .width(190.0)
             .item(
-                MenuItem::new(crate::i18n::tr("ShareFile", "分享"), move || {
+                MenuItem::new(crate::i18n::tr("ShareFile", "BotShare"), move || {
                     *share_slot.borrow_mut() = Some(StickerSetAction::Share { set_id });
                 })
                 .icon(Icon::Share2),
             )
             .item(
-                MenuItem::new(crate::i18n::tr("CopyLink", "复制链接"), move || {
+                MenuItem::new(crate::i18n::tr("CopyLink", "FragmentUsernameCopy"), move || {
                     *copy_slot.borrow_mut() = Some(StickerSetAction::CopyLink { set_id });
                 })
                 .icon(Icon::Link2),
@@ -475,7 +475,7 @@ fn dialog_loading(ui: &mut Ui) {
         ui,
         Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
     );
-    let text = crate::i18n::tr("Loading", "加载中");
+    let text = crate::i18n::tr("Loading", "Loading");
     let g = ui
         .painter()
         .layout_no_wrap(text.clone(), egui::FontId::proportional(12.0), theme::text_faint());

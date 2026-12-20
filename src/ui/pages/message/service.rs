@@ -765,9 +765,8 @@ fn service_text(
                 (false, false, false) => "BoostingBoostsGroupByUserServiceMsg",
             };
             if let Some(base) = name.strip_prefix("R.") {
-                // 复数资源：语言包把 TDLib 的 pluralized 条目折叠在**基键**下
-                // （不带 `_other`），见 `i18n::parse_tdlib_strings`。
-                let template = key(kind, base)?;
+                // TDLib 的 pluralized 条目保留六种形态，按当前语言规则选择。
+                let template = plural_template(kind, base, count)?;
                 let filled = fill_plural(&template, &[count.to_string(), booster.clone()]);
                 return Ok(mark(filled));
             }
@@ -1170,8 +1169,8 @@ fn service_text(
                     "R.BoostingStarsGiveawayJustStartedGroup"
                 };
                 let base = name.trim_start_matches("R.");
-                // 复数资源折叠在基键下（不带 `_other`），`{0}` 是数量、`{1}` 是标题。
-                let template = key(kind, base)?;
+                // 复数键按当前语言选形；`{0}` 是数量、`{1}` 是标题。
+                let template = plural_template(kind, base, stars)?;
                 Ok(mark(fill_plural(&template, &[stars.to_string(), title])))
             } else {
                 let name = if msg.channel_post {
@@ -1252,9 +1251,9 @@ fn service_text(
                     };
                     // `{0}` = 数量。
                     // `**` 标记去掉（本端不画粗体）。
+                    let template = plural_template(kind, name, count as i64)?;
                     vec![plain(
-                        format_placeholders(&key(kind, name)?, &[count.to_string()])
-                            .replace("**", ""),
+                        format_placeholders(&template, &[count.to_string()]).replace("**", ""),
                     )]
                 }
                 (None, _) => {
@@ -1273,7 +1272,8 @@ fn service_text(
                         "TodoAddedTasks"
                     };
                     // 先把数量放进 `{0}`，再把标题放进 `{1}`。
-                    let template = format_placeholders(&key(kind, name)?, &[count.to_string()]);
+                    let template = plural_template(kind, name, count as i64)?;
+                    let template = format_placeholders(&template, &[count.to_string()]);
                     fill_checklist_template(&template, &[None, Some(title)])
                 }
                 (Some(title), _) => {
@@ -1332,9 +1332,10 @@ fn service_text(
                         (false, false) => "TodoTasksNotCompleted",
                     };
                     // 同上：数量文案也走 `ReplaceWithLink`，`**` 一并剥掉。
+                    let count = task_ids.len();
+                    let template = plural_template(kind, name, count as i64)?;
                     vec![plain(
-                        format_placeholders(&key(kind, name)?, &[task_ids.len().to_string()])
-                            .replace("**", ""),
+                        format_placeholders(&template, &[count.to_string()]).replace("**", ""),
                     )]
                 }
             };
@@ -1689,27 +1690,24 @@ fn split_around_entity(text: &str, name: Option<&str>) -> Vec<Piece> {
 }
 
 /// 按顺序填参数，并把 TDLib 复数条目的 `{n}` 当成第一个参数（数量）。
-///
-/// 打包英文 / 缓存语言包的复数条目折叠后是 `{0}`（数量）、`{1}`…（其它参数），
-/// TDLib 直连回来的原始值是 `{n}`（见 `i18n::parse_tdlib_strings`）；两种都要填，
-/// 否则界面上会露出裸占位符。
 fn fill_plural(template: &str, args: &[String]) -> String {
     let count = args.first().map(String::as_str).unwrap_or_default();
     format_placeholders(&template.replace("{n}", count), args)
 }
 
-/// 复数资源：语言包把 TDLib 的 `languagePackStringValuePluralized` 折叠成**基键**
-/// （`Weeks` / `StarsCount`，不带 `_other` / `_one`），见 `i18n::parse_tdlib_strings`。
-/// 基键值里打包英文 / 缓存语言包用 `{0}`，TDLib 直连用 `{n}`，两种都填。
-fn plural_text(kind: &str, base: &str, count: i64) -> Result<String, ServiceError> {
+/// 复数资源：按当前语言（CLDR 规则）取 count 对应形态，返回还没填占位符的模板。
+fn plural_template(kind: &str, base: &str, count: i64) -> Result<String, ServiceError> {
     let short = base.trim_start_matches("R.");
-    let template = key(kind, short)?;
-    let text = fill_plural(&template, &[count.to_string()]);
-    // 缓存只保留一个复数形式；英文 count == 1 时把词尾的 s 去掉（Unigram 会选 one 形）。
-    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
-        return Ok(text[..text.len() - 1].to_owned());
-    }
-    Ok(text)
+    crate::i18n::lookup_plural(short, count).ok_or_else(|| ServiceError::MissingKey {
+        key: short.to_string(),
+        kind: kind.to_string(),
+    })
+}
+
+/// 复数资源：取形后填数量占位符（`{0}` / `{n}`）。
+fn plural_text(kind: &str, base: &str, count: i64) -> Result<String, ServiceError> {
+    let template = plural_template(kind, base, count)?;
+    Ok(fill_plural(&template, &[count.to_string()]))
 }
 
 /// `Locale.FormatTtl`：秒 → 天 / 小时 / 分钟（复数资源）。

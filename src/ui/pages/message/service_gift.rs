@@ -49,9 +49,9 @@ pub(super) fn draw(ui: &mut Ui, msg: &MessageView, opts: RowOpts) -> bool {
     let title = gift_title(&info, msg);
     let subtitle = gift_subtitle(&info, msg);
     let button = if !msg.outgoing && info.prepaid_upgrade_star_count > 0 && !info.was_upgraded {
-        i18n::tr("Gift2Unpack", "开箱")
+        i18n::tr("Gift2Unpack", "Gift2Unpack")
     } else {
-        i18n::tr("ActionGiftPremiumView", "查看")
+        i18n::tr("ActionGiftPremiumView", "ActionGiftPremiumView")
     };
     let ribbon = (info.overall_total_count > 0).then(|| {
         i18n::tr("Gift2Limited1OfRibbon", "1（共 {0}）")
@@ -315,7 +315,7 @@ fn gift_title(info: &GiftCardInfo, msg: &MessageView) -> String {
                 user,
             )
         } else {
-            i18n::tr("Gift2ActionTitleAnonymous", "你已收到一份礼物！")
+            i18n::tr("Gift2ActionTitleAnonymous", "Gift2ActionTitleAnonymous")
         }
     } else {
         title_with_user(&i18n::tr("Gift2ActionTitle", "赠礼来自 {0}"), user)
@@ -353,13 +353,13 @@ fn gift_subtitle(info: &GiftCardInfo, msg: &MessageView) -> String {
     if info.prepaid_upgrade_star_count > 0 && !info.was_upgraded {
         return i18n::tr(
             "Gift2ActionUpgrade",
-            "点击“开箱”即可将此礼物转换为独家典藏品。",
+            "Gift2ActionUpgrade",
         );
     }
     if info.is_saved {
         return i18n::tr(
             "Gift2ActionSavedInfo",
-            "您已将这份礼物添加至您的个人资料页。",
+            "Gift2InfoPinned",
         );
     }
     if info.was_converted {
@@ -378,14 +378,9 @@ fn gift_subtitle(info: &GiftCardInfo, msg: &MessageView) -> String {
     )
 }
 
-/// 复数模板：`{0}`/`{n}` = 星星数，`{1}` = 额外用户名。英文单数词尾由
-/// `i18n::tr_declension` 的同款规则处理（count == 1 去掉末尾复数 s）。
+/// 复数模板：`{0}`/`{n}` = 星星数，`{1}` = 额外用户名；按当前语言规则选形。
 fn count_with_extra(key: &str, own: &str, count: i64, extra: &str) -> String {
-    let template = i18n::tr(key, own);
-    let count_text = count.to_string();
-    let mut out = template
-        .replace("{0}", &count_text)
-        .replace("{n}", &count_text);
+    let mut out = i18n::tr_plural(key, own, count);
     if !extra.is_empty() {
         out = out.replace("{1}", extra);
     }

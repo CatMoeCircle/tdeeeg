@@ -52,7 +52,9 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
                         Rect::from_center_size(circle.center(), Vec2::splat(24.0)),
                         theme::text_faint(),
                     );
-                    let title = crate::i18n::web("groupEdit.statsNoAccess", "没有查看统计的权限");
+                    let title = crate::i18n::tr_owned(
+                        "own.profile.o_permission_to_view_statistics_dfb45758",
+                    );
                     let g = ui.painter().layout_no_wrap(
                         title.clone(),
                         FontId::proportional(14.0),
@@ -66,9 +68,8 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
                     ui.add_space(32.0);
                     page_hint(
                         ui,
-                        &crate::i18n::web(
-                            "groupEdit.statsNoAccessHint",
-                            "只有管理员可以查看该群组 / 频道的统计。",
+                        &crate::i18n::tr_owned(
+                            "own.profile.nly_administrators_can_view_statis_245c0999",
                         ),
                     );
                 },
@@ -76,22 +77,29 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
         });
         return;
     }
-    section_title(ui, &crate::i18n::tr("Statistics", "统计"));
+    section_title(
+        ui,
+        &crate::i18n::tr("Statistics", "Statistics"),
+    );
     let cards: [(Icon, &str, String); 4] = [
         (
             Icon::Users,
-            "成员",
+            "ChannelMembers",
             stat_number(data.stats.member_count as u64),
         ),
         (
             Icon::MessageSquare,
-            "消息数",
+            "MessagesChartTitle",
             stat_number(data.stats.message_count),
         ),
-        (Icon::Eye, "浏览数", stat_number(data.stats.view_count)),
+        (
+            Icon::Eye,
+            "StatisticViews",
+            stat_number(data.stats.view_count),
+        ),
         (
             Icon::ArrowUp,
-            "7 日增长",
+            "own.profile.day_growth_03007e53",
             if data.stats.growth_7d >= 0 {
                 format!("+{}", stat_number(data.stats.growth_7d as u64))
             } else {
@@ -212,7 +220,10 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
     }
     if data.charts.is_empty() && !data.loading {
         ui.add_space(20.0);
-        page_hint(ui, &crate::i18n::web("statsPage.chartEmpty", "暂无数据"));
+        page_hint(
+            ui,
+            &crate::i18n::tr_owned("own.web.statspage_chartempty_30a0f383"),
+        );
     }
 }
 
@@ -265,7 +276,7 @@ pub(super) fn draw_stat_chart(ui: &Ui, rect: Rect, chart: &GroupStatChart) {
         truncate_text(
             ui,
             Pos2::new(rect.center().x - 24.0, rect.center().y - 8.0),
-            &crate::i18n::web("statsPage.chartEmpty", "暂无数据"),
+            &crate::i18n::tr_owned("own.web.statspage_chartempty_30a0f383"),
             12.0,
             theme::text_faint(),
             120.0,
@@ -397,7 +408,7 @@ pub(super) fn draw_stat_chart(ui: &Ui, rect: Rect, chart: &GroupStatChart) {
     );
     let peak = format!(
         "{} {}",
-        crate::i18n::web("statsPage.maxValue", "最高"),
+        crate::i18n::tr_owned("own.web.statspage_maxvalue_7d8fa679"),
         compact_count(max_y)
     );
     let peak_w = ui
@@ -453,7 +464,15 @@ pub(super) fn stat_axis_label(axis: StatAxis, x: f64) -> String {
         StatAxis::Hour => format!("{:.0}:00", x.clamp(0.0, 23.0)),
         StatAxis::Weekday => {
             // week 图 0 = 周一。
-            const DAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+            const DAYS: [&str; 7] = [
+                "own.legacy.monday_792c34e7",
+                "own.legacy.tuesday_8f03441d",
+                "own.legacy.wednesday_25455673",
+                "own.legacy.thursday_18f1fd9e",
+                "own.legacy.friday_4344fc13",
+                "own.legacy.saturday_f0c6199a",
+                "own.legacy.sunday_c3405710",
+            ];
             let index = (x.round() as isize).clamp(0, 6) as usize;
             DAYS[index].to_owned()
         }
@@ -497,23 +516,26 @@ pub(super) fn reactions_page(
     _out: &mut GroupEditOutcome,
 ) {
     let lock = !data.can_change_info;
-    section_title(ui, &crate::i18n::tr("Reactions", "表情回应"));
+    section_title(
+        ui,
+        &crate::i18n::tr("Reactions", "ReactionsByEmotionChartTitle"),
+    );
     app_card(ui, |ui| {
         let modes = [
             (
                 ReactionsMode::All,
                 crate::i18n::tr("ReactionsAll", "全部回应"),
-                crate::i18n::web("groupEdit.reactionsAllAbout", "允许所有表情回应。"),
+                crate::i18n::tr_owned("own.profile.llow_all_reactions_c24a37ee"),
             ),
             (
                 ReactionsMode::Some,
                 crate::i18n::tr("ReactionsSome", "部分回应"),
-                crate::i18n::web("groupEdit.reactionsSomeAbout", "只允许选中的表情。"),
+                crate::i18n::tr_owned("own.profile.llow_only_selected_reactions_eaa55534"),
             ),
             (
                 ReactionsMode::None,
                 crate::i18n::tr("ReactionsNone", "禁止回应"),
-                crate::i18n::web("groupEdit.reactionsNoneAbout", "关闭表情回应。"),
+                crate::i18n::tr_owned("own.profile.isable_reactions_643f4546"),
             ),
         ];
         for (index, (mode, title, hint)) in modes.iter().enumerate() {

@@ -38,9 +38,12 @@ pub(super) fn hero_card(
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), right_h), Sense::hover());
         let title_label = if data.kind.is_channel() {
-            crate::i18n::tr("lng_dlg_new_channel_name", "频道名称")
+            crate::i18n::tr(
+                "lng_dlg_new_channel_name",
+                "EnterChannelName",
+            )
         } else {
-            crate::i18n::tr("lng_dlg_new_group_name", "群组名称")
+            crate::i18n::tr("lng_dlg_new_group_name", "GroupName")
         };
         // 左列：头像 80 + gap-3 12 + 按钮 28。
         let photo_label = crate::i18n::tr("lng_profile_set_photo_button", "设置照片");
@@ -127,14 +130,17 @@ pub(super) fn hero_card(
             state.title = state.title.chars().take(TITLE_MAX).collect();
         }
         child.add_space(12.0); // space-y-3
-        label_text(&mut child, &crate::i18n::tr("lng_info_bio_label", "简介"));
+        label_text(
+            &mut child,
+            &crate::i18n::tr("lng_info_bio_label", "DescriptionPlaceholder"),
+        );
         child.add_space(4.0);
         let (about_field, _) =
             child.allocate_exact_size(Vec2::new(right.width(), 88.0), Sense::hover());
         multiline_field(
             &mut child,
             about_field,
-            &crate::i18n::web("groupEdit.aboutPlaceholder", "简介（可选）"),
+            &crate::i18n::tr_owned("own.web.groupedit_aboutplaceholder_b838e92b"),
             &mut state.about,
             data.can_change_info,
         );
@@ -177,9 +183,9 @@ pub(super) fn settings_section(
         if shows_type_row(data) {
             row(ui);
             let title = if data.kind.is_channel() {
-                crate::i18n::tr("lng_manage_peer_channel_type", "频道类型")
+                crate::i18n::tr("lng_manage_peer_channel_type", "ChannelType")
             } else {
-                crate::i18n::tr("lng_manage_peer_group_type", "群组类型")
+                crate::i18n::tr("lng_manage_peer_group_type", "GroupType")
             };
             let value = type_summary(data);
             if nav_row(
@@ -202,7 +208,7 @@ pub(super) fn settings_section(
             if nav_row(
                 ui,
                 Icon::MessageSquare,
-                &crate::i18n::tr("lng_manage_discussion_group", "讨论组"),
+                &crate::i18n::tr("lng_manage_discussion_group", "Discussion"),
                 None,
                 None,
                 true,
@@ -232,7 +238,7 @@ pub(super) fn settings_section(
             if nav_row(
                 ui,
                 Icon::Mail,
-                &crate::i18n::tr("lng_profile_direct_messages", "私信"),
+                &crate::i18n::tr("lng_profile_direct_messages", "MonoforumMessages"),
                 None,
                 None,
                 true,
@@ -245,7 +251,7 @@ pub(super) fn settings_section(
             if nav_row(
                 ui,
                 Icon::MessageSquare,
-                &crate::i18n::web("groupEdit.linkedChannel", "已关联频道"),
+                &crate::i18n::tr_owned("LinkedChannel"),
                 None,
                 None,
                 true,
@@ -258,7 +264,7 @@ pub(super) fn settings_section(
             if nav_row(
                 ui,
                 Icon::List,
-                &crate::i18n::tr("lng_edit_topics_enable", "话题"),
+                &crate::i18n::tr("lng_edit_topics_enable", "Topics"),
                 None,
                 None,
                 true,
@@ -287,7 +293,10 @@ pub(super) fn settings_section(
             if nav_row(
                 ui,
                 Icon::Link2,
-                &crate::i18n::tr("lng_manage_peer_invite_links", "邀请链接"),
+                &crate::i18n::tr(
+                    "lng_manage_peer_invite_links",
+                    "InviteLink",
+                ),
                 None,
                 badge.as_deref(),
                 true,
@@ -306,7 +315,7 @@ pub(super) fn auto_translate_row(
     state: &mut GroupEditState,
     out: &mut GroupEditOutcome,
 ) {
-    let title = crate::i18n::tr("lng_edit_autotranslate", "自动翻译消息");
+    let title = crate::i18n::tr("lng_edit_autotranslate", "ChannelAutotranslation");
     let locked = auto_translate_locked(data);
     let disabled = !data.can_change_info;
     let (rect, resp) = ui.allocate_exact_size(
@@ -405,7 +414,7 @@ pub(super) fn management_section(
         if nav_row(
             ui,
             Icon::Smile,
-            &crate::i18n::tr("lng_manage_peer_reactions", "表情回应"),
+            &crate::i18n::tr("lng_manage_peer_reactions", "ReactionsByEmotionChartTitle"),
             None,
             None,
             true,
@@ -417,7 +426,7 @@ pub(super) fn management_section(
             if nav_row(
                 ui,
                 Icon::Shield,
-                &crate::i18n::tr("lng_manage_peer_permissions", "权限"),
+                &crate::i18n::tr("lng_manage_peer_permissions", "ChannelPermissions"),
                 None,
                 None,
                 true,
@@ -429,7 +438,10 @@ pub(super) fn management_section(
         if nav_row(
             ui,
             Icon::BadgeCheck,
-            &crate::i18n::tr("lng_manage_peer_administrators", "管理员"),
+            &crate::i18n::tr(
+                "lng_manage_peer_administrators",
+                "ChannelAdministrators",
+            ),
             None,
             Some(&data.admin_count.to_string()),
             true,
@@ -441,9 +453,12 @@ pub(super) fn management_section(
             ui,
             Icon::Users,
             &if data.kind.is_channel() {
-                crate::i18n::tr("lng_manage_peer_subscribers", "订阅者")
+                crate::i18n::tr(
+                    "lng_manage_peer_subscribers",
+                    "ChannelSubscribers",
+                )
             } else {
-                crate::i18n::tr("lng_manage_peer_members", "成员")
+                crate::i18n::tr("lng_manage_peer_members", "ChannelMembers")
             },
             None,
             Some(&data.member_count.to_string()),
@@ -456,7 +471,7 @@ pub(super) fn management_section(
             if nav_row(
                 ui,
                 Icon::LayoutGrid,
-                &crate::i18n::web("statsPage.title", "统计"),
+                &crate::i18n::tr_owned("Statistics"),
                 None,
                 None,
                 true,
@@ -482,7 +497,7 @@ pub(super) fn management_section(
             if nav_row(
                 ui,
                 Icon::Star,
-                &crate::i18n::web("boostPage.title", "助推"),
+                &crate::i18n::tr_owned("Boosts"),
                 None,
                 None,
                 true,
@@ -495,7 +510,7 @@ pub(super) fn management_section(
             if nav_row(
                 ui,
                 Icon::Clock,
-                &crate::i18n::tr("lng_manage_peer_recent_actions", "近期操作"),
+                &crate::i18n::tr("lng_manage_peer_recent_actions", "EventLog"),
                 None,
                 None,
                 true,

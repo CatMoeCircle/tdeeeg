@@ -69,7 +69,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
     let mut widths: Vec<(Option<usize>, f32)> = Vec::new();
     for (i, p) in providers.iter().enumerate() {
         let name = if p.name.trim().is_empty() {
-            crate::i18n::tr_text("新供应商")
+            crate::i18n::tr_owned("own.web.new_provider_88f4e100")
         } else {
             truncate(p.name.trim(), 12)
         };
@@ -79,7 +79,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
         let dot = if p.has_key() { 0.0 } else { 8.0 + 6.0 };
         widths.push((Some(i), 6.0 + 24.0 + 8.0 + g.size().x + dot + 12.0));
     }
-    let add_label = "添加供应商";
+    let add_label = "own.web.add_provider_3f55a222";
     let ag = ui.painter().layout_no_wrap(
         add_label.to_owned(),
         FontId::proportional(13.5),
@@ -122,7 +122,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
                     let p = &providers[i];
                     (
                         if p.name.trim().is_empty() {
-                            crate::i18n::tr_text("新供应商")
+                            crate::i18n::tr_owned("own.web.new_provider_88f4e100")
                         } else {
                             truncate(p.name.trim(), 12)
                         },
@@ -264,7 +264,7 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
         StrokeKind::Inside,
     );
     let inner = fr.shrink2(Vec2::new(9.0, 8.0));
-    let hint = crate::i18n::tr_text("每行一条：Key: Value，留空使用默认请求头");
+    let hint = crate::i18n::tr_owned("每行一条：Key: Value，留空使用默认请求头");
     let response = ui
         .scope_builder(
             egui::UiBuilder::new()
@@ -290,7 +290,7 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
     let (text, color) = match crate::ai::protocol::parse_custom_headers(value) {
         Err(err) => (err, RED),
         Ok(headers) if headers.is_empty() => (
-            crate::i18n::tr_text("默认请求头已包含 APP 来源字段；同名自定义头会覆盖它。"),
+            crate::i18n::tr_owned("默认请求头已包含 APP 来源字段；同名自定义头会覆盖它。"),
             theme::text_faint(),
         ),
         Ok(headers) => (
@@ -317,16 +317,25 @@ fn connection_test_row(ui: &mut Ui, p: &AiProviderEntry, commands: &mut Vec<Sett
     widgets::text(
         ui,
         Pos2::new(row.left(), row.center().y - 9.0),
-        "连接测试",
+        "own.web.connection_test_3f09fccf",
         14.0,
         theme::text_primary(),
     );
     let model_count = p.models.len().to_string();
     let hint = match p.test_state {
-        3 => crate::i18n::web("aiSettings.fetching", "获取中…"),
-        1 => crate::i18n::tr_fmt("{} 个模型 · 连接成功", &[model_count]),
-        2 => crate::i18n::tr_fmt("{} 个模型 · 连接失败，点此重试", &[model_count]),
-        _ => crate::i18n::tr_fmt("{} 个模型 · 点击测试连接", &[model_count]),
+        3 => crate::i18n::tr_owned("own.web.aisettings_fetching_8c987da9"),
+        1 => crate::i18n::tr_fmt(
+            "own.settings-misc.models_connected_6317272c",
+            &[model_count],
+        ),
+        2 => crate::i18n::tr_fmt(
+            "own.settings-misc.models_connection_failed_tap_to_re_6dbe1ac4",
+            &[model_count],
+        ),
+        _ => crate::i18n::tr_fmt(
+            "own.settings-misc.models_tap_to_test_connection_98e0637a",
+            &[model_count],
+        ),
     };
     let color = match p.test_state {
         1 => theme::success(),
@@ -360,7 +369,7 @@ fn custom_section(
                 ui,
                 row.left() + 16.0,
                 row.center().y,
-                "自定义",
+                "AutoDownloadCustom",
                 14.0,
                 theme::text_primary(),
             );
@@ -419,7 +428,7 @@ fn custom_section(
                     widgets::text(
                         ui,
                         Pos2::new(preview.right() + 10.0, icon_row.center().y - 7.0),
-                        "图标",
+                        "own.web.icon_1f24c1e5",
                         12.0,
                         theme::text_muted(),
                     );
@@ -516,8 +525,10 @@ fn custom_section(
                             .max_rect(up)
                             .layout(Layout::left_to_right(Align::Center)),
                     );
-                    if kit::small_button(&mut child, "自定义…", false) {
-                        *note = Some(crate::i18n::tr_text("图标上传未接入（未验证）"));
+                    if kit::small_button(&mut child, "own.web.custom_14bc1405", false) {
+                        *note = Some(crate::i18n::tr_owned(
+                            "own.legacy.icon_upload_isn_t_wired_up_yet_unv_738db7c7",
+                        ));
                     }
                     ui.add_space(12.0);
                     let (lr, _) = ui
@@ -525,7 +536,7 @@ fn custom_section(
                     widgets::text(
                         ui,
                         Pos2::new(lr.left(), lr.top()),
-                        "接口协议",
+                        "own.web.protocol_e56c552b",
                         12.0,
                         theme::text_muted(),
                     );
@@ -614,12 +625,20 @@ pub(super) fn provider_editor(
             ui.set_width(width);
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
             let p = &mut providers[idx];
-            *changed |= label_field(ui, "供应商名称", "例如 OpenAI", &mut p.name, false);
+            *changed |= label_field(
+                ui,
+                "own.web.provider_name_cf44ec3f",
+                "own.web.e_g_openai_def0fac2",
+                &mut p.name,
+                false,
+            );
             ui.add_space(20.0);
             let key_hint = if p.has_key() {
-                crate::i18n::tr_text("已填写（仅本次会话有效）")
+                crate::i18n::tr_owned(
+                    "own.settings-misc.illed_in_only_valid_for_this_sessi_db1b1cff",
+                )
             } else {
-                crate::i18n::tr_text("请输入 API Key（可留空）")
+                crate::i18n::tr_owned("own.legacy.enter_an_api_key_optional_52094fce")
             };
             *changed |= label_field(ui, "API Key", &key_hint, &mut p.api_key, true);
             ui.add_space(20.0);
@@ -640,9 +659,9 @@ pub(super) fn provider_editor(
             let (row, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
             let del_label = if p.pending {
-                crate::i18n::tr_text("取消配置")
+                crate::i18n::tr_owned("own.web.cancel_setup_ec90ea85")
             } else {
-                crate::i18n::tr("PaintDelete", "删除")
+                crate::i18n::tr("PaintDelete", "Delete")
             };
             let del_w = danger_button_width(ui, &del_label);
             let del_rect = Rect::from_min_size(
@@ -662,12 +681,17 @@ pub(super) fn provider_editor(
                     .max_rect(save_rect)
                     .layout(Layout::left_to_right(Align::Center)),
             );
-            if kit::small_button(&mut child, "保存", true) {
+            if kit::small_button(&mut child, "Save", true) {
                 if p.name.trim().is_empty() || p.endpoint.trim().is_empty() {
-                    *note = Some(crate::i18n::tr_text("请填写供应商名称和 URL"));
+                    *note = Some(crate::i18n::tr_owned(
+                        "own.legacy.enter_the_provider_name_and_url_d89be6f0",
+                    ));
                 } else if let Err(err) = crate::ai::protocol::parse_custom_headers(&p.headers) {
                     // 非法请求头不允许「保存成功」：否则发请求时才报错（V3）。
-                    *note = Some(crate::i18n::tr_fmt("自定义请求头格式错误：{}", &[err]));
+                    *note = Some(crate::i18n::tr_fmt(
+                        "own.settings-misc.nvalid_custom_request_headers_348c5417",
+                        &[err],
+                    ));
                 } else {
                     p.pending = false;
                     *note = None;
@@ -678,7 +702,9 @@ pub(super) fn provider_editor(
     if remove {
         providers.remove(idx);
         *selected_provider = 0;
-        *note = Some(crate::i18n::tr_text("已从本地设置删除供应商"));
+        *note = Some(crate::i18n::tr_owned(
+            "own.legacy.provider_removed_from_local_settin_eda9ca95",
+        ));
         *changed = true;
     }
 }

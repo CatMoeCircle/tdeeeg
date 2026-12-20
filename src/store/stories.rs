@@ -774,7 +774,7 @@ pub fn story_relative_time(unix_seconds: i64) -> String {
         .unwrap_or(0);
     let diff = (now - unix_seconds).max(0);
     if diff < 60 {
-        return crate::i18n::tr_own("刚刚");
+        return crate::i18n::tr_owned("LessMinuteAgo");
     }
     if diff < 3_600 {
         return format!("{}m", diff / 60);

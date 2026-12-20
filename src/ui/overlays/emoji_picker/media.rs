@@ -34,7 +34,7 @@ pub(super) fn pane_tab_content(pane: Option<MediaPane>) -> (Icon, String) {
     match pane {
         None => (Icon::Smile, crate::i18n::tr("lng_switch_emoji", "Emoji")),
         Some(MediaPane::Gif) => (Icon::Film, crate::i18n::tr("lng_switch_gifs", "GIF 动态图")),
-        Some(MediaPane::Sticker) => (Icon::Smile, crate::i18n::tr("lng_switch_stickers", "表情")),
+        Some(MediaPane::Sticker) => (Icon::Smile, crate::i18n::tr("lng_switch_stickers", "LiveStoryHighlightFeatureEmoji")),
     }
 }
 
@@ -234,9 +234,9 @@ pub(super) fn draw_mobile_tabs(
 
 fn mobile_pane_label(pane: Option<MediaPane>) -> String {
     match pane {
-        None => crate::i18n::tr("Emoji", "表情符号"),
+        None => crate::i18n::tr("Emoji", "Emoji"),
         Some(MediaPane::Gif) => "GIF".to_string(),
-        Some(MediaPane::Sticker) => crate::i18n::tr("AttachSticker", "贴纸"),
+        Some(MediaPane::Sticker) => crate::i18n::tr("AttachSticker", "AttachSticker"),
     }
 }
 

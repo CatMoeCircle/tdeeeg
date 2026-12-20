@@ -28,7 +28,7 @@ pub(super) fn render_new_chat(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-new-chat",
-        "新建会话",
+        "own.web.new_chat_3da224c4",
         460.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -38,22 +38,26 @@ pub(super) fn render_new_chat(
                 &mut *ui,
                 "new-chat-search",
                 &mut draft.query,
-                "搜索联系人",
+                "Search",
                 false,
                 128,
                 -1.0,
             );
             ui.horizontal(|ui| {
-                if settings_kit::small_button(&mut *ui, &tr("新建群组"), false) {
+                if settings_kit::small_button(&mut *ui, &tr("NewGroup"), false) {
                     actions.push(P0Action::OpenNewGroup);
                 }
-                if settings_kit::small_button(&mut *ui, &tr("新建频道"), false) {
+                if settings_kit::small_button(&mut *ui, &tr("NewChannel"), false) {
                     actions.push(P0Action::OpenNewChannel);
                 }
             });
             let contacts = visible_contacts(data.contacts, &draft.query);
             if contacts.is_empty() {
-                note(&mut *ui, "没有可用联系人", theme::text_muted());
+                note(
+                    &mut *ui,
+                    "own.overlays.o_contacts_found_c5d20645",
+                    theme::text_muted(),
+                );
             } else {
                 for contact in contacts {
                     if contact_row(&mut *ui, contact, None) {
@@ -63,7 +67,7 @@ pub(super) fn render_new_chat(
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -84,123 +88,121 @@ pub(super) fn render_create(
 ) -> ModalOutcome {
     let draft_cell = RefCell::new(std::mem::take(draft));
     let actions_out = RefCell::new(Vec::new());
-    let outcome = settings_kit::modal_dialog(
-        ctx,
-        if channel {
-            "p0-new-channel"
-        } else {
-            "p0-new-group"
-        },
-        if channel {
-            "新建频道"
-        } else {
-            "新建群组"
-        },
-        512.0,
-        |ui| {
-            let mut draft = draft_cell.borrow_mut();
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, 12.0);
-            label(
-                &mut *ui,
-                if channel {
-                    "频道名称"
-                } else {
-                    "群组名称"
-                },
-            );
-            text_field(
-                &mut *ui,
-                "create-title",
-                &mut draft.title,
-                if channel {
-                    "频道名称"
-                } else {
-                    "群组名称"
-                },
-                false,
-                128,
-                -1.0,
-            );
-            label(
-                &mut *ui,
-                if channel {
-                    "频道简介"
-                } else {
-                    "群组简介"
-                },
-            );
-            text_field(
-                &mut *ui,
-                "create-description",
-                &mut draft.description,
-                "介绍（可选）",
-                true,
-                255,
-                -1.0,
-            );
-            if !channel {
-                label(&mut *ui, "添加成员");
+    let outcome =
+        settings_kit::modal_dialog(
+            ctx,
+            if channel {
+                "p0-new-channel"
+            } else {
+                "p0-new-group"
+            },
+            if channel { "NewChannel" } else { "NewGroup" },
+            512.0,
+            |ui| {
+                let mut draft = draft_cell.borrow_mut();
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, 12.0);
+                label(
+                    &mut *ui,
+                    if channel {
+                        "EnterChannelName"
+                    } else {
+                        "GroupName"
+                    },
+                );
                 text_field(
                     &mut *ui,
-                    "create-member-search",
-                    &mut draft.query,
-                    "搜索联系人",
+                    "create-title",
+                    &mut draft.title,
+                    if channel {
+                        "EnterChannelName"
+                    } else {
+                        "GroupName"
+                    },
                     false,
                     128,
                     -1.0,
                 );
-                let contacts = visible_contacts(data.contacts, &draft.query);
-                for contact in contacts {
-                    let selected = draft.members.contains(&contact.id);
-                    if contact_row(&mut *ui, contact, Some(selected)) {
-                        if selected {
-                            draft.members.remove(&contact.id);
+                label(
+                    &mut *ui,
+                    if channel {
+                        "DescriptionPlaceholder"
+                    } else {
+                        "DescriptionPlaceholder"
+                    },
+                );
+                text_field(
+                    &mut *ui,
+                    "create-description",
+                    &mut draft.description,
+                    "DescriptionOptionalPlaceholder",
+                    true,
+                    255,
+                    -1.0,
+                );
+                if !channel {
+                    label(&mut *ui, "ChannelAddMembers");
+                    text_field(
+                        &mut *ui,
+                        "create-member-search",
+                        &mut draft.query,
+                        "Search",
+                        false,
+                        128,
+                        -1.0,
+                    );
+                    let contacts = visible_contacts(data.contacts, &draft.query);
+                    for contact in contacts {
+                        let selected = draft.members.contains(&contact.id);
+                        if contact_row(&mut *ui, contact, Some(selected)) {
+                            if selected {
+                                draft.members.remove(&contact.id);
+                            } else {
+                                draft.members.insert(contact.id);
+                            }
+                        }
+                    }
+                    if draft.members.is_empty() {
+                        note(
+                            &mut *ui,
+                            "own.overlays.o_members_selected_27615d88",
+                            theme::text_faint(),
+                        );
+                    } else {
+                        note(
+                            &mut *ui,
+                            &crate::i18n::tr_owned("own.overlays.members_selected_cd9f6983")
+                                .replacen("{}", &draft.members.len().to_string(), 1),
+                            theme::text_muted(),
+                        );
+                    }
+                }
+            },
+            Some(|ui: &mut Ui| -> ModalChoice {
+                if settings_kit::button(&mut *ui, &tr("AIEditorStyleCreate"), true) {
+                    let draft = draft_cell.borrow();
+                    if !draft.title.trim().is_empty() {
+                        let mut actions = actions_out.borrow_mut();
+                        if channel {
+                            actions.push(P0Action::CreateChannel {
+                                title: draft.title.trim().to_owned(),
+                                description: draft.description.trim().to_owned(),
+                            });
                         } else {
-                            draft.members.insert(contact.id);
+                            actions.push(P0Action::CreateGroup {
+                                title: draft.title.trim().to_owned(),
+                                description: draft.description.trim().to_owned(),
+                                member_ids: draft.members.iter().copied().collect(),
+                            });
                         }
                     }
                 }
-                if draft.members.is_empty() {
-                    note(&mut *ui, "尚未选择成员", theme::text_faint());
+                if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
+                    ModalChoice::Close
                 } else {
-                    note(
-                        &mut *ui,
-                        &crate::i18n::tr_text("已选择 {} 位成员").replacen(
-                            "{}",
-                            &draft.members.len().to_string(),
-                            1,
-                        ),
-                        theme::text_muted(),
-                    );
+                    ModalChoice::None
                 }
-            }
-        },
-        Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("创建"), true) {
-                let draft = draft_cell.borrow();
-                if !draft.title.trim().is_empty() {
-                    let mut actions = actions_out.borrow_mut();
-                    if channel {
-                        actions.push(P0Action::CreateChannel {
-                            title: draft.title.trim().to_owned(),
-                            description: draft.description.trim().to_owned(),
-                        });
-                    } else {
-                        actions.push(P0Action::CreateGroup {
-                            title: draft.title.trim().to_owned(),
-                            description: draft.description.trim().to_owned(),
-                            member_ids: draft.members.iter().copied().collect(),
-                        });
-                    }
-                }
-            }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
-                ModalChoice::Close
-            } else {
-                ModalChoice::None
-            }
-        }),
-    );
+            }),
+        );
     *draft = draft_cell.into_inner();
     actions.extend(actions_out.into_inner());
     outcome
@@ -218,7 +220,7 @@ pub(super) fn render_contact_picker(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-contact-picker",
-        "选择联系人",
+        "SelectContact",
         460.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -227,7 +229,7 @@ pub(super) fn render_contact_picker(
                 &mut *ui,
                 "contact-search",
                 &mut draft.query,
-                "搜索联系人",
+                "Search",
                 false,
                 128,
                 -1.0,
@@ -235,7 +237,11 @@ pub(super) fn render_contact_picker(
             ui.add_space(8.0);
             let contacts = visible_contacts(data.contacts, &draft.query);
             if contacts.is_empty() {
-                note(&mut *ui, "没有可用联系人", theme::text_muted());
+                note(
+                    &mut *ui,
+                    "own.overlays.o_contacts_found_c5d20645",
+                    theme::text_muted(),
+                );
             } else {
                 for contact in contacts {
                     if contact_row(&mut *ui, contact, None) {
@@ -248,7 +254,7 @@ pub(super) fn render_contact_picker(
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -310,12 +316,13 @@ fn map_zoom_controls(ui: &mut Ui, map: Rect, draft: &mut LocationDraft) {
 
 /// 实时位置三个档位的文案（15 分钟 / 1 小时 / 8 小时）。
 ///
-/// 走 `locationShare.live15m` 等自己的 key；的 SendLocationPopup 只有
-/// 「当前位置 / 选中位置」两项、**没有**实时位置时长，所以这里用仓库已有的
-/// `assets/locales/features/locationShare.zh-CN.json` 中文原文走 `tr_own` 反查
-/// （§7.2： 无对应界面时才用自有文案，不凭中文猜 key）。
+/// 原 web 层 `locationShare.*` 已并入 `own.web.*`，这里直接写显式 key。
 fn live_period_labels() -> Vec<String> {
-    vec![tr("15 分钟"), tr("1 小时"), tr("8 小时")]
+    vec![
+        tr("own.web.15_minutes_cfc1d0a5"),
+        tr("own.web.1_hour_c8fb1c7a"),
+        tr("own.web.8_hours_759ce53b"),
+    ]
 }
 
 /// 地图下方的坐标行：左侧等宽字体坐标，右侧「我的位置」。
@@ -333,7 +340,8 @@ fn coordinate_row(ui: &mut Ui, draft: &mut LocationDraft) {
                 theme::text_muted(),
             ),
             None => (
-                crate::i18n::tr_text("输入有效经纬度").to_owned(),
+                crate::i18n::tr_owned("own.overlays.nter_a_valid_latitude_and_longitud_e57c1854")
+                    .to_owned(),
                 theme::error(),
             ),
         };
@@ -351,7 +359,7 @@ fn coordinate_row(ui: &mut Ui, draft: &mut LocationDraft) {
         let has_my_location = draft.my_location.coordinates().is_some();
         if has_my_location {
             ui.add_space((ui.available_width() - 96.0).max(0.0));
-            if settings_kit::small_button(ui, &tr("我的位置"), false) {
+            if settings_kit::small_button(ui, &tr("own.web.my_location_68eacb03"), false) {
                 draft.use_my_location();
             }
         }
@@ -371,7 +379,7 @@ pub(super) fn render_location(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-location-picker",
-        "发送位置",
+        "AttachLocation",
         512.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -420,24 +428,24 @@ pub(super) fn render_location(
                 let total = ui.available_width();
                 let width = (total - 12.0) * 0.5;
                 ui.vertical(|ui| {
-                    label(&mut *ui, "纬度");
+                    label(&mut *ui, "own.overlays.atitude_7e9f7787");
                     text_field(
                         &mut *ui,
                         "location-latitude",
                         &mut draft.latitude,
-                        "纬度",
+                        "own.overlays.atitude_7e9f7787",
                         false,
                         32,
                         width,
                     );
                 });
                 ui.vertical(|ui| {
-                    label(&mut *ui, "经度");
+                    label(&mut *ui, "own.overlays.ongitude_7cfa2fed");
                     text_field(
                         &mut *ui,
                         "location-longitude",
                         &mut draft.longitude,
-                        "经度",
+                        "own.overlays.ongitude_7cfa2fed",
                         false,
                         32,
                         width,
@@ -446,14 +454,14 @@ pub(super) fn render_location(
             });
             // 实时位置时长（TDLib inputMessageLiveLocation）。0 = 普通位置，
             // 三个档位都在 LiveLocation.live_period 的合法区间 60..=86400 内。
-            label(&mut *ui, "实时位置");
+            label(&mut *ui, "AttachLiveLocation");
             let selected = LIVE_LOCATION_PERIODS
                 .iter()
                 .position(|period| *period == draft.live_period)
                 .map(|index| index + 1)
                 .unwrap_or(0);
             let mut choice = selected;
-            let mut labels = vec![tr("静态位置")];
+            let mut labels = vec![tr("own.web.static_dc9c5b57")];
             labels.extend(live_period_labels());
             let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
             if settings_kit::pill_group(&mut *ui, "location-live-period", &label_refs, &mut choice)
@@ -465,12 +473,12 @@ pub(super) fn render_location(
                 };
             }
 
-            label(&mut *ui, "说明（可选）");
+            label(&mut *ui, "own.overlays.omment_optional_f946bf02");
             text_field(
                 &mut *ui,
                 "location-caption",
                 &mut draft.caption,
-                "说明（可选）",
+                "own.overlays.omment_optional_f946bf02",
                 false,
                 255,
                 -1.0,
@@ -479,14 +487,14 @@ pub(super) fn render_location(
             // 这里不再重复第三遍同样的文字。
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("发送"), true) {
+            if settings_kit::button(&mut *ui, &tr("WalletSend"), true) {
                 let draft = draft_cell.borrow();
                 // 目标会话是弹窗打开时绑定的 chat_id；经纬度非法 / 无会话时不产生动作。
                 if let Some(action) = draft.send_action(chat_id) {
                     actions_out.borrow_mut().push(action);
                 }
             }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -510,7 +518,7 @@ pub(super) fn render_checklist(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-checklist-create",
-        "创建清单",
+        "TodoTitle",
         512.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -518,8 +526,8 @@ pub(super) fn render_checklist(
             // 非 Premium：正文顶部一条琥珀提示。
             // 入口虽然已经锁了菜单，弹窗仍要能自证；提示条颜色走 theme::warning_soft()，
             // 不写死 #fef3c7（§6.1）。
-            if let Some(text) = super::state::checklist_premium_banner(data.is_premium) {
-                let message = crate::i18n::web("attachment.todoNeedsPremium", text);
+            if super::state::checklist_premium_banner(data.is_premium).is_some() {
+                let message = crate::i18n::tr_owned("own.web.attachment_todoneedspremium_4f1ee47b");
                 let wrap = (ui.available_width() - 28.0).max(80.0);
                 let galley = ui.painter().layout(
                     message,
@@ -542,17 +550,17 @@ pub(super) fn render_checklist(
                     theme::warning(),
                 );
             }
-            label(&mut *ui, "标题");
+            label(&mut *ui, "AccDescrIVTitle");
             text_field(
                 &mut *ui,
                 "checklist-title",
                 &mut draft.title,
-                "清单标题",
+                "TodoTitlePlaceholder",
                 false,
                 255,
                 -1.0,
             );
-            label(&mut *ui, "任务");
+            label(&mut *ui, "TodoTaskPlaceholder");
             // 行级临时状态（待聚焦行 / emoji 弹层）放 egui 内存：ChecklistDraft 要参与
             // P0Dialog 的 PartialEq 比较，塞不进不实现 Eq 的 PickerState。
             let pending_focus_id = egui::Id::unique("p0-checklist-pending-focus");
@@ -621,7 +629,7 @@ pub(super) fn render_checklist(
                             let field = ui.add(
                                 egui::TextEdit::singleline(&mut draft.tasks[index])
                                     .id(field_id)
-                                    .hint_text(tr("任务"))
+                                    .hint_text(tr("TodoTaskPlaceholder"))
                                     .font(egui::FontId::proportional(14.0))
                                     .text_color(theme::text_primary())
                                     .char_limit(ChecklistDraft::TASK_CHAR_LIMIT)
@@ -828,14 +836,14 @@ pub(super) fn render_checklist(
             settings_kit::switch_card(
                 &mut *ui,
                 &crate::i18n::tr("TodoAllowAddingTasks", "允许其他人添加任务"),
-                "其他参与者可以在清单里追加任务",
+                "own.overlays.et_other_participants_add_tasks_to_b2d743ce",
                 &mut draft.others_can_add_tasks,
                 Vec2::new(40.0, 24.0),
             );
             settings_kit::switch_card(
                 &mut *ui,
                 &crate::i18n::tr("TodoAllowMarkingDone", "允许其他人标记完成"),
-                "其他参与者可以勾选任务完成",
+                "own.overlays.et_other_participants_mark_tasks_a_572efcb5",
                 &mut draft.others_can_mark_tasks_as_done,
                 Vec2::new(40.0, 24.0),
             );
@@ -846,14 +854,14 @@ pub(super) fn render_checklist(
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("发送"), true) {
+            if settings_kit::button(&mut *ui, &tr("WalletSend"), true) {
                 let draft = draft_cell.borrow();
                 // 目标会话是弹窗打开时绑定的 chat_id；两个开关原样带进动作。
                 if let Some(action) = draft.send_action(chat_id) {
                     actions_out.borrow_mut().push(action);
                 }
             }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None

@@ -163,7 +163,7 @@ impl MusicPlayerState {
                 let chat_id = track.chat_id;
                 let message_id = track.message_id;
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("跳转消息"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("own.settings-misc.o_to_message_c6cc4ab0"), move || {
                         *action.borrow_mut() = Some(MusicContextAction::JumpToMessage {
                             chat_id,
                             message_id,
@@ -179,7 +179,7 @@ impl MusicPlayerState {
                     let reveal_action = Rc::clone(&action);
                     let reveal_path = path.clone();
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
+                        MenuItem::new(crate::i18n::tr_owned("ShowInFolder"), move || {
                             *reveal_action.borrow_mut() =
                                 Some(MusicContextAction::RevealFile { path: reveal_path });
                         })
@@ -192,7 +192,7 @@ impl MusicPlayerState {
                     .unwrap_or_else(|| format!("{}.mp3", track.title));
                 let save_as_action = Rc::clone(&action);
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("另存为"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("SaveAs"), move || {
                         *save_as_action.borrow_mut() = Some(MusicContextAction::SaveAs {
                             path,
                             suggested_name: suggested,
@@ -207,7 +207,7 @@ impl MusicPlayerState {
                     let performer = track.performer.clone();
                     let duration = track.duration.as_secs().min(i32::MAX as u64) as i32;
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_own("保存到我的资料"), move || {
+                        MenuItem::new(crate::i18n::tr_owned("own.web.save_to_my_profile_4b369dd8"), move || {
                             *save_profile_action.borrow_mut() =
                                 Some(MusicContextAction::SaveToProfile {
                                     file_id,
@@ -224,7 +224,7 @@ impl MusicPlayerState {
                 let action = Rc::clone(&action);
                 let file_id = track.file_id;
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("从我的资料移除"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("own.web.remove_from_my_profile_95192972"), move || {
                         *action.borrow_mut() = Some(MusicContextAction::RemoveFromProfile { file_id });
                     })
                     .icon(icons::Icon::Trash2)
@@ -236,7 +236,7 @@ impl MusicPlayerState {
             }
             let action = Rc::clone(&action);
             menu = menu.item(
-                MenuItem::new(crate::i18n::tr_own("从播放列表移除"), move || {
+                MenuItem::new(crate::i18n::tr_owned("own.settings-misc.emove_from_playlist_eea87845"), move || {
                     *action.borrow_mut() = Some(MusicContextAction::RemoveFromPlaylist { index });
                 })
                 .icon(icons::Icon::Trash2)

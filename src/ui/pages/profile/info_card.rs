@@ -64,7 +64,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         let mut row = plain(
             Icon::Info,
             bio.clone(),
-            crate::i18n::tr("UserBio", "个人简介"),
+            crate::i18n::tr("UserBio", "BioLimitTitle"),
             false,
         );
         row.entities = data.bio_entities.clone();
@@ -75,7 +75,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         rows.push(plain(
             Icon::FileText,
             note.clone(),
-            crate::i18n::tr_own("备注"),
+            crate::i18n::tr_owned("ProfileNotes"),
             false,
         ));
     }
@@ -92,7 +92,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         let mut row = plain(
             Icon::Phone,
             display.clone(),
-            crate::i18n::tr("Phone", "手机号码"),
+            crate::i18n::tr("Phone", "ActionBotDocumentPhone"),
             false,
         );
         row.copy_value = Some(display);
@@ -106,7 +106,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
             icon: Icon::AtSign,
             copy_value: Some(format!("@{username}")),
             value,
-            label: crate::i18n::tr("Username", "用户名"),
+            label: crate::i18n::tr("Username", "UseProxyUsername"),
             bold: true,
             extra_usernames: data
                 .extra_usernames
@@ -124,7 +124,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         rows.push(plain(
             Icon::Cake,
             birthday.clone(),
-            crate::i18n::tr("ProfileBirthday", "生日"),
+            crate::i18n::tr("ProfileBirthday", "ProfileBirthday"),
             false,
         ));
     }
@@ -132,7 +132,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
         Some(business) if !business.address.is_empty() => rows.push(InfoRow {
             icon: Icon::MapPin,
             value: business.address.clone(),
-            label: crate::i18n::tr("AttachLocation", "位置"),
+            label: crate::i18n::tr("AttachLocation", "ChatLocation"),
             bold: false,
             extra_usernames: Vec::new(),
             entities: Vec::new(),
@@ -150,7 +150,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
                 rows.push(plain(
                     Icon::MapPin,
                     location.clone(),
-                    crate::i18n::tr("AttachLocation", "位置"),
+                    crate::i18n::tr("AttachLocation", "ChatLocation"),
                     false,
                 ));
             }
@@ -161,7 +161,7 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
             rows.push(InfoRow {
                 icon: Icon::Clock,
                 value: business.open_text.clone(),
-                label: crate::i18n::tr("PremiumBusinessOpeningHours", "营业时间"),
+                label: crate::i18n::tr("PremiumBusinessOpeningHours", "BusinessHoursDayOpenHour"),
                 bold: false,
                 extra_usernames: Vec::new(),
                 entities: Vec::new(),
@@ -467,7 +467,7 @@ pub(super) fn info_card(
                 paint_text(
                     ui,
                     Pos2::new(btn.left() + 30.0, btn.center().y - 7.0),
-                    &crate::i18n::tr("Copy", "复制"),
+                    &crate::i18n::tr("Copy", "Copy"),
                     12.0,
                     copy_button_fg(),
                     28.0,
@@ -599,7 +599,7 @@ pub(super) fn info_row_menu_entries(row: &InfoRow) -> Vec<super::state::InfoMenu
                 value: format!("@{username}"),
             });
             items.push(super::state::InfoMenuEntry {
-                label: crate::i18n::tr("CopyLink", "复制链接"),
+                label: crate::i18n::tr("CopyLink", "FragmentUsernameCopy"),
                 value: format!("https://t.me/{username}"),
             });
             return items;
@@ -613,7 +613,7 @@ pub(super) fn info_row_menu_entries(row: &InfoRow) -> Vec<super::state::InfoMenu
         .unwrap_or(trimmed);
     if !copy.is_empty() {
         items.push(super::state::InfoMenuEntry {
-            label: crate::i18n::tr("Copy", "复制"),
+            label: crate::i18n::tr("Copy", "Copy"),
             value: copy.to_string(),
         });
     }
@@ -746,7 +746,7 @@ fn draw_bot_block(
     paint_text(
         ui,
         Pos2::new(rect.left() + pad + 28.0, y + 2.0),
-        &crate::i18n::tr("FilterBots", "机器人"),
+        &crate::i18n::tr("FilterBots", "ChannelBots"),
         14.0,
         theme::text_primary(),
         rect.width() - pad * 2.0 - 28.0,
@@ -784,7 +784,7 @@ fn draw_bot_block(
             let label = panel
                 .menu_button_text
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr_own("打开 Mini App"));
+                .unwrap_or_else(|| crate::i18n::tr_owned("own.web.open_mini_app_9751a330"));
             paint_text(
                 ui,
                 Pos2::new(button.center().x - 26.0, button.center().y - 8.0),

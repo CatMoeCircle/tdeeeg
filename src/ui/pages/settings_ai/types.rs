@@ -236,7 +236,7 @@ pub(super) fn clipped_text(
     font: FontId,
     color: Color32,
 ) -> f32 {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let w = galley.size().x;
     if max_w > 0.0 {

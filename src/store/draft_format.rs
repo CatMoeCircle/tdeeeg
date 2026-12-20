@@ -66,13 +66,13 @@ impl FormatKind {
     pub fn own_label(self) -> &'static str {
         match self {
             Self::Bold => "粗体",
-            Self::Italic => "斜体",
-            Self::Underline => "下划线",
-            Self::Strike => "删除线",
-            Self::Spoiler => "剧透",
-            Self::Code => "等宽",
-            Self::Quote => "引用",
-            Self::Date => "插入日期",
+            Self::Italic => "PhotoEditorTypefaceItalic",
+            Self::Underline => "Underline",
+            Self::Strike => "Strike",
+            Self::Spoiler => "Spoiler",
+            Self::Code => "Mono",
+            Self::Quote => "ArticleQuote",
+            Self::Date => "AccDescrIVInsertDate",
         }
     }
 
@@ -86,7 +86,7 @@ impl FormatKind {
             Self::Spoiler => "Ctrl+Shift+P",
             Self::Code => "Ctrl+Shift+M",
             Self::Quote => "Ctrl+Shift+.",
-            Self::Date => "插入日期",
+            Self::Date => "AccDescrIVInsertDate",
         }
     }
 }

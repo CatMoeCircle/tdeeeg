@@ -98,7 +98,7 @@ pub(super) fn link_list(
     // 按消息日期分组（linkGroups）；演示数据没有时间戳，统一归到「今天」。
     let (heading, _) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
     // 日期标题 `px-1 mb-2 text-[13px] font-semibold`（13 / 600）。
-    let date_label = crate::i18n::tr("ShortToday", "今天");
+    let date_label = crate::i18n::tr("ShortToday", "SearchTipToday");
     ui.painter().text(
         Pos2::new(heading.left() + 4.0, heading.center().y),
         Align2::LEFT_CENTER,
@@ -182,7 +182,7 @@ pub(super) fn link_list(
         }
         y += 4.0; // mt-1
         let url = if link.url.is_empty() {
-            "链接"
+            "SetUrlPlaceholder"
         } else {
             link.url.as_str()
         };

@@ -81,9 +81,9 @@ fn section_header_badge(ui: &mut Ui, label: &str, dark: bool) {
         )
     };
     let badge_text = if dark {
-        crate::i18n::tr("ThemeDark", "深色")
+        crate::i18n::tr("ThemeDark", "ThemeDark")
     } else {
-        crate::i18n::tr_text("浅色")
+        crate::i18n::tr_owned("own.web.light_80ec9e2b")
     };
     let bg = ui.painter().layout_no_wrap(
         badge_text.to_owned(),
@@ -163,7 +163,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut reset_clicked = false;
     let back = crate::ui::components::settings_kit::page_header(
         ui,
-        &crate::i18n::tr("Theme", "主题"),
+        &crate::i18n::tr("Theme", "Theme"),
         |right| {
             let (btn, resp) = right.allocate_exact_size(Vec2::new(68.0, 28.0), Sense::click());
             right.painter().rect_stroke(
@@ -173,7 +173,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 StrokeKind::Inside,
             );
             let g = right.painter().layout_no_wrap(
-                crate::i18n::tr("Reset", "重置"),
+                crate::i18n::tr("Reset", "Reset"),
                 egui::FontId::proportional(12.0),
                 theme::brand(),
             );
@@ -228,7 +228,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     let selected = settings.theme == *mode;
                     let r = option_card(ui, rect, ui.scope_id().with(("theme_mode", i)), selected);
                     mode_icon(ui, rect, *mode);
-                    let label = crate::i18n::tr_text(mode.label());
+                    let label = crate::i18n::tr_owned(mode.label());
                     let g = ui.painter().layout_no_wrap(
                         label.to_owned(),
                         egui::FontId::proportional(14.0),
@@ -246,7 +246,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 ui.allocate_exact_size(Vec2::new(avail, 100.0), Sense::hover());
                 ui.add_space(8.0);
-                hint(ui, "浅色 / 深色立即生效；跟随系统时随系统外观自动切换。");
+                hint(ui, "own.web.light_dark_apply_immediately_syste_6f500adc");
                 ui.add_space(32.0);
 
                 // B. 主题色与语义色预览
@@ -260,7 +260,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let success = settings.appearance_extra.success_color();
                 let warning = settings.appearance_extra.warning_color();
                 let error = settings.appearance_extra.error_color();
-                preview_card(ui, "主题色与语义色预览", preview_bg, |ui| {
+                preview_card(ui, "own.web.brand_semantic_color_preview_890e20f3", preview_bg, |ui| {
                     theme_accent_preview(
                         ui,
                         accent,
@@ -273,7 +273,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(32.0);
 
                 // C. 主题色：12 预设圆 + 自定义虚线圆 + 当前主题色卡
-                section_header_badge(ui, "主题色", theme::is_dark());
+                section_header_badge(ui, "own.web.brand_color_90b878ea", theme::is_dark());
                 ui.add_space(12.0);
                 let preset_avail = ui.available_width();
                 let gap = 10.0;
@@ -376,8 +376,8 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     theme::text_faint(),
                 );
                 // 右侧：浅色 / 深色小圆点
-                let label_light = crate::i18n::tr_text("浅色");
-                let label_dark = crate::i18n::tr("ThemeDark", "深色");
+                let label_light = crate::i18n::tr_owned("own.web.light_80ec9e2b");
+                let label_dark = crate::i18n::tr("ThemeDark", "ThemeDark");
                 let gl = ui.painter().layout_no_wrap(
                     label_dark.to_owned(),
                     egui::FontId::proportional(12.0),
@@ -415,9 +415,9 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(8.0);
                 hint(
                     ui,
-                    "主题色同时应用到界面高亮与自定义控件的品牌色（按钮、选中态、链接等）。",
+                    "own.web.brand_color_drives_ui_accents_and_2b8350da",
                 );
-                hint(ui, "浅色 / 深色各有一套主题色；切换明暗后可分别配置。");
+                hint(ui, "own.web.light_and_dark_each_have_their_own_9d8dd0e7");
 
                 if custom_open {
                     ui.add_space(8.0);
@@ -450,7 +450,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 "B",
                             );
                             ui.add_space(4.0);
-                            if ui.button(crate::i18n::tr("Reset", "重置")).clicked() {
+                            if ui.button(crate::i18n::tr("Reset", "Reset")).clicked() {
                                 let c = theme::DEFAULT_ACCENT_RGB;
                                 channels = [c.r, c.g, c.b];
                                 dirty = true;
@@ -465,7 +465,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(32.0);
 
                 // D. 背景色：预设圆 + 当前背景色预览卡
-                section_header_badge(ui, "背景色", theme::is_dark());
+                section_header_badge(ui, "own.web.background_498e3000", theme::is_dark());
                 ui.add_space(12.0);
                 let dark = theme::is_dark();
                 let bg_avail = ui.available_width();
@@ -623,7 +623,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 );
                 if !is_default {
                     let g = ui.painter().layout_no_wrap(
-                        crate::i18n::tr("Reset", "重置"),
+                        crate::i18n::tr("Reset", "Reset"),
                         egui::FontId::proportional(12.0),
                         theme::brand(),
                     );
@@ -642,7 +642,7 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(8.0);
                 hint(
                     ui,
-                    "设置应用主背景色；浅色 / 深色各有一套，切换明暗后可分别配置。",
+                    "own.web.sets_the_app_background_light_and_a1b5ebaf",
                 );
                 ui.add_space(32.0);
 
@@ -678,7 +678,7 @@ fn theme_accent_preview(
     // 主要按钮（实心品牌色胶囊）
     {
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_text("主要按钮"),
+            crate::i18n::tr_owned("own.web.primary_button_a717dbf2"),
             egui::FontId::proportional(14.0),
             theme::contrast_text(accent),
         );
@@ -699,7 +699,7 @@ fn theme_accent_preview(
     // 次要按钮（品牌色描边）
     {
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_text("次要按钮"),
+            crate::i18n::tr_owned("own.web.secondary_button_b776a075"),
             egui::FontId::proportional(14.0),
             accent,
         );
@@ -726,7 +726,7 @@ fn theme_accent_preview(
             accent,
         );
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_text("链接文字"),
+            crate::i18n::tr_owned("own.web.link_text_154a364e"),
             egui::FontId::proportional(14.0),
             accent,
         );
@@ -746,7 +746,7 @@ fn theme_accent_preview(
 
     ui.add_space(16.0);
     // 主题色阶
-    hint(ui, "主题色");
+    hint(ui, "own.web.brand_color_90b878ea");
     let (scale_rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
     let steps = brand_scale(accent, dark);
@@ -765,11 +765,11 @@ fn theme_accent_preview(
 
     ui.add_space(16.0);
     // 语义色三行（label + 10 阶色条 + Aa 胶囊 + 圆环）
-    hint(ui, "语义色");
+    hint(ui, "own.web.semantic_colors_63266f54");
     for (label, color) in [
-        (crate::i18n::tr_text("成功色"), success),
-        (crate::i18n::tr_text("警告色"), warning),
-        (crate::i18n::tr_text("危险色"), error),
+        (crate::i18n::tr_owned("own.web.success_1f8f4599"), success),
+        (crate::i18n::tr_owned("own.web.warning_02887405"), warning),
+        (crate::i18n::tr_owned("own.web.danger_4af09cf9"), error),
     ] {
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
         widgets::text(

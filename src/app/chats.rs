@@ -615,7 +615,7 @@ impl App {
                     "[jump] slice jump timeout kind={:?} anchor={}",
                     jump.kind, jump.anchor_id
                 );
-                crate::ui::components::toast::warning(crate::i18n::tr_own("未能定位到消息"));
+                crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.ouldn_t_locate_the_message_afb83db0"));
             }
         }
         if !self.history.pending {
@@ -1008,7 +1008,7 @@ impl App {
                     "[jump] 补页没带回目标消息 {target}（已删除 / 无权限），回包 {} 条",
                     views.len()
                 );
-                crate::ui::components::toast::error(crate::i18n::tr_own(
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
                     "无法定位该消息，可能已被删除",
                 ));
             }
@@ -1095,7 +1095,7 @@ impl App {
                 self.requested_slices.clear();
             } else {
                 eprintln!("[jump] unread slice empty (last_read={anchor_id})");
-                crate::ui::components::toast::warning(crate::i18n::tr_own("未能定位到消息"));
+                crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.ouldn_t_locate_the_message_afb83db0"));
             }
             return;
         }
@@ -1640,11 +1640,11 @@ impl App {
                 }
                 if !resolved && message.outgoing {
                     // 什么都拿不到时保留原始发送者，不显示空白头像。
-                    message.sender = "我".to_owned();
+                    message.sender = "own.web.me_34f201bc".to_owned();
                     message.sender_photo = None;
                 }
             } else if message.outgoing {
-                message.sender = "我".to_owned();
+                message.sender = "own.web.me_34f201bc".to_owned();
                 message.sender_photo = None;
                 message.sender_deleted = false;
             } else if message.sender_chat {
@@ -1821,7 +1821,7 @@ impl App {
                     }
                 }
                 if !resolved && forward.from.trim().is_empty() {
-                    forward.from = "未知来源".to_owned();
+                    forward.from = "own.web.unknown_source_13f5a71b".to_owned();
                 }
             }
         }

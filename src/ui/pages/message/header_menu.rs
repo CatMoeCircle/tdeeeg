@@ -216,7 +216,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
     // 1. 搜索
     rows.push(HeaderMenuRow::new(
         HeaderMenuEntry::Search,
-        crate::i18n::tr("Search", "搜索"),
+        crate::i18n::tr("Search", "Search"),
         Icon::Search,
     ));
 
@@ -224,7 +224,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
     if state.translate_bar_hidden {
         rows.push(HeaderMenuRow::new(
             HeaderMenuEntry::ShowTranslateBar,
-            crate::i18n::tr("TranslateMessage", "翻译"),
+            crate::i18n::tr("TranslateMessage", "TranslateMessages"),
             Icon::Languages,
         ));
     }
@@ -234,9 +234,9 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         rows.push(HeaderMenuRow::new(
             HeaderMenuEntry::TogglePin,
             if state.pinned {
-                crate::i18n::tr("UnpinFromTop", "取消置顶")
+                crate::i18n::tr("UnpinFromTop", "Gift2Unpin")
             } else {
-                crate::i18n::tr("PinToTop", "置顶")
+                crate::i18n::tr("PinToTop", "PinToTop")
             },
             if state.pinned {
                 Icon::PinOff
@@ -265,13 +265,13 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
             if state.muted {
                 rows.push(HeaderMenuRow::new(
                     HeaderMenuEntry::Unmute,
-                    crate::i18n::tr("UnmuteNotifications", "取消静音"),
+                    crate::i18n::tr("UnmuteNotifications", "PlayerAudioUnmute"),
                     Icon::BellRing,
                 ));
             } else {
                 rows.push(HeaderMenuRow::new(
                     HeaderMenuEntry::MuteForever,
-                    crate::i18n::tr("MuteNotifications", "静音"),
+                    crate::i18n::tr("MuteNotifications", "Mute"),
                     Icon::BellOff,
                 ));
             }
@@ -298,7 +298,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::ClearHistory,
-                crate::i18n::tr("ClearHistory", "清空历史记录"),
+                crate::i18n::tr("ClearHistory", "ClearHistory"),
                 Icon::Trash2,
             )
             .danger()
@@ -311,7 +311,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         ChatMenuKind::Private | ChatMenuKind::Bot | ChatMenuKind::Secret => rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::DeleteChat,
-                crate::i18n::tr("DeleteChatUser", "删除聊天"),
+                crate::i18n::tr("DeleteChatUser", "DeleteChatUser"),
                 Icon::Trash2,
             )
             .danger(),
@@ -319,7 +319,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         ChatMenuKind::BasicGroup => rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::LeaveChat,
-                crate::i18n::tr("DeleteAndExit", "删除并退出群组"),
+                crate::i18n::tr("DeleteAndExit", "DeleteAndExit"),
                 Icon::LogOut,
             )
             .danger(),
@@ -327,7 +327,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         ChatMenuKind::Supergroup => rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::LeaveChat,
-                crate::i18n::tr("LeaveMegaMenu", "退出群组"),
+                crate::i18n::tr("LeaveMegaMenu", "LeaveMegaMenu"),
                 Icon::LogOut,
             )
             .danger(),
@@ -335,7 +335,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         ChatMenuKind::Channel => rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::LeaveChat,
-                crate::i18n::tr("LeaveChannelMenu", "退出频道"),
+                crate::i18n::tr("LeaveChannelMenu", "LeaveChannelMenu"),
                 Icon::LogOut,
             )
             .danger(),
@@ -349,7 +349,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::CopyJson,
-                crate::i18n::tr_own("复制会话 JSON"),
+                crate::i18n::tr_owned("own.shell.opy_chat_json_79935505"),
                 Icon::Copy,
             )
             .divider(),

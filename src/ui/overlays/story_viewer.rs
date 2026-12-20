@@ -679,9 +679,9 @@ pub fn show(
                     Color32::from_white_alpha(128),
                 );
                 let label = if current.kind == StoryKind::Live {
-                    crate::i18n::tr_own("直播暂未支持")
+                    crate::i18n::tr_owned("直播暂未支持")
                 } else {
-                    crate::i18n::tr_own("此故事内容暂未支持")
+                    crate::i18n::tr_owned("own.overlays.his_type_of_story_isn_t_supported_22ac7392")
                 };
                 ui.painter().text(
                     center + Vec2::new(0.0, 18.0),
@@ -816,7 +816,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
     let outcome = crate::ui::components::settings_kit::modal_dialog(
         ctx,
         "story-viewers",
-        &crate::i18n::tr_own("观看者"),
+        &crate::i18n::tr_owned("观看者"),
         360.0,
         |ui| {
             if total > 0 {
@@ -824,7 +824,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
                     egui::RichText::new(format!(
                         "{} {}",
                         story_store::story_count_text(total as i64),
-                        crate::i18n::tr_own("次浏览")
+                        crate::i18n::tr_owned("own.overlays.iews_250d86d5")
                     ))
                     .size(12.0)
                     .color(theme::text_faint()),
@@ -833,14 +833,14 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
             if limited {
                 // 免费用户看过期故事：只有反应数、没有名单。
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_own("只能看到反应数，看不到名单"))
+                    egui::RichText::new(crate::i18n::tr_owned("只能看到反应数，看不到名单"))
                         .size(12.0)
                         .color(theme::text_faint()),
                 );
             }
             if rows.is_empty() && !loading {
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_own("暂无浏览"))
+                    egui::RichText::new(crate::i18n::tr_owned("NobodyViews"))
                         .size(13.0)
                         .color(theme::text_faint()),
                 );
@@ -885,14 +885,14 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
                     }
                     if loading {
                         ui.label(
-                            egui::RichText::new(crate::i18n::tr_own("加载中"))
+                            egui::RichText::new(crate::i18n::tr_owned("Loading"))
                                 .size(12.0)
                                 .color(theme::text_faint()),
                         );
                     } else if has_more {
                         if crate::ui::components::settings_kit::small_button(
                             ui,
-                            &crate::i18n::tr_own("加载更多"),
+                            &crate::i18n::tr_owned("own.web.load_more_3a0fab49"),
                             false,
                         ) {
                             action = Some(Action::ViewersMore {
@@ -906,7 +906,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
             |ui: &mut egui::Ui| -> crate::ui::components::settings_kit::ModalChoice {
                 if crate::ui::components::settings_kit::button(
                     ui,
-                    &crate::i18n::tr_own("关闭"),
+                    &crate::i18n::tr_owned("Close"),
                     false,
                 ) {
                     crate::ui::components::settings_kit::ModalChoice::Close
@@ -939,12 +939,12 @@ fn paint_share_dialog(ctx: &egui::Context, state: &mut ShareState) -> Option<Act
     let outcome = crate::ui::components::settings_kit::modal_dialog(
         ctx,
         "story-share",
-        &crate::i18n::tr("ShareSendTo", "发送给…"),
+        &crate::i18n::tr("ShareSendTo", "ShareSendTo"),
         420.0,
         |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut query)
-                    .hint_text(crate::i18n::tr_own("搜索"))
+                    .hint_text(crate::i18n::tr_owned("Search"))
                     .desired_width(f32::INFINITY),
             );
             let needle = query.trim().to_lowercase();
@@ -982,7 +982,7 @@ fn paint_share_dialog(ctx: &egui::Context, state: &mut ShareState) -> Option<Act
                     }
                     if shown == 0 {
                         ui.label(
-                            egui::RichText::new(crate::i18n::tr_own("没有可用会话"))
+                            egui::RichText::new(crate::i18n::tr_owned("没有可用会话"))
                                 .size(13.0)
                                 .color(theme::text_faint()),
                         );
@@ -993,7 +993,7 @@ fn paint_share_dialog(ctx: &egui::Context, state: &mut ShareState) -> Option<Act
             |ui: &mut egui::Ui| -> crate::ui::components::settings_kit::ModalChoice {
                 if crate::ui::components::settings_kit::button(
                     ui,
-                    &crate::i18n::tr_own("取消"),
+                    &crate::i18n::tr_owned("Cancel"),
                     false,
                 ) {
                     crate::ui::components::settings_kit::ModalChoice::Close
@@ -1453,7 +1453,7 @@ fn paint_caption(ui: &mut Ui, phone: Rect, session: &mut ViewerSession, item: &S
         ui.painter().text(
             btn_rect.left_top(),
             Align2::LEFT_TOP,
-            crate::i18n::tr_own("显示更多"),
+            crate::i18n::tr_owned("StarMySubscriptionsExpand"),
             FontId::proportional(12.0),
             Color32::from_white_alpha(217),
         );
@@ -1544,10 +1544,10 @@ fn paint_bottom_bar(
                 format!(
                     "{} {}",
                     story_store::story_count_text(current.view_count as i64),
-                    crate::i18n::tr_own("次浏览")
+                    crate::i18n::tr_owned("own.overlays.iews_250d86d5")
                 )
             } else {
-                crate::i18n::tr_own("暂无浏览")
+                crate::i18n::tr_owned("NobodyViews")
             };
             ui.painter().text(
                 Pos2::new(inner.left() + 4.0, inner.center().y),
@@ -1689,9 +1689,9 @@ fn paint_bottom_bar(
                 &mut session.reply_text
             };
             let placeholder = if is_live {
-                crate::i18n::tr_own("发送直播消息")
+                crate::i18n::tr_owned("发送直播消息")
             } else {
-                crate::i18n::tr_own("回复故事")
+                crate::i18n::tr_owned("own.overlays.eply_to_story_9cc6af67")
             };
             let edit_rect = input.shrink2(Vec2::new(12.0, 6.0));
             let mut child = ui.new_child(
@@ -1834,29 +1834,29 @@ fn more_menu_items(
     poster: &StoryPoster,
 ) -> Vec<(&'static str, String, bool)> {
     let mut items: Vec<(&'static str, String, bool)> = Vec::with_capacity(6);
-    items.push(("copy-caption", crate::i18n::tr_own("复制文案"), true));
+    items.push(("copy-caption", crate::i18n::tr_owned("own.overlays.opy_caption_7de05c0a"), true));
     if poster
         .username
         .as_deref()
         .is_some_and(|username| !username.is_empty())
     {
-        items.push(("copy-link", crate::i18n::tr_own("复制链接"), true));
+        items.push(("copy-link", crate::i18n::tr_owned("FragmentUsernameCopy"), true));
     }
     // 观看者名单：只有自己发的故事能看名单（别人的故事拿不到 interactions）。
     if poster.is_self && current.kind != StoryKind::Live {
-        items.push(("viewers", crate::i18n::tr_own("观看者"), true));
+        items.push(("viewers", crate::i18n::tr_owned("观看者"), true));
     }
     items.push((
         "mute",
         if session.muted {
-            crate::i18n::tr_own("取消静音")
+            crate::i18n::tr_owned("PlayerAudioUnmute")
         } else {
-            crate::i18n::tr_own("静音")
+            crate::i18n::tr_owned("Mute")
         },
         current.kind == StoryKind::Video && !current.animation,
     ));
-    items.push(("stealth", crate::i18n::tr_own("隐身模式"), false));
-    items.push(("close", crate::i18n::tr_own("关闭"), true));
+    items.push(("stealth", crate::i18n::tr_owned("PremiumStoriesStealth"), false));
+    items.push(("close", crate::i18n::tr_owned("Close"), true));
     items
 }
 

@@ -37,8 +37,8 @@ const ROW_PAD: f32 = 16.0;
 
 /// 本地副本丢失时的行内文案。的下载管理器（DownloadsPopup /
 /// FileDownloadCell）没有这个状态，按 AGENTS §7.2「 无对应界面时使用
-/// 自有 key」登记为自有 key，英文见 `i18n::OWN_EN`。
-const MISSING_FILE_TEXT: &str = "该文件已被删除";
+/// 自有 key」登记，译文在 assets/lang/own.json。
+const MISSING_FILE_TEXT: &str = "own.downloads.file_deleted";
 
 /// 本地文件存在性缓存的有效期（秒）。
 ///
@@ -393,10 +393,10 @@ impl FileKind {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Image => "图片",
-            Self::Video => "视频",
-            Self::Audio => "音乐",
-            Self::File => "文件",
+            Self::Image => "AttachPhoto",
+            Self::Video => "AttachVideo",
+            Self::Audio => "AttachMusic",
+            Self::File => "FilesDataUsage",
         }
     }
 
@@ -517,17 +517,17 @@ fn format_size(bytes: i64) -> String {
 /// `missing` 为真时整行只给「该文件已被删除」——大小、进度、来源都没有意义了。
 fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
     if missing {
-        return crate::i18n::tr_own(MISSING_FILE_TEXT);
+        return crate::i18n::tr_owned(MISSING_FILE_TEXT);
     }
     if item.is_upload {
         let uploaded = format_size(item.downloaded.max(0));
         let size = if item.size > 0 {
             format_size(item.size)
         } else {
-            crate::i18n::tr_text("大小未知")
+            crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
         };
         let progress = if item.status == DownloadStatus::Uploaded {
-            crate::i18n::tr_text("已上传 · {size}").replace("{size}", &size)
+            crate::i18n::tr_owned("own.legacy.uploaded_size_494b30d3").replace("{size}", &size)
         } else if item.speed > 0.0 {
             format!(
                 "{uploaded} / {size} · {}/s",
@@ -548,7 +548,7 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             let size = if item.size > 0 {
                 format_size(item.size)
             } else {
-                crate::i18n::tr_text("大小未知")
+                crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
             };
             if item.speed > 0.0 {
                 format!(
@@ -560,7 +560,7 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             }
         }
         DownloadStatus::Pending if item.attempts > 0 && item.ready_at > now => {
-            crate::i18n::tr_text("等待重试 {} 秒").replacen(
+            crate::i18n::tr_owned("own.legacy.retrying_in_s_22c8a24c").replacen(
                 "{}",
                 &((item.ready_at - now).ceil() as i64).to_string(),
                 1,
@@ -568,9 +568,13 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
         }
         DownloadStatus::Pending => {
             if item.size > 0 {
-                crate::i18n::tr_text("排队中 · {}").replacen("{}", &format_size(item.size), 1)
+                crate::i18n::tr_owned("own.legacy.queued_df9dae92").replacen(
+                    "{}",
+                    &format_size(item.size),
+                    1,
+                )
             } else {
-                crate::i18n::tr_text("排队中")
+                crate::i18n::tr_owned("own.legacy.queued_4dcbbcfa")
             }
         }
         DownloadStatus::Paused => {
@@ -578,17 +582,14 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             let size = if item.size > 0 {
                 format_size(item.size)
             } else {
-                crate::i18n::tr_text("大小未知")
+                crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
             };
-            crate::i18n::tr_text("已暂停 · {downloaded} / {size}")
+            crate::i18n::tr_owned("own.legacy.paused_downloaded_size_606714ff")
                 .replace("{downloaded}", &downloaded)
                 .replace("{size}", &size)
         }
-        DownloadStatus::Failed => crate::i18n::tr_text("第 {} 次尝试失败").replacen(
-            "{}",
-            &item.attempts.max(1).to_string(),
-            1,
-        ),
+        DownloadStatus::Failed => crate::i18n::tr_owned("own.legacy.attempt_failed_44e6528e")
+            .replacen("{}", &item.attempts.max(1).to_string(), 1),
         // 文件是否还在由调用方按 [cached_file_exists] 的判定走上面的 missing 分支；
         // 这里只管大小，不再各自 stat 一次。
         DownloadStatus::Completed => format_size(item.size),
@@ -807,7 +808,7 @@ fn action_button(ui: &mut Ui, rect: Rect, id: egui::Id, icon: Icon, tint: Color3
 
 fn type_chip(ui: &Ui, pos: Pos2, kind: FileKind) {
     let (_, color) = kind.colors();
-    let label = crate::i18n::tr_own(kind.label());
+    let label = crate::i18n::tr_owned(kind.label());
     let width = text_width(ui, &label, 10.0) + 10.0;
     let rect = Rect::from_min_size(pos, Vec2::new(width, 16.0));
     ui.painter().rect_filled(
@@ -900,7 +901,7 @@ fn download_row(
 
     let tag_pos = Pos2::new(content_left, rect.top() + 33.0);
     type_chip(ui, tag_pos, kind);
-    let tag_label = crate::i18n::tr_own(kind.label());
+    let tag_label = crate::i18n::tr_owned(kind.label());
     let tag_w = text_width(ui, &tag_label, 10.0) + 16.0;
     paint_truncated(
         ui,
@@ -1095,19 +1096,19 @@ fn empty_state(ui: &mut Ui, height: f32, filtered: bool) {
     let center = rect.center();
     let icon_rect = Rect::from_center_size(center - Vec2::new(0.0, 40.0), Vec2::splat(64.0));
     icons::paint(ui, Icon::Download, icon_rect, theme::text_faint());
-    // 原文保持中文常量，绘制时统一走 tr_own（避免翻译两次）。
+    // 原文保持中文常量，绘制时统一走 tr_owned（避免翻译两次）。
     let title = if filtered {
         "没有符合条件的下载"
     } else {
-        "暂无下载任务"
+        "own.web.no_download_tasks_6c25c679"
     };
     let subtitle = if filtered {
-        "试试上方的类型筛选"
+        "own.legacy.try_a_different_type_filter_be05765c"
     } else {
-        "下载的文件会显示在这里"
+        "own.legacy.downloaded_files_will_appear_here_31569e95"
     };
     let title_galley = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(title),
+        crate::i18n::tr_owned(title),
         FontId::proportional(14.0),
         theme::text_muted(),
     );
@@ -1117,7 +1118,7 @@ fn empty_state(ui: &mut Ui, height: f32, filtered: bool) {
         theme::text_muted(),
     );
     let subtitle_galley = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(subtitle),
+        crate::i18n::tr_owned(subtitle),
         FontId::proportional(11.5),
         theme::text_faint(),
     );
@@ -1301,7 +1302,7 @@ impl DownloadMenu {
             let file_id = item.file_id;
             let target = pending.clone();
             menu = menu.item(
-                MenuItem::new(crate::i18n::tr_own("移出列表"), move || {
+                MenuItem::new(crate::i18n::tr_owned("DeleteFromRecent"), move || {
                     *target.borrow_mut() = Some(DownloadAction::DismissUpload(file_id));
                 })
                 .icon(Icon::Trash2)
@@ -1316,7 +1317,7 @@ impl DownloadMenu {
                 let path = item.path.clone().unwrap_or_default();
                 let target = pending.clone();
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("打开文件"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("OpenFile"), move || {
                         *target.borrow_mut() = Some(DownloadAction::Open(path.clone()));
                     })
                     .icon(Icon::ExternalLink),
@@ -1325,7 +1326,7 @@ impl DownloadMenu {
                     let path = item.path.clone().unwrap_or_default();
                     let target = pending.clone();
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_own("在文件夹中显示"), move || {
+                        MenuItem::new(crate::i18n::tr_owned("ShowInFolder"), move || {
                             *target.borrow_mut() = Some(DownloadAction::Reveal(path.clone()));
                         })
                         .icon(Icon::Folder),
@@ -1335,7 +1336,7 @@ impl DownloadMenu {
             let file_id = item.file_id;
             let target = pending.clone();
             menu = menu.separator().item(
-                MenuItem::new(crate::i18n::tr_own("移出列表"), move || {
+                MenuItem::new(crate::i18n::tr_owned("DeleteFromRecent"), move || {
                     *target.borrow_mut() = Some(DownloadAction::DismissCompleted(file_id));
                 })
                 .icon(Icon::Trash2)
@@ -1346,9 +1347,12 @@ impl DownloadMenu {
                 let file_id = item.file_id;
                 let target = pending.clone();
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_own("重试下载"), move || {
-                        *target.borrow_mut() = Some(DownloadAction::Retry(file_id));
-                    })
+                    MenuItem::new(
+                        crate::i18n::tr_owned("own.overlays.etry_download_14ecb8c9"),
+                        move || {
+                            *target.borrow_mut() = Some(DownloadAction::Retry(file_id));
+                        },
+                    )
                     .icon(Icon::RotateCcw),
                 );
             }
@@ -1357,17 +1361,23 @@ impl DownloadMenu {
             match item.status {
                 DownloadStatus::Active => {
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_own("暂停下载"), move || {
-                            *target.borrow_mut() = Some(DownloadAction::Pause(file_id));
-                        })
+                        MenuItem::new(
+                            crate::i18n::tr_owned("own.overlays.ause_download_a352332e"),
+                            move || {
+                                *target.borrow_mut() = Some(DownloadAction::Pause(file_id));
+                            },
+                        )
                         .icon(Icon::Pause),
                     );
                 }
                 DownloadStatus::Paused => {
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_own("继续下载"), move || {
-                            *target.borrow_mut() = Some(DownloadAction::Resume(file_id));
-                        })
+                        MenuItem::new(
+                            crate::i18n::tr_owned("own.overlays.esume_download_3f955050"),
+                            move || {
+                                *target.borrow_mut() = Some(DownloadAction::Resume(file_id));
+                            },
+                        )
                         .icon(Icon::Play),
                     );
                 }
@@ -1376,9 +1386,12 @@ impl DownloadMenu {
             let file_id = item.file_id;
             let target = pending.clone();
             menu = menu.item(
-                MenuItem::new(crate::i18n::tr_own("取消下载"), move || {
-                    *target.borrow_mut() = Some(DownloadAction::Cancel(file_id));
-                })
+                MenuItem::new(
+                    crate::i18n::tr_owned("AccActionCancelDownload"),
+                    move || {
+                        *target.borrow_mut() = Some(DownloadAction::Cancel(file_id));
+                    },
+                )
                 .icon(Icon::Close)
                 .danger(),
             );
@@ -1469,16 +1482,20 @@ pub fn panel(
                         .count();
                     // 标题行：有上传先报上传，否则报下载，最后才是空闲。
                     let subtitle = match (uploading, active) {
-                        (0, 0) => crate::i18n::tr_text("空闲"),
-                        (0, active) => crate::i18n::tr_text("{active} 个下载中")
-                            .replace("{active}", &active.to_string()),
-                        (uploading, 0) => crate::i18n::tr_text("{uploading} 个上传中")
-                            .replace("{uploading}", &uploading.to_string()),
-                        (uploading, active) => {
-                            crate::i18n::tr_text("{uploading} 个上传中 · {active} 个下载中")
-                                .replace("{uploading}", &uploading.to_string())
+                        (0, 0) => crate::i18n::tr_owned("空闲"),
+                        (0, active) => {
+                            crate::i18n::tr_owned("own.legacy.active_downloading_46e267de")
                                 .replace("{active}", &active.to_string())
                         }
+                        (uploading, 0) => {
+                            crate::i18n::tr_owned("own.legacy.uploading_uploading_6a215c87")
+                                .replace("{uploading}", &uploading.to_string())
+                        }
+                        (uploading, active) => crate::i18n::tr_owned(
+                            "own.legacy.uploading_uploading_active_downloa_295dcde8",
+                        )
+                        .replace("{uploading}", &uploading.to_string())
+                        .replace("{active}", &active.to_string()),
                     };
                     widgets::text(
                         ui,
@@ -1527,7 +1544,7 @@ pub fn panel(
                     ui.allocate_rect(chips, Sense::hover());
                     let mut x = chips.left() + 12.0;
                     for kind in FileKind::ALL {
-                        let label = crate::i18n::tr_own(kind.label());
+                        let label = crate::i18n::tr_owned(kind.label());
                         let chip_w = text_width(ui, &label, 11.0) + 16.0;
                         let chip_rect = Rect::from_min_size(
                             Pos2::new(x, chips.center().y - 11.0),
@@ -1621,7 +1638,11 @@ pub fn panel(
                                         if section_gap {
                                             ui.add_space(4.0);
                                         }
-                                        section_header(ui, "已上传", Some(uploaded.len()));
+                                        section_header(
+                                            ui,
+                                            "own.web.uploaded_f31f8cf4",
+                                            Some(uploaded.len()),
+                                        );
                                         section_gap = true;
                                         for item in uploaded {
                                             if let Some(action) = download_row(ui, item, now, menu)
@@ -1666,7 +1687,7 @@ pub fn panel(
 
                                     ui.add_space(6.0);
                                     if !downloading.is_empty() {
-                                        section_header(ui, "下载中", None);
+                                        section_header(ui, "Downloading", None);
                                         section_gap = true;
                                         for item in downloading {
                                             if let Some(action) = download_row(ui, item, now, menu)
@@ -1679,7 +1700,11 @@ pub fn panel(
                                         if section_gap {
                                             ui.add_space(4.0);
                                         }
-                                        section_header(ui, "已暂停", Some(paused.len()));
+                                        section_header(
+                                            ui,
+                                            "own.web.paused_fcbae46b",
+                                            Some(paused.len()),
+                                        );
                                         section_gap = true;
                                         for item in paused {
                                             if let Some(action) = download_row(ui, item, now, menu)
@@ -1692,7 +1717,7 @@ pub fn panel(
                                         if section_gap {
                                             ui.add_space(4.0);
                                         }
-                                        section_header(ui, "下载失败", None);
+                                        section_header(ui, "own.overlays.ailed_e0dab22b", None);
                                         section_gap = true;
                                         for item in failed {
                                             if let Some(action) = download_row(ui, item, now, menu)
@@ -1705,7 +1730,11 @@ pub fn panel(
                                         if section_gap {
                                             ui.add_space(4.0);
                                         }
-                                        section_header(ui, "已完成", Some(completed.len()));
+                                        section_header(
+                                            ui,
+                                            "own.web.completed_e99b48a2",
+                                            Some(completed.len()),
+                                        );
                                         for item in completed {
                                             if let Some(action) = download_row(ui, item, now, menu)
                                             {
@@ -1775,7 +1804,14 @@ pub fn panel(
                         .inner_margin(Margin::symmetric(0, 4))
                         .show(ui, |ui| {
                             ui.set_width(menu_w);
-                            if menu_item(ui, menu_w, Icon::RefreshCw, "重置筛选", false, true) {
+                            if menu_item(
+                                ui,
+                                menu_w,
+                                Icon::RefreshCw,
+                                "own.overlays.eset_filters_b63e2829",
+                                false,
+                                true,
+                            ) {
                                 state.filters = 0b1111;
                                 state.menu_open = false;
                             }
@@ -1789,15 +1825,27 @@ pub fn panel(
                                 Stroke::new(1.0, theme::divider()),
                             );
                             let can_clear = snapshot.completed > 0;
-                            if menu_item(ui, menu_w, Icon::Trash2, "清除已完成", true, can_clear)
-                                && can_clear
+                            if menu_item(
+                                ui,
+                                menu_w,
+                                Icon::Trash2,
+                                "own.web.clear_completed_de4ca162",
+                                true,
+                                can_clear,
+                            ) && can_clear
                             {
                                 actions.push(DownloadAction::ClearCompleted);
                                 state.menu_open = false;
                             }
                             let active = snapshot.pending + snapshot.active;
-                            if menu_item(ui, menu_w, Icon::Ban, "取消全部下载", true, active > 0)
-                                && active > 0
+                            if menu_item(
+                                ui,
+                                menu_w,
+                                Icon::Ban,
+                                "own.web.cancel_all_downloads_0326eee5",
+                                true,
+                                active > 0,
+                            ) && active > 0
                             {
                                 actions.push(DownloadAction::CancelAll);
                                 state.menu_open = false;
@@ -1840,7 +1888,9 @@ pub(crate) fn folder_reveal_supported(android: bool) -> bool {
 /// 在系统文件管理器里定位文件。
 pub fn reveal_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
-        return Err(crate::i18n::tr_text("本地文件不存在"));
+        return Err(crate::i18n::tr_owned(
+            "own.overlays.he_local_file_no_longer_exists_64106b9b",
+        ));
     }
     #[cfg(target_os = "windows")]
     let spawned = {
@@ -1857,14 +1907,17 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
         .arg(path.parent().unwrap_or(Path::new(".")))
         .spawn();
     spawned.map(|_| ()).map_err(|error| {
-        crate::i18n::tr_text("无法打开文件管理器：{error}").replace("{error}", &error.to_string())
+        crate::i18n::tr_owned("own.legacy.could_not_open_the_file_manager_er_0e3ce31b")
+            .replace("{error}", &error.to_string())
     })
 }
 
 /// 打开已完成的本地文件（不经过命令 shell）。
 pub fn open_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
-        return Err(crate::i18n::tr_text("本地文件不存在"));
+        return Err(crate::i18n::tr_owned(
+            "own.overlays.he_local_file_no_longer_exists_64106b9b",
+        ));
     }
     #[cfg(target_os = "windows")]
     let spawned = std::process::Command::new("explorer").arg(path).spawn();

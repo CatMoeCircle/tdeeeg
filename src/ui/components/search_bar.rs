@@ -312,7 +312,7 @@ pub fn bar(
                 .id_salt("chat_search_input")
                 .frame(egui::Frame::NONE)
                 .hint_text(
-                    egui::RichText::new(crate::i18n::tr_own("搜索")).color(theme::text_faint()),
+                    egui::RichText::new(crate::i18n::tr_owned("Search")).color(theme::text_faint()),
                 )
                 .font(egui::FontId::proportional(12.0))
                 .desired_width(edit_rect.width()),
@@ -339,7 +339,7 @@ pub fn bar(
             action = Action::Enter;
         }
         let text_pos = Pos2::new(edit_rect.left(), input_rect.center().y - 8.0);
-        crate::ui::components::widgets::text(ui, text_pos, "搜索", 12.0, theme::text_faint());
+        crate::ui::components::widgets::text(ui, text_pos, "Search", 12.0, theme::text_faint());
         if !query.is_empty() {
             // 退出搜索态时 会清空 query；这里只兜底旧值（例如账户投影恢复的草稿）。
             query.clear();

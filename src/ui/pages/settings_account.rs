@@ -42,13 +42,13 @@ const DANGER: Color32 = Color32::from_rgb(0xd5, 0x49, 0x41);
 /// 星期几的当前语言文案（语言包没有独立的星期 key，走自有文案表）。
 fn week_day(index: usize) -> String {
     match index {
-        0 => crate::i18n::tr_text("周一"),
-        1 => crate::i18n::tr_text("周二"),
-        2 => crate::i18n::tr_text("周三"),
-        3 => crate::i18n::tr_text("周四"),
-        4 => crate::i18n::tr_text("周五"),
-        5 => crate::i18n::tr_text("周六"),
-        _ => crate::i18n::tr_text("周日"),
+        0 => crate::i18n::tr_owned("own.legacy.monday_792c34e7"),
+        1 => crate::i18n::tr_owned("own.legacy.tuesday_8f03441d"),
+        2 => crate::i18n::tr_owned("own.legacy.wednesday_25455673"),
+        3 => crate::i18n::tr_owned("own.legacy.thursday_18f1fd9e"),
+        4 => crate::i18n::tr_owned("own.legacy.friday_4344fc13"),
+        5 => crate::i18n::tr_owned("own.legacy.saturday_f0c6199a"),
+        _ => crate::i18n::tr_owned("own.legacy.sunday_c3405710"),
     }
 }
 
@@ -66,8 +66,8 @@ fn page_body(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
 /// 区块小标题：12px 大写字 + 后面接一条发丝线。
 fn section_header(ui: &mut Ui, label: &str, lock: bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
-    // 小标题同样走 tr_own（这里不走 widgets::text，是自绘大写字）。
-    let text = crate::i18n::tr_own(label).to_uppercase();
+    // 小标题同样走 tr_owned（这里不走 widgets::text，是自绘大写字）。
+    let text = crate::i18n::tr_owned(label).to_uppercase();
     let g = ui
         .painter()
         .layout_no_wrap(text, FontId::proportional(12.0), theme::text_muted());
@@ -116,8 +116,8 @@ fn padded_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// 圆角单行输入框，返回内容是否变化。
 fn inline_field(ui: &mut Ui, rect: Rect, hint: &str, value: &mut String, font: f32) -> bool {
-    // 占位提示是自绘 hint_text，不会自动 tr_own（AGENTS §7.1）。
-    let hint = crate::i18n::tr_own(hint);
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1）。
+    let hint = crate::i18n::tr_owned(hint);
     ui.painter().rect_filled(rect, 8.0, theme::card_bg());
     ui.painter().rect_stroke(
         rect,
@@ -158,7 +158,7 @@ fn label_input(ui: &mut Ui, label: &str, hint: &str, value: &mut String) -> bool
 /// 页头右侧的次要文字动作，返回是否点击。
 fn header_text_button(ui: &mut Ui, icon: Option<Icon>, label: &str) -> bool {
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         FontId::proportional(12.0),
         theme::text_muted(),
     );
@@ -190,14 +190,14 @@ fn header_text_button(ui: &mut Ui, icon: Option<Icon>, label: &str) -> bool {
 /// 卡片内的文字动作（生日「编辑 / 收起」），返回是否点击。
 fn card_text_action(ui: &mut Ui, rect: Rect, label: &str, color: Color32) -> bool {
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         FontId::proportional(14.0),
         color,
     );
     let resp = ui.interact(
         rect,
         ui.scope_id()
-            .with(("card_text_action", crate::i18n::tr_own(label))),
+            .with(("card_text_action", crate::i18n::tr_owned(label))),
         Sense::click(),
     );
     if resp.hovered() {
@@ -230,7 +230,7 @@ fn nav_card_channel(
     subtitle: &str,
 ) -> bool {
     let title = if channel.title.trim().is_empty() {
-        crate::i18n::tr_text("未设置")
+        crate::i18n::tr_owned("own.web.not_set_55a04b58")
     } else {
         channel.title.clone()
     };
@@ -293,8 +293,7 @@ fn nav_card_inner(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) -> bool 
         // 标题 / 副标题自动换行，行高随内容增长（长副标题不再溢出右边界）。
         let text_max = (width - 48.0 - 40.0).max(60.0);
         let title_g = widgets::wrap_galley(ui, title, 14.0, theme::text_primary(), text_max);
-        let subtitle_g =
-            widgets::wrap_galley(ui, subtitle, 12.0, theme::text_muted(), text_max);
+        let subtitle_g = widgets::wrap_galley(ui, subtitle, 12.0, theme::text_muted(), text_max);
         let text_h = title_g.size().y + 2.0 + subtitle_g.size().y;
         let height = (text_h + 28.0).max(70.0);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
@@ -311,12 +310,7 @@ fn nav_card_inner(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) -> bool 
         );
         x += 20.0 + 12.0;
         let top = rect.center().y - text_h * 0.5;
-        widgets::paint_wrapped(
-            ui,
-            Pos2::new(x, top),
-            &title_g,
-            theme::text_primary(),
-        );
+        widgets::paint_wrapped(ui, Pos2::new(x, top), &title_g, theme::text_primary());
         widgets::paint_wrapped(
             ui,
             Pos2::new(x, top + title_g.size().y + 2.0),
@@ -341,7 +335,7 @@ fn nav_card_inner(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) -> bool 
 
 /// 自动换行的说明段落。
 fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let width = ui.available_width();
     let g = ui
         .painter()
@@ -352,7 +346,7 @@ fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
 
 /// 居中空态文案。
 fn empty_state(ui: &mut Ui, text: &str) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 96.0), Sense::hover());
     let g = ui
         .painter()
@@ -378,7 +372,7 @@ fn full_name_of(draft: &ProfileDraft) -> String {
     let name = joined.trim().to_owned();
     if name.is_empty() {
         // fallback：t('editProfile.me')
-        crate::i18n::tr_text("我")
+        crate::i18n::tr_owned("own.web.me_34f201bc")
     } else {
         name
     }
@@ -387,7 +381,7 @@ fn full_name_of(draft: &ProfileDraft) -> String {
 fn birthday_display(extra: &AccountExtra) -> String {
     let raw = extra.birthday.trim();
     if raw.is_empty() {
-        return crate::i18n::tr_text("未设置");
+        return crate::i18n::tr_owned("own.web.not_set_55a04b58");
     }
     if extra.birthday_hide_year && raw.chars().count() > 5 {
         raw.chars().skip(5).collect()
@@ -399,7 +393,7 @@ fn birthday_display(extra: &AccountExtra) -> String {
 /// 营业时间预览。
 fn hours_preview(extra: &AccountExtra) -> String {
     if !extra.hours_enabled {
-        return crate::i18n::tr_text("未设置");
+        return crate::i18n::tr_owned("own.web.not_set_55a04b58");
     }
     for (index, on) in extra.hours_days_enabled.iter().enumerate() {
         if *on {
@@ -408,7 +402,7 @@ fn hours_preview(extra: &AccountExtra) -> String {
             return format!("{} {} - {}", week_day(index), start, end);
         }
     }
-    crate::i18n::tr_text("未设置")
+    crate::i18n::tr_owned("own.web.not_set_55a04b58")
 }
 
 /// 头像底色选择（8 个主题色圆点），返回是否切换。
@@ -506,7 +500,7 @@ fn business_day_row(
             widgets::text(
                 ui,
                 Pos2::new(rect.left() + 88.0, rect.center().y - 8.0),
-                "休息",
+                "BusinessHoursDayClosed",
                 12.5,
                 theme::text_faint(),
             );
@@ -610,24 +604,23 @@ fn business_hours_intervals(extra: &AccountExtra) -> Result<Vec<(i32, i32)>, Str
         let start =
             parse_business_time(extra.hours_start.get(day).map(String::as_str).unwrap_or(""))
                 .ok_or_else(|| {
-                    crate::i18n::tr_text("{} 的开始时间格式应为 HH:MM").replacen(
-                        "{}",
-                        &week_day(day),
-                        1,
+                    crate::i18n::tr_owned(
+                        "own.settings-account.pening_time_for_must_be_in_hh_mm_f_6863dc7d",
                     )
+                    .replacen("{}", &week_day(day), 1)
                 })?;
         let end = parse_business_time(extra.hours_end.get(day).map(String::as_str).unwrap_or(""))
             .ok_or_else(|| {
-            crate::i18n::tr_text("{} 的结束时间格式应为 HH:MM").replacen("{}", &week_day(day), 1)
+            crate::i18n::tr_owned(
+                "own.settings-account.losing_time_for_must_be_in_hh_mm_f_592dd1a4",
+            )
+            .replacen("{}", &week_day(day), 1)
         })?;
         if start == end {
-            return Err(
-                crate::i18n::tr_text("{} 的开始和结束时间不能相同").replacen(
-                    "{}",
-                    &week_day(day),
-                    1,
-                ),
-            );
+            return Err(crate::i18n::tr_owned(
+                "own.settings-account.pening_and_closing_time_for_must_b_68161c61",
+            )
+            .replacen("{}", &week_day(day), 1));
         }
         let start = day as i32 * 1440 + start;
         let end = day as i32 * 1440 + end;
@@ -651,7 +644,7 @@ fn business_hours_intervals(extra: &AccountExtra) -> Result<Vec<(i32, i32)>, Str
 fn centered_paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
     let width = ui.available_width();
     let mut job = egui::text::LayoutJob::simple(
-        crate::i18n::tr_own(text),
+        crate::i18n::tr_owned(text),
         FontId::proportional(size),
         color,
         width,
@@ -697,7 +690,7 @@ fn info_modal(
                 ui.add_space(10.0);
                 centered_paragraph(ui, message, 14.0, theme::text_muted());
                 ui.add_space(10.0);
-                if kit::button(ui, &crate::i18n::tr("OK", "确定"), true) {
+                if kit::button(ui, &crate::i18n::tr("OK", "OK"), true) {
                     understood = true;
                 }
             });
@@ -723,11 +716,10 @@ fn personal_chat_picker(
     commands: &mut Vec<SettingsCommand>,
     close: &mut bool,
 ) {
-    // `editProfile.personalChatPick`；无对应界面文案
-    // 用 zh-CN 原文，tr_own 会按 assets/locales 反查到当前语言。
+    // `editProfile.personalChatPick` 无对应语言包文案；用 own.web.* 显式 key。
     paragraph(
         ui,
-        "选择要在个人主页顶部展示的频道",
+        "own.web.choose_a_channel_to_show_at_the_to_1f854fc3",
         13.0,
         theme::text_muted(),
     );
@@ -737,7 +729,7 @@ fn personal_chat_picker(
         ui,
         "personal_chat_remove",
         widgets::RowLeading::Icon(Icon::Ban),
-        &crate::i18n::tr("EditProfileChannelHide", "隐藏频道"),
+        &crate::i18n::tr("EditProfileChannelHide", "EditProfileChannelHide"),
         false,
     )
     .clicked()
@@ -752,7 +744,7 @@ fn personal_chat_picker(
     if extra.personal_chats_loading {
         centered_paragraph(
             ui,
-            &crate::i18n::tr_own("正在加载可选频道…"),
+            &crate::i18n::tr_owned("own.web.loading_channels_de0946f8"),
             13.0,
             theme::text_muted(),
         );
@@ -760,7 +752,10 @@ fn personal_chat_picker(
     }
     if extra.personal_chat_candidates.is_empty() {
         // `:16-17` lng_settings_channel_no_yet（禁止复用 lng_* → 自有中文）。
-        empty_state(ui, "您还没有任何公开频道");
+        empty_state(
+            ui,
+            "own.settings-account.ou_don_t_have_any_public_channels_208933d4",
+        );
         return;
     }
 
@@ -804,7 +799,7 @@ fn personal_chat_picker(
     if unresolved > 0 {
         centered_paragraph(
             ui,
-            &crate::i18n::tr_own("正在加载可选频道…"),
+            &crate::i18n::tr_owned("own.web.loading_channels_de0946f8"),
             13.0,
             theme::text_muted(),
         );
@@ -829,7 +824,7 @@ fn subscribers_text(count: i32) -> String {
     format!(
         "{} {}",
         grouped,
-        crate::i18n::web("groupEdit.subscribers", "订阅者")
+        crate::i18n::tr_owned("ChannelSubscribers")
     )
 }
 
@@ -840,11 +835,11 @@ fn premium_locked(premium: bool) -> bool {
 /// Premium 订阅提示文案。
 ///
 /// /// this setting.") + `lng_todo_premium_link`；本仓库不使用外部客户端的 `lng_*` 键；
-/// 没有这条界面文案，所以正文走自有中文 `tr_own`，只有「Telegram Premium」
+/// 没有这条界面文案，所以正文走自有中文 `tr_owned`，只有「Telegram Premium」
 /// 这个专有名取 真实 key `TelegramPremium`（Resources.xml）。
 fn premium_required_toast() -> String {
     // 模板串必须先翻译模板、再替换占位符：渲染后的整句查不到表项。
-    crate::i18n::tr_text("订阅 {} 才能使用此设置。").replacen(
+    crate::i18n::tr_owned("订阅 {} 才能使用此设置。").replacen(
         "{}",
         &crate::i18n::tr("TelegramPremium", "Telegram Premium"),
         1,
@@ -883,9 +878,9 @@ pub fn edit_profile_page(
     let mut save = false;
     out.back = kit::page_header(
         ui,
-        &crate::i18n::tr("AccountSettings", "账号设置"),
+        &crate::i18n::tr("AccountSettings", "AccountSettings"),
         |right| {
-            save = kit::button(right, &crate::i18n::tr("Save", "保存"), true);
+            save = kit::button(right, &crate::i18n::tr("Save", "Save"), true);
         },
     );
 
@@ -893,7 +888,7 @@ pub fn edit_profile_page(
         // ── A. 用户信息：头像 + 上传 + 名字 / 姓氏 ─────────────
         section_header(
             ui,
-            &crate::i18n::tr("EditAccountInfoHeader", "个人信息"),
+            &crate::i18n::tr("EditAccountInfoHeader", "EditAccountInfoHeader"),
             false,
         );
         padded_card(ui, |ui| {
@@ -923,7 +918,13 @@ pub fn edit_profile_page(
                 Pos2::new(avatar_rect.center().x - 32.0, avatar_rect.bottom() + 12.0),
                 Vec2::new(64.0, 28.0),
             );
-            if kit::action_button_at(ui, button, "edit_profile_upload", "上传", true) {
+            if kit::action_button_at(
+                ui,
+                button,
+                "edit_profile_upload",
+                "own.web.upload_a977650d",
+                true,
+            ) {
                 settings.account_extra.avatar_editor_open = true;
             }
             // 点卡片里的头像也打开头像弹窗（上传按钮与头像都可点）。
@@ -947,15 +948,15 @@ pub fn edit_profile_page(
                 let draft = draft_mut(&mut settings.account_extra);
                 let mut edited = label_input(
                     &mut child,
-                    &crate::i18n::tr("FirstNameSmall", "名字"),
-                    "输入名字",
+                    &crate::i18n::tr("FirstNameSmall", "FirstNameSmall"),
+                    "FirstNameSmall",
                     &mut draft.first_name,
                 );
                 child.add_space(12.0);
                 edited |= label_input(
                     &mut child,
-                    &crate::i18n::tr("LastNameSmall", "姓氏"),
-                    "输入姓氏",
+                    &crate::i18n::tr("LastNameSmall", "LastNameSmall"),
+                    "LastNameSmall",
                     &mut draft.last_name,
                 );
                 // 用户改过表单 → 草稿不再被服务端回包覆盖。
@@ -967,7 +968,11 @@ pub fn edit_profile_page(
         section_end(ui);
 
         // ── B. 个人简介 ────────────────────────────────────────
-        section_header(ui, &crate::i18n::tr("EditProfileBio", "你的简介"), false);
+        section_header(
+            ui,
+            &crate::i18n::tr("EditProfileBio", "EditProfileBio"),
+            false,
+        );
         padded_card(ui, |ui| {
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 96.0), Sense::hover());
@@ -1018,10 +1023,14 @@ pub fn edit_profile_page(
         section_end(ui);
 
         // ── C. 手机号码 ────────────────────────────────────────
-        section_header(ui, &crate::i18n::tr("PhoneNumber", "手机号码"), false);
+        section_header(
+            ui,
+            &crate::i18n::tr("PhoneNumber", "ActionBotDocumentPhone"),
+            false,
+        );
         let phone = settings.profile.phone.trim().to_owned();
         let phone_title = if phone.is_empty() {
-            crate::i18n::tr_text("未设置")
+            crate::i18n::tr_owned("own.web.not_set_55a04b58")
         } else {
             phone.clone()
         };
@@ -1031,16 +1040,16 @@ pub fn edit_profile_page(
         let anonymous = settings.account_extra.phone_is_anonymous;
         let formatted = settings.account_extra.phone_display.trim().to_string();
         let phone_title = if anonymous && has_phone {
-            crate::i18n::tr_own("匿名手机号")
+            crate::i18n::tr_owned("own.settings-account.nonymous_number_4f11fab8")
         } else if !formatted.is_empty() {
             formatted
         } else {
             phone_title.to_string()
         };
         let phone_note = if anonymous && has_phone {
-            crate::i18n::tr_own("这是匿名手机号。更改手机号请在官方客户端进行")
+            crate::i18n::tr_owned("own.settings-account.his_is_an_anonymous_number_change_8fe3cbe8")
         } else {
-            crate::i18n::tr_own("更改手机号请在官方客户端进行")
+            crate::i18n::tr_owned("own.web.change_phone_number_in_the_officia_8d76767d")
         };
         if nav_card(ui, Icon::Smartphone, &phone_title, &phone_note) {
             settings.account_extra.phone_open = true;
@@ -1048,7 +1057,7 @@ pub fn edit_profile_page(
         section_end(ui);
 
         // ── D. 用户名 ──────────────────────────────────────────
-        section_header(ui, &crate::i18n::tr("Username", "用户名"), false);
+        section_header(ui, &crate::i18n::tr("Username", "UseProxyUsername"), false);
         let primary = settings
             .profile
             .username
@@ -1060,27 +1069,31 @@ pub fn edit_profile_page(
         let disabled_count = settings.account_extra.disabled_usernames.len();
         let mut summary = String::new();
         if active_count > 0 {
-            summary.push_str(&crate::i18n::tr_text("{} 个活跃").replacen(
-                "{}",
-                &active_count.to_string(),
-                1,
-            ));
+            summary.push_str(
+                &crate::i18n::tr_owned("own.settings-account.active_acd776b9").replacen(
+                    "{}",
+                    &active_count.to_string(),
+                    1,
+                ),
+            );
         }
         if disabled_count > 0 {
             if !summary.is_empty() {
                 summary.push('\u{ff0c}');
             }
-            summary.push_str(&crate::i18n::tr_text("{} 个停用").replacen(
-                "{}",
-                &disabled_count.to_string(),
-                1,
-            ));
+            summary.push_str(
+                &crate::i18n::tr_owned("own.settings-account.disabled_06f3a7f4").replacen(
+                    "{}",
+                    &disabled_count.to_string(),
+                    1,
+                ),
+            );
         }
         if summary.is_empty() {
-            summary = crate::i18n::tr_text("你可以设置多个用户名");
+            summary = crate::i18n::tr_owned("own.legacy.you_can_set_multiple_usernames_688d76bc");
         }
         let username_title = if primary.is_empty() {
-            crate::i18n::tr_text("添加用户名")
+            crate::i18n::tr_owned("own.legacy.add_a_username_6542be6f")
         } else {
             primary
         };
@@ -1092,7 +1105,7 @@ pub fn edit_profile_page(
         // ── E. 生日 ────────────────────────────────────────────
         section_header(
             ui,
-            &crate::i18n::tr("EditProfileBirthdayText", "生日"),
+            &crate::i18n::tr("EditProfileBirthdayText", "ProfileBirthday"),
             false,
         );
         padded_card(ui, |ui| {
@@ -1121,9 +1134,9 @@ pub fn edit_profile_page(
                 },
             );
             let label = if settings.account_extra.birthday_panel_open {
-                crate::i18n::tr_text("收起")
+                crate::i18n::tr_owned("own.web.collapse_5d581564")
             } else {
-                crate::i18n::tr_text("编辑")
+                crate::i18n::tr_owned("Edit")
             };
             let g = ui
                 .painter()
@@ -1239,7 +1252,7 @@ pub fn edit_profile_page(
                 widgets::text(
                     ui,
                     Pos2::new(switch_rect.right() + 8.0, line.center().y - 8.0),
-                    &crate::i18n::tr("DateOfBirthHideYear", "隐藏年份"),
+                    &crate::i18n::tr("DateOfBirthHideYear", "DateOfBirthHideYear"),
                     14.0,
                     theme::text_muted(),
                 );
@@ -1251,7 +1264,7 @@ pub fn edit_profile_page(
                     if card_text_action(
                         ui,
                         delete,
-                        &crate::i18n::tr("EditProfileBirthdayRemove", "移除生日"),
+                        &crate::i18n::tr("EditProfileBirthdayRemove", "EditProfileBirthdayRemove"),
                         DANGER,
                     ) {
                         settings.account_extra.birthday.clear();
@@ -1268,17 +1281,24 @@ pub fn edit_profile_page(
         // ── F. 个人主页频道 ────────────────────────────────────
         section_header(
             ui,
-            &crate::i18n::tr("EditProfileChannelTitle", "个人频道"),
+            &crate::i18n::tr("EditProfileChannelTitle", "EditProfileChannelTitle"),
             false,
         );
         // 有选中频道 → 频道真实头像 + 频道标题；没设置 → 灰喇叭 + 「未设置」
         // （230-248：personalChat 有值画 Avatar，否则画灰圆底 Megaphone）。
         let card = settings.account_extra.personal_channel.clone();
         let clicked = match &card {
-            Some(channel) if !channel.title.trim().is_empty() => {
-                nav_card_channel(ui, channel, "显示在您个人主页顶部的频道")
-            }
-            _ => nav_card(ui, Icon::Megaphone, "未设置", "显示在您个人主页顶部的频道"),
+            Some(channel) if !channel.title.trim().is_empty() => nav_card_channel(
+                ui,
+                channel,
+                "own.web.shown_at_the_top_of_your_profile_p_64aa7d73",
+            ),
+            _ => nav_card(
+                ui,
+                Icon::Megaphone,
+                "own.web.not_set_55a04b58",
+                "own.web.shown_at_the_top_of_your_profile_p_64aa7d73",
+            ),
         };
         if clicked {
             settings.account_extra.channel_panel_open = true;
@@ -1288,9 +1308,9 @@ pub fn edit_profile_page(
         // ── G. 营业时间（Premium 专属）────────────────────────
         // 标题带锁图标，非会员点击
         // openBusinessHoursPopup() 弹订阅提示后 return，面板不打开（:692-700）。
-        section_header(ui, "营业时间", true);
+        section_header(ui, "BusinessHours", true);
         let hours_title = hours_preview(&settings.account_extra);
-        if nav_card(ui, Icon::Sun, &hours_title, "在资料页展示商家营业时间") {
+        if nav_card(ui, Icon::Sun, &hours_title, "BusinessHoursInfo") {
             if premium_locked(premium) {
                 crate::ui::components::toast::warning(premium_required_toast());
             } else {
@@ -1301,14 +1321,14 @@ pub fn edit_profile_page(
 
         // ── H. 位置（Premium 专属）─────────────────────────────
         // 标题带锁图标（:284），非会员点击 openLocationPopup() 同样 toast 后 return（:710-718）。
-        section_header(ui, "位置", true);
+        section_header(ui, "ChatLocation", true);
         let address = settings.account_extra.business_address.trim().to_owned();
         let location_title = if address.is_empty() {
-            crate::i18n::tr_text("未设置")
+            crate::i18n::tr_owned("own.web.not_set_55a04b58")
         } else {
             address
         };
-        if nav_card(ui, Icon::Globe, &location_title, "在资料页展示商家地址") {
+        if nav_card(ui, Icon::Globe, &location_title, "BusinessLocationInfo") {
             if premium_locked(premium) {
                 crate::ui::components::toast::warning(premium_required_toast());
             } else {
@@ -1319,7 +1339,7 @@ pub fn edit_profile_page(
 
         // ── I. 聊天机器人 ──────────────────────────────────────
         // openChatbotPopup() 没有会员门禁（:725-739），标题也没有锁图标 —— 这里不加。
-        section_header(ui, "聊天机器人", false);
+        section_header(ui, "PremiumBusinessChatbots2", false);
         let bot = settings
             .account_extra
             .chatbot_username
@@ -1327,11 +1347,11 @@ pub fn edit_profile_page(
             .trim_start_matches('@')
             .to_owned();
         let bot_title = if bot.is_empty() {
-            crate::i18n::tr_text("未设置")
+            crate::i18n::tr_owned("own.web.not_set_55a04b58")
         } else {
             format!("@{}", bot)
         };
-        if nav_card(ui, Icon::Bot, &bot_title, "自动接待消息的机器人") {
+        if nav_card(ui, Icon::Bot, &bot_title, "EditProfileChatAutomationInfo") {
             settings.account_extra.chatbot_panel_open = true;
         }
     });
@@ -1348,7 +1368,7 @@ pub fn edit_profile_page(
         let out = kit::modal_dialog(
             ui.ctx(),
             "edit_avatar",
-            "头像",
+            "AccDescrProfilePicture",
             448.0,
             |ui| {
                 ui.with_layout(Layout::top_down(Align::Center), |ui| {
@@ -1370,7 +1390,7 @@ pub fn edit_profile_page(
                     ui.add_space(12.0);
                     let (label, _) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
-                    widgets::text(ui, label.min, "头像底色", 12.0, theme::text_muted());
+                    widgets::text(ui, label.min, "own.settings-account.vatar_color_7d457246", 12.0, theme::text_muted());
                     if accent_swatches(ui, &mut settings.account_extra.avatar_accent) {
                         // 用户显式选过颜色后，不再被 TDLib 强调色覆盖。
                         settings.account_extra.avatar_accent_customized = true;
@@ -1417,10 +1437,10 @@ pub fn edit_profile_page(
         let closed = info_modal(
             ui,
             "edit_phone",
-            &crate::i18n::tr("PhoneNumber", "手机号码"),
+            &crate::i18n::tr("PhoneNumber", "ActionBotDocumentPhone"),
             "assets/animations/ChangeNumber.tgs",
             Icon::Phone,
-            "您只能使用手机版 Telegram 应用更改手机号码。请在手机上的官方 Telegram 应用里更新您的号码。",
+            "own.settings-account.ou_can_only_change_your_phone_numb_568b04c3",
         );
         if closed {
             settings.account_extra.phone_open = false;
@@ -1431,7 +1451,7 @@ pub fn edit_profile_page(
         let out = kit::modal_dialog(
             ui.ctx(),
             "edit_username",
-            &crate::i18n::tr("Username", "用户名"),
+            &crate::i18n::tr("Username", "UseProxyUsername"),
             512.0,
             |ui| {
                 username_manager(
@@ -1455,7 +1475,7 @@ pub fn edit_profile_page(
             ui.ctx(),
             "edit_personal_chat",
             // Title = Strings.EditProfileChannelSelect
-            &crate::i18n::tr("EditProfileChannelSelect", "选择您的频道"),
+            &crate::i18n::tr("EditProfileChannelSelect", "EditProfileChannelSelect"),
             448.0,
             |ui| {
                 personal_chat_picker(
@@ -1477,15 +1497,20 @@ pub fn edit_profile_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "edit_business_hours",
-            "营业时间",
+            "BusinessHours",
             512.0,
             |ui| {
                 let extra = &mut settings.account_extra;
-                if kit::switch_row(ui, "显示营业时间", None, &mut extra.hours_enabled) {
+                if kit::switch_row(ui, "BusinessHoursShow", None, &mut extra.hours_enabled) {
                     changed = true;
                 }
                 kit::divider(ui);
-                if kit::text_row(ui, "时区", "Asia/Shanghai", &mut extra.hours_timezone) {
+                if kit::text_row(
+                    ui,
+                    "BusinessHoursTimezone",
+                    "Asia/Shanghai",
+                    &mut extra.hours_timezone,
+                ) {
                     changed = true;
                 }
                 for day in 0..7 {
@@ -1494,9 +1519,9 @@ pub fn edit_profile_page(
                 }
             },
             Some(|ui: &mut Ui| -> kit::ModalChoice {
-                if kit::button(ui, &crate::i18n::tr("Save", "保存"), true) {
+                if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                     kit::ModalChoice::Primary
-                } else if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                } else if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                     kit::ModalChoice::Close
                 } else {
                     kit::ModalChoice::None
@@ -1528,22 +1553,22 @@ pub fn edit_profile_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "edit_business_location",
-            "位置",
+            "ChatLocation",
             448.0,
             |ui| {
                 if kit::text_row(
                     ui,
-                    "商家地址",
-                    crate::i18n::tr_own("输入要在资料页展示的地址").as_str(),
+                    "BusinessLocation",
+                    crate::i18n::tr_owned("BusinessLocationAddress").as_str(),
                     &mut settings.account_extra.business_address,
                 ) {
                     changed = true;
                 }
             },
             Some(|ui: &mut Ui| -> kit::ModalChoice {
-                if kit::button(ui, &crate::i18n::tr("Save", "保存"), true) {
+                if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                     kit::ModalChoice::Primary
-                } else if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                } else if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                     kit::ModalChoice::Close
                 } else {
                     kit::ModalChoice::None
@@ -1553,7 +1578,9 @@ pub fn edit_profile_page(
         if modal.primary {
             let address = settings.account_extra.business_address.trim().to_owned();
             if address.chars().count() > 96 {
-                note = Some(crate::i18n::tr_text("商家地址不能超过 96 个字符"));
+                note = Some(crate::i18n::tr_owned(
+                    "own.legacy.the_business_address_cannot_exceed_3786608f",
+                ));
                 settings.account_extra.location_panel_open = true;
             } else {
                 settings.account_extra.business_address = address.clone();
@@ -1571,22 +1598,22 @@ pub fn edit_profile_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "edit_business_chatbot",
-            "聊天机器人",
+            "PremiumBusinessChatbots2",
             448.0,
             |ui| {
                 if kit::text_row(
                     ui,
-                    "机器人用户名",
-                    crate::i18n::tr_own("输入 @ 机器人用户名").as_str(),
+                    "own.settings-account.ot_username_ace97f67",
+                    crate::i18n::tr_owned("BusinessBotLink").as_str(),
                     &mut settings.account_extra.chatbot_username,
                 ) {
                     changed = true;
                 }
             },
             Some(|ui: &mut Ui| -> kit::ModalChoice {
-                if kit::button(ui, &crate::i18n::tr("Save", "保存"), true) {
+                if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                     kit::ModalChoice::Primary
-                } else if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                } else if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                     kit::ModalChoice::Close
                 } else {
                     kit::ModalChoice::None
@@ -1618,7 +1645,9 @@ pub fn edit_profile_page(
             .map(|draft| draft.first_name.trim().to_owned())
             .unwrap_or_default();
         if name.is_empty() {
-            note = Some(crate::i18n::tr_text("名字不能为空"));
+            note = Some(crate::i18n::tr_owned(
+                "own.web.first_name_cannot_be_empty_46f3776c",
+            ));
         } else if let Some(draft) = settings.account_extra.draft.clone() {
             settings.profile.first_name = draft.first_name.trim().to_owned();
             settings.profile.last_name = draft.last_name.trim().to_owned();
@@ -1667,8 +1696,8 @@ fn username_manager(
         let draft = draft_mut(extra);
         if kit::text_row(
             ui,
-            &crate::i18n::tr("Username", "用户名"),
-            crate::i18n::tr_own("输入 @ 用户名").as_str(),
+            &crate::i18n::tr("Username", "UseProxyUsername"),
+            crate::i18n::tr_owned("UsernamePlaceholder").as_str(),
             &mut draft.username,
         ) {
             // 改过用户名也算用户的编辑内容：资料回包不再覆盖草稿（见 AccountExtra::hydrate_draft）。
@@ -1679,7 +1708,7 @@ fn username_manager(
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        if kit::small_button(ui, &crate::i18n::tr("Save", "保存"), true) {
+        if kit::small_button(ui, &crate::i18n::tr("Save", "Save"), true) {
             if let Some(draft) = extra.draft.as_mut() {
                 draft.username = draft.username.trim().trim_start_matches('@').to_owned();
             }
@@ -1702,7 +1731,7 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &primary,
-            Some(crate::i18n::tr_own("主用户名").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.rimary_username_57c5b321").as_str()),
             false,
             false,
             0.0,
@@ -1725,14 +1754,14 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &name,
-            Some(crate::i18n::tr_own("活跃用户名").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.ctive_usernames_57aace02").as_str()),
             false,
             false,
             176.0,
             |ui| {
-                up = kit::small_button(ui, "上移", false);
-                down = kit::small_button(ui, "下移", false);
-                off = kit::small_button(ui, "停用", false);
+                up = kit::small_button(ui, "LinkAbove", false);
+                down = kit::small_button(ui, "LinkBelow", false);
+                off = kit::small_button(ui, "Disable", false);
             },
         );
         if up && i > 0 {
@@ -1776,12 +1805,12 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &name,
-            Some(crate::i18n::tr_own("已停用用户名").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.isabled_usernames_a57a9e8d").as_str()),
             false,
             false,
             56.0,
             |ui| {
-                on = kit::small_button(ui, "启用", false);
+                on = kit::small_button(ui, "ConnectingToProxyEnable", false);
             },
         );
         if on {
@@ -1802,22 +1831,26 @@ fn username_manager(
     // 添加用户名。
     kit::text_row(
         ui,
-        "添加用户名",
-        crate::i18n::tr_own("输入新的 @ 用户名").as_str(),
+        "own.legacy.add_a_username_6542be6f",
+        crate::i18n::tr_owned("own.settings-account.nter_a_new_username_59a8b8b3").as_str(),
         &mut extra.username_new,
     );
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        if kit::small_button(ui, &crate::i18n::tr("Add", "添加"), true) {
+        if kit::small_button(ui, &crate::i18n::tr("Add", "TodoAddTasksButton"), true) {
             let new_name = extra.username_new.trim().trim_start_matches('@').to_owned();
             if new_name.is_empty() {
-                *note = Some(crate::i18n::tr_text("请先输入用户名"));
+                *note = Some(crate::i18n::tr_owned(
+                    "own.legacy.enter_a_username_first_31827c9b",
+                ));
             } else if new_name == primary
                 || extra.extra_usernames.iter().any(|u| *u == new_name)
                 || extra.disabled_usernames.iter().any(|u| *u == new_name)
             {
-                *note = Some(crate::i18n::tr_text("该用户名已存在"));
+                *note = Some(crate::i18n::tr_owned(
+                    "own.legacy.that_username_already_exists_82ede223",
+                ));
             } else {
                 commands.push(SettingsCommand::SetUsername(new_name.clone()));
                 extra.extra_usernames.push(new_name);
@@ -1926,10 +1959,12 @@ fn language_row_dyn(
     }
     if pending {
         subtitle.push_str(" · ");
-        subtitle.push_str(&crate::i18n::tr_own("下载中…"));
+        subtitle.push_str(&crate::i18n::tr_owned(
+            "Downloading",
+        ));
     } else if cached {
         subtitle.push_str(" · ");
-        subtitle.push_str(&crate::i18n::tr_own("已缓存"));
+        subtitle.push_str(&crate::i18n::tr_owned("own.web.cached_d59b2c34"));
     }
     widgets::text(
         ui,
@@ -1985,23 +2020,20 @@ pub fn language_page(
 
     // 页头标题来自 语言包 key Language
     // 没有语言包时用自有文案。
-    let title = i18n.tr("Language", "语言");
+    let title = i18n.tr("Language", "Language");
     out.back = kit::page_header(ui, title, |right| {
-        refresh = header_text_button(right, Some(Icon::RotateCcw), "刷新");
+        refresh = header_text_button(right, Some(Icon::RotateCcw), "own.web.refresh_38108eaa");
     });
 
     page_body(ui, "language", |ui| {
         // 说明文案直接用 key（language.desc），切换语言时跟着变。
-        let desc = crate::i18n::web(
-            "language.desc",
-            "切换后立即生效：本地已缓存的包直接读取；未缓存的官方语言包会从 Telegram 下载并缓存到本地，离线时回退到已缓存语言与英文兜底。",
-        );
+        let desc = crate::i18n::tr_owned("own.web.language_desc_03fe560d");
         paragraph(ui, &desc, 12.0, theme::text_muted());
         ui.add_space(16.0);
         search_box(
             ui,
             &mut settings.account_extra.lang_query,
-            i18n.tr("Search", "搜索"),
+            i18n.tr("Search", "Search"),
         );
         ui.add_space(16.0);
 
@@ -2034,7 +2066,7 @@ pub fn language_page(
             }
         }
         if shown == 0 {
-            empty_state(ui, "暂无可用语言包");
+            empty_state(ui, "own.web.no_language_packs_available_85118c3e");
         }
 
         if let Some(pack) = apply {

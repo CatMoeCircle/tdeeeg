@@ -240,9 +240,9 @@ impl super::AiInputState {
                     ui.set_width(size.x - MENU_PAD * 2.0);
                     if rows.is_empty() {
                         let text = if open == AiInputMenu::Models {
-                            crate::i18n::tr_own("还没有已配置模型的供应商，请先在下方添加")
+                            crate::i18n::tr_owned("own.web.no_provider_has_models_yet_add_one_6af40a31")
                         } else {
-                            crate::i18n::tr_own("没有匹配「{}」的结果").replacen(
+                            crate::i18n::tr_owned("own.overlays.o_results_for_c7f2f628").replacen(
                                 "{}",
                                 &self.query(),
                                 1,
@@ -381,7 +381,7 @@ impl super::AiInputState {
         );
         x += name_w + 10.0;
         let desc = if row.disabled {
-            crate::i18n::tr_own("当前模型不支持图片（可在 AI 设置里给它勾上 image）")
+            crate::i18n::tr_owned("own.web.this_model_can_t_take_images_tick_487a1720")
         } else {
             row.desc.clone()
         };

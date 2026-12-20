@@ -18,10 +18,10 @@ const EMAIL_CODE_ART: &str = "assets/animations/AuthorizationStateWaitEmailCode.
 /// 邮箱地址页：填一个可收信的地址，提交走 `setAuthenticationEmailAddress`。
 pub fn address_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
     let mut actions = Vec::new();
-    let title = crate::i18n::tr("AddEmailTitle", "选择登录邮箱");
+    let title = crate::i18n::tr("AddEmailTitle", "AddEmailTitle");
     let desc = crate::i18n::tr(
         "AddEmailSubtitle",
-        "您将通过电子邮箱而非短信收取 Telegram 登录码。请输入您可以访问的电子邮箱地址。",
+        "AddEmailSubtitle",
     );
     let col = form::column_rect(ui, 40.0, &title, &desc);
     let pending = auth.is_pending();
@@ -48,7 +48,7 @@ pub fn address_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             let field = form::input(
                 ui,
                 &mut auth.email,
-                &crate::i18n::tr("YourEmail", "您的电子邮箱"),
+                &crate::i18n::tr("YourEmail", "YourEmail"),
                 false,
                 pending,
                 "login_email_address",
@@ -56,7 +56,7 @@ pub fn address_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
 
             let enabled = is_email_valid(&auth.email) && !pending;
-            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "确定"));
+            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "OK"));
             submit = clicked || form::submitted_with_enter(ui, &field);
         },
     );
@@ -77,7 +77,7 @@ pub fn code_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
     let info = auth.email_code_info().cloned().unwrap_or_default();
     let length = if info.length > 0 { info.length } else { 5 };
     let pattern = if info.email_pattern.is_empty() {
-        crate::i18n::tr_own("您的邮箱")
+        crate::i18n::tr_owned("YourEmail")
     } else {
         info.email_pattern.clone()
     };
@@ -86,7 +86,7 @@ pub fn code_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
         "请输入我们向您的邮箱 {0} 发送的验证码。",
     )
     .replace("{0}", &pattern);
-    let title = crate::i18n::tr("CheckYourEmail", "查看您的电子邮箱");
+    let title = crate::i18n::tr("CheckYourEmail", "CheckYourEmail");
     let col = form::column_rect(ui, 40.0, &title, &desc);
     let pending = auth.is_pending();
     let mut submit = false;
@@ -112,7 +112,7 @@ pub fn code_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             let field = form::input(
                 ui,
                 &mut auth.email_code,
-                &crate::i18n::tr("Code", "验证码"),
+                &crate::i18n::tr("Code", "PasswordCode"),
                 false,
                 pending,
                 "login_email_code",
@@ -124,7 +124,7 @@ pub fn code_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
 
             let enabled = auth.email_code.len() == length && !pending;
-            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "确定"));
+            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "OK"));
 
             // 输满自动提交：同一串数字只提交一次（失败解锁后不每帧重发）。
             let auto_id = ui.scope_id().with("login_email_code_last_auto");

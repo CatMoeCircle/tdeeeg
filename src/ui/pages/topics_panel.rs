@@ -130,7 +130,7 @@ pub fn panel(ui: &mut Ui, data: &mut TopicsPanelData<'_>) -> TopicsPanelAction {
         let response = field.add(
             egui::TextEdit::singleline(data.query)
                 .id_salt("topics_panel_search")
-                .hint_text(crate::i18n::tr("Search", "搜索"))
+                .hint_text(crate::i18n::tr("Search", "Search"))
                 .desired_width(search_rect.width()),
         );
         if *data.search_focus {
@@ -184,7 +184,10 @@ pub fn panel(ui: &mut Ui, data: &mut TopicsPanelData<'_>) -> TopicsPanelAction {
         } else if query.is_empty() {
             paint_empty(&mut body);
         } else {
-            crate::ui::centered_hint(&mut body, crate::i18n::tr_own("没有匹配的话题"));
+            crate::ui::centered_hint(
+                &mut body,
+                crate::i18n::tr_owned("own.message.o_matching_topics_680c4e34"),
+            );
         }
         return action;
     }
@@ -301,10 +304,18 @@ fn paint_header(
         theme::text_muted(),
     );
     egui::Popup::menu(&more_resp).show(|ui| {
-        if ui.button(crate::i18n::tr_own("刷新话题")).clicked() {
+        if ui
+            .button(crate::i18n::tr_owned("own.message.efresh_topics_eb619e13"))
+            .clicked()
+        {
             *action = TopicsPanelAction::Refresh;
         }
-        if ui.button(crate::i18n::tr_own("关闭话题列表")).clicked() {
+        if ui
+            .button(crate::i18n::tr_owned(
+                "own.message.lose_topics_list_55c2ca30",
+            ))
+            .clicked()
+        {
             *action = TopicsPanelAction::Back;
         }
     });
@@ -432,7 +443,7 @@ fn paint_empty(ui: &mut Ui) {
     child.add_space(8.0);
     child.add(
         egui::Label::new(
-            RichText::new(crate::i18n::web("topicTag.noTopics", "暂无话题"))
+            RichText::new(crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"))
                 .size(14.0)
                 .color(theme::text_muted()),
         )

@@ -70,15 +70,15 @@ impl Category {
     /// 页签文案：key + 中文兜底。
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            Category::Chats => ("FilterChats", "聊天"),
-            Category::Channels => ("FilterChannels", "频道"),
-            Category::Apps => ("AppsTab", "应用"),
-            Category::Posts => ("SearchPosts", "帖子"),
-            Category::Media => ("SharedMediaTab2", "媒体"),
-            Category::Files => ("SharedFilesTab2", "文件"),
-            Category::Links => ("SharedLinksTab2", "链接"),
-            Category::Audio => ("SharedMusicTab2", "音乐"),
-            Category::Voice => ("SharedVoiceTab2", "语音"),
+            Category::Chats => ("FilterChats", "FilterChats"),
+            Category::Channels => ("FilterChannels", "FilterChannels"),
+            Category::Apps => ("AppsTab", "ApplyTheme"),
+            Category::Posts => ("SearchPosts", "SearchPosts"),
+            Category::Media => ("SharedMediaTab2", "SharedMediaTab2"),
+            Category::Files => ("SharedFilesTab2", "FilesDataUsage"),
+            Category::Links => ("SharedLinksTab2", "SetUrlPlaceholder"),
+            Category::Audio => ("SharedMusicTab2", "AttachMusic"),
+            Category::Voice => ("SharedVoiceTab2", "SharedVoiceTab2"),
         }
     }
 
@@ -273,7 +273,7 @@ fn results(ui: &mut Ui, view: &View, settings: &Settings, action: &mut Action) -
         && !has_results
         && !view.loading
     {
-        return empty_state(ui, "输入关键词", "搜索消息、文件和链接");
+        return empty_state(ui, "输入关键词", "own.message.earch_messages_files_and_links_059492b5");
     }
 
     // 加载中（还没有任何结果）：5 行骨架屏。
@@ -283,7 +283,7 @@ fn results(ui: &mut Ui, view: &View, settings: &Settings, action: &mut Action) -
 
     // 无结果。
     if !view.loading && !has_results {
-        return empty_state(ui, "没有找到消息", "");
+        return empty_state(ui, "NoResult", "");
     }
 
     let start = ui.cursor().min;
@@ -317,7 +317,7 @@ fn results(ui: &mut Ui, view: &View, settings: &Settings, action: &mut Action) -
         widgets::text(
             ui,
             Pos2::new(rect.center().x - 14.0, rect.center().y - 8.0),
-            &crate::i18n::tr_own("加载中…"),
+            &crate::i18n::tr_owned("Loading"),
             12.0,
             theme::text_faint(),
         );
@@ -462,11 +462,11 @@ fn chat_subtitle(chat: &ChatItem) -> String {
         return crate::i18n::tr("SavedMessages", "收藏夹");
     }
     match chat.kind {
-        ChatKind::Private => crate::i18n::tr("TypePrivate", "私聊"),
-        ChatKind::Secret => crate::i18n::tr("AccDescrSecretChat", "秘密聊天"),
-        ChatKind::Bot => crate::i18n::tr("FilterBots", "机器人"),
-        ChatKind::Channel => crate::i18n::tr("AccDescrChannel", "频道"),
-        ChatKind::Group => crate::i18n::tr("AccDescrGroup", "群组"),
+        ChatKind::Private => crate::i18n::tr("TypePrivate", "AutodownloadPrivateChats"),
+        ChatKind::Secret => crate::i18n::tr("AccDescrSecretChat", "AccDescrSecretChat"),
+        ChatKind::Bot => crate::i18n::tr("FilterBots", "ChannelBots"),
+        ChatKind::Channel => crate::i18n::tr("AccDescrChannel", "FilterChannels"),
+        ChatKind::Group => crate::i18n::tr("AccDescrGroup", "FilterGroups"),
         ChatKind::Saved => crate::i18n::tr("SavedMessages", "收藏夹"),
     }
 }
@@ -478,7 +478,7 @@ fn empty_state(ui: &mut Ui, title: &str, hint: &str) -> Rect {
     let center = Pos2::new(area.center().x, area.top() + area.height() * 0.42);
     let icon_rect = Rect::from_center_size(Pos2::new(center.x, center.y - 26.0), Vec2::splat(40.0));
     icons::paint(ui, Icon::Search, icon_rect, theme::text_faint());
-    let title = crate::i18n::tr_own(title);
+    let title = crate::i18n::tr_owned(title);
     let g = ui
         .painter()
         .layout_no_wrap(title, FontId::proportional(14.0), theme::text_muted());
@@ -488,7 +488,7 @@ fn empty_state(ui: &mut Ui, title: &str, hint: &str) -> Rect {
         theme::text_muted(),
     );
     if !hint.is_empty() {
-        let hint = crate::i18n::tr_own(hint);
+        let hint = crate::i18n::tr_owned(hint);
         let g = ui
             .painter()
             .layout_no_wrap(hint, FontId::proportional(12.0), theme::text_faint());
@@ -546,7 +546,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
             skeleton(ui);
         }
         PostsState::Empty => {
-            empty_state(ui, "没有找到帖子", "换个关键词再试试");
+            empty_state(ui, "SearchPostsNotFound", "own.message.ry_another_keyword_d586af03");
         }
         PostsState::PremiumRequired => {
             let center = Pos2::new(area.center().x, area.top() + area.height() * 0.36);
@@ -558,7 +558,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 ui,
                 center.x,
                 center.y + 40.0,
-                "公开帖子",
+                "SearchPostsHeaderFound",
                 14.0,
                 theme::text_primary(),
             );
@@ -566,7 +566,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 ui,
                 center.x,
                 center.y + 62.0,
-                "搜索频道和公开群组里的帖子",
+                "SearchPostsText",
                 12.0,
                 theme::text_muted(),
             );
@@ -579,7 +579,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 ui,
                 button,
                 "posts_premium",
-                &crate::i18n::tr_own("订阅"),
+                &crate::i18n::tr_owned("StarsSubscriptionChannel"),
                 true,
             ) {
                 *action = Action::PostsPremium;
@@ -589,7 +589,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 ui,
                 center.x,
                 center.y + 134.0,
-                "公开帖子搜索需要 Telegram Premium",
+                "SearchPostsPremium",
                 12.0,
                 theme::text_faint(),
             );
@@ -602,9 +602,9 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
             icons::paint(ui, Icon::FileText, circle.shrink(14.0), theme::brand());
             let out_of_quota = posts.remaining_free <= 0 && !posts.is_current_query_free;
             let title = if out_of_quota {
-                crate::i18n::tr_own("免费次数已用完")
+                crate::i18n::tr_owned("SearchPostsLimitReached")
             } else {
-                crate::i18n::tr("SearchPostsHeaderFound", "公开帖子")
+                crate::i18n::tr("SearchPostsHeaderFound", "SearchPostsHeaderFound")
             };
             centered_text(
                 ui,
@@ -615,11 +615,13 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 theme::text_primary(),
             );
             let hint = if out_of_quota {
-                crate::i18n::tr("SearchPostsLimitReachedText", "您每天只可以进行 {0} 次搜索")
-                    .replacen("{0}", &posts.daily_free.max(0).to_string(), 1)
-                    .replacen("{n}", &posts.daily_free.max(0).to_string(), 1)
+                crate::i18n::tr_plural(
+                    "SearchPostsLimitReachedText",
+                    "您每天只可以进行 {0} 次搜索",
+                    i64::from(posts.daily_free.max(0)),
+                )
             } else {
-                crate::i18n::tr("SearchPostsText", "搜索频道和公开群组里的帖子").to_owned()
+                crate::i18n::tr("SearchPostsText", "SearchPostsText").to_owned()
             };
             centered_text(
                 ui,
@@ -632,11 +634,11 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
 
             // 免费次数 / 冷却提示。
             let note = if posts.can_search_free() {
-                Some(
-                    crate::i18n::tr("SearchPostsFreeSearches", "今天还剩下 {0} 次免费搜索。")
-                        .replacen("{0}", &posts.remaining_free.to_string(), 1)
-                        .replacen("{n}", &posts.remaining_free.to_string(), 1),
-                )
+                Some(crate::i18n::tr_plural(
+                    "SearchPostsFreeSearches",
+                    "今天还剩下 {0} 次免费搜索。",
+                    i64::from(posts.remaining_free),
+                ))
             } else if posts.next_free_in > 0.0 {
                 Some(
                     crate::i18n::tr("SearchPostsFreeSearchUnlocksIn", "{0} 后解锁免费搜索")
@@ -671,13 +673,15 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
                 Vec2::new(168.0, 36.0),
             );
             let label = if view.query_empty {
-                crate::i18n::tr_own("搜索")
+                crate::i18n::tr_owned("Search")
             } else if posts.can_search_free() {
-                crate::i18n::tr("Search", "搜索").to_owned()
+                crate::i18n::tr("Search", "Search").to_owned()
             } else {
-                crate::i18n::tr("SearchPostsButtonPay", "花费 ⭐️{0} 搜索")
-                    .replacen("{0}", &posts.star_count.max(0).to_string(), 1)
-                    .replacen("{n}", &posts.star_count.max(0).to_string(), 1)
+                crate::i18n::tr_plural(
+                    "SearchPostsButtonPay",
+                    "花费 ⭐️{0} 搜索",
+                    posts.star_count.max(0),
+                )
             };
             let enabled = !view.query_empty;
             let clicked = ui
@@ -727,7 +731,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
 
 /// 居中一行文字（搜索页空态 / 帖子状态页的小标题）。
 fn centered_text(ui: &Ui, center_x: f32, y: f32, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let g = ui
         .painter()
         .layout_no_wrap(text, FontId::proportional(size), color);

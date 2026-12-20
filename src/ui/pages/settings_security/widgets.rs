@@ -21,8 +21,8 @@ const AMBER_DARK: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
 /// 文案跟当前语言包走，所以是函数而不是 const。
 pub(super) fn preset_labels(n: usize) -> Vec<String> {
     let all = [
-        crate::i18n::tr("LastSeenEverybody", "所有人"),
-        crate::i18n::tr("LastSeenContacts", "我的联系人"),
+        crate::i18n::tr("LastSeenEverybody", "LastSeenEverybody"),
+        crate::i18n::tr("LastSeenContacts", "StoryPrivacyOptionContacts"),
         crate::i18n::tr("LastSeenNobody", "没人"),
     ];
     all.into_iter().take(n).collect()
@@ -120,7 +120,7 @@ pub(super) fn section_desc(ui: &mut Ui, text: &str) {
 
 /// 自动换行的说明段。
 pub(super) fn paragraph(ui: &mut Ui, text: &str) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
@@ -298,8 +298,8 @@ pub(super) fn input_row(ui: &mut Ui, input: &mut String, hint: &str, button: &st
         Stroke::new(1.0, theme::divider()),
         StrokeKind::Inside,
     );
-    // 占位提示是自绘 hint_text，不会自动 tr_own（AGENTS §7.1），这里显式翻译一次。
-    let hint = crate::i18n::tr_own(hint);
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1），这里显式翻译一次。
+    let hint = crate::i18n::tr_owned(hint);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(field.shrink2(Vec2::new(10.0, 8.0)))
@@ -496,11 +496,11 @@ pub(super) fn choice_row(ui: &mut Ui, label: &str, selected: bool) -> bool {
 
 pub(super) fn ttl_duration(days: u32) -> String {
     match days {
-        30 => crate::i18n::tr_text("1 个月"),
-        90 => crate::i18n::tr_text("3 个月"),
-        180 => crate::i18n::tr_text("6 个月"),
-        365 => crate::i18n::tr_text("1 年"),
-        730 => crate::i18n::tr_text("2 年"),
-        other => crate::i18n::tr_text("{other} 天").replacen("{other}", &other.to_string(), 1),
+        30 => crate::i18n::tr_owned("own.web.1_month_1788026c"),
+        90 => crate::i18n::tr_owned("own.web.3_months_6b6de0b2"),
+        180 => crate::i18n::tr_owned("own.web.6_months_d96c41e6"),
+        365 => crate::i18n::tr_owned("own.legacy.1_year_e99c87f9"),
+        730 => crate::i18n::tr_owned("own.legacy.2_years_2db434d7"),
+        other => crate::i18n::tr_owned("own.legacy.other_days_b5c463e6").replacen("{other}", &other.to_string(), 1),
     }
 }

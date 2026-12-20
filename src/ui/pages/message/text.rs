@@ -138,7 +138,7 @@ fn draw_impl(ui: &mut Ui, msg: &MessageView, selectable: bool) -> bool {
     } else if preview.is_none() {
         // 数据缺失（TDLib / mock 的 text 为空）时给可见占位，不留一行空白。
         ui.label(
-            RichText::new(crate::i18n::tr_own("（空消息）"))
+            RichText::new(crate::i18n::tr_owned("own.message.empty_message_87cf374f"))
                 .size(super::text_body_size(ui))
                 .color(theme::text_faint()),
         );
@@ -1430,9 +1430,9 @@ fn link_hover(
                     egui::Sense::click(),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            // 行内代码 hover 提示「复制」（也是点击复制，走 tr_own 保持多语言）。
+            // 行内代码 hover 提示「复制」（也是点击复制，走 tr_owned 保持多语言）。
             let resp = if matches!(link.target, EntityTarget::Copy(_)) {
-                resp.on_hover_text(crate::i18n::tr_own("复制"))
+                resp.on_hover_text(crate::i18n::tr_owned("Copy"))
             } else {
                 resp
             };
@@ -1579,7 +1579,7 @@ fn link_preview(ui: &mut Ui, msg_id: i64, preview: &LinkPreview, width: f32) {
                 egui::vec2(line_w, CARD_BUTTON_H),
                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
                 |ui| {
-                    ui.label(RichText::new("查看").size(14.0).color(theme::brand()));
+                    ui.label(RichText::new("ActionGiftPremiumView").size(14.0).color(theme::brand()));
                 },
             );
         });

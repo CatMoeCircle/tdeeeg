@@ -249,7 +249,7 @@ pub fn note_no_text(message_id: i64) {
     insert_notice(
         message_id,
         DialogNotice {
-            text: crate::i18n::tr_own("这条消息没有可翻译的文字"),
+            text: crate::i18n::tr_owned("own.message.his_message_has_no_text_to_transla_0de89113"),
             error: false,
         },
     );
@@ -375,7 +375,9 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
 
     // 目标语言下拉：0 跟随语言包 + 12 种（与设置页同一份顺序）。
     let mut options: Vec<String> = Vec::with_capacity(crate::translate::TARGET_OPTIONS);
-    options.push(crate::i18n::tr_own("跟随语言包"));
+    options.push(crate::i18n::tr_owned(
+        "own.web.follow_language_pack_ccbab9ba",
+    ));
     for (label, code) in crate::translate::TARGET_LANGS {
         options.push(format!("{label} ({code})"));
     }
@@ -386,14 +388,14 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
     let mut event: Option<DialogEvent> = None;
     let mut picked_target: Option<usize> = None;
 
-    let title = crate::i18n::tr("TranslateMessage", "翻译");
-    let original_label = crate::i18n::tr_own("原文");
-    let result_label = crate::i18n::tr("TranslateMessage", "翻译");
-    let to_label = crate::i18n::tr("TranslateTo", "翻译为");
+    let title = crate::i18n::tr("TranslateMessage", "TranslateMessages");
+    let original_label = crate::i18n::tr_owned("AIEditorOriginalText");
+    let result_label = crate::i18n::tr("TranslateMessage", "TranslateMessages");
+    let to_label = crate::i18n::tr("TranslateTo", "TranslateTo");
     let copy_label = crate::i18n::tr("Copy", "复制译文");
-    let close_label = crate::i18n::tr("Close", "关闭");
-    let retry_label = crate::i18n::tr("Retry", "重试");
-    let show_original_label = crate::i18n::tr("ShowOriginalButton", "显示原文");
+    let close_label = crate::i18n::tr("Close", "Close");
+    let retry_label = crate::i18n::tr("Retry", "Retry");
+    let show_original_label = crate::i18n::tr("ShowOriginalButton", "ShowOriginalButton");
     let loading_label = crate::i18n::tr("Loading", "正在翻译…");
 
     let outcome = crate::ui::components::settings_kit::modal_dialog(
@@ -531,7 +533,7 @@ pub fn draw_inline(ui: &mut Ui, message_id: i64, text: &str, target_label: &str)
     let (row_rect, _row_resp) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
     // InlineTranslation：compact 态左侧就是语言角标（大写、主题色），不写「译文」二字。
     let label = if target_label.trim().is_empty() {
-        crate::i18n::tr("TranslateMessage", "翻译")
+        crate::i18n::tr("TranslateMessage", "TranslateMessages")
     } else {
         target_label.to_uppercase()
     };
@@ -580,7 +582,7 @@ pub fn scan_progress(_ctx: &egui::Context) -> f32 {
 
 /// 「已翻译」小徽标（原位替换时放在时间行前面）。
 pub fn paint_translated_badge(ui: &Ui, pos: egui::Pos2) -> Rect {
-    let text = crate::i18n::tr_own("已翻译");
+    let text = crate::i18n::tr_owned("已翻译");
     let font = FontId::proportional(10.0);
     let galley = ui.painter().layout_no_wrap(text, font, theme::brand());
     let rect = Rect::from_min_size(pos, galley.size());

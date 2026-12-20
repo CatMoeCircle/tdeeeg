@@ -43,10 +43,10 @@ fn auto_matrix(ui: &mut Ui, settings: &mut Settings, kind: AutoKind) -> bool {
         ),
     };
     for (label, value) in [
-        ("联系人", contacts),
-        ("私聊", private),
-        ("频道", channels),
-        ("群组", groups),
+        ("AutodownloadContacts", contacts),
+        ("AutodownloadPrivateChats", private),
+        ("FilterChannels", channels),
+        ("FilterGroups", groups),
     ] {
         if kit::switch_row(ui, label, None, value) {
             changed = true;
@@ -160,7 +160,7 @@ fn overview_card(ui: &mut Ui, rows: &[(&str, &str)], hint: &str, total_value: &s
     widgets::text(
         ui,
         Pos2::new(rect.left() + 16.0, total_top + 10.0),
-        "总计",
+        "PaymentTransactionTotal",
         14.0,
         theme::text_primary(),
     );
@@ -213,7 +213,7 @@ fn stat_row(ui: &mut Ui, label: &str, value: &str) {
 fn storage_note(ui: &mut Ui, text: &str, size: f32, color: Color32) {
     ui.add(
         egui::Label::new(
-            egui::RichText::new(crate::i18n::tr_own(text))
+            egui::RichText::new(crate::i18n::tr_owned(text))
                 .size(size)
                 .color(color),
         )
@@ -243,12 +243,12 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
     out.back = kit::page_scaffold(
         ui,
-        &crate::i18n::tr("DataSettings", "数据和存储"),
+        &crate::i18n::tr("DataSettings", "DataSettings"),
         |ui| {
             // A. 自动下载
             kit::section_header(
                 ui,
-                &crate::i18n::tr("AutomaticMediaDownload", "自动下载媒体文件"),
+                &crate::i18n::tr("AutomaticMediaDownload", "AutoDownloadMedia"),
             );
             ui.add_space(8.0);
             kit::card(ui, |ui| {
@@ -257,14 +257,14 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 widgets::text(
                     ui,
                     Pos2::new(rect.left() + 16.0, rect.top() + 16.0),
-                    &crate::i18n::tr("AutoDownloadMedia", "自动下载媒体文件"),
+                    &crate::i18n::tr("AutoDownloadMedia", "AutoDownloadMedia"),
                     14.0,
                     theme::text_primary(),
                 );
                 widgets::text(
                     ui,
                     Pos2::new(rect.left() + 16.0, rect.top() + 38.0),
-                    "关闭后将不会自动下载任何媒体文件",
+                    "own.web.when_off_media_files_are_never_dow_f9e71e26",
                     12.0,
                     theme::text_faint(),
                 );
@@ -293,8 +293,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
                 collapsible(
                     ui,
-                    &crate::i18n::tr("AutoDownloadPhotos", "图片"),
-                    "视频封面、图片、贴纸、音频封面等",
+                    &crate::i18n::tr("AutoDownloadPhotos", "AttachPhoto"),
+                    "own.web.video_covers_images_stickers_audio_5477a747",
                     &mut photos,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::Photo) {
@@ -304,7 +304,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         // 图片同样有体积上限：超过上限的原图不自动拉，只留缩略图。
                         if kit::slider_row_u32(
                             ui,
-                            &crate::i18n::tr("AutoDownloadMaxFileSize", "文件大小限制"),
+                            &crate::i18n::tr("AutoDownloadMaxFileSize", "AutoDownloadMaxFileSize"),
                             None,
                             &mut settings.storage_extra.auto_photo_max_mb,
                             1..=500,
@@ -319,8 +319,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(16.0);
                 collapsible(
                     ui,
-                    &crate::i18n::tr("AutoDownloadVideos", "视频"),
-                    "自动下载小于指定体积的视频",
+                    &crate::i18n::tr("AutoDownloadVideos", "AttachVideo"),
+                    "own.web.auto_download_videos_smaller_than_72c80a6c",
                     &mut videos,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::Video) {
@@ -329,7 +329,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         }
                         if kit::slider_row_u32(
                             ui,
-                            &crate::i18n::tr("AutoDownloadMaxFileSize", "文件大小限制"),
+                            &crate::i18n::tr("AutoDownloadMaxFileSize", "AutoDownloadMaxFileSize"),
                             None,
                             &mut settings.storage_extra.auto_video_max_mb,
                             1..=500,
@@ -344,8 +344,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(16.0);
                 collapsible(
                     ui,
-                    &crate::i18n::tr("AutoDownloadFiles", "文件"),
-                    "自动下载小于指定体积的文档文件",
+                    &crate::i18n::tr("AutoDownloadFiles", "FilesDataUsage"),
+                    "own.web.auto_download_documents_smaller_th_f4d41cb7",
                     &mut files,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::File) {
@@ -354,7 +354,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         }
                         if kit::slider_row_u32(
                             ui,
-                            &crate::i18n::tr("AutoDownloadMaxFileSize", "文件大小限制"),
+                            &crate::i18n::tr("AutoDownloadMaxFileSize", "AutoDownloadMaxFileSize"),
                             None,
                             &mut settings.storage_extra.auto_file_max_mb,
                             1..=500,
@@ -375,7 +375,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
                 let g = ui.painter().layout_no_wrap(
-                    crate::i18n::tr_text("自动下载已关闭，需要手动点击下载按钮来获取媒体文件。"),
+                    crate::i18n::tr_owned("own.web.auto_download_is_off_tap_the_downl_e2f7f172"),
                     FontId::proportional(12.0),
                     theme::text_faint(),
                 );
@@ -393,9 +393,9 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(28.0);
             kit::divider(ui);
             ui.add_space(16.0);
-            kit::section_header(ui, "管理本地存储");
+            kit::section_header(ui, "own.web.manage_local_storage_04b0c9de");
 
-            kit::section_header(ui, "数据存放位置");
+            kit::section_header(ui, "own.web.data_location_f4e65b94");
             let current_dir = crate::tdlib::default_data_dir();
             let portable_dir = crate::paths::portable_data_dir();
             // 安卓上没有目录选择器（SAF 未接）：用编译期常量决定是否画「自定义目录」控件。
@@ -487,8 +487,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 actions = ui
                     .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        let apply = kit::button(ui, "应用自定义目录", true);
-                        let reset = kit::small_button(ui, "恢复默认便携目录", false);
+                        let apply = kit::button(ui, "own.settings-misc.pply_custom_folder_fa8ab7d5", true);
+                        let reset = kit::small_button(ui, "own.settings-misc.estore_default_portable_folder_c6c709a4", false);
                         (apply, reset)
                     })
                     .inner;
@@ -498,7 +498,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     Ok(dir) => {
                         settings.storage_extra.data_custom_path = dir.display().to_string();
                         settings.storage_extra.data_custom_error = None;
-                        note = Some(crate::i18n::tr_text("已恢复默认便携目录，重启应用后生效"));
+                        note = Some(crate::i18n::tr_owned("own.legacy.restored_the_default_portable_fold_2f0df06d"));
                     }
                     Err(e) => settings.storage_extra.data_custom_error = Some(e),
                 }
@@ -507,7 +507,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let path = settings.storage_extra.data_custom_path.trim().to_owned();
                 if path.is_empty() {
                     settings.storage_extra.data_custom_error =
-                        Some(crate::i18n::tr_text("请填写数据目录"));
+                        Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_ef2cc15b"));
                 } else {
                     match crate::paths::set_custom_data_dir(Some(std::path::Path::new(&path))) {
                         Ok(dir) => {
@@ -524,12 +524,12 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
             if can_choose_dir {
                 ui.add_space(12.0);
-                amber_hint(ui, "修改数据目录后需要重启应用；不会自动迁移旧数据。");
+                amber_hint(ui, "own.settings-misc.hanging_the_data_folder_requires_r_3fe33bf6");
             }
 
             ui.add_space(24.0);
-            kit::section_header(ui, "磁盘占用总览");
-            if kit::small_button(ui, &crate::i18n::tr("Refresh", "刷新"), false) {
+            kit::section_header(ui, "own.web.disk_usage_overview_1f17c66c");
+            if kit::small_button(ui, &crate::i18n::tr("Refresh", "own.web.refresh_38108eaa"), false) {
                 refresh_storage = true;
             }
             let cache_mb = settings.storage_extra.storage_total_mb();
@@ -541,8 +541,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let open_detail = kit::card(ui, |ui| {
                 overview_card(
                     ui,
-                    &[("文件缓存", cache_text.as_str())],
-                    "点击查看详细占用",
+                    &[("own.web.file_cache_4d81443a", cache_text.as_str())],
+                    "own.web.click_to_see_the_details_5dfd0731",
                     cache_text.as_str(),
                 )
             });
@@ -551,21 +551,21 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
 
             ui.add_space(24.0);
-            kit::section_header(ui, "数据统计");
+            kit::section_header(ui, "StorageUsage");
             kit::card(ui, |ui| {
                 stat_row(
                     ui,
-                    "当前数据目录",
+                    "own.web.current_data_directory_5f071141",
                     &crate::tdlib::default_data_dir().display().to_string(),
                 );
                 kit::divider(ui);
-                stat_row(ui, "文件缓存", cache_text.as_str());
+                stat_row(ui, "own.web.file_cache_4d81443a", cache_text.as_str());
             });
             ui.add_space(16.0);
             if can_choose_dir {
                 storage_note(
                     ui,
-                    "修改数据目录只写 exe 同级引导文件，不移动旧数据；重启后新目录生效。",
+                    "own.settings-misc.hanging_the_data_folder_only_write_f4d1c916",
                     11.0,
                     theme::text_faint(),
                 );

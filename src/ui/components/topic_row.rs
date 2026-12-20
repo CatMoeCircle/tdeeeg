@@ -318,7 +318,7 @@ pub fn row(ui: &mut Ui, item: &TopicItem, active: bool) -> egui::Response {
         format!(
             "{} [{}]",
             item.title,
-            crate::i18n::tr("TopicClosed", "已关闭")
+            crate::i18n::tr("TopicClosed", "BusinessHoursProfileNowClosed")
         )
     } else {
         item.title.clone()
@@ -335,7 +335,7 @@ pub fn row(ui: &mut Ui, item: &TopicItem, active: bool) -> egui::Response {
                 return;
             };
             let prefix = if preview.outgoing {
-                format!("{}: ", crate::i18n::tr("You", "你"))
+                format!("{}: ", crate::i18n::tr("You", "own.web.you_5630b886"))
             } else if !preview.sender_name.trim().is_empty() {
                 format!("{}: ", preview.sender_name)
             } else {
@@ -568,7 +568,7 @@ pub fn all_topics_row(ui: &mut Ui, active: bool) -> egui::Response {
         theme::text_muted(),
     );
     let galley = ui.painter().layout_no_wrap(
-        crate::i18n::web("topicTag.all", "全部"),
+        crate::i18n::tr_owned("AllTopicsShort"),
         egui::FontId::proportional(14.0),
         theme::text_primary(),
     );
@@ -585,7 +585,7 @@ pub fn all_topics_row(ui: &mut Ui, active: bool) -> egui::Response {
 
 /// 「全部」横向项（顶部 / 底部栏第一项）：20pt 双气泡 + 14pt 文字，选中染强调色。
 pub fn all_topics_chip(ui: &mut Ui, active: bool) -> egui::Response {
-    let label = crate::i18n::web("topicTag.all", "全部");
+    let label = crate::i18n::tr_owned("AllTopicsShort");
     let measure = ui.painter().layout_no_wrap(
         label.to_owned(),
         egui::FontId::proportional(14.0),

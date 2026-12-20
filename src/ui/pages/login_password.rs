@@ -63,7 +63,7 @@ pub fn ui(_page: &mut PasswordPage, ui: &mut Ui, auth: &mut AuthSession) -> Vec<
     let avail = ui.available_rect_before_wrap();
     let desc = crate::i18n::tr(
         "LoginPasswordText",
-        "您已启用了两步验证，因此您的帐号已受到额外密码的保护。",
+        "LoginPasswordText",
     );
     // 有恢复邮箱时按钮下方多一条「忘记密码？」文字链（12pt 间距 + 约 20pt 行高）。
     let has_recovery = auth
@@ -72,7 +72,7 @@ pub fn ui(_page: &mut PasswordPage, ui: &mut Ui, auth: &mut AuthSession) -> Vec<
         .unwrap_or(false);
     // 垂直居中：按 间距量内容总高（160 + 8 + 标题 + 8 + 说明 + 8 + 40 + 8 + 40
     // + 恢复链接）。
-    let title = crate::i18n::tr("LoginPassword", "密码");
+    let title = crate::i18n::tr("LoginPassword", "UseProxyPassword");
     let title_h = text_height(ui, &title, 20.0, COL_W);
     let desc_h = text_height(ui, &desc, 14.0, COL_W);
     let total_h = ART
@@ -161,7 +161,7 @@ pub fn ui(_page: &mut PasswordPage, ui: &mut Ui, auth: &mut AuthSession) -> Vec<
             // 没有找回入口；TDLib 支持恢复邮箱验证码，这里 补上。
             if has_recovery {
                 ui.add_space(12.0);
-                let label = crate::i18n::tr("ForgotPassword", "是否忘记密码？");
+                let label = crate::i18n::tr("ForgotPassword", "ForgotPassword");
                 let link = ui.add_enabled(
                     !pending,
                     egui::Label::new(RichText::new(label).size(13.0).color(theme::brand()))
@@ -204,7 +204,7 @@ fn password_input(
         .password_info()
         .map(|info| info.hint.clone())
         .filter(|hint| !hint.is_empty())
-        .unwrap_or_else(|| "密码".to_owned());
+        .unwrap_or_else(|| "UseProxyPassword".to_owned());
     // pl-3 12pt / 右侧 36pt 眼睛钮 + pr-1 4pt
     let field = Rect::from_min_max(
         Pos2::new(rect.left() + 12.0, rect.top()),
@@ -299,7 +299,7 @@ fn submit_button(ui: &mut Ui, pending: bool, enabled: bool) -> bool {
         let font = FontId::proportional(14.0);
         let label = ui
             .painter()
-            .layout_no_wrap("提交中…".to_owned(), font, text_color);
+            .layout_no_wrap("own.web.submitting_17e519c5".to_owned(), font, text_color);
         let spinner = 14.0;
         let gap = 6.0;
         let total = spinner + gap + label.size().x;
@@ -321,7 +321,7 @@ fn submit_button(ui: &mut Ui, pending: bool, enabled: bool) -> bool {
             text_color,
         );
     } else {
-        let label = crate::i18n::tr("Next", "下一步");
+        let label = crate::i18n::tr("Next", "Next");
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,

@@ -121,7 +121,7 @@ pub fn more_menu_items(settings_visible: bool) -> Vec<(MoreAction, String, Icon)
     if settings_visible {
         items.push((
             MoreAction::Settings,
-            crate::i18n::tr("BotWebViewSettings", "设置"),
+            crate::i18n::tr("BotWebViewSettings", "Settings"),
             Icon::Settings,
         ));
     }
@@ -132,12 +132,12 @@ pub fn more_menu_items(settings_visible: bool) -> Vec<(MoreAction, String, Icon)
     ));
     items.push((
         MoreAction::OpenInBrowser,
-        crate::i18n::tr_own("在浏览器中打开"),
+        crate::i18n::tr_owned("own.settings-misc.pen_in_browser_b1739b0e"),
         Icon::ExternalLink,
     ));
     items.push((
         MoreAction::CopyLink,
-        crate::i18n::tr_own("复制链接"),
+        crate::i18n::tr_owned("FragmentUsernameCopy"),
         Icon::Copy,
     ));
     items
@@ -249,11 +249,11 @@ fn consent_prompt(ctx: &egui::Context, prompt: &ConsentPrompt) -> Option<MiniApp
     let mut cancel = false;
     let outcome = kit::modal_dialog_spec(
         ctx,
-        kit::ModalSpec::new("miniapp_consent", "打开 Mini App？", 360.0),
+        kit::ModalSpec::new("miniapp_consent", "own.web.open_mini_app_36a5ffe0", 360.0),
         |ui| {
             ui.label(format!(
                 "{}\n{}",
-                crate::i18n::tr_text("安全模式已开启：每次打开 Mini App 都需要确认。"),
+                crate::i18n::tr_owned("own.settings-misc.afe_mode_is_on_you_need_to_confirm_1930898a"),
                 prompt.title
             ));
             if !prompt.url.is_empty() {
@@ -266,10 +266,10 @@ fn consent_prompt(ctx: &egui::Context, prompt: &ConsentPrompt) -> Option<MiniApp
             }
         },
         Some(|ui: &mut Ui| -> kit::ModalChoice {
-            if kit::button(ui, &crate::i18n::tr("Open", "打开"), true) {
+            if kit::button(ui, &crate::i18n::tr("Open", "BotOpen"), true) {
                 confirm = true;
             }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 cancel = true;
             }
             kit::ModalChoice::None
@@ -299,8 +299,8 @@ fn external_prompt(ctx: &egui::Context, prompt: &ExternalPrompt) -> Option<MiniA
         ctx,
         kit::ModalSpec::new("miniapp_external", "在浏览器中打开链接？", 380.0),
         |ui| {
-            ui.label(crate::i18n::tr_text(
-                "Mini App 要打开外部页面，将交给系统默认浏览器。",
+            ui.label(crate::i18n::tr_owned(
+                "own.settings-misc.his_mini_app_wants_to_open_an_exte_ee0ca80c",
             ));
             ui.add_space(4.0);
             ui.label(
@@ -310,10 +310,10 @@ fn external_prompt(ctx: &egui::Context, prompt: &ExternalPrompt) -> Option<MiniA
             );
         },
         Some(|ui: &mut Ui| -> kit::ModalChoice {
-            if kit::button(ui, &crate::i18n::tr("Open", "打开"), true) {
+            if kit::button(ui, &crate::i18n::tr("Open", "BotOpen"), true) {
                 confirm = true;
             }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 cancel = true;
             }
             kit::ModalChoice::None
@@ -340,13 +340,13 @@ fn close_prompt(ctx: &egui::Context, prompt: &ClosePrompt) -> Option<MiniAppActi
         ctx,
         kit::ModalSpec::new("miniapp_close_confirm", "关闭 Mini App？", 340.0),
         |ui| {
-            ui.label(crate::i18n::tr_text("这个 Mini App 请求关闭前确认。"));
+            ui.label(crate::i18n::tr_owned("own.settings-misc.his_mini_app_asks_for_confirmation_0451949e"));
         },
         Some(|ui: &mut Ui| -> kit::ModalChoice {
-            if kit::button(ui, &crate::i18n::tr("Close", "关闭"), true) {
+            if kit::button(ui, &crate::i18n::tr("Close", "Close"), true) {
                 confirm = true;
             }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 cancel = true;
             }
             kit::ModalChoice::None
@@ -399,9 +399,9 @@ fn popup_prompt(ctx: &egui::Context, prompt: &PopupPrompt) -> Option<MiniAppActi
 /// 文档按钮文案：ok / close / cancel 型按钮用本地化固定文案（替换）。
 fn popup_button_label(button: &PopupButton) -> String {
     match button.kind.as_str() {
-        "ok" if button.text.trim().is_empty() => "确定".to_owned(),
-        "close" if button.text.trim().is_empty() => "关闭".to_owned(),
-        "cancel" if button.text.trim().is_empty() => "取消".to_owned(),
+        "ok" if button.text.trim().is_empty() => "OK".to_owned(),
+        "close" if button.text.trim().is_empty() => "Close".to_owned(),
+        "cancel" if button.text.trim().is_empty() => "Cancel".to_owned(),
         _ => button.text.clone(),
     }
 }

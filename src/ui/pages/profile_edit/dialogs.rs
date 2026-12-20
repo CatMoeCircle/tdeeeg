@@ -77,7 +77,7 @@ pub(super) fn confirm_dialog(
             if resp.clicked() {
                 choice = kit::ModalChoice::Primary;
             }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 choice = kit::ModalChoice::Close;
             }
             choice
@@ -115,9 +115,9 @@ pub(super) fn invite_edit_dialog(
     };
     let creating = draft.link.is_empty();
     let title = if creating {
-        crate::i18n::web("inviteLinkEdit.createTitle", "新建邀请链接")
+        crate::i18n::tr_owned("own.web.invitelinkedit_createtitle_681af247")
     } else {
-        crate::i18n::web("inviteLinkEdit.title", "编辑邀请链接")
+        crate::i18n::tr_owned("own.web.edit_invite_link_d4cf0da4")
     };
     let mut save = false;
     let outcome = kit::modal_dialog(
@@ -128,14 +128,14 @@ pub(super) fn invite_edit_dialog(
         |ui| {
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
-            label_text(ui, &crate::i18n::web("inviteLinkEdit.name", "链接名称"));
+            label_text(ui, &crate::i18n::tr_owned("own.web.link_name_1f67903a"));
             single_field(
                 ui,
                 Rect::from_min_size(
                     Pos2::new(rect.left(), rect.top() + 20.0),
                     Vec2::new(width, 36.0),
                 ),
-                &crate::i18n::web("inviteLinkEdit.namePlaceholder", "链接名称（可选）"),
+                &crate::i18n::tr_owned("own.web.invitelinkedit_nameplaceholder_082bc83a"),
                 &mut draft.name,
                 true,
             );
@@ -143,7 +143,7 @@ pub(super) fn invite_edit_dialog(
             widgets::text(
                 ui,
                 Pos2::new(row.left(), row.center().y - 8.0),
-                &crate::i18n::web("inviteLinkEdit.memberLimit", "人数上限"),
+                &crate::i18n::tr_owned("own.web.member_limit_2ab78983"),
                 14.0,
                 theme::text_primary(),
             );
@@ -157,7 +157,7 @@ pub(super) fn invite_edit_dialog(
             }
             page_hint(
                 ui,
-                &crate::i18n::web("inviteLinkEdit.memberLimitHelp", "0 表示不限制人数。"),
+                &crate::i18n::tr_owned("own.profile.means_unlimited_22f4a67d"),
             );
 
             // 有效期：永久 / 1 天 / 7 天 / 30 天（TDLib 的 expiration_date 是绝对 Unix 秒）。
@@ -166,7 +166,7 @@ pub(super) fn invite_edit_dialog(
             widgets::text(
                 ui,
                 Pos2::new(label_row.left(), label_row.top() + 1.0),
-                &crate::i18n::web("inviteLinkEdit.expiry", "有效期"),
+                &crate::i18n::tr_owned("own.profile.xpiry_222460c0"),
                 14.0,
                 theme::text_primary(),
             );
@@ -174,13 +174,16 @@ pub(super) fn invite_edit_dialog(
             let now = unix_now();
             let mut chip_x = chips.left();
             for (secs, label) in [
+                (0_i32, crate::i18n::tr_owned("own.profile.ever_40975243")),
+                (86_400_i32, crate::i18n::tr_owned("own.web.1_day_11f478b6")),
                 (
-                    0_i32,
-                    crate::i18n::web("inviteLinkEdit.expiryNever", "永久"),
+                    604_800_i32,
+                    crate::i18n::tr_owned("own.web.7_days_e45a8107"),
                 ),
-                (86_400_i32, crate::i18n::tr_own("1 天")),
-                (604_800_i32, crate::i18n::tr_own("7 天")),
-                (2_592_000_i32, crate::i18n::tr_own("30 天")),
+                (
+                    2_592_000_i32,
+                    crate::i18n::tr_owned("own.web.30_days_9401eee7"),
+                ),
             ] {
                 let g = ui.painter().layout_no_wrap(
                     label.clone(),
@@ -242,10 +245,9 @@ pub(super) fn invite_edit_dialog(
             let mut join = draft.creates_join_request;
             if switch_text_row(
                 ui,
-                &crate::i18n::web("inviteLinkEdit.requestApproval", "需管理员批准"),
-                Some(&crate::i18n::web(
-                    "inviteLinkEdit.requestApprovalHint",
-                    "成员需经管理员批准后才能加入。",
+                &crate::i18n::tr_owned("own.profile.equire_admin_approval_4f9aa7cb"),
+                Some(&crate::i18n::tr_owned(
+                    "own.profile.embers_must_be_approved_by_an_admi_694e02e0",
                 )),
                 false,
                 &mut join,
@@ -255,10 +257,10 @@ pub(super) fn invite_edit_dialog(
         },
         Some(|ui: &mut Ui| {
             let mut choice = kit::ModalChoice::None;
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 choice = kit::ModalChoice::Close;
             }
-            if kit::button(ui, &crate::i18n::tr("Save", "保存"), true) {
+            if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                 save = true;
                 choice = kit::ModalChoice::Primary;
             }
@@ -301,9 +303,9 @@ pub(super) fn admin_rights_dialog(
     let mut save = false;
     let mut demote = false;
     let title = if draft.existing {
-        crate::i18n::tr("EditAdminRights", "管理员权限")
+        crate::i18n::tr("EditAdminRights", "EditAdmin")
     } else {
-        crate::i18n::tr("SetAsAdmin", "设为管理员")
+        crate::i18n::tr("SetAsAdmin", "SetAsAdmin")
     };
     let outcome = kit::modal_dialog(
         ui.ctx(),
@@ -347,36 +349,36 @@ pub(super) fn admin_rights_dialog(
             toggle(
                 ui,
                 if channel {
-                    crate::i18n::tr("EditAdminChangeChannelInfo", "修改频道信息")
+                    crate::i18n::tr("EditAdminChangeChannelInfo", "EditAdminChangeChannelInfo")
                 } else {
-                    crate::i18n::tr("EditAdminChangeGroupInfo", "修改群组信息")
+                    crate::i18n::tr("EditAdminChangeGroupInfo", "EditAdminChangeGroupInfo")
                 },
                 &mut rights.can_change_info,
             );
             if channel {
                 toggle(
                     ui,
-                    crate::i18n::tr("EditAdminPostMessages", "发布消息"),
+                    crate::i18n::tr("EditAdminPostMessages", "EventLogPromotedPostMessages"),
                     &mut rights.can_post_messages,
                 );
                 toggle(
                     ui,
-                    crate::i18n::tr("EditAdminEditMessages", "编辑消息"),
+                    crate::i18n::tr("EditAdminEditMessages", "EventLogPromotedEditMessages"),
                     &mut rights.can_edit_messages,
                 );
             }
             toggle(
                 ui,
                 if channel {
-                    crate::i18n::tr("EditAdminDeleteMessages", "删除消息")
+                    crate::i18n::tr("EditAdminDeleteMessages", "DeleteSingleMessagesTitle")
                 } else {
-                    crate::i18n::tr("EditAdminGroupDeleteMessages", "删除消息")
+                    crate::i18n::tr("EditAdminGroupDeleteMessages", "DeleteSingleMessagesTitle")
                 },
                 &mut rights.can_delete_messages,
             );
             toggle(
                 ui,
-                crate::i18n::tr("EditAdminBanUsers", "封禁用户"),
+                crate::i18n::tr("EditAdminBanUsers", "EventLogPromotedBanUsers"),
                 &mut rights.can_restrict_members,
             );
             toggle(
@@ -387,7 +389,7 @@ pub(super) fn admin_rights_dialog(
             if !channel {
                 toggle(
                     ui,
-                    crate::i18n::tr("EditAdminPinMessages", "置顶消息"),
+                    crate::i18n::tr("EditAdminPinMessages", "PinnedMessage"),
                     &mut rights.can_pin_messages,
                 );
             }
@@ -395,24 +397,24 @@ pub(super) fn admin_rights_dialog(
                 // 语言包没有话题管理位的独立 key，自有 key。
                 toggle(
                     ui,
-                    crate::i18n::web("groupEdit.rightManageTopics", "管理话题"),
+                    crate::i18n::tr_owned("ManageTopicsPermission"),
                     &mut rights.can_manage_topics,
                 );
             }
             toggle(
                 ui,
-                crate::i18n::web("groupEdit.rightVideoChats", "管理视频聊天"),
+                crate::i18n::tr_owned("EventLogPromotedManageCall"),
                 &mut rights.can_manage_video_chats,
             );
             toggle(
                 ui,
-                crate::i18n::tr("EditAdminAddAdmins", "添加管理员"),
+                crate::i18n::tr("EditAdminAddAdmins", "ChannelAddAdmin"),
                 &mut rights.can_promote_members,
             );
             if channel && data.direct_messages_enabled {
                 toggle(
                     ui,
-                    crate::i18n::tr("EditAdminManageDirect", "管理私信"),
+                    crate::i18n::tr("EditAdminManageDirect", "EditAdminManageDirect"),
                     &mut rights.can_manage_direct_messages,
                 );
             }
@@ -420,7 +422,7 @@ pub(super) fn admin_rights_dialog(
                 // 语言包没有匿名管理位的独立 key，自有 key。
                 toggle(
                     ui,
-                    crate::i18n::web("groupEdit.rightAnonymous", "匿名管理"),
+                    crate::i18n::tr_owned("own.web.groupedit_rightanonymous_84b2b58e"),
                     &mut rights.is_anonymous,
                 );
             }
@@ -438,10 +440,10 @@ pub(super) fn admin_rights_dialog(
                 demote = true;
                 choice = kit::ModalChoice::Close;
             }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                 choice = kit::ModalChoice::Close;
             }
-            if kit::button(ui, &crate::i18n::tr("Save", "保存"), true) {
+            if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                 save = true;
                 choice = kit::ModalChoice::Primary;
             }

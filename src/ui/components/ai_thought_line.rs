@@ -95,8 +95,8 @@ impl ThoughtLineState {
     /// 画一行。label 是进行中文案（如「正在思考…」），done_label 是完成文案（如「已思考」）。
     /// 完成态会在 done_label 后面自动补上耗时。
     pub fn show(&mut self, ui: &mut Ui, now: f64, label: &str, done_label: &str) -> Response {
-        let label = crate::i18n::tr_own(label);
-        let done_label = crate::i18n::tr_own(done_label);
+        let label = crate::i18n::tr_owned(label);
+        let done_label = crate::i18n::tr_owned(done_label);
         let elapsed = self.elapsed(now);
         let time = format_elapsed(elapsed);
         let progress = self.settle_progress(now);

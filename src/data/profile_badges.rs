@@ -18,15 +18,15 @@ impl RoleBadgeKind {
     /// 悬浮提示文案。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Developer => "开发者",
-            Self::Contributor => "贡献者",
-            Self::OfficialGroup => "TDEEEG 官方群组",
+            Self::Developer => "own.web.developer_3e1274e4",
+            Self::Contributor => "own.web.contributor_336baab0",
+            Self::OfficialGroup => "own.web.tdeeeg_official_group_084423be",
         }
     }
 
-    /// 当前语言下的悬浮提示（走 `tr_own` 的自有文案层）。
+    /// 当前语言下的悬浮提示（走 `tr_owned` 的自有文案层）。
     pub fn label_text(self) -> String {
-        crate::i18n::tr_own(self.label())
+        crate::i18n::tr_owned(self.label())
     }
 }
 

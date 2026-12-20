@@ -64,7 +64,7 @@ pub fn search_bar(ui: &mut Ui, query: &mut String) -> bool {
         egui::TextEdit::singleline(query)
             .id_salt("chat_search_input")
             .frame(egui::Frame::NONE)
-            .hint_text(egui::RichText::new("搜索").color(theme::text_faint()))
+            .hint_text(egui::RichText::new("Search").color(theme::text_faint()))
             .font(FontId::proportional(12.0))
             .desired_width(edit_rect.width()),
     );

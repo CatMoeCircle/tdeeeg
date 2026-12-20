@@ -157,7 +157,7 @@ pub(super) fn card(
 fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f32>) -> f32 {
     use super::media::{download_state, emit_action, paint, request, LoadState, MediaActionEvent};
 
-    let fallback_name = crate::i18n::tr("File", "文件");
+    let fallback_name = crate::i18n::tr("File", "FilesDataUsage");
     let name = if item.name.trim().is_empty() {
         fallback_name.as_str()
     } else {
@@ -170,11 +170,11 @@ fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option
     match state {
         LoadState::Pending => {
             meta.push_str(" · ");
-            meta.push_str(&crate::i18n::tr("Downloading", "下载中"));
+            meta.push_str(&crate::i18n::tr("Downloading", "Downloading"));
         }
         LoadState::Failed => {
             meta.push_str(" · ");
-            meta.push_str(&crate::i18n::tr("DownloadFailed", "下载失败"));
+            meta.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"));
         }
         LoadState::Ready => {
             meta.push_str(" · ");
@@ -330,10 +330,10 @@ fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option
                 },
             );
             let hint = match state {
-                LoadState::Ready => crate::i18n::tr("OpenFile", "打开文件"),
-                LoadState::Failed => crate::i18n::tr("Retry", "重试"),
-                LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
-                _ => crate::i18n::tr("Download", "下载"),
+                LoadState::Ready => crate::i18n::tr("OpenFile", "OpenFile"),
+                LoadState::Failed => crate::i18n::tr("Retry", "Retry"),
+                LoadState::Pending => crate::i18n::tr("Downloading", "Downloading"),
+                _ => crate::i18n::tr("Download", "DownloadsTabs"),
             };
             let _ = resp.on_hover_text(hint);
         },
@@ -346,7 +346,7 @@ fn file_meta(item: &FileItem) -> String {
     let size = if item.size > 0 {
         file_size_text(item.size)
     } else {
-        crate::i18n::tr_text("未知大小").to_owned()
+        crate::i18n::tr_owned("own.message.nknown_size_23165c3f").to_owned()
     };
     match extension(&item.name) {
         Some(ext) => format!("{} · {}", ext.to_ascii_uppercase(), size),
@@ -424,8 +424,8 @@ fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f3
     let now = ui.input(|i| i.time);
     let state = audio_state(ui.ctx(), now, msg_id, item.duration);
     let file_state = download_state(item.file_id, item.local_path.as_deref());
-    let title = crate::i18n::tr_own(audio_title(item));
-    let performer = crate::i18n::tr_own(audio_performer(item));
+    let title = crate::i18n::tr_owned(audio_title(item));
+    let performer = crate::i18n::tr_owned(audio_performer(item));
     let meta = audio_meta(item);
     let total = if item.duration > 0 {
         fmt_clock(item.duration as f32)
@@ -438,11 +438,11 @@ fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f3
         match file_state {
             LoadState::Pending => {
                 status.push_str(" · ");
-                status.push_str(&crate::i18n::tr("Downloading", "下载中"));
+                status.push_str(&crate::i18n::tr("Downloading", "Downloading"));
             }
             LoadState::Failed => {
                 status.push_str(" · ");
-                status.push_str(&crate::i18n::tr("DownloadFailed", "下载失败"));
+                status.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"));
             }
             _ => {}
         }
@@ -603,9 +603,9 @@ fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f3
             theme::on_brand(),
         );
         let hint = match file_state {
-            LoadState::Failed => crate::i18n::tr("Retry", "重试"),
-            LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
-            _ => crate::i18n::tr("Download", "下载"),
+            LoadState::Failed => crate::i18n::tr("Retry", "Retry"),
+            LoadState::Pending => crate::i18n::tr("Downloading", "Downloading"),
+            _ => crate::i18n::tr("Download", "DownloadsTabs"),
         };
         let _ = badge_resp.on_hover_text(hint);
     }
@@ -815,7 +815,7 @@ fn audio_title(item: &FileItem) -> &str {
     }
     let name = item.name.trim();
     if name.is_empty() {
-        return "音频";
+        return "SharedMusicTab2";
     }
     name.rsplit_once('.')
         .map(|(stem, _)| stem)
@@ -837,7 +837,7 @@ fn audio_meta(item: &FileItem) -> String {
     let size = if item.size > 0 {
         file_size_text(item.size)
     } else {
-        crate::i18n::tr_text("未知大小").to_owned()
+        crate::i18n::tr_owned("own.message.nknown_size_23165c3f").to_owned()
     };
     if item.duration > 0 {
         format!("{} · {}", fmt_clock(item.duration as f32), size)

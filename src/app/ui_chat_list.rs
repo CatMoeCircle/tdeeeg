@@ -258,7 +258,7 @@ impl App {
             ChatListHostAction::PostsSearch => self.search_posts_now(),
             ChatListHostAction::SearchLoadMore => self.search_load_more(),
             ChatListHostAction::PostsPremium => {
-                crate::ui::components::toast::info("公开帖子搜索需要 Telegram Premium")
+                crate::ui::components::toast::info("SearchPostsPremium")
             }
             ChatListHostAction::OpenStories(chat_id) => self.open_stories_for_chat(chat_id),
             ChatListHostAction::TopicBack => self.close_topic_panel(),

@@ -17,7 +17,7 @@ use eframe::egui::{
 
 /// 小号操作按钮（28pt 高，几何与 `settings_kit::small_button` 一致，但支持禁用态）。
 fn action_button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> bool {
-    let label = crate::i18n::tr_own(label);
+    let label = crate::i18n::tr_owned(label);
     let g = ui
         .painter()
         .layout_no_wrap(label.clone(), FontId::proportional(12.5), Color32::WHITE);
@@ -73,7 +73,7 @@ fn action_button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> bool
 
 /// 表单内的小复选框。
 fn checkbox_line(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
-    let label = crate::i18n::tr_own(label);
+    let label = crate::i18n::tr_owned(label);
     let g = ui
         .painter()
         .layout_no_wrap(label, FontId::proportional(13.0), theme::text_muted());
@@ -149,7 +149,7 @@ fn row_checkbox(ui: &mut Ui, rect: Rect, index: usize, value: &mut bool) -> bool
     widgets::text(
         ui,
         Pos2::new(box_rect.right() + 5.0, rect.center().y - 8.0),
-        "密钥",
+        "UseProxySecret",
         12.0,
         theme::text_muted(),
     );
@@ -269,7 +269,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
     widgets::text(
         ui,
         Pos2::new(lr.left(), lr.top()),
-        "参数",
+        "own.settings-misc.rguments_749d7652",
         12.0,
         theme::text_muted(),
     );
@@ -284,7 +284,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
             rect.min,
             Vec2::new((width - remove_w - gap).max(60.0), 36.0),
         );
-        if field_rect(ui, field, "参数值", arg, false, 12.5) {
+        if field_rect(ui, field, "own.settings-misc.rgument_value_b9e8f6fc", arg, false, 12.5) {
             changed = true;
         }
         let remove_rect = Rect::from_center_size(
@@ -308,7 +308,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
             changed = true;
         }
     }
-    if kit::small_button(ui, "添加参数", false) {
+    if kit::small_button(ui, "own.settings-misc.dd_argument_4be7020c", false) {
         args.push(String::new());
         changed = true;
     }
@@ -349,8 +349,8 @@ fn mark_dirty(draft: &mut AiMcpServer, dirty: &mut bool, edited: bool) {
 
 /// MCP 服务器列表（AI 工具页内小节）。
 pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bool) {
-    kit::section_header(ui, "MCP 服务器");
-    if action_button(ui, "添加 MCP 服务器", true, true) {
+    kit::section_header(ui, "own.settings-misc.cp_servers_ad57a8aa");
+    if action_button(ui, "own.settings-misc.dd_mcp_server_c9d220b5", true, true) {
         extra.mcp_draft = Some(AiMcpServer::new_draft());
         extra.mcp_editing = false;
         extra.mcp_submitted = false;
@@ -360,7 +360,7 @@ pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bo
     }
     ui.add_space(12.0);
     if extra.mcp_servers.is_empty() {
-        kit::empty_hint(ui, Icon::Server, "暂无 MCP 服务器");
+        kit::empty_hint(ui, Icon::Server, "own.settings-misc.o_mcp_servers_1bffaca1");
         return;
     }
 
@@ -406,7 +406,7 @@ pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bo
                 let text_left = tile.right() + 10.0;
                 let text_right = gear_rect.left() - 8.0;
                 let text_w = (text_right - text_left).max(60.0);
-                let name = crate::i18n::tr_own(server.name.trim());
+                let name = crate::i18n::tr_owned(server.name.trim());
                 widgets::paint_truncated(
                     ui,
                     Pos2::new(text_left, rect.top() + 4.0),
@@ -415,7 +415,7 @@ pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bo
                     theme::text_primary(),
                     text_w,
                 );
-                let summary = crate::i18n::tr_own(server.target());
+                let summary = crate::i18n::tr_owned(server.target());
                 let summary_color = if show_error {
                     theme::error()
                 } else {
@@ -560,7 +560,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
     let title = if is_editing {
         crate::i18n::tr_fmt("编辑 {}", &[draft.name.clone()])
     } else {
-        crate::i18n::tr_own("添加 MCP 服务器")
+        crate::i18n::tr_owned("own.settings-misc.dd_mcp_server_c9d220b5")
     };
     let mut submitted = extra.mcp_submitted;
     let mut dirty = extra.mcp_dirty;
@@ -581,9 +581,9 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
     let back = kit::page_scaffold(ui, &title, |ui| {
         ui.add_space(8.0);
         if is_editing {
-            readonly_field(ui, "名称", &draft.name);
+            readonly_field(ui, "own.web.name_1be7ae4f", &draft.name);
         } else {
-            let edited = label_field(ui, "名称", "例如 github", &mut draft.name, false);
+            let edited = label_field(ui, "own.web.name_1be7ae4f", "own.settings-misc.or_example_github_5b7d3c71", &mut draft.name, false);
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(8.0);
@@ -595,7 +595,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(lr.left(), lr.top()),
-                "连接方式",
+                "own.settings-misc.onnection_999365fe",
                 12.0,
                 theme::text_muted(),
             );
@@ -603,7 +603,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             if kit::segment_compact(
                 ui,
                 "mcp_transport",
-                &["本地命令", "URL"],
+                &["own.settings-misc.ocal_command_53e2dbe2", "URL"],
                 &mut transport_index,
             ) {
                 draft.transport = if transport_index == 0 {
@@ -620,8 +620,8 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         if draft.is_stdio() {
             let edited = label_field(
                 ui,
-                "启动命令",
-                "命令或可执行文件路径",
+                "own.settings-misc.aunch_command_1ea645dd",
+                "own.settings-misc.ommand_or_executable_path_63d6aac0",
                 &mut draft.command,
                 false,
             );
@@ -630,13 +630,13 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             let edited = args_editor(ui, &mut draft.args);
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
-            let edited = rows_editor(ui, "环境变量", "添加环境变量", &mut draft.env, "名称", "值");
+            let edited = rows_editor(ui, "own.settings-misc.nvironment_variables_8da07705", "own.settings-misc.dd_environment_variable_300aa1df", &mut draft.env, "own.web.name_1be7ae4f", "值");
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
             let edited = label_field(
                 ui,
-                "工作目录（可选）",
-                "留空 = 当前目录",
+                "own.settings-misc.orking_directory_optional_a0d7822e",
+                "own.settings-misc.eave_empty_for_the_current_directo_d186dc29",
                 &mut draft.cwd,
                 false,
             );
@@ -652,12 +652,12 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(lr.left(), lr.top()),
-                "认证",
+                "own.settings-misc.uthentication_32c808cb",
                 12.0,
                 theme::text_muted(),
             );
             ui.add_space(4.0);
-            if kit::segment_compact(ui, "mcp_auth", &["无", "Bearer 令牌"], &mut auth_index) {
+            if kit::segment_compact(ui, "mcp_auth", &["ArticleNone", "own.settings-misc.earer_token_e00e33e8"], &mut auth_index) {
                 draft.auth = if auth_index == 1 {
                     "token".to_string()
                 } else {
@@ -668,18 +668,18 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             }
             ui.add_space(8.0);
             if draft.auth == "token" {
-                let edited = label_field(ui, "令牌", "Bearer Token", &mut draft.token, true);
+                let edited = label_field(ui, "own.settings-misc.oken_3b811588", "Bearer Token", &mut draft.token, true);
                 mark_dirty(&mut draft, &mut dirty, edited);
                 ui.add_space(8.0);
             }
-            let edited = rows_editor(ui, "请求头", "添加请求头", &mut draft.headers, "名称", "值");
+            let edited = rows_editor(ui, "own.settings-misc.eaders_7cabf2e2", "own.settings-misc.dd_header_c6aa505f", &mut draft.headers, "own.web.name_1be7ae4f", "值");
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(12.0);
         if kit::switch_row(
             ui,
-            "自动批准",
-            Some("工具调用不再请求确认"),
+            "own.settings-misc.uto_approve_df71116d",
+            Some("own.settings-misc.ool_calls_run_without_confirmation_8bd3ee95"),
             &mut draft.auto_approve,
         ) {
             dirty = true;
@@ -689,7 +689,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         if submitted && !problems.is_empty() {
             ui.add_space(8.0);
             for problem in &problems {
-                let text = crate::i18n::tr_own(problem);
+                let text = crate::i18n::tr_owned(problem);
                 wrapped(ui, &format!("• {text}"), 13.0, theme::error(), 0.0);
             }
         }
@@ -712,11 +712,11 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         ui.add_space(12.0);
 
         ui.horizontal(|ui| {
-            if is_editing && action_button(ui, "删除", false, true) {
+            if is_editing && action_button(ui, "Delete", false, true) {
                 request_delete = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if action_button(ui, "保存", true, true) {
+                if action_button(ui, "Save", true, true) {
                     let mut candidate = draft.clone();
                     normalize_server(&mut candidate);
                     let problems = crate::ai::mcp::validate_server(&candidate, &taken);
@@ -735,9 +735,9 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
                 if is_editing {
                     let can_test = !dirty && draft.probe_state != 1;
                     let label = if draft.probe_state == 1 {
-                        "测试中…"
+                        "own.web.testing_49562bf1"
                     } else {
-                        "测试连接"
+                        "own.web.test_10b7d8ec"
                     };
                     if action_button(ui, label, false, can_test) {
                         request_test = true;
@@ -820,22 +820,22 @@ pub(super) fn confirm_modals(
             format!("启用后会在本机以你的用户权限运行「{command}」。只启用你信任的命令。")
         };
         let confirm_label = if is_save {
-            "保存并运行"
+            "own.settings-misc.ave_and_run_3453cee8"
         } else {
-            "启用并运行"
+            "own.settings-misc.nable_and_run_5c88181a"
         };
         let acknowledged = std::cell::Cell::new(extra.mcp_risk_ack);
         let outcome = kit::modal_dialog(
             ctx,
             "mcp_local_command_risk",
-            "运行本地命令？",
+            "own.settings-misc.un_a_local_command_30cbe759",
             448.0,
             |ui| {
-                let body = crate::i18n::tr_own(&body);
+                let body = crate::i18n::tr_owned(&body);
                 wrapped(ui, &body, 14.0, theme::text_muted(), 0.0);
                 ui.add_space(12.0);
                 let mut ack = acknowledged.get();
-                if checkbox_line(ui, "我了解该命令会以我的权限运行", &mut ack) {
+                if checkbox_line(ui, "own.settings-misc.understand_this_command_runs_with_64718acb", &mut ack) {
                     acknowledged.set(ack);
                 }
             },
@@ -843,7 +843,7 @@ pub(super) fn confirm_modals(
                 if kit::button_enabled(ui, confirm_label, true, acknowledged.get()) {
                     return ModalChoice::Primary;
                 }
-                if kit::button(ui, "取消", false) {
+                if kit::button(ui, "Cancel", false) {
                     return ModalChoice::Close;
                 }
                 ModalChoice::None
@@ -889,14 +889,14 @@ pub(super) fn confirm_modals(
             &title,
             448.0,
             |ui| {
-                let body = crate::i18n::tr_own("会从配置中移除该服务器和保存的密钥。");
+                let body = crate::i18n::tr_owned("会从配置中移除该服务器和保存的密钥。");
                 wrapped(ui, &body, 14.0, theme::text_muted(), 0.0);
             },
             Some(|ui: &mut Ui| {
-                if kit::button_danger(ui, "删除", true) {
+                if kit::button_danger(ui, "Delete", true) {
                     return ModalChoice::Primary;
                 }
-                if kit::button(ui, "取消", false) {
+                if kit::button(ui, "Cancel", false) {
                     return ModalChoice::Close;
                 }
                 ModalChoice::None

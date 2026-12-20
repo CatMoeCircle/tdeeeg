@@ -385,7 +385,7 @@ pub fn parse_reply(v: &Value) -> Result<ChatReply, String> {
             .get("error")
             .and_then(|e| e.get("message"))
             .and_then(|m| m.as_str())
-            .unwrap_or("未知错误");
+            .unwrap_or("own.web.unknown_error_5f76edc5");
         return Err(format!("AI 对话失败: {msg}"));
     }
     let mut reply = ChatReply::default();

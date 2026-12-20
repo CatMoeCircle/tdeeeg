@@ -146,7 +146,7 @@ fn empty_state(ui: &mut Ui, loading: bool) {
             crate::ui::components::widgets::spinner(ui, 24.0);
         } else {
             ui.label(
-                egui::RichText::new(crate::i18n::tr("PinnedMessages", "置顶消息"))
+                egui::RichText::new(crate::i18n::tr("PinnedMessages", "PinnedMessage"))
                     .size(14.0)
                     .color(theme::text_muted()),
             );

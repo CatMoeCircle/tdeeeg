@@ -110,8 +110,8 @@ const QR_DARK: Color = Color::rgb(0x0b, 0x0b, 0x0b);
 /// 返回 true = 用户请求关闭（点遮罩 / Esc / 标题栏关闭钮 / 底部按钮）。
 pub fn show(ctx: &egui::Context, address: &str) -> bool {
     let address = address.trim();
-    let copy_label = crate::i18n::tr("WalletCopyAddress", "复制地址");
-    let about = crate::i18n::tr("WalletReceiveInfo", "分享您的地址或此二维码以接收 GRAM。");
+    let copy_label = crate::i18n::tr("WalletCopyAddress", "WalletCopyAddress");
+    let about = crate::i18n::tr("WalletReceiveInfo", "own.web.share_your_address_or_this_qr_code_4de08bd4");
     let about_color = Color32::from_white_alpha(242);
     let mut copied = false;
     let mut closed = false;
@@ -173,7 +173,7 @@ pub fn show(ctx: &egui::Context, address: &str) -> bool {
             if address.is_empty() {
                 // 没有钱包地址：面板里居中提示，不再画白卡。
                 let galley = ui.painter().layout_no_wrap(
-                    crate::i18n::tr_own("暂无钱包地址"),
+                    crate::i18n::tr_owned("暂无钱包地址"),
                     egui::FontId::proportional(ABOUT_SIZE),
                     about_color,
                 );
@@ -223,7 +223,7 @@ pub fn show(ctx: &egui::Context, address: &str) -> bool {
         });
     if copied {
         ctx.copy_text(address.to_string());
-        toast::success(crate::i18n::tr("WalletAddressCopiedShort", "地址已复制"));
+        toast::success(crate::i18n::tr("WalletAddressCopiedShort", "WalletAddressCopiedShort"));
     }
     closed
 }

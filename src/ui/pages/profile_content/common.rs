@@ -260,7 +260,7 @@ pub(super) fn tab_error(
         Vec2::new(56.0, 28.0),
     );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
-    if settings_kit::small_button(&mut child, &crate::i18n::tr_own("重试"), false) {
+    if settings_kit::small_button(&mut child, &crate::i18n::tr_owned("Retry"), false) {
         state.set_tab_error(tab, None);
         out.push(ProfileUiAction::RetryTab(tab));
     }
@@ -279,7 +279,7 @@ pub(super) fn loading_more_row(ui: &mut Ui) {
     widgets::text(
         ui,
         Pos2::new(rect.center().x - 26.0, rect.center().y - 8.0),
-        &crate::i18n::tr_own("加载中…"),
+        &crate::i18n::tr_owned("Loading"),
         12.0,
         theme::text_faint(),
     );

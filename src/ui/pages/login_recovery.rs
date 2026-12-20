@@ -24,10 +24,10 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
     } else {
         auth.recovery_email_pattern.clone()
     };
-    let title = crate::i18n::tr("LoginPassword", "密码");
+    let title = crate::i18n::tr("LoginPassword", "UseProxyPassword");
     let base = crate::i18n::tr(
         "RestoreEmailSentInfo",
-        "请查阅您电子邮箱中的邮件，并输入我们发送的六位数验证码，以停用云端密码。",
+        "RestoreEmailSentInfo",
     );
     let desc = if pattern.is_empty() {
         base
@@ -59,7 +59,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             let field = form::input(
                 ui,
                 &mut auth.recovery_code,
-                &crate::i18n::tr("PasswordCode", "验证码"),
+                &crate::i18n::tr("PasswordCode", "PasswordCode"),
                 false,
                 pending,
                 "login_password_recovery",
@@ -71,7 +71,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
 
             let enabled = auth.recovery_code.len() == 6 && !pending;
-            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "确定"));
+            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "OK"));
             submit = clicked || form::submitted_with_enter(ui, &field);
         },
     );

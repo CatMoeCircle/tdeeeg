@@ -143,7 +143,7 @@ fn draw_search(ui: &mut Ui, state: &mut PickerState, width: f32) {
                         .text_color(theme::text_primary())
                         .font(FontId::proportional(SEARCH_FONT))
                         .desired_width(text_width)
-                        .hint_text(crate::i18n::tr("Search", "搜索")),
+                        .hint_text(crate::i18n::tr("Search", "Search")),
                 );
                 if response.changed() {
                     // 宿主看到时间戳后自己做防抖，picker 不发请求。
@@ -255,7 +255,7 @@ fn draw_grid(
                     hint_top + LOAD_MORE_HEIGHT / 2.0,
                 ),
                 Align2::CENTER_CENTER,
-                crate::i18n::tr("LoadMore", "加载更多"),
+                crate::i18n::tr("LoadMore", "own.web.load_more_3a0fab49"),
                 FontId::proportional(LOAD_MORE_FONT),
                 theme::text_faint(),
             );
@@ -331,7 +331,7 @@ fn paint_saved_badge(ui: &mut Ui, id: Id, tile: Rect, hovered: bool) {
         theme::contrast_text(Color32::BLACK),
     );
     ui.interact(badge, id.with("saved_badge"), Sense::hover())
-        .on_hover_text(crate::i18n::tr("lng_media_type_saved", "已保存"));
+        .on_hover_text(crate::i18n::tr("lng_media_type_saved", "own.web.saved_cdfab96f"));
 }
 
 fn saved_badge_rect(tile: Rect) -> Rect {
@@ -350,9 +350,9 @@ fn draw_saved_menu(ui: &mut Ui, state: &mut PickerState, gif: &GifContract, id: 
     // 上一帧就开着才判定「点外面关闭」，否则右键松手的同一次点击会立刻把它关掉。
     let was_open = ui.ctx().read_response(popup_id).is_some();
     let label = if gif.is_saved {
-        crate::i18n::tr("Delete", "删除")
+        crate::i18n::tr("Delete", "Delete")
     } else {
-        crate::i18n::tr("SaveToGIFs", "添加到 GIF")
+        crate::i18n::tr("SaveToGIFs", "SaveToGIFs")
     };
     let mut activated = false;
     let shown = egui::Popup::new(

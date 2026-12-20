@@ -55,7 +55,7 @@ pub(super) fn draw_immersive_controls(
     // 只有一档时按 语义固定写「原画」，不拿分辨率冒充画质档位。
     let quality_text = active_quality
         .map(|quality| quality.label.clone())
-        .unwrap_or_else(|| crate::i18n::tr("QualityOriginal", "原画"));
+        .unwrap_or_else(|| crate::i18n::tr("QualityOriginal", "QualityOriginal"));
     let can_switch_quality = view.qualities.len() > 1;
     let quality_text_width = ui
         .painter()
@@ -256,7 +256,7 @@ pub(super) fn draw_immersive_controls(
                             .cloned()
                             .filter(|label| !label.is_empty())
                             .unwrap_or_else(|| {
-                                crate::i18n::tr_text("音轨 {}").replacen(
+                                crate::i18n::tr_owned("own.overlays.udio_track_d580bf98").replacen(
                                     "{}",
                                     &(index + 1).to_string(),
                                     1,
@@ -288,7 +288,7 @@ pub(super) fn draw_immersive_controls(
             state.subtitle_menu = open;
         }
         if state.subtitle_menu {
-            let mut items: Vec<(i32, String)> = vec![(-1, crate::i18n::tr_own("关闭字幕"))];
+            let mut items: Vec<(i32, String)> = vec![(-1, crate::i18n::tr_owned("own.overlays.urn_off_subtitles_67842d71"))];
             items.extend((0..view.subtitle_tracks).map(|index| {
                 let label = view
                     .subtitle_labels
@@ -296,7 +296,7 @@ pub(super) fn draw_immersive_controls(
                     .cloned()
                     .filter(|label| !label.is_empty())
                     .unwrap_or_else(|| {
-                        crate::i18n::tr_text("字幕 {}").replacen("{}", &(index + 1).to_string(), 1)
+                        crate::i18n::tr_owned("own.overlays.ubtitles_37a85f96").replacen("{}", &(index + 1).to_string(), 1)
                     });
                 (index as i32, label)
             }));

@@ -157,19 +157,16 @@ fn paint_dialog_header(ui: &mut Ui, rect: Rect, gift: &GiftTile, closed: &mut bo
         );
     }
     let (title, subtitle) = match &gift.kind {
-        GiftKind::Regular(_) => (
-            sender_title(gift),
-            Some(crate::i18n::web("lng_action_gift_got_gift_text", "礼物")),
-        ),
+        GiftKind::Regular(_) => (sender_title(gift), Some(crate::i18n::tr_owned("Gift2Gift"))),
         GiftKind::Upgraded(upgraded) => (
             if upgraded.title.is_empty() {
-                crate::i18n::web("lng_action_gift_got_gift_text", "礼物")
+                crate::i18n::tr_owned("Gift2Gift")
             } else {
                 upgraded.title.clone()
             },
             Some(format!(
                 "{} #{}",
-                crate::i18n::web("lng_gift_unique_number", "收藏品"),
+                crate::i18n::tr_owned("WalletCollectible"),
                 upgraded.number
             )),
         ),
@@ -617,7 +614,7 @@ fn paint_dialog_footer(ui: &mut Ui, panel_w: f32, footer_h: f32, closed: &mut bo
     ui.painter().text(
         button.center(),
         Align2::CENTER_CENTER,
-        crate::i18n::web("lng_box_ok", "确定"),
+        crate::i18n::tr_owned("OK"),
         FontId::proportional(14.0),
         Color32::WHITE,
     );

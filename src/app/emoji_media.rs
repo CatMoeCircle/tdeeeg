@@ -725,7 +725,7 @@ fn build_sticker_groups(
     if !favorites.is_empty() {
         groups.push(StickerGroupContract {
             key: "favorite".to_string(),
-            title: crate::i18n::tr("FavoriteStickers", "收藏"),
+            title: crate::i18n::tr("FavoriteStickers", "FavoriteStickers"),
             set_id: 0,
             kind: StickerGroupKind::Favorites,
             size: favorites.len(),
@@ -742,7 +742,7 @@ fn build_sticker_groups(
     if !recent.is_empty() {
         groups.push(StickerGroupContract {
             key: "recent".to_string(),
-            title: crate::i18n::tr("RecentStickers", "最近使用"),
+            title: crate::i18n::tr("RecentStickers", "RecentStickers"),
             set_id: 0,
             kind: StickerGroupKind::Recent,
             size: recent.len(),
@@ -1142,7 +1142,7 @@ impl App {
         let size = stickers.len();
         Some(StickerGroupContract {
             key: "group".to_string(),
-            title: crate::i18n::tr("GroupStickers", "群组表情包"),
+            title: crate::i18n::tr("GroupStickers", "GroupEmojiPack"),
             set_id,
             kind: StickerGroupKind::Group,
             size,
@@ -1930,7 +1930,7 @@ impl App {
             key: "search-stickers".to_string(),
             title: format!(
                 "{}「{}」",
-                crate::i18n::tr("MediaStickerSearchTitle", "贴纸"),
+                crate::i18n::tr("MediaStickerSearchTitle", "AttachSticker"),
                 query
             ),
             set_id: 0,
@@ -2677,7 +2677,7 @@ impl App {
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::warning("请先选择一个会话");
+            crate::ui::components::toast::warning("own.appdata.elect_a_chat_first_e9c1cef3");
             return;
         };
         let key = send_sticker_key(chat_id, file_id, unix_now());
@@ -2722,7 +2722,7 @@ impl App {
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::warning("请先选择一个会话");
+            crate::ui::components::toast::warning("own.appdata.elect_a_chat_first_e9c1cef3");
             return;
         };
         let key = send_gif_key(chat_id, file_id, unix_now());
@@ -2739,7 +2739,7 @@ impl App {
     fn composer_insert_custom_emoji(&mut self, custom_emoji_id: i64) {
         let value = crate::data::emoji::EmojiRef::Custom(custom_emoji_id);
         let Some(text) = self.composer_emoji_text(&value) else {
-            crate::ui::components::toast::warning("自定义表情仍在加载，请稍后再试");
+            crate::ui::components::toast::warning("own.appdata.ustom_emoji_are_still_loading_try_34aca6c4");
             return;
         };
         let old = self.draft.clone();
@@ -2763,7 +2763,7 @@ impl App {
         self.messages.push(MessageView {
             id,
             outgoing: true,
-            sender: "我".to_owned(),
+            sender: "own.web.me_34f201bc".to_owned(),
             text: text.clone(),
             date: unix_now(),
             content: crate::store::message::MessageContent::Text(
@@ -2936,7 +2936,7 @@ impl App {
         pane.sticker_groups = vec![
             StickerGroupContract {
                 key: "favorite".to_string(),
-                title: crate::i18n::tr("FavoriteStickers", "收藏"),
+                title: crate::i18n::tr("FavoriteStickers", "FavoriteStickers"),
                 set_id: 0,
                 kind: StickerGroupKind::Favorites,
                 size: favorites.len(),
@@ -2945,7 +2945,7 @@ impl App {
             },
             StickerGroupContract {
                 key: "recent".to_string(),
-                title: crate::i18n::tr("RecentStickers", "最近使用"),
+                title: crate::i18n::tr("RecentStickers", "RecentStickers"),
                 set_id: 0,
                 kind: StickerGroupKind::Recent,
                 size: recent.len(),

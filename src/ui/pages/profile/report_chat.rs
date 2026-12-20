@@ -107,16 +107,16 @@ pub(super) fn report_chat_dialog(
         return;
     }
     // key：标题 Report2、主按钮 Report2Send。
-    let title = crate::i18n::tr("Report2", "举报");
+    let title = crate::i18n::tr("Report2", "Report2");
     let submit_label = if state.pending {
-        crate::i18n::tr_own("提交中…")
+        crate::i18n::tr_owned("own.web.submitting_17e519c5")
     } else {
-        crate::i18n::tr("Report2Send", "发送举报")
+        crate::i18n::tr("Report2Send", "Report2Send")
     };
-    let cancel_label = crate::i18n::tr("Cancel", "取消");
+    let cancel_label = crate::i18n::tr("Cancel", "Cancel");
     let can_submit = state.can_submit();
     let heading = if state.title.is_empty() {
-        crate::i18n::tr_own("请选择举报原因")
+        crate::i18n::tr_owned("own.web.please_choose_a_report_reason_a895029a")
     } else {
         state.title.clone()
     };
@@ -155,7 +155,7 @@ pub(super) fn report_chat_dialog(
                 let label = if text_optional {
                     crate::i18n::tr("Report2CommentOptional", "补充说明（可跳过）")
                 } else {
-                    crate::i18n::tr("Report2Comment", "补充说明")
+                    crate::i18n::tr("Report2Comment", "Report2Comment")
                 };
                 paragraph(ui, &label, 12.0, theme::text_faint());
                 let hint = match data.kind {
@@ -241,7 +241,7 @@ fn choice_row(ui: &mut Ui, text: &str, selected: bool) -> bool {
 fn comment_field(ui: &mut Ui, state: &mut ReportChatState) {
     ui.add(
         egui::TextEdit::multiline(&mut state.comment)
-            .hint_text(crate::i18n::tr_own("补充说明"))
+            .hint_text(crate::i18n::tr_owned("Report2Comment"))
             .desired_rows(3)
             .char_limit(1024)
             .desired_width(f32::INFINITY),
@@ -250,7 +250,7 @@ fn comment_field(ui: &mut Ui, state: &mut ReportChatState) {
 
 /// 自动换行的说明段（本仓库惯例：每页各一份，kit 里没有 paragraph）。
 fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     ui.add(egui::Label::new(egui::RichText::new(text).size(size).color(color)).wrap());
     ui.add_space(2.0);
 }

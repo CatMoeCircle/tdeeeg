@@ -548,7 +548,7 @@ impl App {
             return;
         }
         self.emoji_status_pending = None;
-        crate::ui::components::toast::success("Emoji 状态已更新");
+        crate::ui::components::toast::success("own.appdata.moji_status_updated_f89fd3e4");
     }
 
     pub(super) fn note_emoji_status_error(&mut self, extra: &str, message: &str) {
@@ -564,7 +564,7 @@ impl App {
             data.emoji_status = previous;
         }
         let message = if message.is_empty() {
-            "Emoji 状态更新失败"
+            "own.appdata.ouldn_t_update_the_emoji_status_256aab5f"
         } else {
             message
         };
@@ -891,7 +891,7 @@ impl App {
             .draft_formats
             .insert_date(&self.draft, range.clone(), unix_time as i32, has_time)
         {
-            crate::ui::components::toast::success(crate::i18n::tr_own("已添加日期"));
+            crate::ui::components::toast::success(crate::i18n::tr_owned("已添加日期"));
         }
     }
 

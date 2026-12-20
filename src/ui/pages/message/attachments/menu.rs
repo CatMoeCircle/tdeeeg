@@ -105,13 +105,13 @@ impl AttachMenuItem {
     /// 行文字。key 均 / 语言包，见 AGENTS.md §7.2。
     pub fn label(self) -> String {
         match self {
-            AttachMenuItem::Photo => i18n::web("chat.photosAndVideos", "图片和视频"),
-            AttachMenuItem::File => i18n::tr("AttachDocument", "文件"),
-            AttachMenuItem::Music => i18n::tr("AttachMusic", "音乐"),
-            AttachMenuItem::Checklist => i18n::tr("MessageTodoList", "清单"),
-            AttachMenuItem::Poll => i18n::tr("Poll", "投票"),
-            AttachMenuItem::Contact => i18n::tr("AttachContact", "名片"),
-            AttachMenuItem::Location => i18n::tr("AttachLocation", "位置"),
+            AttachMenuItem::Photo => i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+            AttachMenuItem::File => i18n::tr("AttachDocument", "FilesDataUsage"),
+            AttachMenuItem::Music => i18n::tr("AttachMusic", "AttachMusic"),
+            AttachMenuItem::Checklist => i18n::tr("MessageTodoList", "MessageTodoList"),
+            AttachMenuItem::Poll => i18n::tr("Poll", "PublicPoll"),
+            AttachMenuItem::Contact => i18n::tr("AttachContact", "AttachContact"),
+            AttachMenuItem::Location => i18n::tr("AttachLocation", "ChatLocation"),
         }
     }
 

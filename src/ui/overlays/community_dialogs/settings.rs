@@ -86,7 +86,7 @@ fn settings_header(
 
     // 仅 dirty 时出现右侧「保存」文字钮（px-3 py-1.5 text-sm semibold brand）。
     let save_rect = if dirty {
-        let label = crate::i18n::web("lng_settings_save", "保存");
+        let label = crate::i18n::tr_owned("Save");
         let galley = text_galley(
             ui,
             &label,
@@ -153,7 +153,7 @@ fn settings_header(
     draw_line(
         ui,
         title_rect,
-        &crate::i18n::web("lng_manage_community_title", "管理社群"),
+        &crate::i18n::tr_owned("own.community.manage"),
         18.0,
         theme::text_primary(),
         LineStyle {
@@ -248,7 +248,7 @@ fn settings_body(
                     Pos2::new(camera_rect.right() + 12.0, photo_rect.top()),
                     Pos2::new(photo_rect.right() - 16.0, photo_rect.bottom()),
                 ),
-                &crate::i18n::web("lng_settings_upload", "上传"),
+                &crate::i18n::tr_owned("own.web.upload_a977650d"),
                 14.0,
                 theme::text_primary(),
                 LineStyle {
@@ -270,7 +270,7 @@ fn settings_body(
                     Pos2::new(name_rect.left() + 16.0, name_rect.top() + 12.0),
                     Vec2::new((name_rect.width() - 32.0).max(1.0), 20.0),
                 ),
-                &crate::i18n::web("lng_community_manage_name", "社群名称"),
+                &crate::i18n::tr_owned("own.community.name"),
                 14.0,
                 theme::brand(),
                 LineStyle {
@@ -327,7 +327,7 @@ fn settings_body(
                     Pos2::new(who_rect.left() + 16.0, who_rect.top() + 12.0),
                     Vec2::new((who_rect.width() - 32.0).max(1.0), 20.0),
                 ),
-                &crate::i18n::web("lng_community_manage_who_add", "谁可以添加聊天"),
+                &crate::i18n::tr_owned("own.community.who_can_add_chats"),
                 14.0,
                 theme::brand(),
                 LineStyle {
@@ -347,11 +347,8 @@ fn settings_body(
                 all_rect,
                 Id::unique(("community_settings", "who_all")),
                 state.who_add_all_members,
-                &crate::i18n::web("lng_community_manage_all_members", "所有成员"),
-                &crate::i18n::web(
-                    "lng_community_manage_all_members_about",
-                    "允许成员将他们的聊天添加到社群中。",
-                ),
+                &crate::i18n::tr_owned("own.community.all_members"),
+                &crate::i18n::tr_owned("own.community.allow_members_to_add_chats"),
             ) {
                 state.who_add_all_members = true;
             }
@@ -364,11 +361,8 @@ fn settings_body(
                 admins_rect,
                 Id::unique(("community_settings", "who_admins")),
                 !state.who_add_all_members,
-                &crate::i18n::web("lng_community_manage_only_admins", "仅管理员"),
-                &crate::i18n::web(
-                    "lng_community_manage_only_admins_about",
-                    "推荐的聊天需要管理员批准。",
-                ),
+                &crate::i18n::tr_owned("own.community.admins_only"),
+                &crate::i18n::tr_owned("own.community.suggested_chats_require_admin"),
             ) {
                 state.who_add_all_members = false;
             }
@@ -380,19 +374,19 @@ fn settings_body(
                 // 缺 ShieldCheck，用 Shield 近似。
                 (
                     Icon::Shield,
-                    crate::i18n::web("lng_manage_peer_administrators", "管理员"),
+                    crate::i18n::tr_owned("ChannelAdministrators"),
                     data.administrator_count.to_string(),
                 ),
                 // 缺 Inbox，用 Archive（收件托盘）近似。
                 (
                     Icon::Archive,
-                    crate::i18n::web("lng_community_requests_title", "待处理请求"),
+                    crate::i18n::tr_owned("own.community.join_requests"),
                     data.add_chat_request_count.to_string(),
                 ),
                 // 缺 UserMinus，用 Users 近似。
                 (
                     Icon::Users,
-                    crate::i18n::web("lng_manage_peer_removed_users", "已移除用户"),
+                    crate::i18n::tr_owned("own.community.removed_users"),
                     data.banned_count.to_string(),
                 ),
             ];
@@ -524,7 +518,7 @@ fn settings_body(
                         Pos2::new(trash_rect.right() + 12.0, delete_rect.top()),
                         Pos2::new(delete_rect.right() - 16.0, delete_rect.bottom()),
                     ),
-                    &crate::i18n::web("lng_community_delete", "删除社群"),
+                    &crate::i18n::tr_owned("own.community.delete"),
                     14.0,
                     theme::error(),
                     LineStyle {

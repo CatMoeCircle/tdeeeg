@@ -238,7 +238,7 @@ fn open_community_settings(community_id: i64) {
         state.photo_preview = None;
         state.photo_preview_path = None;
         let info = community::info(community_id);
-        let fallback = crate::i18n::web("lng_community_title", "社区");
+        let fallback = crate::i18n::tr_owned("own.community.title");
         let name = info
             .as_ref()
             .map(|info| info.name.trim().to_owned())
@@ -459,12 +459,15 @@ impl App {
             Ok(bytes) => bytes,
             Err(error) => {
                 eprintln!("[community] 读取头像文件失败 {error}");
-                with_ui(|state| state.settings.error = Some("无法读取所选图片".to_owned()));
+                with_ui(|state| {
+                    state.settings.error =
+                        Some("own.community.image_read_failed".to_owned())
+                });
                 return;
             }
         };
         let Ok(image) = image::load_from_memory(&bytes) else {
-            with_ui(|state| state.settings.error = Some("不支持该图片格式".to_owned()));
+            with_ui(|state| state.settings.error = Some("OpenImageUnsupported".to_owned()));
             return;
         };
         let rgba = image.to_rgba8();
@@ -578,7 +581,7 @@ impl App {
                     }
                 }
                 close_community();
-                crate::ui::components::toast::success("社区已删除");
+                crate::ui::components::toast::success("own.community.deleted");
             }
             _ => return false,
         }
@@ -598,12 +601,12 @@ impl App {
             with_ui(|state| {
                 state.saving = false;
                 state.settings.error = Some(crate::i18n::tr_named(
-                    "删除社区失败：{message}",
+                    "own.community.delete_failed",
                     &[("message", message)],
                 ));
             });
             crate::ui::components::toast::error(crate::i18n::tr_named(
-                "删除社区失败：{message}",
+                "own.community.delete_failed",
                 &[("message", message)],
             ));
             return;
@@ -612,12 +615,12 @@ impl App {
         if extra.starts_with("community:full:") {
             with_ui(|state| {
                 state.settings.error = Some(crate::i18n::tr_named(
-                    "加载社区信息失败：{message}",
+                    "own.community.load_failed",
                     &[("message", message)],
                 ));
             });
             crate::ui::components::toast::error(crate::i18n::tr_named(
-                "加载社区信息失败：{message}",
+                "own.community.load_failed",
                 &[("message", message)],
             ));
         } else {
@@ -633,7 +636,7 @@ impl App {
                 state.save_failed = true;
                 if let Some(message) = message {
                     state.settings.error = Some(crate::i18n::tr_named(
-                        "保存失败：{message}",
+                        "own.community.save_failed",
                         &[("message", message)],
                     ));
                 }
@@ -647,9 +650,9 @@ impl App {
             state.saving = false;
         });
         if failed {
-            crate::ui::components::toast::error("社区设置保存失败");
+            crate::ui::components::toast::error("own.community.settings_save_failed");
         } else {
-            crate::ui::components::toast::success("社区设置已保存");
+            crate::ui::components::toast::success("own.community.settings_saved");
         }
     }
 
@@ -776,7 +779,7 @@ impl App {
             }
         }
         if sent == 0 {
-            crate::ui::components::toast::info("没有需要保存的改动");
+            crate::ui::components::toast::info("own.community.no_changes");
             return;
         }
         with_ui(|state| {
@@ -803,7 +806,7 @@ impl App {
             with_ui(|state| {
                 state.saving = false;
             });
-            crate::ui::components::toast::error("删除社区请求发送失败，请稍后重试");
+            crate::ui::components::toast::error("own.community.delete_request_failed");
         }
     }
 }
@@ -884,7 +887,7 @@ fn detail_data(state: &CommunityUiState) -> CommunityDetailData {
     let community_id = state.community_id;
     let display = community::display(community_id);
     let info = community::info(community_id);
-    let fallback = crate::i18n::web("lng_community_title", "社区");
+    let fallback = crate::i18n::tr_owned("own.community.title");
     let name = display
         .as_ref()
         .map(|display| display.name.trim().to_owned())
@@ -921,7 +924,7 @@ fn settings_data(state: &CommunityUiState) -> CommunitySettingsData {
     let display = community::display(community_id);
     let info = community::info(community_id);
     let full = community::full(community_id);
-    let fallback = crate::i18n::web("lng_community_title", "社区");
+    let fallback = crate::i18n::tr_owned("own.community.title");
     let name = display
         .as_ref()
         .map(|display| display.name.trim().to_owned())
@@ -1023,10 +1026,10 @@ fn row_from_chat_json(community_id: i64, chat_id: i64, update: &Value) -> Option
 /// 聊天类型徽标文案。
 fn chat_type_label(kind: ChatKind) -> String {
     match kind {
-        ChatKind::Channel => crate::i18n::web("lng_sr_chat_channel", "频道"),
-        ChatKind::Group => crate::i18n::web("lng_sr_chat_group", "群组"),
-        ChatKind::Bot => crate::i18n::web("lng_sr_chat_bot", "机器人"),
-        _ => crate::i18n::web("lng_sr_chat_group", "群组"),
+        ChatKind::Channel => crate::i18n::tr_owned("FilterChannels"),
+        ChatKind::Group => crate::i18n::tr_owned("FilterGroups"),
+        ChatKind::Bot => crate::i18n::tr_owned("ChannelBots"),
+        _ => crate::i18n::tr_owned("FilterGroups"),
     }
 }
 

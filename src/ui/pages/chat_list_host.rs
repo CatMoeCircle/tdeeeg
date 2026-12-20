@@ -1195,7 +1195,7 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         if !ctx.route_is_chats {
             crate::ui::centered_hint(
                 ui,
-                crate::i18n::tr_text("{} 页面尚未迁移").replacen("{}", ctx.route_title, 1),
+                crate::i18n::tr_owned("{} 页面尚未迁移").replacen("{}", ctx.route_title, 1),
             );
             return;
         }
@@ -1708,12 +1708,12 @@ fn topics_panel_body(
     } else if !item.status_text.is_empty() {
         item.status_text.clone()
     } else if is_dm {
-        crate::i18n::tr("ChatMessageSuggestions", "私信")
+        crate::i18n::tr("ChatMessageSuggestions", "MonoforumMessages")
     } else {
-        format!("{} {}", item_count, crate::i18n::tr("Topics", "话题"))
+        format!("{} {}", item_count, crate::i18n::tr("Topics", "Topics"))
     };
     // 顶部「所有消息」入口：会话语义（最后一条消息 + 时间 + 未读）。
-    let all_title = crate::i18n::web("topicTag.allMessages", "所有消息");
+    let all_title = crate::i18n::tr_owned("TopicsPanelAllMessages");
     let all_preview = item.last_message.clone();
     let all_time = if item.time_text.is_empty() {
         crate::ui::pages::message::chat_time_text(item.last_message_date)

@@ -1489,20 +1489,20 @@ fn push_blocks_text(blocks: &[RichBlock], out: &mut String) {
 fn media_placeholder(block: &RichBlock) -> Option<String> {
     let token = match block {
         RichBlock::Photo(_) | RichBlock::Collage { .. } | RichBlock::Slideshow { .. } => {
-            crate::i18n::tr_text("[图片]")
+            crate::i18n::tr_owned("own.web.image_4f622a63")
         }
-        RichBlock::Video(_) => crate::i18n::tr_text("[视频]"),
-        RichBlock::Animation(_) => crate::i18n::tr_text("[动图]"),
+        RichBlock::Video(_) => crate::i18n::tr_owned("own.legacy.video_37cd7df0"),
+        RichBlock::Animation(_) => crate::i18n::tr_owned("own.legacy.gif_f30a1f6e"),
         RichBlock::Audio(audio) if !audio.title.is_empty() => return Some(audio.title.clone()),
-        RichBlock::Audio(_) => crate::i18n::tr_text("[音频]"),
-        RichBlock::VoiceNote(_) => crate::i18n::tr_text("[语音]"),
+        RichBlock::Audio(_) => crate::i18n::tr_owned("own.legacy.audio_916fa14b"),
+        RichBlock::VoiceNote(_) => crate::i18n::tr_owned("own.legacy.voice_message_de4af49d"),
         RichBlock::Document(document) if !document.file_name.is_empty() => {
             return Some(document.file_name.clone());
         }
-        RichBlock::Document(_) => crate::i18n::tr_text("[文件]"),
-        RichBlock::Map(_) => crate::i18n::tr_text("[位置]"),
+        RichBlock::Document(_) => crate::i18n::tr_owned("own.legacy.file_dab7e76a"),
+        RichBlock::Map(_) => crate::i18n::tr_owned("own.legacy.location_cdf73222"),
         RichBlock::Embedded { .. } | RichBlock::EmbeddedPost { .. } => {
-            crate::i18n::tr_text("[网页]")
+            crate::i18n::tr_owned("own.legacy.web_page_7aee0511")
         }
         _ => return None,
     };

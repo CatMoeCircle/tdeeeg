@@ -63,6 +63,11 @@ serde_json = "1"
 # 开发者选项导出 / 导入。serde 是 serde_json 的上游同版本（1.0.229，已在 Cargo.lock），
 # 打开 derive 只引入 serde_derive 宏，不增加新的运行时依赖。
 serde = { version = "1", features = ["derive"] }
+# 语言包的 languagePackStringValuePluralized 带 CLDR 六形态（zero/one/two/few/many/other），
+# 需要按当前语言规则选形。intl_pluralrules 7.0.2 是纯 Rust 的 Unicode CLDR 规则实现
+# （Apache-2.0/MIT），unic-langid 0.9 是它的语言标识类型；不新增运行时线程 / 异步依赖。
+intl_pluralrules = "7"
+unic-langid = "0.9"
 libloading = "0.9"
 # AI 请求里的本机图片转 data URL：base64 0.22 是官方长期维护的纯 Rust 实现。
 base64 = "0.22"
@@ -266,8 +271,8 @@ eframe = { version = "0.38", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-# 文件选择对话框：rfd 没有 Android 后端（要接 SAF），Android 侧由 src/filedlg.rs
-# 提供同名 builder + 全 None 的桩，所以只在桌面目标编译。
+# 文件选择对话框：rfd 没有 Android 后端，Android 侧由 src/filedlg.rs 经 SAF（JNI）
+# 异步选文件，所以 rfd 只在桌面目标编译。
 rfd = "0.16"
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -5,9 +5,9 @@
 //!
 //! 标记分两种颜色，区分「该怎么修」：
 //! - **红色 = 硬编码**：这句中文就是源码里写死的字面量，压根没走任何翻译链路
-//!   （典型是被 `layout_no_wrap` 直接画，或忘了包 `tr_own`）；
-//! - **黄色 = 未用 TDLib 键**：翻译链路走通了，但命中的是 `assets/locales` 语言包 / 自有文案表
-//! 不是语言包 key——能显示译文，但和语言包文案可能对不上。
+//!   （典型是被 `layout_no_wrap` 直接画，或忘了包 `tr_owned`）；
+//! - **黄色 = 未用 TDLib 键**：翻译链路走通了，但命中的是 `own.json` 里的自有文案 `own.*`；
+//! 能显示译文，但和语言包文案可能对不上。
 //!
 //! 判定依据：`assets/lang/i18n-literals.txt`（`python scripts/audit-i18n.py
 //! --emit-literals` 生成）收录了源码里全部中文字面量。一句话在表里 → 代码常量；
@@ -94,7 +94,7 @@ pub fn clear() {
 
 /// 是否含中日韩文字。
 ///
-/// 调用方常常先 `tr()` 翻成英文、再交给 `widgets::text` 做第二次 `tr_own`；
+/// 调用方常常先 `tr()` 翻成英文、再交给 `widgets::text` 做第二次 `tr_owned`；
 /// 英文串当然查不到中文包，不拦就是满屏误报。
 fn has_cjk(text: &str) -> bool {
     text.chars().any(|ch| {
@@ -140,7 +140,7 @@ pub fn kind_of(text: &str) -> Option<Kind> {
     if !enabled() {
         return None;
     }
-    // 页面常见的写法是先 tr_own 再画：绘制出口拿到的是**译文**，
+    // 页面常见的写法是先 tr_owned 再画：绘制出口拿到的是**译文**，
     // 只用原文查表会全线落空（资料页 / 编辑页「没有提示线」就是这个原因）。
     // 所以译文也算别名，查不到原文时按别名返回它来源的类别。
     if let Some(kind) = aliases().lock().ok().and_then(|map| map.get(text).copied()) {

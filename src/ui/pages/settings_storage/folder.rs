@@ -71,7 +71,7 @@ fn folder_row(ui: &mut Ui, name: &str, icon: usize, shareable: bool) -> FolderRo
         widgets::text(
             ui,
             Pos2::new(x, rect.top() + 32.0),
-            &crate::i18n::tr("FilterShare", "分享文件夹"),
+            &crate::i18n::tr("FilterShare", "FilterShare"),
             12.0,
             theme::text_faint(),
         );
@@ -161,7 +161,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut open: Option<SettingsPage> = None;
     let mut commands = Vec::new();
 
-    out.back = kit::page_scaffold(ui, &crate::i18n::tr("Filters", "聊天文件夹"), |ui| {
+    out.back = kit::page_scaffold(ui, &crate::i18n::tr("Filters", "Filters"), |ui| {
         // 顶部插图（ChatListFolders.tgs，140pt 居中）
         let (art_row, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 140.0), Sense::hover());
@@ -184,12 +184,12 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // A. 「我的文件夹」标题行 + 右侧新建按钮
         let head_w = ui.available_width();
         // 语言包文案：Filters = 「聊天文件夹」/ Chat Folders；CreateNewFilterInfo = 文件夹说明。
-        let folders_title = crate::i18n::tr("Filters", "聊天文件夹");
+        let folders_title = crate::i18n::tr("Filters", "Filters");
         let folders_desc = crate::i18n::tr(
             "CreateNewFilterInfo",
             &crate::i18n::tr(
                 "CreateNewFilterInfo",
-                "为不同聊天分组创建文件夹，并在它们之间快速切换。",
+                "CreateNewFilterInfo",
             ),
         );
         // 右侧「添加」按钮占 108；标题 / 说明按剩余宽度自动换行，行高随内容增长。
@@ -222,7 +222,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ))
                 .layout(Layout::right_to_left(Align::Center)),
         );
-        if kit::small_button(&mut child, &crate::i18n::tr("Add", "添加"), true) {
+        if kit::small_button(&mut child, &crate::i18n::tr("Add", "TodoAddTasksButton"), true) {
             settings.storage_extra.folder_editing = None;
             settings.storage_extra.folder_draft = FolderDraft::default();
             settings.storage_extra.folder_picker = ChatPickerTarget::None;
@@ -252,7 +252,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 theme::text_faint(),
             );
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_text("还没有文件夹"),
+                crate::i18n::tr_owned("own.legacy.no_folders_yet_9d1e0c6c"),
                 FontId::proportional(14.0),
                 theme::text_muted(),
             );
@@ -291,7 +291,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         if let Some(ok) = confirm_strip(
                             ui,
                             &format!("确定删除「{name}」吗？对话不会被删除，但分享链接会失效。"),
-                            &crate::i18n::tr("Delete", "删除"),
+                            &crate::i18n::tr("Delete", "Delete"),
                         ) {
                             settings.storage_extra.folder_confirm_delete = None;
                             if ok {
@@ -314,14 +314,14 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 16.0),
-                &crate::i18n::tr("FolderShowTags", "显示文件夹标签"),
+                &crate::i18n::tr("FolderShowTags", "FolderShowTags"),
                 14.0,
                 theme::text_primary(),
             );
             widgets::text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 38.0),
-                &crate::i18n::tr("FolderShowTagsInfo", "显示聊天列表中每个聊天文件夹名称。"),
+                &crate::i18n::tr("FolderShowTagsInfo", "FolderShowTagsInfo"),
                 12.0,
                 theme::text_muted(),
             );

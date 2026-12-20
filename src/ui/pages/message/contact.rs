@@ -190,14 +190,14 @@ fn card(
                 Pos2::new(rect.left(), button_top),
                 Pos2::new(mid, button_top + ACTION_H),
             ),
-            crate::i18n::tr("SendMessage", "发送消息"),
+            crate::i18n::tr("SendMessage", "SendMessage"),
         ),
         (
             Rect::from_min_max(
                 Pos2::new(mid, button_top),
                 Pos2::new(rect.right(), button_top + ACTION_H),
             ),
-            crate::i18n::tr("AddContactTitle", "添加联系人"),
+            crate::i18n::tr("AddContactTitle", "AddContactTitle"),
         ),
     ];
     for (index, (button, label)) in buttons.into_iter().enumerate() {
@@ -248,7 +248,7 @@ fn ellipsized(ui: &Ui, text: &str, font: FontId, max_w: f32) -> std::sync::Arc<e
 fn display_name(item: &ContactMsg) -> String {
     let name = item.name.trim();
     if name.is_empty() {
-        crate::i18n::tr("Contacts", "联系人")
+        crate::i18n::tr("Contacts", "AutodownloadContacts")
     } else {
         name.to_owned()
     }

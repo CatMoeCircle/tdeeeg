@@ -148,7 +148,7 @@ pub(super) fn flat_input(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str
             egui::TextEdit::singleline(value)
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::same(0))
-                .hint_text(crate::i18n::tr_own(hint))
+                .hint_text(crate::i18n::tr_owned(hint))
                 .font(FontId::proportional(14.0))
                 .desired_width(inner.width()),
         )
@@ -199,7 +199,7 @@ pub(super) fn confirm_strip(ui: &mut Ui, text: &str, action: &str) -> Option<boo
     if kit::small_button(&mut child, action, true) {
         result = Some(true);
     }
-    if kit::small_button(&mut child, &crate::i18n::tr("Cancel", "取消"), false) {
+    if kit::small_button(&mut child, &crate::i18n::tr("Cancel", "Cancel"), false) {
         result = Some(false);
     }
     result

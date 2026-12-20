@@ -171,7 +171,7 @@ fn other_row(
     widgets::text(
         ui,
         Pos2::new(dot.x + 13.0, rect.center().y - 9.0),
-        "其他",
+        "LocalOther",
         14.0,
         theme::text_primary(),
     );
@@ -222,7 +222,7 @@ fn chat_usage_row(ui: &mut Ui, chat: &ChatUsage, salt: usize) -> bool {
     if resp.hovered() {
         ui.painter().rect_filled(rect, 0.0, theme::list_hover());
     }
-    let other = chat.title.contains("其他会话");
+    let other = chat.title.contains(&crate::i18n::tr_owned("OtherSessions"));
     let avatar_center = Pos2::new(rect.left() + 16.0 + 18.0, rect.top() + 26.0);
     if other {
         circle_icon(
@@ -297,7 +297,7 @@ pub fn storage_detail_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome 
     let mut refresh = false;
     out.back = kit::page_header(
         ui,
-        &crate::i18n::tr("StorageUsage", "存储使用情况"),
+        &crate::i18n::tr("StorageUsage", "StorageUsage"),
         |right| {
             let (rect, _) = right.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
             if kit::icon_button(
@@ -315,373 +315,364 @@ pub fn storage_detail_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome 
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::StorageDetail));
     }
-    header_scroll_body(
-        ui,
-        &crate::i18n::tr("StorageUsage", "存储使用情况"),
-        |ui| {
-            let ex = &mut settings.storage_extra;
+    header_scroll_body(ui, &crate::i18n::tr("StorageUsage", "StorageUsage"), |ui| {
+        let ex = &mut settings.storage_extra;
 
-            let total = ex.storage_total_mb();
-            let total_count = ex.storage_total_count();
+        let total = ex.storage_total_mb();
+        let total_count = ex.storage_total_count();
 
-            // A. 总占用 + 分类明细
-            kit::card(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        let slices: Vec<(f32, Color32)> = ex
-                            .storage_types
-                            .iter()
-                            .map(|row| (row.size_mb as f32, palette(row.color)))
-                            .collect();
-                        donut_chart(
+        // A. 总占用 + 分类明细
+        kit::card(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(20))
+                .show(ui, |ui| {
+                    let slices: Vec<(f32, Color32)> = ex
+                        .storage_types
+                        .iter()
+                        .map(|row| (row.size_mb as f32, palette(row.color)))
+                        .collect();
+                    donut_chart(
+                        ui,
+                        &slices,
+                        &fmt_mb(total),
+                        &crate::i18n::tr_plural("Files", "{0} files", i64::from(total_count)),
+                    );
+                    ui.add_space(20.0);
+
+                    let top_rows: Vec<(usize, String, u32, usize)> = ex
+                        .storage_types
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| !row.other)
+                        .map(|(i, row)| (i, row.label.to_owned(), row.size_mb, row.color))
+                        .collect();
+                    for (i, label, size, color) in top_rows {
+                        let checked = ex.storage_selected.contains(&i);
+                        if type_row(
                             ui,
-                            &slices,
-                            &fmt_mb(total),
-                            &crate::i18n::tr("Files", "{0} files").replacen(
-                                "{0}",
-                                &total_count.to_string(),
-                                1,
-                            ),
-                        );
-                        ui.add_space(20.0);
-
-                        let top_rows: Vec<(usize, String, u32, usize)> = ex
-                            .storage_types
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, row)| !row.other)
-                            .map(|(i, row)| (i, row.label.to_owned(), row.size_mb, row.color))
-                            .collect();
-                        for (i, label, size, color) in top_rows {
-                            let checked = ex.storage_selected.contains(&i);
-                            if type_row(
-                                ui,
-                                i,
-                                &label,
-                                &fmt_mb(size),
-                                &pct_text(size, total),
-                                palette(color),
-                                checked,
-                                0.0,
-                            ) {
-                                if checked {
-                                    ex.storage_selected.retain(|x| *x != i);
-                                } else {
-                                    ex.storage_selected.push(i);
-                                }
-                            }
-                        }
-
-                        let rest_rows: Vec<(usize, String, u32, usize)> = ex
-                            .storage_types
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, row)| row.other)
-                            .map(|(i, row)| (i, row.label.to_owned(), row.size_mb, row.color))
-                            .collect();
-                        if !rest_rows.is_empty() {
-                            let rest_mb: u32 = rest_rows.iter().map(|(_, _, size, _)| *size).sum();
-                            let all_selected = rest_rows
-                                .iter()
-                                .all(|(i, ..)| ex.storage_selected.contains(i));
-                            let (check, expand) = other_row(
-                                ui,
-                                &fmt_mb(rest_mb),
-                                &pct_text(rest_mb, total),
-                                all_selected,
-                                ex.storage_expanded_other,
-                            );
-                            if check {
-                                if all_selected {
-                                    for (i, ..) in &rest_rows {
-                                        ex.storage_selected.retain(|x| x != i);
-                                    }
-                                } else {
-                                    for (i, ..) in &rest_rows {
-                                        if !ex.storage_selected.contains(i) {
-                                            ex.storage_selected.push(*i);
-                                        }
-                                    }
-                                    ex.storage_expanded_other = true;
-                                }
-                            }
-                            if expand {
-                                ex.storage_expanded_other = !ex.storage_expanded_other;
-                            }
-                            if ex.storage_expanded_other {
-                                for (i, label, size, color) in &rest_rows {
-                                    let checked = ex.storage_selected.contains(i);
-                                    if type_row(
-                                        ui,
-                                        *i,
-                                        label,
-                                        &fmt_mb(*size),
-                                        &pct_text(*size, total),
-                                        palette(*color),
-                                        checked,
-                                        20.0,
-                                    ) {
-                                        if checked {
-                                            ex.storage_selected.retain(|x| x != i);
-                                        } else {
-                                            ex.storage_selected.push(*i);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 清理操作条（border-t，左全选 / 右红色清理按钮）
-                        ui.add_space(8.0);
-                        kit::divider(ui);
-                        ui.add_space(6.0);
-                        let (actions, _) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 34.0),
-                            Sense::hover(),
-                        );
-                        let all_selected = !ex.storage_types.is_empty()
-                            && (0..ex.storage_types.len())
-                                .all(|i| ex.storage_selected.contains(&i));
-                        let selected_size: u32 = ex
-                            .storage_selected
-                            .iter()
-                            .filter_map(|i| ex.storage_types.get(*i))
-                            .map(|row| row.size_mb)
-                            .sum();
-                        let mut left = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(Rect::from_min_max(
-                                    Pos2::new(actions.left(), actions.top()),
-                                    Pos2::new(actions.left() + 120.0, actions.bottom()),
-                                ))
-                                .layout(Layout::left_to_right(Align::Center)),
-                        );
-                        let toggle_label = if all_selected {
-                            crate::i18n::tr_own("清空选择")
-                        } else {
-                            crate::i18n::tr("SelectAll", "全选")
-                        };
-                        if kit::small_button(&mut left, &toggle_label, false) {
-                            if all_selected {
-                                ex.storage_selected.clear();
+                            i,
+                            &label,
+                            &fmt_mb(size),
+                            &pct_text(size, total),
+                            palette(color),
+                            checked,
+                            0.0,
+                        ) {
+                            if checked {
+                                ex.storage_selected.retain(|x| *x != i);
                             } else {
-                                ex.storage_selected = (0..ex.storage_types.len()).collect();
+                                ex.storage_selected.push(i);
                             }
                         }
-                        let mut right = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(Rect::from_min_max(
-                                    Pos2::new(actions.right() - 200.0, actions.top()),
-                                    Pos2::new(actions.right(), actions.bottom()),
-                                ))
-                                .layout(Layout::right_to_left(Align::Center)),
-                        );
-                        let clean_label = if selected_size > 0 {
-                            format!("清理选中 · {}", fmt_mb(selected_size))
-                        } else {
-                            crate::i18n::tr_text("清理选中")
-                        };
-                        if red_button(&mut right, &clean_label, selected_size > 0) {
-                            ex.storage_clear_confirm = Some(usize::MAX);
-                        }
-                    });
-            });
-
-            if ex.storage_clear_confirm == Some(usize::MAX) {
-                let selected_size: u32 = ex
-                    .storage_selected
-                    .iter()
-                    .filter_map(|i| ex.storage_types.get(*i))
-                    .map(|row| row.size_mb)
-                    .sum();
-                if let Some(ok) = confirm_strip(
-                    ui,
-                    &format!("清理选中的本地缓存 {}？", fmt_mb(selected_size)),
-                    &crate::i18n::tr("CacheClear", "清理"),
-                ) {
-                    ex.storage_clear_confirm = None;
-                    if ok {
-                        let file_types: Vec<String> = ex
-                            .storage_selected
-                            .iter()
-                            .filter_map(|index| ex.storage_types.get(*index))
-                            .map(|row| row.file_type.clone())
-                            .collect();
-                        if !file_types.is_empty() {
-                            out.commands.push(SettingsCommand::ClearStorage {
-                                file_types,
-                                chat_id: None,
-                            });
-                        }
-                        ex.storage_selected.clear();
                     }
+
+                    let rest_rows: Vec<(usize, String, u32, usize)> = ex
+                        .storage_types
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| row.other)
+                        .map(|(i, row)| (i, row.label.to_owned(), row.size_mb, row.color))
+                        .collect();
+                    if !rest_rows.is_empty() {
+                        let rest_mb: u32 = rest_rows.iter().map(|(_, _, size, _)| *size).sum();
+                        let all_selected = rest_rows
+                            .iter()
+                            .all(|(i, ..)| ex.storage_selected.contains(i));
+                        let (check, expand) = other_row(
+                            ui,
+                            &fmt_mb(rest_mb),
+                            &pct_text(rest_mb, total),
+                            all_selected,
+                            ex.storage_expanded_other,
+                        );
+                        if check {
+                            if all_selected {
+                                for (i, ..) in &rest_rows {
+                                    ex.storage_selected.retain(|x| x != i);
+                                }
+                            } else {
+                                for (i, ..) in &rest_rows {
+                                    if !ex.storage_selected.contains(i) {
+                                        ex.storage_selected.push(*i);
+                                    }
+                                }
+                                ex.storage_expanded_other = true;
+                            }
+                        }
+                        if expand {
+                            ex.storage_expanded_other = !ex.storage_expanded_other;
+                        }
+                        if ex.storage_expanded_other {
+                            for (i, label, size, color) in &rest_rows {
+                                let checked = ex.storage_selected.contains(i);
+                                if type_row(
+                                    ui,
+                                    *i,
+                                    label,
+                                    &fmt_mb(*size),
+                                    &pct_text(*size, total),
+                                    palette(*color),
+                                    checked,
+                                    20.0,
+                                ) {
+                                    if checked {
+                                        ex.storage_selected.retain(|x| x != i);
+                                    } else {
+                                        ex.storage_selected.push(*i);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 清理操作条（border-t，左全选 / 右红色清理按钮）
+                    ui.add_space(8.0);
+                    kit::divider(ui);
+                    ui.add_space(6.0);
+                    let (actions, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+                    let all_selected = !ex.storage_types.is_empty()
+                        && (0..ex.storage_types.len()).all(|i| ex.storage_selected.contains(&i));
+                    let selected_size: u32 = ex
+                        .storage_selected
+                        .iter()
+                        .filter_map(|i| ex.storage_types.get(*i))
+                        .map(|row| row.size_mb)
+                        .sum();
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(Rect::from_min_max(
+                                Pos2::new(actions.left(), actions.top()),
+                                Pos2::new(actions.left() + 120.0, actions.bottom()),
+                            ))
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    let toggle_label = if all_selected {
+                        crate::i18n::tr_owned("清空选择")
+                    } else {
+                        crate::i18n::tr("SelectAll", "SelectAll")
+                    };
+                    if kit::small_button(&mut left, &toggle_label, false) {
+                        if all_selected {
+                            ex.storage_selected.clear();
+                        } else {
+                            ex.storage_selected = (0..ex.storage_types.len()).collect();
+                        }
+                    }
+                    let mut right = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(Rect::from_min_max(
+                                Pos2::new(actions.right() - 200.0, actions.top()),
+                                Pos2::new(actions.right(), actions.bottom()),
+                            ))
+                            .layout(Layout::right_to_left(Align::Center)),
+                    );
+                    let clean_label = if selected_size > 0 {
+                        format!("清理选中 · {}", fmt_mb(selected_size))
+                    } else {
+                        crate::i18n::tr_owned("own.web.clean_selected_21ddaa01")
+                    };
+                    if red_button(&mut right, &clean_label, selected_size > 0) {
+                        ex.storage_clear_confirm = Some(usize::MAX);
+                    }
+                });
+        });
+
+        if ex.storage_clear_confirm == Some(usize::MAX) {
+            let selected_size: u32 = ex
+                .storage_selected
+                .iter()
+                .filter_map(|i| ex.storage_types.get(*i))
+                .map(|row| row.size_mb)
+                .sum();
+            if let Some(ok) = confirm_strip(
+                ui,
+                &format!("清理选中的本地缓存 {}？", fmt_mb(selected_size)),
+                &crate::i18n::tr("CacheClear", "CacheClear"),
+            ) {
+                ex.storage_clear_confirm = None;
+                if ok {
+                    let file_types: Vec<String> = ex
+                        .storage_selected
+                        .iter()
+                        .filter_map(|index| ex.storage_types.get(*index))
+                        .map(|row| row.file_type.clone())
+                        .collect();
+                    if !file_types.is_empty() {
+                        out.commands.push(SettingsCommand::ClearStorage {
+                            file_types,
+                            chat_id: None,
+                        });
+                    }
+                    ex.storage_selected.clear();
                 }
             }
-            ui.add_space(32.0);
+        }
+        ui.add_space(32.0);
 
-            // B. 按会话
-            kit::section_header(ui, "按会话");
-            kit::caption(ui, "仅单独列出占用最大的 50 个会话，其余归入「其他会话」。");
-            ui.add_space(6.0);
-            kit::card(ui, |ui| {
-                let chat_count = ex.storage_chats.len();
-                for i in 0..chat_count {
-                    if i > 0 {
-                        kit::divider(ui);
-                    }
-                    let chat = ex.storage_chats[i].clone();
-                    let other = chat.title.contains("其他会话");
-                    if chat_usage_row(ui, &chat, i) && !other {
-                        if ex.storage_expanded_chat == Some(i) {
-                            ex.storage_expanded_chat = None;
-                            ex.storage_chat_confirm = false;
-                        } else {
-                            ex.storage_expanded_chat = Some(i);
-                            ex.storage_chat_selected = vec![true; chat.parts.len()];
-                            ex.storage_chat_confirm = false;
-                        }
-                    }
+        // B. 按会话
+        kit::section_header(ui, "own.web.by_chat_30df3636");
+        kit::caption(
+            ui,
+            "own.settings-misc.nly_the_50_chats_using_the_most_sp_2a394c40",
+        );
+        ui.add_space(6.0);
+        kit::card(ui, |ui| {
+            let chat_count = ex.storage_chats.len();
+            for i in 0..chat_count {
+                if i > 0 {
+                    kit::divider(ui);
+                }
+                let chat = ex.storage_chats[i].clone();
+                let other = chat.title.contains(&crate::i18n::tr_owned("OtherSessions"));
+                if chat_usage_row(ui, &chat, i) && !other {
                     if ex.storage_expanded_chat == Some(i) {
-                        if ex.storage_chat_selected.len() != chat.parts.len() {
-                            ex.storage_chat_selected = vec![true; chat.parts.len()];
-                        }
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin {
-                                left: 64,
-                                right: 16,
-                                top: 2,
-                                bottom: 8,
-                            })
-                            .show(ui, |ui| {
-                                for (j, part) in chat.parts.iter().enumerate() {
-                                    let (row, _) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 28.0),
-                                        Sense::hover(),
-                                    );
-                                    let cb = Rect::from_center_size(
-                                        Pos2::new(row.left() + 8.0, row.center().y),
-                                        Vec2::splat(16.0),
-                                    );
-                                    let resp = ui.interact(
-                                        cb,
-                                        egui::Id::unique(("st_chat_part", i, j)),
-                                        Sense::click(),
-                                    );
-                                    let checked =
-                                        *ex.storage_chat_selected.get(j).unwrap_or(&false);
-                                    paint_check(ui, cb, checked);
-                                    if resp.clicked() {
-                                        if let Some(v) = ex.storage_chat_selected.get_mut(j) {
-                                            *v = !*v;
-                                        }
-                                    }
-                                    let dot = Pos2::new(cb.right() + 13.0, row.center().y);
-                                    ui.painter().circle_filled(dot, 5.0, palette(part.color));
-                                    widgets::text(
-                                        ui,
-                                        Pos2::new(dot.x + 13.0, row.center().y - 9.0),
-                                        &part.label,
-                                        14.0,
-                                        theme::text_primary(),
-                                    );
-                                    let g = ui.painter().layout_no_wrap(
-                                        fmt_mb(part.size_mb),
-                                        FontId::proportional(12.0),
-                                        theme::text_muted(),
-                                    );
-                                    ui.painter().galley(
-                                        Pos2::new(
-                                            row.right() - g.size().x,
-                                            row.center().y - g.size().y * 0.5,
-                                        ),
-                                        g,
-                                        theme::text_muted(),
-                                    );
-                                }
-                                let (footer, _) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 34.0),
-                                    Sense::hover(),
-                                );
-                                let mut left = ui.new_child(
-                                    egui::UiBuilder::new()
-                                        .max_rect(Rect::from_min_max(
-                                            Pos2::new(footer.left(), footer.top()),
-                                            Pos2::new(footer.left() + 100.0, footer.bottom()),
-                                        ))
-                                        .layout(Layout::left_to_right(Align::Center)),
-                                );
-                                if kit::small_button(
-                                    &mut left,
-                                    &crate::i18n::tr("Cancel", "取消"),
-                                    false,
-                                ) {
-                                    ex.storage_expanded_chat = None;
-                                    ex.storage_chat_confirm = false;
-                                }
-                                let mut right = ui.new_child(
-                                    egui::UiBuilder::new()
-                                        .max_rect(Rect::from_min_max(
-                                            Pos2::new(footer.right() - 180.0, footer.top()),
-                                            Pos2::new(footer.right(), footer.bottom()),
-                                        ))
-                                        .layout(Layout::right_to_left(Align::Center)),
-                                );
-                                let selected_mb: u32 = chat
-                                    .parts
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(j, _)| {
-                                        *ex.storage_chat_selected.get(*j).unwrap_or(&false)
-                                    })
-                                    .map(|(_, part)| part.size_mb)
-                                    .sum();
-                                if red_button(
-                                    &mut right,
-                                    &format!("清理 · {}", fmt_mb(selected_mb)),
-                                    ex.storage_chat_selected.iter().any(|v| *v),
-                                ) {
-                                    ex.storage_chat_confirm = true;
-                                }
-                                if ex.storage_chat_confirm {
-                                    if let Some(ok) = confirm_strip(
-                                        ui,
-                                        &format!(
-                                            "将清理「{}」的本地缓存 {}，之后需要时会重新下载。",
-                                            chat.title,
-                                            fmt_mb(selected_mb)
-                                        ),
-                                        &crate::i18n::tr("CacheClear", "清理"),
-                                    ) {
-                                        ex.storage_chat_confirm = false;
-                                        if ok {
-                                            let file_types: Vec<String> = chat
-                                                .parts
-                                                .iter()
-                                                .enumerate()
-                                                .filter(|(index, _)| {
-                                                    *ex.storage_chat_selected
-                                                        .get(*index)
-                                                        .unwrap_or(&false)
-                                                })
-                                                .map(|(_, part)| part.file_type.clone())
-                                                .collect();
-                                            if !file_types.is_empty() {
-                                                out.commands.push(SettingsCommand::ClearStorage {
-                                                    file_types,
-                                                    chat_id: Some(chat.chat_id),
-                                                });
-                                            }
-                                            ex.storage_expanded_chat = None;
-                                        }
-                                    }
-                                }
-                            });
+                        ex.storage_expanded_chat = None;
+                        ex.storage_chat_confirm = false;
+                    } else {
+                        ex.storage_expanded_chat = Some(i);
+                        ex.storage_chat_selected = vec![true; chat.parts.len()];
+                        ex.storage_chat_confirm = false;
                     }
                 }
-            });
-        },
-    );
+                if ex.storage_expanded_chat == Some(i) {
+                    if ex.storage_chat_selected.len() != chat.parts.len() {
+                        ex.storage_chat_selected = vec![true; chat.parts.len()];
+                    }
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: 64,
+                            right: 16,
+                            top: 2,
+                            bottom: 8,
+                        })
+                        .show(ui, |ui| {
+                            for (j, part) in chat.parts.iter().enumerate() {
+                                let (row, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 28.0),
+                                    Sense::hover(),
+                                );
+                                let cb = Rect::from_center_size(
+                                    Pos2::new(row.left() + 8.0, row.center().y),
+                                    Vec2::splat(16.0),
+                                );
+                                let resp = ui.interact(
+                                    cb,
+                                    egui::Id::unique(("st_chat_part", i, j)),
+                                    Sense::click(),
+                                );
+                                let checked = *ex.storage_chat_selected.get(j).unwrap_or(&false);
+                                paint_check(ui, cb, checked);
+                                if resp.clicked() {
+                                    if let Some(v) = ex.storage_chat_selected.get_mut(j) {
+                                        *v = !*v;
+                                    }
+                                }
+                                let dot = Pos2::new(cb.right() + 13.0, row.center().y);
+                                ui.painter().circle_filled(dot, 5.0, palette(part.color));
+                                widgets::text(
+                                    ui,
+                                    Pos2::new(dot.x + 13.0, row.center().y - 9.0),
+                                    &part.label,
+                                    14.0,
+                                    theme::text_primary(),
+                                );
+                                let g = ui.painter().layout_no_wrap(
+                                    fmt_mb(part.size_mb),
+                                    FontId::proportional(12.0),
+                                    theme::text_muted(),
+                                );
+                                ui.painter().galley(
+                                    Pos2::new(
+                                        row.right() - g.size().x,
+                                        row.center().y - g.size().y * 0.5,
+                                    ),
+                                    g,
+                                    theme::text_muted(),
+                                );
+                            }
+                            let (footer, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 34.0),
+                                Sense::hover(),
+                            );
+                            let mut left = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(Rect::from_min_max(
+                                        Pos2::new(footer.left(), footer.top()),
+                                        Pos2::new(footer.left() + 100.0, footer.bottom()),
+                                    ))
+                                    .layout(Layout::left_to_right(Align::Center)),
+                            );
+                            if kit::small_button(
+                                &mut left,
+                                &crate::i18n::tr("Cancel", "Cancel"),
+                                false,
+                            ) {
+                                ex.storage_expanded_chat = None;
+                                ex.storage_chat_confirm = false;
+                            }
+                            let mut right = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(Rect::from_min_max(
+                                        Pos2::new(footer.right() - 180.0, footer.top()),
+                                        Pos2::new(footer.right(), footer.bottom()),
+                                    ))
+                                    .layout(Layout::right_to_left(Align::Center)),
+                            );
+                            let selected_mb: u32 = chat
+                                .parts
+                                .iter()
+                                .enumerate()
+                                .filter(|(j, _)| {
+                                    *ex.storage_chat_selected.get(*j).unwrap_or(&false)
+                                })
+                                .map(|(_, part)| part.size_mb)
+                                .sum();
+                            if red_button(
+                                &mut right,
+                                &format!("清理 · {}", fmt_mb(selected_mb)),
+                                ex.storage_chat_selected.iter().any(|v| *v),
+                            ) {
+                                ex.storage_chat_confirm = true;
+                            }
+                            if ex.storage_chat_confirm {
+                                if let Some(ok) = confirm_strip(
+                                    ui,
+                                    &format!(
+                                        "将清理「{}」的本地缓存 {}，之后需要时会重新下载。",
+                                        chat.title,
+                                        fmt_mb(selected_mb)
+                                    ),
+                                    &crate::i18n::tr("CacheClear", "CacheClear"),
+                                ) {
+                                    ex.storage_chat_confirm = false;
+                                    if ok {
+                                        let file_types: Vec<String> = chat
+                                            .parts
+                                            .iter()
+                                            .enumerate()
+                                            .filter(|(index, _)| {
+                                                *ex.storage_chat_selected
+                                                    .get(*index)
+                                                    .unwrap_or(&false)
+                                            })
+                                            .map(|(_, part)| part.file_type.clone())
+                                            .collect();
+                                        if !file_types.is_empty() {
+                                            out.commands.push(SettingsCommand::ClearStorage {
+                                                file_types,
+                                                chat_id: Some(chat.chat_id),
+                                            });
+                                        }
+                                        ex.storage_expanded_chat = None;
+                                    }
+                                }
+                            }
+                        });
+                }
+            }
+        });
+    });
 
     out.changed = changed;
     out.open = None;

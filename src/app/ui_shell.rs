@@ -475,11 +475,11 @@ impl App {
 
     pub(crate) fn route_title(&self) -> &'static str {
         match self.route {
-            Route::Chats => "会话",
-            Route::Contacts => "联系人",
-            Route::Archived => "归档",
-            Route::Settings => "设置",
-            Route::Profile => "个人资料",
+            Route::Chats => "FilterChats",
+            Route::Contacts => "AutodownloadContacts",
+            Route::Archived => "Archive",
+            Route::Settings => "Settings",
+            Route::Profile => "UserColorTabProfile",
         }
     }
 }

@@ -84,7 +84,7 @@ impl App {
         if !self.can_edit_chat_info_for(chat_id) {
             // 没有「拒绝进入编辑页」的自有文案（它的做法是直接不渲染入口）
             // 所以这里保留自有中文兜底，不去猜 key（见 docs/changes）。
-            crate::ui::components::toast::error(crate::i18n::tr_own(
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
                 "只有群组管理员可以编辑群信息",
             ));
             eprintln!("[group_edit] 拒绝打开编辑页 chat_id={chat_id}（无改信息权限）");
@@ -215,9 +215,8 @@ impl App {
             if !self.group_edit.data.boost_link.is_empty() {
                 self.group_edit.boost_link_copy_pending = false;
                 ctx.copy_text(self.group_edit.data.boost_link.clone());
-                crate::ui::components::toast::success(crate::i18n::web(
-                    "boostPage.linkCopied",
-                    "助推链接已复制",
+                crate::ui::components::toast::success(crate::i18n::tr_owned(
+                    "own.web.boostpage_linkcopied_46442b36",
                 ));
             } else if !self.group_edit.data.boost_link_loading {
                 // 请求已结束但没拿到链接：失败已在错误分支提示过，这里只清标记。
@@ -339,9 +338,8 @@ impl App {
             GroupEditPage::Stats => {
                 // 先看 can_get_statistics，无权限显示 noAccess。
                 if self.group_edit.loaded_applied && !self.group_edit.data.can_get_statistics {
-                    crate::ui::components::toast::info(crate::i18n::web(
-                        "statsPage.noAccess",
-                        "没有查看统计的权限",
+                    crate::ui::components::toast::info(crate::i18n::tr_owned(
+                        "own.profile.o_permission_to_view_statistics_dfb45758",
                     ));
                 } else {
                     self.request_group_edit_stats(chat_id);
@@ -603,9 +601,8 @@ impl App {
                 GroupEditAction::Copy(text) => super::helpers::copy_text_feedback(ctx, text),
                 // 「编辑邀请链接」由页面内弹窗完成，保存时走 SaveInviteLink。
                 GroupEditAction::EditInviteLink(_) => {
-                    crate::ui::components::toast::info(crate::i18n::web(
-                        "inviteLinkEdit.openHint",
-                        "在弹窗里填写链接名称和人数上限",
+                    crate::ui::components::toast::info(crate::i18n::tr_owned(
+                        "own.profile.ill_in_the_link_name_and_member_li_19ff0c6d",
                     ));
                 }
                 // 助推页的「分享链接」/「加载更多」/「助推」是多步链路（含前置请求与
@@ -627,9 +624,8 @@ impl App {
         // 第二层防御（V1）：权限判定与 UI 菜单同源（pe::member_menu_actions）。
         // 菜单只渲染允许的条目，但直达路由 / 其它入口也可能产出这些动作，执行端再判一次。
         if !self.group_edit_action_allowed(&action) {
-            crate::ui::components::toast::error(crate::i18n::web(
-                "groupEdit.noRights",
-                "没有执行该操作的权限",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.groupedit_norights_f31b3b8a",
             ));
             eprintln!("[group_edit] 拒绝成员动作（权限判定未通过）：{action:?}");
             return;
@@ -660,9 +656,8 @@ impl App {
                 self.group_edit.state.history_visible = *value;
                 if self.group_edit.data.kind.is_basic_group() && !*value {
                     // 基本群不能关历史：同样不发请求但整次保存算成功，这里补上批次 toast。
-                    self.note_group_edit_root_save_done(&crate::i18n::web(
-                        "groupEdit.saved",
-                        "已保存",
+                    self.note_group_edit_root_save_done(&crate::i18n::tr_owned(
+                        "own.web.groupedit_saved_e48ceae9",
                     ));
                 }
             }
@@ -924,9 +919,8 @@ impl App {
                 return;
             }
             if username.is_empty() {
-                crate::ui::components::toast::error(crate::i18n::web(
-                    "groupEdit.usernameRequired",
-                    "公开链接需要填写用户名",
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.profile.public_link_requires_a_username_f0cece8a",
                 ));
                 return;
             }
@@ -939,9 +933,8 @@ impl App {
         }
         let supergroup_id = self.group_edit.data.supergroup_id;
         if supergroup_id == 0 {
-            crate::ui::components::toast::warning(crate::i18n::web(
-                "groupEdit.stillLoading",
-                "群信息还没加载完，请稍后再试",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.profile.roup_info_is_still_loading_please_41f79bf4",
             ));
             return;
         }
@@ -951,9 +944,8 @@ impl App {
             return;
         }
         if username.is_empty() {
-            crate::ui::components::toast::error(crate::i18n::web(
-                "groupEdit.usernameRequired",
-                "公开链接需要填写用户名",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.profile.public_link_requires_a_username_f0cece8a",
             ));
             return;
         }
@@ -969,9 +961,8 @@ impl App {
     fn create_group_edit_discussion(&mut self) {
         let chat_id = self.group_edit.data.chat_id;
         if self.group_edit.data.kind.is_basic_group() {
-            crate::ui::components::toast::warning(crate::i18n::web(
-                "groupEdit.discussionNeedsChannel",
-                "只有频道可以创建讨论组",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.profile.nly_channels_can_have_a_discussion_aed0bb67",
             ));
             return;
         }
@@ -1007,9 +998,8 @@ impl App {
         let chat_id = self.group_edit.data.chat_id;
         if !self.group_edit.data.boost_link.is_empty() {
             ctx.copy_text(self.group_edit.data.boost_link.clone());
-            crate::ui::components::toast::success(crate::i18n::web(
-                "boostPage.linkCopied",
-                "助推链接已复制",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.boostpage_linkcopied_46442b36",
             ));
             return;
         }
@@ -1047,17 +1037,15 @@ impl App {
     fn boost_group_edit_chat(&mut self) {
         let chat_id = self.group_edit.data.chat_id;
         if !self.group_edit.data.is_premium {
-            crate::ui::components::toast::error(crate::i18n::web(
-                "boostPage.premiumNeeded",
-                "只有 Telegram Premium 订阅者可以助推群组 / 频道",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.boostpage_premiumneeded_9ebe7499",
             ));
             eprintln!("[group_edit] 拒绝助推 chat_id={chat_id}（非 Premium）");
             return;
         }
         if self.group_edit.data.boost_applied {
-            crate::ui::components::toast::info(crate::i18n::web(
-                "boostPage.alreadyBoosted",
-                "你已经助推过这个群组 / 频道",
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.web.boostpage_alreadyboosted_35a07f53",
             ));
             return;
         }
@@ -1080,9 +1068,8 @@ impl App {
         }
         if key.starts_with("group_edit:act:boost_link:") {
             self.group_edit.data.boost_link_loading = false;
-            crate::ui::components::toast::error(crate::i18n::web(
-                "boostPage.linkFailed",
-                "获取助推链接失败",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.boostpage_linkfailed_823cd942",
             ));
             return;
         }
@@ -1090,21 +1077,21 @@ impl App {
             || key.starts_with("group_edit:load:boosts:")
         {
             self.group_edit.data.boosters_loading = false;
-            crate::ui::components::toast::error(crate::i18n::web(
-                "groupEdit.loadFailed",
-                "加载失败",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.groupedit_loadfailed_e3c64552",
             ));
             return;
         }
         if key.starts_with("group_edit:act:boost_chat:") {
-            crate::ui::components::toast::error(crate::i18n::web(
-                "boostPage.noFreeSlot",
-                "没有可用的助推位：你的 Premium 助推位都已经用在别的群了",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.boostpage_nofreeslot_b61f85f5",
             ));
             return;
         }
         // 其它动作请求超时与错误同口径：toast 原始超时文案。
-        crate::ui::components::toast::error(crate::i18n::web("groupEdit.saveFailed", "保存失败"));
+        crate::ui::components::toast::error(crate::i18n::tr_owned(
+            "own.web.groupedit_savefailed_d9367298",
+        ));
         eprintln!("[tdlib] 编辑页动作超时 ({key})");
     }
 
@@ -1196,7 +1183,7 @@ impl App {
                     continue;
                 };
                 let actor = if info.deleted {
-                    crate::i18n::web("groupEdit.deletedAccount", "已注销账户")
+                    crate::i18n::tr_owned("HiddenName")
                 } else {
                     info.display()
                 };
@@ -1372,9 +1359,8 @@ impl App {
                         );
                     }
                     None => {
-                        crate::ui::components::toast::error(crate::i18n::web(
-                            "boostPage.noFreeSlot",
-                            "没有可用的助推位：你的 Premium 助推位都已经用在别的群了",
+                        crate::ui::components::toast::error(crate::i18n::tr_owned(
+                            "own.web.boostpage_nofreeslot_b61f85f5",
                         ));
                         eprintln!("[group_edit] 无可用助推位 chat_id={chat_id}");
                     }
@@ -1806,10 +1792,10 @@ impl App {
         data.invite_links_count = data.invite_links.len() as u32;
         let toast = if is_edit {
             // 编辑成功 toast inviteLinkEdit.toastSaved
-            crate::i18n::web("inviteLinkEdit.toastSaved", "已保存")
+            crate::i18n::tr_owned("own.web.invitelinkedit_toastsaved_d7e31781")
         } else {
             // 新建成功 toast inviteLinkEdit.toastCreated
-            crate::i18n::web("inviteLinkEdit.toastCreated", "链接已创建")
+            crate::i18n::tr_owned("own.web.invitelinkedit_toastcreated_8c66b1e7")
         };
         crate::ui::components::toast::success(toast);
     }
@@ -1877,18 +1863,18 @@ impl App {
         }
         let reason = match kind {
             "checkChatUsernameResultUsernameInvalid" => {
-                crate::i18n::web("groupEdit.usernameInvalid", "用户名格式无效")
+                crate::i18n::tr_owned("own.profile.nvalid_username_format_b8623544")
             }
             "checkChatUsernameResultUsernameOccupied" => {
-                crate::i18n::web("groupEdit.usernameOccupied", "用户名已被占用")
+                crate::i18n::tr_owned("own.profile.sername_is_already_taken_fcce548c")
             }
             "checkChatUsernameResultPublicChatsTooMany" => {
-                crate::i18n::web("groupEdit.usernameTooMany", "公开用户名数量已达上限")
+                crate::i18n::tr_owned("own.profile.ou_ve_reached_the_maximum_number_o_dc776321")
             }
             "checkChatUsernameResultPublicGroupsUnavailable" => {
-                crate::i18n::web("groupEdit.usernameUnavailable", "当前账号不能加入公开群组")
+                crate::i18n::tr_owned("own.profile.his_account_can_t_join_public_grou_d0dd4a2c")
             }
-            _ => crate::i18n::web("groupEdit.usernameCheckFailed", "用户名检查失败"),
+            _ => crate::i18n::tr_owned("own.profile.ailed_to_check_the_username_4239a43a"),
         };
         crate::ui::components::toast::error(reason);
     }
@@ -1910,7 +1896,7 @@ impl App {
             if critical {
                 crate::ui::components::toast::error(format!(
                     "{}：{message}",
-                    crate::i18n::web("groupEdit.loadFailed", "加载群信息失败")
+                    crate::i18n::tr_owned("own.web.groupedit_loadfailed_e3c64552")
                 ));
             }
             return;
@@ -1930,7 +1916,7 @@ impl App {
             self.group_edit.data.boost_link_loading = false;
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::web("boostPage.linkFailed", "获取助推链接失败")
+                crate::i18n::tr_owned("own.web.boostpage_linkfailed_823cd942")
             ));
             return;
         }
@@ -1955,9 +1941,8 @@ impl App {
         // 各页 catch 分支统一 toast e?.message || t('lng_settings_save')：
         // 有 TDLib 原始错误就直接显示，不要自己加「操作失败：」前缀。
         if message.trim().is_empty() {
-            crate::ui::components::toast::error(crate::i18n::web(
-                "groupEdit.saveFailed",
-                "保存失败",
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.web.groupedit_savefailed_d9367298",
             ));
         } else {
             crate::ui::components::toast::error(message);
@@ -1966,7 +1951,7 @@ impl App {
 
     /// 成功回包（@type = ok）：按动作 key 更新本地只读数据并 toast。
     fn note_group_edit_action_ok(&mut self, extra: &str) {
-        let saved = crate::i18n::web("groupEdit.saved", "已保存");
+        let saved = crate::i18n::tr_owned("own.web.groupedit_saved_e48ceae9");
         if extra.starts_with("group_edit:act:title:") {
             self.group_edit.data.title = self.group_edit.state.title.trim().to_owned();
             self.note_group_edit_root_save_done(&saved);
@@ -1974,9 +1959,8 @@ impl App {
             self.group_edit.data.description = self.group_edit.state.about.trim().to_owned();
             self.note_group_edit_root_save_done(&saved);
         } else if extra.starts_with("group_edit:act:photo:") {
-            crate::ui::components::toast::success(crate::i18n::web(
-                "groupEdit.photoUpdated",
-                "头像已更新",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.profile_photo_updated_78876934",
             ));
         } else if extra.starts_with("group_edit:act:history:") {
             self.group_edit.data.is_all_history_available = self.group_edit.state.history_visible;
@@ -2057,9 +2041,8 @@ impl App {
                 }
                 self.request_group_edit_linked_chat(new_chat_id);
             }
-            crate::ui::components::toast::success(crate::i18n::web(
-                "groupEdit.discussionCreated",
-                "讨论组已创建并关联",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.profile.iscussion_group_created_and_linked_c9d667d0",
             ));
         } else if extra.starts_with("group_edit:act:link:") {
             let target_chat_id = self.group_edit.link_target_chat_id;
@@ -2071,18 +2054,16 @@ impl App {
                     self.group_edit.data.linked_chat_photo = item.photo.clone();
                 }
             }
-            crate::ui::components::toast::success(crate::i18n::web(
-                "groupEdit.discussionLinked",
-                "已关联讨论组",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.groupedit_discussionlinked_84b973eb",
             ));
         } else if extra.starts_with("group_edit:act:unlink:") {
             self.group_edit.data.linked_chat_id = 0;
             self.group_edit.data.linked_chat_title.clear();
             self.group_edit.data.linked_chat_photo = None;
             self.group_edit.linked_supergroup_id = 0;
-            crate::ui::components::toast::success(crate::i18n::web(
-                "groupEdit.discussionUnlinked",
-                "已取消关联",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.groupedit_discussionunlinked_2a41c645",
             ));
         } else if extra.starts_with("group_edit:act:join_to_send:") {
             // 开关值来自动作，成功后 toast 一次。
@@ -2105,20 +2086,23 @@ impl App {
                 .retain(|row| row.invite_link != link);
             self.group_edit.data.invite_links_count =
                 self.group_edit.data.invite_links.len() as u32;
-            crate::ui::components::toast::success(crate::i18n::web(
-                "inviteLinkEdit.revoked",
-                "已撤销邀请链接",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.profile.nvite_link_revoked_e58401a0",
             ));
         } else if extra.starts_with("group_edit:act:leave:") {
             let chat_id = self.group_edit.data.chat_id;
-            crate::ui::components::toast::success(crate::i18n::web("groupEdit.left", "已退出群组"));
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.left_the_group_c12a6e5c",
+            ));
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:delete:") {
             let chat_id = self.group_edit.data.chat_id;
-            crate::ui::components::toast::success(crate::i18n::web("groupEdit.deleted", "已删除"));
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.deleted_fb5fe1e2",
+            ));
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:admin:") {
-            crate::ui::components::toast::success(crate::i18n::tr("EditAdminRights", "管理员权限"));
+            crate::ui::components::toast::success(crate::i18n::tr("EditAdminRights", "EditAdmin"));
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:boost_slot:") {
             // boostChat 成功：助推位已用掉，重新拉状态让等级 / 进度立刻更新。
@@ -2128,9 +2112,8 @@ impl App {
                 chat_id = self.group_edit.data.chat_id
             ));
             self.request_group_edit_boost(self.group_edit.data.chat_id);
-            crate::ui::components::toast::success(crate::i18n::web(
-                "boostPage.boosted",
-                "已为群组 / 频道助推一次",
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.boostpage_boosted_a4fd09be",
             ));
         } else if extra.starts_with("group_edit:act:demote:") {
             crate::ui::components::toast::success(crate::i18n::tr(
@@ -2139,7 +2122,9 @@ impl App {
             ));
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:kick:") {
-            crate::ui::components::toast::success(crate::i18n::web("groupEdit.removed", "已移除"));
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.web.groupedit_removed_3253b4b8",
+            ));
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:addback:") {
             let label = if self.group_edit.data.kind.is_channel() {
@@ -2150,10 +2135,7 @@ impl App {
             crate::ui::components::toast::success(label);
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:forget:") {
-            crate::ui::components::toast::success(crate::i18n::web(
-                "groupEdit.deleteFromList",
-                "从列表中移除",
-            ));
+            crate::ui::components::toast::success(crate::i18n::tr_owned("ChannelDeleteFromList"));
             self.reload_group_edit_members();
         }
     }
@@ -2324,7 +2306,7 @@ impl App {
                 deleted: contact.deleted,
                 accent: contact.accent,
                 photo: contact.photo.clone(),
-                status: crate::i18n::web("groupEdit.roleMember", "成员"),
+                status: crate::i18n::tr_owned("ChannelMembers"),
                 username: String::new(),
                 is_admin: false,
                 is_creator: false,
@@ -2349,10 +2331,7 @@ impl App {
         data.can_invite_users = true;
         data.can_restrict_members = true;
         data.can_promote_members = true;
-        data.description = crate::i18n::web(
-            "groupEdit.demoDescription",
-            "这是一个用于界面样式截图的示例群组。",
-        );
+        data.description = crate::i18n::tr_owned("own.web.groupedit_demodescription_ad34e02d");
         data.member_count = 128;
         data.admin_count = 3;
         data.banned_count = 2;
@@ -2393,7 +2372,9 @@ impl App {
                 member_limit: 0,
                 is_expired: false,
                 expiration_date: 0,
-                expiration_text: crate::i18n::web("inviteLinkEdit.neverExpires", "永不过期"),
+                expiration_text: crate::i18n::tr_owned(
+                    "own.web.invitelinkedit_neverexpires_f132984c",
+                ),
                 creates_join_request: false,
                 pending_join_request_count: 0,
             },
@@ -2404,7 +2385,9 @@ impl App {
                 member_limit: 0,
                 is_expired: false,
                 expiration_date: 0,
-                expiration_text: crate::i18n::web("inviteLinkEdit.neverExpires", "永不过期"),
+                expiration_text: crate::i18n::tr_owned(
+                    "own.web.invitelinkedit_neverexpires_f132984c",
+                ),
                 creates_join_request: true,
                 pending_join_request_count: 2,
             },
@@ -2417,7 +2400,7 @@ impl App {
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::web("groupEdit.eventTitle", "修改了群组名称"),
+                action: crate::i18n::tr_owned("own.profile.hanged_the_group_name_39959fb2"),
             },
             GroupEventRow {
                 id: 2,
@@ -2426,16 +2409,16 @@ impl App {
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::web("groupEdit.eventInvite", "创建了邀请链接"),
+                action: crate::i18n::tr_owned("own.profile.reated_an_invite_link_0bd15e73"),
             },
             GroupEventRow {
                 id: 3,
-                time: "昨天".to_owned(),
-                actor: "管理员".to_owned(),
+                time: "ShortYesterday".to_owned(),
+                actor: "ChannelAdministrators".to_owned(),
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::web("groupEdit.eventPin", "置顶了一条消息"),
+                action: crate::i18n::tr_owned("own.profile.inned_a_message_f37f6844"),
             },
         ];
         data.can_get_statistics = true;
@@ -2472,23 +2455,23 @@ impl App {
         data.charts = vec![
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "members".to_owned(),
-                title: crate::i18n::web("statsPage.membersChart", "成员数"),
+                title: crate::i18n::tr_owned("ChannelMembers"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
-                    name: "成员".to_owned(),
+                    name: "ChannelMembers".to_owned(),
                     points: member_points,
                 }],
                 ..Default::default()
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "joins".to_owned(),
-                title: crate::i18n::web("statsPage.joinsChart", "加入与退出"),
+                title: crate::i18n::tr_owned("own.web.joined_and_left_6aaae394"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "加入".to_owned(),
+                        name: "GroupJoin".to_owned(),
                         points: join_points,
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "退出".to_owned(),
+                        name: "own.appdata.eave_feecb1e6".to_owned(),
                         points: leave_points,
                     },
                 ],
@@ -2498,9 +2481,9 @@ impl App {
             // demo 数据只给折线的话，stats.rs 里那几条分支永远走不到，截图看不出对错。
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "sources".to_owned(),
-                title: crate::i18n::web("statsPage.graphJoinBySource", "成员来源"),
+                title: crate::i18n::tr_owned("own.web.statspage_graphjoinbysource_7caab07d"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
-                    name: "新成员".to_owned(),
+                    name: "EventLogFilterNewMembers".to_owned(),
                     points: vec![(0.0, 42.0), (1.0, 28.0), (2.0, 17.0), (3.0, 9.0)],
                 }],
                 kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
@@ -2509,7 +2492,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "languages".to_owned(),
-                title: crate::i18n::web("statsPage.graphLanguage", "成员语言"),
+                title: crate::i18n::tr_owned("LanguagesChartTitle"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "人数".to_owned(),
                     points: vec![(0.0, 64.0), (1.0, 31.0), (2.0, 18.0), (3.0, 11.0)],
@@ -2520,7 +2503,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "hours".to_owned(),
-                title: crate::i18n::web("statsPage.graphTopHours", "热门时段"),
+                title: crate::i18n::tr_owned("own.web.statspage_graphtophours_456bdd09"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "浏览".to_owned(),
                     points: (0..24)
@@ -2534,9 +2517,9 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "weekdays".to_owned(),
-                title: crate::i18n::web("statsPage.graphTopDays", "热门星期"),
+                title: crate::i18n::tr_owned("own.web.statspage_graphtopdays_d55db76f"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
-                    name: "消息".to_owned(),
+                    name: "StarsTransactionFloodskipNumberName".to_owned(),
                     points: (0..7)
                         .map(|d| (d as f64, (12.0 + (d % 4) as f64 * 9.0) as f64))
                         .collect(),
@@ -2548,10 +2531,10 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "actions".to_owned(),
-                title: crate::i18n::web("statsPage.graphAction", "管理操作"),
+                title: crate::i18n::tr_owned("own.web.statspage_graphaction_5e392c6f"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "删除消息".to_owned(),
+                        name: "DeleteSingleMessagesTitle".to_owned(),
                         points: vec![(0.0, 8.0), (1.0, 5.0), (2.0, 3.0)],
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
@@ -2565,18 +2548,18 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "messages".to_owned(),
-                title: crate::i18n::web("statsPage.messagesChart", "消息类型"),
+                title: crate::i18n::tr_owned("own.web.statspage_messageschart_ca497031"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "文字".to_owned(),
+                        name: "PhotoEditorText".to_owned(),
                         points: vec![(0.0, 120.0), (1.0, 96.0), (2.0, 74.0), (3.0, 61.0)],
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "图片".to_owned(),
+                        name: "AttachPhoto".to_owned(),
                         points: vec![(0.0, 44.0), (1.0, 38.0), (2.0, 52.0), (3.0, 29.0)],
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "贴纸".to_owned(),
+                        name: "AttachSticker".to_owned(),
                         points: vec![(0.0, 18.0), (1.0, 26.0), (2.0, 14.0), (3.0, 21.0)],
                     },
                 ],
@@ -2590,7 +2573,7 @@ impl App {
             vec![
                 "每天可发布 3 条动态".to_owned(),
                 "自定义表情回应 1 个".to_owned(),
-                "自动翻译消息".to_owned(),
+                "ChannelAutotranslation".to_owned(),
             ],
         )];
         data.boosters = vec![
@@ -3492,11 +3475,11 @@ pub(crate) fn group_edit_admin_rows(
                 deleted: users.get(&user_id).is_some_and(|user| user.deleted),
                 photo,
                 status: if is_owner {
-                    crate::i18n::web("groupEdit.roleCreator", "创建者")
+                    crate::i18n::tr_owned("own.profile.reator_40f51f5b")
                 } else if !custom_title.is_empty() {
                     custom_title.to_owned()
                 } else {
-                    crate::i18n::web("ChannelAdministrators", "管理员")
+                    crate::i18n::tr_owned("ChannelAdministrators")
                 },
                 username: group_edit_user_username(users, user_id),
                 is_admin: !is_owner,
@@ -3531,7 +3514,7 @@ pub(crate) fn group_edit_member_rows(
             let status_json = member.get("status");
             let status = status_json
                 .map(group_edit_member_status_text)
-                .unwrap_or_else(|| crate::i18n::web("groupEdit.roleMember", "成员"));
+                .unwrap_or_else(|| crate::i18n::tr_owned("ChannelMembers"));
             let status_type = status_json.and_then(|value| json_str(value, "@type"));
             let is_creator = status_type == Some("chatMemberStatusCreator");
             let is_admin = status_type == Some("chatMemberStatusAdministrator");
@@ -3557,13 +3540,15 @@ pub(crate) fn group_edit_member_rows(
 
 fn group_edit_member_status_text(status: &Value) -> String {
     match json_str(status, "@type") {
-        Some("chatMemberStatusCreator") => crate::i18n::web("groupEdit.roleCreator", "创建者"),
+        Some("chatMemberStatusCreator") => crate::i18n::tr_owned("own.profile.reator_40f51f5b"),
         Some("chatMemberStatusAdministrator") => {
-            crate::i18n::web("ChannelAdministrators", "管理员")
+            crate::i18n::tr_owned("ChannelAdministrators")
         }
-        Some("chatMemberStatusBanned") => crate::i18n::web("groupEdit.roleBanned", "已移除"),
-        Some("chatMemberStatusRestricted") => crate::i18n::web("groupEdit.roleRestricted", "受限"),
-        _ => crate::i18n::web("groupEdit.roleMember", "成员"),
+        Some("chatMemberStatusBanned") => crate::i18n::tr_owned("own.profile.emoved_4e5c4958"),
+        Some("chatMemberStatusRestricted") => {
+            crate::i18n::tr_owned("own.profile.estricted_93633305")
+        }
+        _ => crate::i18n::tr_owned("ChannelMembers"),
     }
 }
 
@@ -3586,7 +3571,7 @@ fn group_edit_user_photo(users: &HashMap<i64, UserInfo>, user_id: i64) -> Option
 fn group_edit_user_name(users: &HashMap<i64, UserInfo>, user_id: i64) -> String {
     match users.get(&user_id) {
         Some(info) if !info.deleted => info.display(),
-        Some(_) => crate::i18n::web("groupEdit.deletedAccount", "已注销账户"),
+        Some(_) => crate::i18n::tr_owned("HiddenName"),
         None => format!("#{user_id}"),
     }
 }
@@ -3625,15 +3610,15 @@ pub(crate) fn group_edit_invite_rows_from_reply(update: &Value) -> Vec<GroupInvi
 /// 邀请链接过期文案（expirationText 的等价物）。
 pub(crate) fn invite_expiration_text(expiration_date: i32) -> String {
     if expiration_date <= 0 {
-        return crate::i18n::web("inviteLinkEdit.neverExpires", "永不过期");
+        return crate::i18n::tr_owned("own.web.invitelinkedit_neverexpires_f132984c");
     }
     let now = unix_now() as i64;
     let seconds = expiration_date as i64 - now;
     if seconds <= 0 {
-        return crate::i18n::web("inviteLinkEdit.expired", "已过期");
+        return crate::i18n::tr_owned("own.web.invitelinkedit_expired_e0d7f59e");
     }
     let days = (seconds + 86_399) / 86_400;
-    crate::i18n::tr_fmt("{} 天后过期", &[days.to_string()])
+    crate::i18n::tr_fmt("own.profile.days_left_40e922e5", &[days.to_string()])
 }
 
 /// chatEvents 回包 → 近期操作行（时间 / 操作者 / 动作文案）。
@@ -3747,46 +3732,58 @@ fn group_edit_event_action_text(action: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default();
     match kind {
-        "chatEventTitleChanged" => crate::i18n::web("groupEdit.eventTitle", "修改了群组名称"),
-        "chatEventPhotoChanged" => crate::i18n::web("groupEdit.eventPhoto", "修改了群头像"),
+        "chatEventTitleChanged" => {
+            crate::i18n::tr_owned("own.profile.hanged_the_group_name_39959fb2")
+        }
+        "chatEventPhotoChanged" => {
+            crate::i18n::tr_owned("own.profile.hanged_the_group_photo_767c3971")
+        }
         "chatEventDescriptionChanged" => {
-            crate::i18n::web("groupEdit.eventDescription", "修改了简介")
+            crate::i18n::tr_owned("own.profile.hanged_the_description_6e6ff004")
         }
-        "chatEventUsernameChanged" => crate::i18n::web("groupEdit.eventUsername", "修改了公开链接"),
-        "chatEventMessageDeleted" => {
-            crate::i18n::web("groupEdit.eventMessageDeleted", "删除了一条消息")
+        "chatEventUsernameChanged" => {
+            crate::i18n::tr_owned("own.profile.hanged_the_public_link_020eaf6f")
         }
-        "chatEventMessageEdited" => {
-            crate::i18n::web("groupEdit.eventMessageEdited", "编辑了一条消息")
+        "chatEventMessageDeleted" => crate::i18n::tr_owned("own.profile.eleted_a_message_835ea080"),
+        "chatEventMessageEdited" => crate::i18n::tr_owned("own.profile.dited_a_message_2cb00ed1"),
+        "chatEventMessagePinned" => crate::i18n::tr_owned("own.profile.inned_a_message_f37f6844"),
+        "chatEventMemberJoined" => crate::i18n::tr_owned("own.profile.oined_the_group_f2311a9f"),
+        "chatEventMemberLeft" => crate::i18n::tr_owned("own.profile.eft_the_group_81a461cc"),
+        "chatEventMemberInvited" => {
+            crate::i18n::tr_owned("own.profile.nvited_new_members_4f0ff1f0")
         }
-        "chatEventMessagePinned" => crate::i18n::web("groupEdit.eventPin", "置顶了一条消息"),
-        "chatEventMemberJoined" => crate::i18n::web("groupEdit.eventJoined", "加入了群组"),
-        "chatEventMemberLeft" => crate::i18n::web("groupEdit.eventLeft", "离开了群组"),
-        "chatEventMemberInvited" => crate::i18n::web("groupEdit.eventInvited", "邀请了新成员"),
-        "chatEventMemberPromoted" => crate::i18n::web("groupEdit.eventPromoted", "调整了管理员"),
-        "chatEventMemberRestricted" => crate::i18n::web("groupEdit.eventRestricted", "限制了成员"),
-        "chatEventInviteLinkCreated" => crate::i18n::web("groupEdit.eventInvite", "创建了邀请链接"),
+        "chatEventMemberPromoted" => {
+            crate::i18n::tr_owned("own.profile.hanged_administrators_b4882448")
+        }
+        "chatEventMemberRestricted" => {
+            crate::i18n::tr_owned("own.profile.estricted_members_900d691d")
+        }
+        "chatEventInviteLinkCreated" => {
+            crate::i18n::tr_owned("own.profile.reated_an_invite_link_0bd15e73")
+        }
         "chatEventInviteLinkEdited" => {
-            crate::i18n::web("groupEdit.eventInviteEdit", "编辑了邀请链接")
+            crate::i18n::tr_owned("own.profile.dited_an_invite_link_7e30f33c")
         }
         "chatEventInviteLinkRevoked" => {
-            crate::i18n::web("groupEdit.eventInviteRevoke", "撤销了邀请链接")
+            crate::i18n::tr_owned("own.profile.evoked_an_invite_link_df618c70")
         }
         "chatEventPermissionsChanged" => {
-            crate::i18n::web("groupEdit.eventPermissions", "修改了默认权限")
+            crate::i18n::tr_owned("own.profile.hanged_the_default_permissions_af6876dd")
         }
-        "chatEventIsForumToggled" => crate::i18n::web("groupEdit.eventForum", "切换了话题模式"),
+        "chatEventIsForumToggled" => {
+            crate::i18n::tr_owned("own.profile.urned_topics_on_or_off_3914cda6")
+        }
         "chatEventLinkedChatChanged" => {
-            crate::i18n::web("groupEdit.eventLinkedChat", "修改了关联群组")
+            crate::i18n::tr_owned("own.profile.hanged_the_linked_chat_e443a300")
         }
         "chatEventAccentColorChanged" => {
-            crate::i18n::web("groupEdit.eventAppearance", "修改了外观")
+            crate::i18n::tr_owned("own.profile.hanged_the_appearance_c935fb78")
         }
         "chatEventSlowModeDelayChanged" => {
-            crate::i18n::web("groupEdit.eventSlowMode", "修改了慢速模式")
+            crate::i18n::tr_owned("own.profile.hanged_the_slow_mode_aeb95913")
         }
         "chatEventHistoryHiddenChanged" => {
-            crate::i18n::web("groupEdit.eventHistory", "修改了历史可见性")
+            crate::i18n::tr_owned("own.profile.hanged_the_chat_history_visibility_d227cb3c")
         }
         other => other.to_owned(),
     }
@@ -3836,7 +3833,7 @@ pub(crate) fn group_edit_apply_stats(
     // 图表清单：
     // - 频道 12 张（含即时预览互动）
     // - 超级群 8 张
-    // 标题走 web 语言包 statsPage.graph*（assets/locales/features/statsPage.*.json）。
+    // 标题直接用 own.web.statspage_* key（原 web 层已并入 own.json）。
     let specs: &[ChartSpec] = if kind == "chatStatisticsChannel" {
         CHANNEL_CHART_SPECS
     } else {
@@ -3848,7 +3845,7 @@ pub(crate) fn group_edit_apply_stats(
         let Some(value) = update.get(spec.field) else {
             continue;
         };
-        let title = crate::i18n::web(spec.title_key, spec.title_fallback);
+        let title = crate::i18n::tr_owned(spec.title);
         let (chart, token) = group_edit_chart_from(value, spec.key, &title, spec.axis);
         if let Some(token) = token {
             requests.push((spec.key.to_owned(), token));
@@ -3867,56 +3864,54 @@ fn group_edit_stats_trends(
     update: &Value,
 ) -> Vec<crate::ui::pages::profile_edit::GroupStatTrend> {
     use crate::ui::pages::profile_edit::GroupStatTrend;
-    let specs: &[(&str, &str, &str, bool)] = if kind == "chatStatisticsChannel" {
+    let specs: &[(&str, &str, bool)] = if kind == "chatStatisticsChannel" {
         &[
             (
                 "mean_message_view_count",
-                "statsPage.meanMessageViews",
-                "消息平均浏览",
+                "own.web.statspage_meanmessageviews_e8e9e0ef",
                 false,
             ),
             (
                 "mean_message_share_count",
-                "statsPage.meanMessageShares",
-                "消息平均分享",
+                "own.web.statspage_meanmessageshares_bd0ff716",
                 false,
             ),
             (
                 "mean_message_reaction_count",
-                "statsPage.meanMessageReactions",
-                "消息平均回应",
+                "own.web.statspage_meanmessagereactions_555a75ba",
                 false,
             ),
             (
                 "mean_story_view_count",
-                "statsPage.meanStoryViews",
-                "故事平均浏览",
+                "own.web.statspage_meanstoryviews_795dfdd9",
                 false,
             ),
             (
                 "mean_story_share_count",
-                "statsPage.meanStoryShares",
-                "故事平均分享",
+                "own.web.statspage_meanstoryshares_b998fbbf",
                 false,
             ),
             (
                 "mean_story_reaction_count",
-                "statsPage.meanStoryReactions",
-                "故事平均回应",
+                "own.web.statspage_meanstoryreactions_74d4f6bf",
                 false,
             ),
         ]
     } else {
-        &[("sender_count", "statsPage.senderCount", "发消息人数", false)]
+        &[(
+            "sender_count",
+            "own.web.statspage_sendercount_ca103898",
+            false,
+        )]
     };
     let mut out = Vec::new();
-    for (field, title_key, fallback, percent) in specs {
+    for (field, title, percent) in specs {
         let Some(value) = update.get(*field) else {
             continue;
         };
         let (current, previous) = statistical_pair(value);
         out.push(GroupStatTrend {
-            title: crate::i18n::web(title_key, fallback),
+            title: crate::i18n::tr_owned(title),
             value: current,
             previous,
             percent: *percent,
@@ -3929,7 +3924,7 @@ fn group_edit_stats_trends(
             .and_then(Value::as_f64)
         {
             out.push(GroupStatTrend {
-                title: crate::i18n::web("statsPage.enabledNotifications", "已开启通知"),
+                title: crate::i18n::tr_owned("own.web.statspage_enablednotifications_d8d772f7"),
                 value,
                 previous: 0.0,
                 percent: true,
@@ -3942,8 +3937,7 @@ fn group_edit_stats_trends(
 /// 一张图表的取数规格：TDLib 字段名 → 图表 key / 标题 / X 轴。
 struct ChartSpec {
     key: &'static str,
-    title_key: &'static str,
-    title_fallback: &'static str,
+    title: &'static str,
     field: &'static str,
     axis: StatAxis,
 }
@@ -3952,85 +3946,73 @@ struct ChartSpec {
 const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
     ChartSpec {
         key: "members",
-        title_key: "statsPage.graphMemberCount",
-        title_fallback: "成员数",
+        title: "ChannelMembers",
         field: "member_count_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "joins",
-        title_key: "statsPage.graphJoin",
-        title_fallback: "加入与退出",
+        title: "own.web.statspage_graphjoin_c677a54e",
         field: "join_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "mute",
-        title_key: "statsPage.graphMute",
-        title_fallback: "静音与取消静音",
+        title: "own.web.statspage_graphmute_e373c539",
         field: "mute_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "view_by_hour",
-        title_key: "statsPage.graphViewByHour",
-        title_fallback: "按小时浏览",
+        title: "own.web.statspage_graphviewbyhour_75c84ec4",
         field: "view_count_by_hour_graph",
         axis: StatAxis::Hour,
     },
     ChartSpec {
         key: "view_by_source",
-        title_key: "statsPage.graphViewBySource",
-        title_fallback: "浏览来源",
+        title: "ViewsBySourceChartTitle",
         field: "view_count_by_source_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "join_by_source",
-        title_key: "statsPage.graphJoinBySource",
-        title_fallback: "加入来源",
+        title: "own.web.statspage_graphjoinbysource_7caab07d",
         field: "join_by_source_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "language",
-        title_key: "statsPage.graphLanguage",
-        title_fallback: "语言分布",
+        title: "LanguagesChartTitle",
         field: "language_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "interactions",
-        title_key: "statsPage.graphMessageInteraction",
-        title_fallback: "消息浏览与分享",
+        title: "own.web.statspage_graphmessageinteraction_5eb63762",
         field: "message_interaction_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "instant_view",
-        title_key: "statsPage.graphInstantView",
-        title_fallback: "即时预览浏览",
+        title: "own.web.statspage_graphinstantview_b3ac9725",
         field: "instant_view_interaction_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "message_reaction",
-        title_key: "statsPage.graphMessageReaction",
-        title_fallback: "消息回应",
+        title: "own.web.statspage_graphmessagereaction_a3e92716",
         field: "message_reaction_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "story_interaction",
-        title_key: "statsPage.graphStoryInteraction",
-        title_fallback: "故事浏览与分享",
+        title: "StoryInteractionsChartTitle",
         field: "story_interaction_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "story_reaction",
-        title_key: "statsPage.graphStoryReaction",
-        title_fallback: "故事回应",
+        title: "StoryReactionsByEmotionChartTitle",
         field: "story_reaction_graph",
         axis: StatAxis::Ordinal,
     },
@@ -4040,57 +4022,49 @@ const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
 const SUPERGROUP_CHART_SPECS: &[ChartSpec] = &[
     ChartSpec {
         key: "members",
-        title_key: "statsPage.graphMemberCount",
-        title_fallback: "成员数",
+        title: "ChannelMembers",
         field: "member_count_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "joins",
-        title_key: "statsPage.graphJoin",
-        title_fallback: "加入与退出",
+        title: "own.web.statspage_graphjoin_c677a54e",
         field: "join_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "join_by_source",
-        title_key: "statsPage.graphJoinBySource",
-        title_fallback: "加入来源",
+        title: "own.web.statspage_graphjoinbysource_7caab07d",
         field: "join_by_source_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "language",
-        title_key: "statsPage.graphLanguage",
-        title_fallback: "语言分布",
+        title: "LanguagesChartTitle",
         field: "language_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "messages",
-        title_key: "statsPage.graphMessageContent",
-        title_fallback: "消息内容类型",
+        title: "own.web.statspage_graphmessagecontent_49729a52",
         field: "message_content_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "action",
-        title_key: "statsPage.graphAction",
-        title_fallback: "管理操作",
+        title: "own.web.statspage_graphaction_5e392c6f",
         field: "action_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "day",
-        title_key: "statsPage.graphDay",
-        title_fallback: "按小时活跃",
+        title: "own.web.statspage_graphday_094f9c1c",
         field: "day_graph",
         axis: StatAxis::Hour,
     },
     ChartSpec {
         key: "week",
-        title_key: "statsPage.graphWeek",
-        title_fallback: "按星期活跃",
+        title: "own.web.statspage_graphweek_81deeadb",
         field: "week_graph",
         axis: StatAxis::Weekday,
     },
@@ -4305,72 +4279,61 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
             }
             let level = json_i32(feature, "level").unwrap_or(0).max(0) as u32;
             let mut perks = Vec::new();
-            let mut push = |key: &str, fallback: &str, field: &str| {
+            let mut push = |title: &str, field: &str| {
                 if let Some(count) = json_i32(feature, field) {
                     if count > 0 {
-                        perks.push(crate::i18n::web_fmt(
-                            key,
-                            fallback,
+                        perks.push(crate::i18n::tr_named(
+                            title,
                             &[("count", &count.to_string())],
                         ));
                     }
                 }
             };
             push(
-                "boostPage.perkStories",
-                "每天可发布 {count} 条动态",
+                "own.web.boostpage_perkstories_459429e4",
                 "story_per_day_count",
             );
             push(
-                "boostPage.perkReactions",
-                "自定义表情回应 {count} 个",
+                "own.web.boostpage_perkreactions_643f2a96",
                 "custom_emoji_reaction_count",
             );
             push(
-                "boostPage.perkTitleColors",
-                "名称颜色 {count} 种",
+                "own.web.boostpage_perktitlecolors_7fcf66b1",
                 "title_color_count",
             );
             push(
-                "boostPage.perkProfileColors",
-                "资料封面色 {count} 种",
+                "own.web.boostpage_perkprofilecolors_c359fb38",
                 "profile_accent_color_count",
             );
             push(
-                "boostPage.perkAccentColors",
-                "强调色 {count} 种",
+                "own.web.boostpage_perkaccentcolors_df8b004b",
                 "accent_color_count",
             );
             push(
-                "boostPage.perkThemeBackgrounds",
-                "聊天主题背景 {count} 种",
+                "own.web.boostpage_perkthemebackgrounds_edd91feb",
                 "chat_theme_background_count",
             );
-            let mut flag = |field: &str, key: &str, fallback: &str| {
+            let mut flag = |field: &str, title: &str| {
                 if feature.get(field).and_then(Value::as_bool) == Some(true) {
-                    perks.push(crate::i18n::web(key, fallback));
+                    perks.push(crate::i18n::tr_owned(title));
                 }
             };
             flag(
                 "can_set_custom_background",
-                "boostPage.perkCustomBackground",
-                "自定义聊天背景",
+                "own.web.boostpage_perkcustombackground_96d5784a",
             );
             flag(
                 "can_set_custom_emoji_sticker_set",
-                "boostPage.perkEmojiStickers",
-                "自定义表情贴纸集",
+                "own.web.boostpage_perkemojistickers_3d1f599e",
             );
             flag(
                 "can_enable_automatic_translation",
-                "boostPage.perkAutoTranslate",
-                "自动翻译消息",
+                "AutomaticTranslation",
             );
-            flag("can_recognize_speech", "boostPage.perkSpeech", "语音转文字");
+            flag("can_recognize_speech", "PremiumPreviewVoiceToText");
             flag(
                 "can_disable_sponsored_messages",
-                "boostPage.perkNoSponsored",
-                "关闭赞助消息",
+                "own.web.boostpage_perknosponsored_3e8f9082",
             );
             if !perks.is_empty() {
                 by_level.push((level, perks));
@@ -4412,7 +4375,7 @@ pub(crate) fn group_edit_apply_boosters(data: &mut GroupEditData, update: &Value
         let name = if user_id > 0 {
             format!("#{user_id}")
         } else {
-            crate::i18n::web("boostPage.anonymousBoost", "匿名用户")
+            crate::i18n::tr_owned("own.web.anonymous_user_138b121f")
         };
         rows.push(GroupBoostRow {
             id,

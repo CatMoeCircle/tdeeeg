@@ -939,7 +939,7 @@ impl CoreConnection {
 
     /// 关闭账户（02 §8 op=2）：发命令 + 注销通道 + 摘账本。
     pub fn close_account(&self, account: &str) -> Result<(), String> {
-        let outcome = self.account_op(OP_CLOSE, account, "", "关闭");
+        let outcome = self.account_op(OP_CLOSE, account, "", "Close");
         if let Ok(mut routes) = self.routes.lock() {
             routes.remove(account);
         }

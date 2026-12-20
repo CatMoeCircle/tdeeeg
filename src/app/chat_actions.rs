@@ -852,7 +852,7 @@ impl App {
             .map(|chat| chat.kind)
             .unwrap_or(ChatKind::Private);
         if matches!(kind, ChatKind::Saved | ChatKind::Secret) {
-            crate::ui::components::toast::error(crate::i18n::tr_own("此会话不能引用消息"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("此会话不能引用消息"));
             return;
         }
         self.composer_cancel_edit();
@@ -1293,9 +1293,9 @@ impl App {
                 .and_then(|id| self.chat_by_id(*id))
                 .is_some_and(|chat| chat.kind == ChatKind::Channel);
             let message = if is_channel {
-                crate::i18n::tr("ChannelCantSendMessage", "抱歉，您无法发送消息到此频道。")
+                crate::i18n::tr("ChannelCantSendMessage", "ChannelCantSendMessage")
             } else {
-                crate::i18n::tr("GlobalSendMessageRestricted", "此群组不允许发送消息。")
+                crate::i18n::tr("GlobalSendMessageRestricted", "GlobalSendMessageRestricted")
             };
             crate::ui::components::toast::warning(message);
         }
@@ -1340,7 +1340,7 @@ impl App {
                     } else {
                         "FwdMessageToSavedMessages"
                     },
-                    "消息已转发到 **我的收藏**。",
+                    "FwdMessagesToSavedMessages",
                 ),
                 Some(ChatKind::Private) | Some(ChatKind::Bot) | Some(ChatKind::Secret) => (
                     if plural {
@@ -1367,11 +1367,16 @@ impl App {
                     "消息已转发到 **{0}**。",
                 ),
             };
-            let title = chat.map(|chat| chat.title.as_str()).unwrap_or("对话");
+            let title = chat
+                .map(|chat| chat.title.as_str())
+                .unwrap_or("own.appdata.hat_00d4cbaf");
             crate::i18n::tr(key, own).replace("{0}", title)
         } else {
-            crate::i18n::tr("FwdMessagesToManyChats", "消息已转发至 **{0} 组聊天**。")
-                .replace("{0}", &chat_ids.len().to_string())
+            crate::i18n::tr_plural(
+                "FwdMessagesToManyChats",
+                "消息已转发至 **{0} 组聊天**。",
+                chat_ids.len() as i64,
+            )
         };
         // Toast 是纯文本宿主，语言包文案里的 ** 加粗标记要去掉。
         template.replace("**", "")
@@ -1495,7 +1500,7 @@ impl App {
                 self.fail_message_translation(
                     message_id,
                     crate::i18n::tr_named(
-                        "TDLib 返回空译文（target={target}，原文 {source_len} 字）",
+                        "own.appdata.dlib_returned_an_empty_translation_8ba19fc5",
                         &[("target", target), ("source_len", &source_len.to_string())],
                     ),
                 );
@@ -1516,9 +1521,11 @@ impl App {
         );
         // 语音太长是唯一能用本地文案说清楚的失败；其余（额度 / 会员 / 网络）走通用文案。
         if message.contains("MSG_VOICE_TOO_LONG") {
-            crate::ui::components::toast::info(crate::i18n::tr_own("这条语音太长了，无法转成文字"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "这条语音太长了，无法转成文字",
+            ));
         } else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("语音识别失败，请稍后重试"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("语音识别失败，请稍后重试"));
         }
     }
 
@@ -1544,7 +1551,7 @@ impl App {
             SpeechRecognition::Error(detail) => {
                 crate::ui::pages::message::voice::fail_recognition(message_id);
                 eprintln!("[speech] message {message_id} recognition failed: {detail}");
-                crate::ui::components::toast::error(crate::i18n::tr_own(
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
                     "语音识别失败，请稍后重试",
                 ));
             }
@@ -1558,9 +1565,8 @@ impl App {
         };
         // 受管理的频道私信群：没有选中话题时不开放发送。
         if self.dm_topic_send_blocked() {
-            crate::ui::components::toast::warning(crate::i18n::web(
-                "chat.selectDmTopic",
-                "请选择一个话题",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.web.chat_selectdmtopic_747896d4",
             ));
             return;
         }
@@ -1590,7 +1596,7 @@ impl App {
                     extra.len()
                 );
                 crate::ui::components::toast::warning(crate::i18n::tr_fmt(
-                    "编辑消息只能替换 1 个附件，其余 {} 个附件仍保留在输入区",
+                    "own.appdata.diting_a_message_can_replace_only_688480e8",
                     &[extra.len().to_string()],
                 ));
             }
@@ -1699,7 +1705,7 @@ impl App {
                     .iter()
                     .map(|item| {
                         if item.name.is_empty() {
-                            "附件".to_string()
+                            "own.appdata.ttachment_99f6fe6c".to_string()
                         } else {
                             item.name.clone()
                         }
@@ -1710,7 +1716,7 @@ impl App {
             self.messages.push(MessageView {
                 id,
                 outgoing: true,
-                sender: "我".to_owned(),
+                sender: "own.web.me_34f201bc".to_owned(),
                 text: preview.clone(),
                 date: unix_now(),
                 content: MessageContent::Text(TextContent {
@@ -1911,7 +1917,7 @@ impl App {
             // on_p0_response 拿不到 egui Context，入队后由下一帧的 flush 统一复制。
             if let Some(link) = update.get("link").and_then(Value::as_str) {
                 self.clipboard_pending.push(link.to_string());
-                crate::ui::components::toast::success("已复制消息链接");
+                crate::ui::components::toast::success("LinkCopied");
             } else {
                 crate::ui::components::toast::error("这条消息没有可复制的链接");
             }
@@ -1930,7 +1936,7 @@ impl App {
             let name = update
                 .get("first_name")
                 .and_then(Value::as_str)
-                .unwrap_or("未知");
+                .unwrap_or("WalletUnknown");
             crate::ui::components::toast::info(format!("真实作者：{name}"));
             return true;
         }

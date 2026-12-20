@@ -1296,9 +1296,9 @@ fn paint_lines(
                             let hit = ui
                                 .interact(rect, id, Sense::click())
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            // 复制类链接 hover 时提示「复制」（走 tr_own 保持多语言）。
+                            // 复制类链接 hover 时提示「复制」（走 tr_owned 保持多语言）。
                             let hit = if matches!(target, LinkTarget::Copy(_)) {
-                                hit.on_hover_text(crate::i18n::tr_own("复制"))
+                                hit.on_hover_text(crate::i18n::tr_owned("Copy"))
                             } else {
                                 hit
                             };

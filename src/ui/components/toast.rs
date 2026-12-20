@@ -20,13 +20,13 @@ use crate::ui::components::icons::{self, Icon};
 
 /// 7 种显示位置（顺序 = TOAST_PLACEMENTS）。
 pub const PLACEMENTS: [&str; 7] = [
-    "左上",
-    "顶部居中",
-    "右上",
-    "屏幕正中",
-    "左下（默认）",
-    "底部居中",
-    "右下",
+    "own.web.top_left_734cc2ec",
+    "own.web.top_10d58a88",
+    "own.web.top_right_34f14b0c",
+    "own.web.center_8cc04f72",
+    "own.web.bottom_left_default_2f081a1b",
+    "own.web.bottom_bf3a70b8",
+    "own.web.bottom_right_a3b8fce6",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,7 +125,7 @@ pub fn set_duration_ms(ms: u64) {
 pub fn show(kind: Kind, content: impl Into<String>) {
     // 所有 toast 文案都会经过这里：入队时按当前语言取一次译文，渲染时直接用，
     // 切语言时已存在的卡片保持原语言（避免同一张卡中途换字重排）。
-    let content = crate::i18n::tr_own(&content.into());
+    let content = crate::i18n::tr_owned(&content.into());
     let now = 0.0; // 真实时间在 render 里用输入时间补齐；这里先记 born=0，下次 render 重设
     let _ = now;
     let Ok(mut s) = STATE.lock() else { return };

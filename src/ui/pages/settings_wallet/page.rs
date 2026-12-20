@@ -27,7 +27,7 @@ const PHRASE_CLIPBOARD_SECONDS: u64 = 30;
 fn warning_box(ui: &mut Ui, text: &str) {
     let width = ui.available_width();
     let mut job = egui::text::LayoutJob::simple(
-        crate::i18n::tr_own(text),
+        crate::i18n::tr_owned(text),
         FontId::proportional(11.5),
         AMBER,
         (width - 40.0).max(60.0),
@@ -194,13 +194,13 @@ fn clear_recipient(extra: &mut crate::settings::wallet::WalletExtra) {
 fn amount_error_text(error: crate::settings::server::TonAmountError) -> String {
     use crate::settings::server::TonAmountError;
     match error {
-        TonAmountError::Empty => crate::i18n::tr_text("请输入转账金额"),
+        TonAmountError::Empty => crate::i18n::tr_owned("请输入转账金额"),
         // 金额是钱：不猜、不四舍五入，让用户自己改。
-        TonAmountError::NotANumber => crate::i18n::tr_text("金额只能填数字，例如 1.5"),
+        TonAmountError::NotANumber => crate::i18n::tr_owned("金额只能填数字，例如 1.5"),
         TonAmountError::TooManyDecimals => {
-            crate::i18n::tr_text("金额最多 9 位小数（Gram 的最小单位是 10^-9）")
+            crate::i18n::tr_owned("金额最多 9 位小数（Gram 的最小单位是 10^-9）")
         }
-        TonAmountError::Overflow => crate::i18n::tr_text("金额过大，无法表示"),
+        TonAmountError::Overflow => crate::i18n::tr_owned("金额过大，无法表示"),
     }
 }
 
@@ -240,7 +240,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut more_rect = Rect::NOTHING;
     let mut more_clicked = false;
     let mut refresh_clicked = false;
-    out.back = kit::page_header(ui, &crate::i18n::tr("WalletTitle", "钱包"), |ui| {
+    out.back = kit::page_header(ui, &crate::i18n::tr("WalletTitle", "WalletTitle"), |ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
         more_rect = rect;
@@ -267,7 +267,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if refresh_clicked {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::Wallet));
-        note = Some(crate::i18n::tr_text("正在刷新钱包…"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_wallet_c7c3ea88"));
     }
     if more_clicked {
         settings.wallet_extra.more_open = !more_open;
@@ -332,7 +332,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if wallet_action(ui, receive_rect, "收款", true) {
                     extra.receive_open = true;
                 }
-                if wallet_action(ui, send_rect, &crate::i18n::tr("WalletSend", "发送"), false) {
+                if wallet_action(ui, send_rect, &crate::i18n::tr("WalletSend", "WalletSend"), false) {
                     extra.send_open = true;
                 }
 
@@ -344,8 +344,8 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 } else {
                     ui.add_space(20.0);
                     let wallet_tabs = [
-                        crate::i18n::tr("MonetizationTransactions", "交易历史"),
-                        crate::i18n::tr("WalletCollectibles", "收藏品"),
+                        crate::i18n::tr("MonetizationTransactions", "MonetizationTransactions"),
+                        crate::i18n::tr("WalletCollectibles", "WalletCollectible"),
                     ];
                     let wallet_tab_refs: Vec<&str> =
                         wallet_tabs.iter().map(String::as_str).collect();
@@ -391,7 +391,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             ui.cursor().min.x + col_w * 0.5,
                             ui.cursor().min.y + 20.0,
-                            "暂无交易记录",
+                            "own.web.no_transactions_yet_fe493ec3",
                             12.0,
                             theme::text_faint(),
                         );
@@ -425,7 +425,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 StrokeKind::Inside,
                             );
                             let g = ui.painter().layout_no_wrap(
-                                crate::i18n::tr("ShowMore", "加载更多"),
+                                crate::i18n::tr("ShowMore", "own.web.load_more_3a0fab49"),
                                 FontId::proportional(12.0),
                                 theme::brand(),
                             );
@@ -524,7 +524,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             menu_w,
                             Icon::KeyRound,
-                            &crate::i18n::tr("WalletRecoveryPhraseLearnTitle", "密语"),
+                            &crate::i18n::tr("WalletRecoveryPhraseLearnTitle", "WalletRecoveryPhraseLearnTitle"),
                         ) {
                             extra.phrase_step = 1;
                             extra.phrase_password.clear();
@@ -534,11 +534,11 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             extra.phrase_copy_deadline = None;
                             extra.more_open = false;
                         }
-                        if menu_row(ui, menu_w, Icon::Copy, "复制地址") {
+                        if menu_row(ui, menu_w, Icon::Copy, "WalletCopyAddress") {
                             ui.ctx().copy_text(address.clone());
                             extra.address_copied = true;
                             extra.more_open = false;
-                            note = Some(crate::i18n::tr_text("收款地址已复制"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.receiving_address_copied_f2671919"));
                         }
                         // 状态块（border-t px-4 py-2.5 两行小字）
                         let (status, _) =
@@ -553,7 +553,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         widgets::text(
                             ui,
                             Pos2::new(status.left() + 16.0, status.top() + 10.0),
-                            &crate::i18n::tr("WalletEncryptedBackup", "加密备份"),
+                            &crate::i18n::tr("WalletEncryptedBackup", "WalletEncryptedBackup"),
                             12.0,
                             theme::text_muted(),
                         );
@@ -561,9 +561,9 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             Pos2::new(status.left() + 68.0, status.top() + 10.0),
                             if backup_enabled {
-                                "已开启"
+                                "own.web.enabled_d78cde07"
                             } else {
-                                "未开启"
+                                "own.web.not_enabled_b9004e6f"
                             },
                             12.0,
                             theme::text_primary(),
@@ -614,13 +614,13 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .frame(modal_frame())
             .show(&ctx, |ui| {
                 ui.set_width(400.0);
-                modal_title(ui, "转账 Gram");
+                modal_title(ui, "own.web.send_gram_7853bc16");
                 let extra = &mut settings.wallet_extra;
                 let mut mode = extra.send_mode;
                 if kit::segment_bar(
                     ui,
                     "wallet_send_mode",
-                    &["用户名", "地址"],
+                    &["UseProxyUsername", "WalletAddress"],
                     &mut mode,
                     360.0,
                     36.0,
@@ -633,7 +633,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(6.0);
                 if extra.send_mode == 0 {
                     // 改用户名同样作废旧解析结果（这里只能清状态，真正的解析在 App 侧发起）。
-                    if kit::text_row(ui, "收款人", "Telegram 用户名", &mut extra.send_username)
+                    if kit::text_row(ui, "WalletRecipient", "own.web.telegram_username_71faa6bf", &mut extra.send_username)
                     {
                         clear_recipient(extra);
                         changed = true;
@@ -653,10 +653,10 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         );
                     }
                 } else {
-                    changed |= kit::text_row(ui, "TON 地址", "UQ…", &mut extra.send_address);
+                    changed |= kit::text_row(ui, "own.web.ton_address_1352f363", "UQ…", &mut extra.send_address);
                 }
-                changed |= kit::text_row(ui, "金额", "0.00", &mut extra.send_amount);
-                changed |= kit::text_row(ui, "备注", "可选备注", &mut extra.send_comment);
+                changed |= kit::text_row(ui, "own.web.amount_34943c40", "0.00", &mut extra.send_amount);
+                changed |= kit::text_row(ui, "ProfileNotes", "own.web.optional_comment_ef950bf4", &mut extra.send_comment);
                 // 解析 / 转账失败的中文原因留在弹窗里（toast 会消失，这里要一直可见）。
                 if let Some(note_text) = extra.send_note.clone() {
                     paragraph(ui, &note_text, 11.5, AMBER);
@@ -668,14 +668,14 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     11.5,
                     theme::text_faint(),
                 );
-                paragraph(ui, "TON 区块链上的转账无法撤销。", 11.5, AMBER);
+                paragraph(ui, "own.settings-misc.ransfers_on_the_ton_blockchain_can_b9c829d1", 11.5, AMBER);
                 // 用户名模式在解析成功前不给「发送」按钮：按钮永远做它说的事（V2），
                 // 不给一个点了只会提示「还没解析」的假按钮。
                 let ready = extra.send_mode == 1 || !extra.send_resolved_address.is_empty();
                 let (cancel, submit) = modal_footer(
                     ui,
-                    Some(if ready { "发送" } else { "解析收款人" }),
-                    Some(&crate::i18n::tr("Cancel", "取消")),
+                    Some(if ready { "WalletSend" } else { "解析收款人" }),
+                    Some(&crate::i18n::tr("Cancel", "Cancel")),
                 );
                 let kind = if !submit {
                     SubmitKind::None
@@ -700,7 +700,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 out.commands.push(SettingsCommand::ResolveWalletRecipient(
                     settings.wallet_extra.send_username.trim().to_owned(),
                 ));
-                note = Some(crate::i18n::tr_text("正在解析收款人…"));
+                note = Some(crate::i18n::tr_owned("正在解析收款人…"));
             }
             SubmitKind::Send => {
                 // 金额：字符串 → nanogram 整数（不经过 f64，见 parse_gram_nanograms）。
@@ -712,7 +712,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     }
                     Ok(nanograms) => {
                         if nanograms <= 0 {
-                            note = Some(crate::i18n::tr_text("请输入有效的转账金额"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_transfer_amount_ee50a240"));
                         } else {
                             let comment = settings.wallet_extra.send_comment.trim().to_owned();
                             let (user_id, address) = if settings.wallet_extra.send_mode == 0 {
@@ -731,13 +731,13 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             });
                             settings.wallet_extra.send_open = false;
                             clear_recipient(&mut settings.wallet_extra);
-                            note = Some(crate::i18n::tr_text("转账请求已提交"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.transfer_request_submitted_11f13279"));
                         }
                     }
                 }
             }
             SubmitKind::Pending => {
-                note = Some(crate::i18n::tr_text("正在解析收款人，请稍候…"));
+                note = Some(crate::i18n::tr_owned("正在解析收款人，请稍候…"));
             }
             SubmitKind::None => {}
         }
@@ -753,23 +753,23 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .frame(modal_frame())
                 .show(&ctx, |ui| {
                     ui.set_width(360.0);
-                    modal_title(ui, "交易详情");
+                    modal_title(ui, "own.web.transaction_details_0191faa5");
                     let amount = format!("{} GRAM", tx.amount);
                     let fee = if tx.positive {
-                        crate::i18n::tr_text("免费（免手续费转账）")
+                        crate::i18n::tr_owned("own.legacy.free_no_transfer_fee_1c8fb296")
                     } else {
                         "0.005 GRAM".to_string()
                     };
                     let state = if tx_failed(tx) {
-                        crate::i18n::tr("StarsFailed", "失败")
+                        crate::i18n::tr("StarsFailed", "WalletTransferStatusFailed")
                     } else {
-                        crate::i18n::tr_text("已完成")
+                        crate::i18n::tr_owned("own.web.completed_e99b48a2")
                     };
-                    let type_label = crate::i18n::tr_text("类型");
-                    let amount_label = crate::i18n::tr_text("金额");
-                    let desc_label = crate::i18n::tr("Caption", "说明");
-                    let fee_label = crate::i18n::tr_text("手续费");
-                    let state_label = crate::i18n::tr("Gift2Status", "状态");
+                    let type_label = crate::i18n::tr_owned("own.web.type_e4e46c72");
+                    let amount_label = crate::i18n::tr_owned("own.web.amount_34943c40");
+                    let desc_label = crate::i18n::tr("Caption", "Caption");
+                    let fee_label = crate::i18n::tr_owned("WalletFee");
+                    let state_label = crate::i18n::tr("Gift2Status", "Gift2Status");
                     let rows: [(&str, &str); 5] = [
                         (type_label.as_str(), tx.title.as_str()),
                         (amount_label.as_str(), amount.as_str()),
@@ -778,7 +778,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         (state_label.as_str(), state.as_str()),
                     ];
                     detail_table(ui, &rows);
-                    modal_footer(ui, None, Some(&crate::i18n::tr("Close", "关闭"))).0
+                    modal_footer(ui, None, Some(&crate::i18n::tr("Close", "Close"))).0
                 });
             if modal.should_close() || modal.inner {
                 settings.wallet_extra.tx_detail = None;
@@ -799,7 +799,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 settings.wallet_extra.phrase_copy_deadline = None;
                 settings.wallet_extra.phrase_copied = false;
                 settings.wallet_extra.phrase_copy_confirm = false;
-                note = Some(crate::i18n::tr_text("剪贴板中的助记词已自动清空"));
+                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_cleared_from_the_clipboar_c886f0c9"));
             } else {
                 let remaining = deadline.saturating_duration_since(now);
                 clipboard_remaining = Some(remaining.as_secs() + 1);
@@ -812,17 +812,17 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .frame(modal_frame())
             .show(&ctx, |ui| {
                 ui.set_width(420.0);
-                modal_title(ui, "备份助记词");
+                modal_title(ui, "own.settings-misc.ack_up_secret_phrase_1eacf0af");
                 let extra = &mut settings.wallet_extra;
                 match step {
                     1 => {
                         warning_box(
                             ui,
-                            "助记词可以完全控制钱包：不要分享、不要截图，泄露即等于丢失资金。",
+                            "own.web.the_recovery_phrase_gives_full_con_916bc22c",
                         );
                         paragraph(
                             ui,
-                            "接下来会显示 12 个助记词，请确认周围没有人能看到你的屏幕。",
+                            "own.settings-misc.our_12_secret_words_will_be_shown_a7084d8d",
                             12.0,
                             theme::text_muted(),
                         );
@@ -830,48 +830,48 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             Some(&crate::i18n::tr(
                                 "WalletRecoveryPhraseLearnButton",
-                                "显示密语",
+                                "WalletRecoveryPhraseLearnButton",
                             )),
-                            Some(&crate::i18n::tr("Cancel", "取消")),
+                            Some(&crate::i18n::tr("Cancel", "Cancel")),
                         );
                         (cancel, next)
                     }
                     2 => {
                         paragraph(
                             ui,
-                            "请输入 Telegram 两步验证密码以导出助记词。",
+                            "own.web.enter_your_telegram_two_step_verif_1223b307",
                             12.0,
                             theme::text_muted(),
                         );
                         changed |=
-                            kit::secret_row(ui, "密码", "两步验证密码", &mut extra.phrase_password);
+                            kit::secret_row(ui, "UseProxyPassword", "own.web.two_step_verification_password_4e69e7dd", &mut extra.phrase_password);
                         let (back, confirm) =
-                            modal_footer(ui, Some(&crate::i18n::tr("OK", "确定")), Some("返回"));
+                            modal_footer(ui, Some(&crate::i18n::tr("OK", "OK")), Some("Back"));
                         (back, confirm)
                     }
                     _ => {
                         if extra.phrase_words.is_empty() {
                             paragraph(
                                 ui,
-                                "正在获取助记词…",
+                                "own.legacy.fetching_the_mnemonic_104881bb",
                                 12.0,
                                 theme::text_muted(),
                             );
                             paragraph(
                                 ui,
-                                "若长时间未显示，请关闭后重试。",
+                                "own.settings-misc.f_it_does_not_appear_after_a_while_145773a1",
                                 11.0,
                                 theme::text_faint(),
                             );
                         } else {
                             paragraph(
                                 ui,
-                                "请按顺序抄写这些词，并离线保存。",
+                                "own.web.write_these_words_down_in_order_an_4fdfa1c1",
                                 12.0,
                                 theme::text_muted(),
                             );
                             phrase_grid(ui, &extra.phrase_words);
-                            warning_box(ui, "助记词可以完全控制钱包：不要分享、不要截图。");
+                            warning_box(ui, "own.settings-misc.he_secret_phrase_gives_full_contro_bbe082d6");
                         }
                         if extra.phrase_copy_confirm {
                             warning_box(ui, &format!(
@@ -888,10 +888,10 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 );
                             }
                         }
-                        let copy_label = crate::i18n::tr("Copy", "复制");
-                        let close_label = crate::i18n::tr("Close", "关闭");
-                        let back_label = crate::i18n::tr("Back", "返回");
-                        let confirm_copy = crate::i18n::tr_text("确认复制");
+                        let copy_label = crate::i18n::tr("Copy", "Copy");
+                        let close_label = crate::i18n::tr("Close", "Close");
+                        let back_label = crate::i18n::tr("Back", "Back");
+                        let confirm_copy = crate::i18n::tr_owned("own.legacy.confirm_copy_25654ca8");
                         let (primary, secondary) = if extra.phrase_words.is_empty() {
                             (None, close_label.as_str())
                         } else if extra.phrase_copy_confirm {
@@ -943,7 +943,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     extra.phrase_step = 3;
                     out.commands
                         .push(SettingsCommand::RequestWalletSecret(password));
-                    note = Some(crate::i18n::tr_text("正在获取助记词…"));
+                    note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_mnemonic_104881bb"));
                 }
             }
             _ => {
@@ -953,7 +953,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     } else {
                         if extra.phrase_copied || extra.phrase_copy_deadline.is_some() {
                             ui.ctx().copy_text(String::new());
-                            note = Some(crate::i18n::tr_text("助记词弹窗已关闭，剪贴板已清空"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_c_6ffbc26a"));
                         }
                         extra.phrase_step = 0;
                         extra.phrase_words.clear();
@@ -983,7 +983,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if modal.should_close() {
             if extra.phrase_copied || extra.phrase_copy_deadline.is_some() {
                 ui.ctx().copy_text(String::new());
-                note = Some(crate::i18n::tr_text("助记词弹窗已关闭，剪贴板已清空"));
+                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_c_6ffbc26a"));
             }
             extra.phrase_step = 0;
             extra.phrase_words.clear();

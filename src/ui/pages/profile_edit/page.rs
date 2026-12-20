@@ -145,7 +145,7 @@ pub(super) fn web_page_body(
 pub(super) fn web_primary_button(ui: &mut Ui, label: &str) -> bool {
     // px-4 py-2 rounded-lg text-sm font-medium → 36 高 / 圆角 8。
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         theme::medium_font(14.0),
         theme::on_brand(),
     );
@@ -172,7 +172,7 @@ pub(super) fn web_primary_button(ui: &mut Ui, label: &str) -> bool {
 pub(super) fn web_header_filled_button(ui: &mut Ui, label: &str) -> bool {
     // px-3 py-1.5 rounded-lg text-sm font-medium → 30 高 / 圆角 8。
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         theme::medium_font(14.0),
         theme::on_brand(),
     );
@@ -198,7 +198,7 @@ pub(super) fn web_header_filled_button(ui: &mut Ui, label: &str) -> bool {
 /// bg-blue-500/10 text-blue-500，20 高）。
 pub(super) fn web_header_pill(ui: &mut Ui, label: &str) {
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         theme::medium_font(11.0),
         theme::brand(),
     );
@@ -248,7 +248,7 @@ pub(super) fn root_page(
     // 只有 canChangeInfo 时页头右侧才有保存按钮。
     let back = web_page_header(ui, &data.kind.edit_title(), |right| {
         if data.can_change_info {
-            save = web_primary_button(right, &crate::i18n::tr("Save", "保存"));
+            save = web_primary_button(right, &crate::i18n::tr("Save", "Save"));
         }
     });
     if back {
@@ -274,28 +274,33 @@ pub(super) fn root_page(
         } else {
             // 标题为空时 toast.warning(groupEdit.titleRequired)，不是行内红字。
             state.title_error = true;
-            crate::ui::components::toast::warning(crate::i18n::web(
-                "groupEdit.titleRequired",
-                "名称不能为空",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.web.groupedit_titlerequired_faa680db",
             ));
         }
     }
 
     web_page_body(ui, ("group_edit_root", data.chat_id), |ui| {
         let info_header = if data.kind.is_channel() {
-            crate::i18n::web("lng_manage_channel_info", "频道信息")
+            crate::i18n::tr_owned("EventLogFilterChannelInfo")
         } else {
-            crate::i18n::web("lng_manage_group_info", "群组信息")
+            crate::i18n::tr_owned("EventLogFilterGroupInfo")
         };
         section_title(ui, &info_header);
         hero_card(ui, data, state, out);
         section_end(ui);
         if shows_settings_section(data) {
-            section_title(ui, &crate::i18n::web("groupEdit.basic", "聊天设置"));
+            section_title(
+                ui,
+                &crate::i18n::tr_owned("ChatSettings"),
+            );
             settings_section(ui, data, state, out);
             section_end(ui);
         }
-        section_title(ui, &crate::i18n::web("groupEdit.management", "管理"));
+        section_title(
+            ui,
+            &crate::i18n::tr_owned("own.web.groupedit_management_6ef91d7a"),
+        );
         management_section(ui, data, state, out);
         section_end(ui);
         leave_or_delete_card(ui, data, state);
@@ -326,14 +331,18 @@ pub(super) fn sub_page(
         GroupEditPage::InviteLinks => web_page_header(ui, &header_title, |right| {
             create_invite = web_header_filled_button(
                 right,
-                &crate::i18n::web("inviteLinkEdit.createAction", "新建链接"),
+                &crate::i18n::tr_owned("Create"),
             );
         }),
         // 外观页头右侧：Boost 等级药丸 + 保存钮。
         GroupEditPage::Appearance => web_page_header(ui, &header_title, |right| {
             // 右到左：保存钮最右，Boost 等级药丸在其左侧。
-            save = web_primary_button(right, &crate::i18n::tr("Save", "保存"));
-            let label = format!("{} {}", crate::i18n::tr_own("等级"), data.boost_level);
+            save = web_primary_button(right, &crate::i18n::tr("Save", "Save"));
+            let label = format!(
+                "{} {}",
+                crate::i18n::tr_owned("BoostsLevel2"),
+                data.boost_level
+            );
             web_header_pill(right, &label);
         }),
         // 统计页头右侧：圆形刷新钮（p-2 + RefreshCw w-4 h-4）。
@@ -343,7 +352,7 @@ pub(super) fn sub_page(
         _ => {
             if page.has_save() {
                 web_page_header(ui, &header_title, |right| {
-                    save = web_primary_button(right, &crate::i18n::tr("Save", "保存"));
+                    save = web_primary_button(right, &crate::i18n::tr("Save", "Save"));
                 })
             } else {
                 web_page_header(ui, &header_title, |_| {})
@@ -534,14 +543,14 @@ pub fn shows_leave_or_delete(_data: &GroupEditData) -> bool {
 pub fn leave_or_delete_label(data: &GroupEditData) -> String {
     if data.is_creator {
         if data.kind.is_channel() {
-            crate::i18n::web("groupEdit.deleteChannel", "删除频道")
+            crate::i18n::tr_owned("ChannelDelete")
         } else {
-            crate::i18n::web("groupEdit.deleteGroup", "删除群组")
+            crate::i18n::tr_owned("DeleteThisGroup")
         }
     } else if data.kind.is_channel() {
-        crate::i18n::web("groupEdit.leaveChannel", "退出频道")
+        crate::i18n::tr_owned("LeaveChannelMenu")
     } else {
-        crate::i18n::web("groupEdit.leaveGroup", "退出群组")
+        crate::i18n::tr_owned("LeaveMegaMenu")
     }
 }
 
@@ -555,20 +564,20 @@ pub fn type_summary(data: &GroupEditData) -> String {
     let (base, protected) = if data.kind.is_channel() {
         (
             if data.has_username {
-                crate::i18n::tr("ChannelPublic", "公开频道")
+                crate::i18n::tr("ChannelPublic", "SavedOpenChannel")
             } else {
-                crate::i18n::tr("ChannelPrivate", "私密频道")
+                crate::i18n::tr("ChannelPrivate", "ChannelPrivate")
             },
-            crate::i18n::tr("RestrictSavingContent", "限制保存内容"),
+            crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
         )
     } else {
         (
             if data.has_username {
-                crate::i18n::web("groupEdit.publicGroup", "公开群组")
+                crate::i18n::tr_owned("MegaPublic")
             } else {
-                crate::i18n::web("groupEdit.privateGroup", "私密群组")
+                crate::i18n::tr_owned("MegaPrivate")
             },
-            crate::i18n::tr("RestrictSavingContent", "限制保存内容"),
+            crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
         )
     };
     if data.has_protected_content {

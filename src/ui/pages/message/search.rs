@@ -247,7 +247,7 @@ pub fn bar(ui: &mut Ui, state: &mut SearchUiState) -> SearchAction {
             .id(field_id)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
-            .hint_text(crate::i18n::tr("AvatarPreviewSearchMessages", "搜索消息"))
+            .hint_text(crate::i18n::tr("AvatarPreviewSearchMessages", "AvatarPreviewSearchMessages"))
             .text_color(theme::text_primary())
             .font(FontId::proportional(14.0))
             .show(&mut field_ui)

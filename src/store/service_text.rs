@@ -101,11 +101,11 @@ fn service_text_json(
     // 第一人称整句，带 un1 的模板要替换成「您」而不是「你」。
     let self_join = is_self_join(kind, data, chat);
     let actor = if outgoing && !self_join {
-        i18n::tr("You", "你")
+        i18n::tr("You", "own.web.you_5630b886")
     } else if self_join {
-        i18n::tr("ChatYourSelfName", "您")
+        i18n::tr("ChatYourSelfName", "FromYou")
     } else if sender.trim().is_empty() {
-        i18n::tr_own("某位成员")
+        i18n::tr_owned("own.appdata.omeone_5dd94c42")
     } else {
         sender.to_owned()
     };
@@ -114,14 +114,14 @@ fn service_text_json(
         .iter()
         .find(|name| !name.trim().is_empty())
         .cloned()
-        .unwrap_or_else(|| i18n::tr_own("某位成员"));
+        .unwrap_or_else(|| i18n::tr_owned("own.appdata.omeone_5dd94c42"));
 
     let text = match kind {
         // ── 群组/频道创建 ──
         "messageBasicGroupChatCreate" => {
             fill_names(&i18n::tr("ActionCreateGroup", "{0} 创建了群组"), &actor, "")
         }
-        "messageSupergroupChatCreate" => i18n::tr("ActionCreateMega", "群组已创建"),
+        "messageSupergroupChatCreate" => i18n::tr("ActionCreateMega", "ActionCreateMega"),
         // ── 标题 / 头像 ──
         "messageChatChangeTitle" => fill_names(
             &i18n::tr("ActionChangedTitle", "{0} 把群组名称改为「{1}」"),
@@ -171,8 +171,8 @@ fn service_text_json(
                     &member,
                 )
             } else {
-                let joined =
-                    single_user_names(member_names).unwrap_or_else(|| i18n::tr_own("某位成员"));
+                let joined = single_user_names(member_names)
+                    .unwrap_or_else(|| i18n::tr_owned("own.appdata.omeone_5dd94c42"));
                 fill_names(
                     &i18n::tr("ActionAddUser", "{0} 把 {1} 加入群组"),
                     &actor,
@@ -239,7 +239,7 @@ fn service_text_json(
                         )
                     }
                 } else if outgoing {
-                    i18n::tr("MessageLifetimeYouRemoved", "您已停用阅后即焚计时器")
+                    i18n::tr("MessageLifetimeYouRemoved", "MessageLifetimeYouRemoved")
                 } else {
                     fill_names(
                         &i18n::tr("MessageLifetimeRemoved", "{0} 已停用阅后即焚计时器"),
@@ -258,7 +258,7 @@ fn service_text_json(
                         &[&period],
                     )
                 } else {
-                    i18n::tr("ActionTTLChannelDisabled", "此频道中的消息将不会被自动删除")
+                    i18n::tr("ActionTTLChannelDisabled", "ActionTTLChannelDisabled")
                 }
             } else if secs > 0 {
                 let period = auto_delete_text(secs);
@@ -314,7 +314,7 @@ fn service_text_json(
                     )
                 }
             } else if outgoing {
-                i18n::tr("ActionTTLYouDisabled", "您关闭了自动删除定时器")
+                i18n::tr("ActionTTLYouDisabled", "ActionTTLYouDisabled")
             } else {
                 fill_names(
                     &i18n::tr("ActionTTLDisabled", "{0} 已停用自动删除计时器"),
@@ -332,21 +332,21 @@ fn service_text_json(
                 + int_at(data, "prepaid_upgrade_star_count");
             let stars_text = plural_text("StarsCount", stars);
             let (key, own) = if outgoing {
-                ("ActionGiftOutbound", "您已花费 **un2** 赠予礼物")
+                ("ActionGiftOutbound", "ActionGiftOutbound")
             } else {
-                ("ActionGiftInbound", "un1 已花费 **un2** 赠予您一份礼物")
+                ("ActionGiftInbound", "ActionGiftInbound")
             };
             fill_names(&i18n::tr(key, own), &actor, &stars_text)
         }
         "messageChatHasProtectedContentToggled" => {
             let own = if bool_at(data, "has_protected_content") {
-                "{0} 开启了内容保护"
+                "own.legacy.0_turned_on_content_protection_2a60f7a2"
             } else {
-                "{0} 关闭了内容保护"
+                "own.legacy.0_turned_off_content_protection_159e8ca2"
             };
             // 只有 SavingContentTitle（内容保护，名词），没有「开启/关闭内容保护」
-            // 这句动作文案：走 tr_text，模板串交给自有文案表（切英文不留中文）。
-            fill_names(&i18n::tr_text(own), &actor, "")
+            // 这句动作文案：走 tr_owned，模板串交给自有文案表（切英文不留中文）。
+            fill_names(&i18n::tr_owned(own), &actor, "")
         }
         // ── 清单（新增任务 / 勾选任务）──
         //
@@ -365,12 +365,12 @@ fn service_text_json(
                         "TodoAddedTaskUnknown"
                     };
                     let own = if outgoing {
-                        "你向清单中添加了新任务「{0}」"
+                        "own.legacy.you_added_a_new_task_0_to_the_chec_e47e1602"
                     } else {
-                        "un1 向清单中添加了新任务「{0}」"
+                        "own.legacy.un1_added_a_new_task_0_to_the_chec_cae7e4e7"
                     };
                     // 语言包 key 在 zh-hans 里只有一条（另一种口径缺失）：先按 key 取，
-                    // 落空时用 tr_text 走自有文案表，避免切英文露出中文模板。
+                    // 落空时用 tr_owned 走自有文案表，避免切英文露出中文模板。
                     fill_mixed(&localized_template(key, own), &actor, &[&tasks[0]])
                 }
                 count => {
@@ -380,12 +380,16 @@ fn service_text_json(
                         "TodoAddedTasksUnknown"
                     };
                     let own = if outgoing {
-                        "你向清单中添加了 {0} 个任务"
+                        "own.legacy.you_added_0_tasks_to_the_checklist_7e68b3c1"
                     } else {
-                        "un1 向清单中添加了 {0} 个任务"
+                        "own.legacy.un1_added_0_tasks_to_the_checklist_90e7a088"
                     };
                     // 官方 `Locale.Declension(key, count)`：`{0}` = 数量。
-                    fill_mixed(&localized_template(key, own), &actor, &[&count.to_string()])
+                    fill_mixed(
+                        &localized_plural_template(key, own, count as i64),
+                        &actor,
+                        &[&count.to_string()],
+                    )
                 }
             }
         }
@@ -409,27 +413,29 @@ fn service_text_json(
                     (false, true) => "TodoTasksNotCompletedOut",
                 };
                 let own = match (marked_as_done, outgoing) {
-                    (true, false) => "un1 将 {0} 个任务标记为完成",
-                    (true, true) => "你将 {0} 个任务标记为完成",
-                    (false, false) => "un1 将 {0} 个任务标记为未完成",
-                    (false, true) => "你将 {0} 个任务标记为未完成",
+                    (true, false) => "own.legacy.un1_marked_0_tasks_as_done_9f0e8dc5",
+                    (true, true) => "own.legacy.you_marked_0_tasks_as_done_95ddcec9",
+                    (false, false) => "own.legacy.un1_marked_0_tasks_as_not_done_7fc641ee",
+                    (false, true) => "own.legacy.you_marked_0_tasks_as_not_done_8b9012e3",
                 };
-                fill_mixed(&localized_template(key, own), &actor, &[&count.to_string()])
+                fill_mixed(
+                    &localized_plural_template(key, own, count as i64),
+                    &actor,
+                    &[&count.to_string()],
+                )
             }
         }
         "messageChatBoost" => {
             let count = int_at(data, "boost_count").max(1);
             // 「{1} 已助推群组 {0} 次」（BoostingBoostsGroupByUserServiceMsgCount）：
             // 中文条用 `{0}` = 次数、`{1}` = 名字，英文条还带 `un1` 口径，两种都要填。
-            let template = i18n::tr(
+            let template = i18n::tr_plural(
                 "BoostingBoostsGroupByUserServiceMsgCount",
                 "{1} 已助推群组 {0} 次",
+                count,
             )
             .replace("**", "");
-            template
-                .replace("un1", &actor)
-                .replacen("{0}", &count.to_string(), 1)
-                .replacen("{1}", &actor, 1)
+            template.replace("un1", &actor).replacen("{1}", &actor, 1)
         }
         // ── 话题 ──
         "messageForumTopicCreated" => fill_names(
@@ -478,7 +484,7 @@ fn service_text_json(
         }
         "messageGameScore" => {
             let score = int_at(data, "score");
-            crate::i18n::tr_text("{actor} 在游戏中获得 {score} 分")
+            crate::i18n::tr_owned("own.appdata.actor_scored_score_in_the_game_fdea8626")
                 .replace("{actor}", &actor)
                 .replace("{score}", &score.to_string())
         }
@@ -519,7 +525,7 @@ fn finish_service_text(text: String, fallback_text: &str) -> String {
     if !fallback_text.trim().is_empty() {
         return fallback_text.to_owned();
     }
-    i18n::tr_own("服务消息")
+    i18n::tr_owned("own.legacy.service_message_ab6135fe")
 }
 
 /// 「发言者 + 目标」类模板：`un1`/`un2` 两套口径都兼容。
@@ -549,7 +555,12 @@ fn fill_args(template: &str, args: &[&str]) -> String {
 /// 清单类服务消息在 zh-hans 只翻译了其中一种口径（Out / 非 Out 各缺一条），
 /// 只走 `tr(key, own)` 会在中文界面露出英文、在英文界面露出中文。
 fn localized_template(key: &str, own: &str) -> String {
-    crate::i18n::lookup_exact(key).unwrap_or_else(|| i18n::tr_text(own))
+    crate::i18n::lookup_exact(key).unwrap_or_else(|| i18n::tr_owned(own))
+}
+
+/// 复数资源按 count 取形；缺 key 时退回自有文案表。
+fn localized_plural_template(key: &str, own: &str, count: i64) -> String {
+    i18n::lookup_plural(key, count).unwrap_or_else(|| i18n::tr_owned(own))
 }
 
 /// 「发言者 + 参数」类模板：先填 `un1`，剩下的 `{n}` 按顺序填参数。
@@ -575,16 +586,9 @@ fn cleanup(out: String) -> String {
     out.trim().to_owned()
 }
 
-/// 复数资源（基键，不带 `_other`）：填 `{0}` / `{n}`，与气泡路径同一口径。
+/// 复数资源：按当前语言规则取形并填 `{0}` / `{n}`，与气泡路径同一口径。
 fn plural_text(key: &str, count: i64) -> String {
-    let count_text = count.to_string();
-    let text = i18n::tr_owned(key)
-        .replace("{0}", &count_text)
-        .replace("{n}", &count_text);
-    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
-        return text[..text.len() - 1].to_owned();
-    }
-    text
+    i18n::tr_plural(key, key, count)
 }
 
 /// 自动删除时长文案（秒 → 语言包的 Seconds / Minutes / Hours / Days / Weeks /

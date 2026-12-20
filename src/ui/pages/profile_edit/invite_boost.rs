@@ -29,7 +29,7 @@ pub(super) fn invite_links_page(
         ui,
         &crate::i18n::tr(
             "ChannelInviteLinksHelp",
-            "分享此链接，让其他人加入私密聊天。",
+            "own.web.share_this_link_so_people_can_join_479f067a",
         ),
     );
     ui.add_space(12.0);
@@ -52,12 +52,12 @@ pub(super) fn invite_links_page(
         truncate_text(
             ui,
             Pos2::new(rect.left() + 16.0, rect.center().y - 8.5),
-            &crate::i18n::web("groupEdit.loadFailed", "加载失败"),
+            &crate::i18n::tr_owned("own.web.groupedit_loadfailed_e3c64552"),
             14.0,
             theme::error(),
             (rect.width() - 140.0).max(40.0),
         );
-        let label = crate::i18n::web("inviteLinkEdit.retry", "重试");
+        let label = crate::i18n::tr_owned("Retry");
         let w = ui
             .painter()
             .layout_no_wrap(label.clone(), FontId::proportional(14.0), theme::error())
@@ -129,8 +129,10 @@ pub(super) fn invite_links_page(
             }
             y += 4.0;
             // 元信息行：人数 · 过期 / 需批准（徽标）
-            let members =
-                crate::i18n::tr_named("{count} 人", &[("count", &link.member_count.to_string())]);
+            let members = crate::i18n::tr_named(
+                "own.profile.count_members_cf8a0b83",
+                &[("count", &link.member_count.to_string())],
+            );
             let mg = ui.painter().layout_no_wrap(
                 members,
                 FontId::proportional(12.0),
@@ -143,7 +145,7 @@ pub(super) fn invite_links_page(
             widgets::text(ui, Pos2::new(mx, y), "·", 12.0, theme::text_faint());
             mx += 14.0;
             if link.is_expired {
-                let expired = crate::i18n::web("inviteLinkEdit.expired", "已过期");
+                let expired = crate::i18n::tr_owned("own.web.invitelinkedit_expired_e0d7f59e");
                 let w = ui
                     .painter()
                     .layout_no_wrap(expired.clone(), FontId::proportional(11.0), theme::error())
@@ -169,7 +171,8 @@ pub(super) fn invite_links_page(
                     + 8.0;
             }
             if link.creates_join_request {
-                let approval = crate::i18n::web("inviteLinkEdit.approvalBadge", "需批准");
+                let approval =
+                    crate::i18n::tr_owned("own.web.invitelinkedit_approvalbadge_51db6c30");
                 let w = ui
                     .painter()
                     .layout_no_wrap(
@@ -215,7 +218,7 @@ pub(super) fn invite_links_page(
             let red = Color32::from_rgb(0xef, 0x44, 0x44);
             let red_hover = Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 22);
             if draw_btn(
-                crate::i18n::tr("InviteLinksRevoke", "撤销"),
+                crate::i18n::tr("InviteLinksRevoke", "own.profile.evoke_9fcefd8d"),
                 red,
                 red_hover,
                 &format!("invite_revoke_{index}"),
@@ -225,7 +228,7 @@ pub(super) fn invite_links_page(
                 state.revoke_link = revoke.clone();
             }
             if draw_btn(
-                crate::i18n::web("inviteLinkEdit.editAction", "编辑"),
+                crate::i18n::tr_owned("Edit"),
                 blue,
                 blue_hover,
                 &format!("invite_edit_{index}"),
@@ -239,7 +242,7 @@ pub(super) fn invite_links_page(
                 });
             }
             if draw_btn(
-                crate::i18n::tr("Copy", "复制"),
+                crate::i18n::tr("Copy", "Copy"),
                 blue,
                 blue_hover,
                 &format!("invite_copy_{index}"),
@@ -284,7 +287,10 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
         truncate_text(
             ui,
             Pos2::new(x, rect.top() + 6.0),
-            &crate::i18n::tr_named("等级 {count}", &[("count", &data.boost_level.to_string())]),
+            &crate::i18n::tr_named(
+                "own.web.level_count_3c03195a",
+                &[("count", &data.boost_level.to_string())],
+            ),
             18.0,
             theme::text_primary(),
             (rect.right() - x).max(40.0),
@@ -293,7 +299,7 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
             ui,
             Pos2::new(x, rect.top() + 34.0),
             &crate::i18n::tr_named(
-                "{count} 次助推",
+                "own.profile.count_boosts_d24eaea5",
                 &[("count", &data.boost_count.to_string())],
             ),
             12.0,
@@ -319,10 +325,10 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
         page_hint(
             ui,
             &if data.next_level_boost_count == 0 {
-                crate::i18n::web("boostPage.levelMax", "已达到最高等级")
+                crate::i18n::tr_owned("own.web.boostpage_levelmax_30fc25ac")
             } else {
                 crate::i18n::tr_named(
-                    "距离下一级还需 {count} 次助推",
+                    "own.profile.count_more_boosts_to_the_next_leve_10f835ef",
                     &[("count", &data.boost_missing().to_string())],
                 )
             },
@@ -331,14 +337,14 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
 
     // ── 分享链接 / 助推（助推链接卡 + 主按钮）──
     ui.add_space(24.0);
-    section_title(ui, &crate::i18n::tr("LinkForBoosting", "助推链接"));
+    section_title(ui, &crate::i18n::tr("LinkForBoosting", "LinkForBoosting"));
     app_card(ui, |ui| {
         plain_pad(ui, Margin::symmetric(16, 14), |ui| {
             let link_text = if data.boost_link.is_empty() {
                 if data.boost_link_loading {
-                    crate::i18n::web("boostPage.linkFetching", "正在获取助推链接…")
+                    crate::i18n::tr_owned("own.web.boostpage_linkfetching_71848554")
                 } else {
-                    crate::i18n::web("boostPage.linkEmpty", "还没有助推链接")
+                    crate::i18n::tr_owned("own.web.boostpage_linkempty_fa8398cd")
                 }
             } else {
                 data.boost_link.clone()
@@ -358,9 +364,9 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
             let btn_y = ui.cursor().min.y;
             // 「复制 / 分享链接」：有链接才可点，否则先要 getChatBoostLink。
             let copy_label = if data.boost_link.is_empty() {
-                crate::i18n::web("boostPage.getLink", "获取链接")
+                crate::i18n::tr_owned("own.web.boostpage_getlink_52710580")
             } else {
-                crate::i18n::tr("Copy", "复制")
+                crate::i18n::tr("Copy", "Copy")
             };
             let blue = theme::brand();
             let blue_hover = Color32::from_rgba_unmultiplied(
@@ -391,11 +397,11 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
             // 避免点了没反应（V3）。
             let can_boost = data.is_premium && !data.boost_applied;
             let boost_label = if data.boost_applied {
-                crate::i18n::web("boostPage.alreadyBoosted", "你已经助推过这个群组 / 频道")
+                crate::i18n::tr_owned("own.web.boostpage_alreadyboosted_35a07f53")
             } else if !data.is_premium {
-                crate::i18n::web("boostPage.premiumNeeded", "需要 Telegram Premium 才能助推")
+                crate::i18n::tr_owned("own.web.boostpage_premiumneeded_28238ccf")
             } else {
-                crate::i18n::tr("Boosts", "助推")
+                crate::i18n::tr("Boosts", "BoostLinkButton")
             };
             let color = if can_boost { blue } else { theme::text_faint() };
             let boost_w = ui
@@ -429,7 +435,7 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
     if !perks.is_empty() {
         ui.add_space(24.0);
         let title = crate::i18n::tr_named(
-            "等级 {level} 解锁",
+            "own.web.unlocks_at_level_level_8c749cac",
             &[("level", &(data.boost_level + 1).to_string())],
         );
         section_title(ui, &title);
@@ -459,7 +465,7 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
     if !data.boosters.is_empty() {
         ui.add_space(24.0);
         let title = crate::i18n::tr_named(
-            "助推者 · {count}",
+            "own.profile.oosters_count_363eaaf2",
             &[("count", &data.boosters.len().to_string())],
         );
         section_title(ui, &title);
@@ -536,9 +542,9 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
                 row_divider(ui);
                 plain_pad(ui, Margin::symmetric(16, 10), |ui| {
                     let label = if data.boosters_loading {
-                        crate::i18n::web("boostPage.loadingMore", "加载更多…")
+                        crate::i18n::tr_owned("Loading")
                     } else {
-                        crate::i18n::tr("LoadMore", "加载更多")
+                        crate::i18n::tr("LoadMore", "own.web.load_more_3a0fab49")
                     };
                     let (row, _) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
@@ -578,7 +584,7 @@ pub(super) fn boost_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupEditO
         app_card(ui, |ui| {
             empty_hint(
                 ui,
-                &crate::i18n::web("boostPage.noBoosters", "还没有人助推"),
+                &crate::i18n::tr_owned("own.web.boostpage_noboosters_57471fea"),
             );
         });
     }

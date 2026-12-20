@@ -112,7 +112,7 @@ fn poll_body(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
         ui.add_space(8.0);
     }
     // 问题
-    let poll_title = crate::i18n::tr("Poll", "投票");
+    let poll_title = crate::i18n::tr("Poll", "PublicPoll");
     let question = if poll.question.trim().is_empty() {
         poll_title.as_str()
     } else {
@@ -206,10 +206,10 @@ fn restriction_text(poll: &PollMsg) -> Option<String> {
             "只有加入超过 24 小时的成员可以投票",
         ),
         "pollVoteRestrictionReasonScheduled" => {
-            crate::i18n::tr("content.pollScheduled", "定时消息发送后才能投票")
+            crate::i18n::tr("content.pollScheduled", "own.web.you_can_vote_after_the_scheduled_m_b70a2105")
         }
         "pollVoteRestrictionReasonYetUnsent" => {
-            crate::i18n::tr("content.pollYetUnsent", "消息发送后才能投票")
+            crate::i18n::tr("content.pollYetUnsent", "own.web.you_can_vote_after_the_message_is_537d59a0")
         }
         // `pollVoteRestrictionReasonOther` / 未知构造器：返回空串，界面会留一个
         // 空白按钮位；V3 要求点击有可见结果，这里给一句兜底说明而不是什么都不画。
@@ -239,15 +239,15 @@ fn total_votes_text(poll: &PollMsg) -> String {
 fn meta_text(poll: &PollMsg) -> String {
     let mut meta = Vec::new();
     meta.push(if poll.anonymous {
-        "匿名投票".to_owned()
+        "AnonymousPoll".to_owned()
     } else {
-        "公开投票".to_owned()
+        "PublicPoll".to_owned()
     });
     if is_quiz(poll) {
-        meta.push("测验".to_owned());
+        meta.push("QuizPoll".to_owned());
     }
     if poll.closed {
-        meta.push("已结束".to_owned());
+        meta.push("FinalResults".to_owned());
     }
     meta.join(" · ")
 }
@@ -265,7 +265,7 @@ fn selection_view(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32) {
             ui,
             0.0,
             width,
-            &crate::i18n::tr_own("暂无选项"),
+            &crate::i18n::tr_owned("暂无选项"),
             12.0,
             theme::text_muted(),
             false,
@@ -448,7 +448,7 @@ fn vote_button(ui: &mut Ui, poll: &PollMsg, width: f32, selected: &[i32]) -> boo
             theme::link().gamma_multiply(0.4),
         );
     }
-    let label = crate::i18n::tr("lng_polls_submit_votes", "投票");
+    let label = crate::i18n::tr("lng_polls_submit_votes", "PublicPoll");
     let galley = painter.layout_no_wrap(
         label,
         FontId::proportional(OPTION_TEXT_SIZE),
@@ -726,7 +726,7 @@ fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, b
                 icons::paint(ui, Icon::MapPin, icon, theme::error());
                 ui.add_space(14.0);
                 let text = if media.location_text.trim().is_empty() {
-                    crate::i18n::tr("AttachLocation", "位置")
+                    crate::i18n::tr("AttachLocation", "ChatLocation")
                 } else {
                     media.location_text.clone()
                 };
@@ -754,7 +754,7 @@ fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, b
                 icons::paint(ui, kind, icon, theme::link());
                 ui.add_space(14.0);
                 let name = if media.file_name.trim().is_empty() {
-                    crate::i18n::tr("AttachFile", "文件")
+                    crate::i18n::tr("AttachFile", "FilesDataUsage")
                 } else {
                     media.file_name.clone()
                 };
@@ -783,7 +783,7 @@ fn emit_poll_media_click(ui: &mut Ui, msg_id: i64, media: &PollMediaItem) {
         media.photo.as_ref().map(|photo| photo.file_id).unwrap_or(0)
     };
     if file_id <= 0 {
-        crate::ui::components::toast::info(crate::i18n::tr_own("该媒体暂不可打开"));
+        crate::ui::components::toast::info(crate::i18n::tr_owned("该媒体暂不可打开"));
         return;
     }
     super::emit_message_event(
@@ -940,7 +940,7 @@ fn poll_media_thumb(ui: &mut Ui, media: &PollMediaItem) {
 fn option_text(option: &PollOption) -> String {
     let text = option.text.trim();
     if text.is_empty() {
-        crate::i18n::tr("OptionHint", "选项").to_owned()
+        crate::i18n::tr("OptionHint", "PollMenuTabOption").to_owned()
     } else {
         text.to_owned()
     }
@@ -1055,10 +1055,10 @@ fn bottom_bar(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32, show_results
         theme::text_faint(),
     );
     // 匿名 / 测验 / 已结束不占版面（也不显示），挂到票数行的悬停提示上。
-    // 悬停提示是拼接串（"公开投票 · 测验 · 已结束"），逐段走 tr_own 才能命中分片映射。
+    // 悬停提示是拼接串（"公开投票 · 测验 · 已结束"），逐段走 tr_owned 才能命中分片映射。
     let meta = meta_text(poll)
         .split(" · ")
-        .map(crate::i18n::tr_own)
+        .map(crate::i18n::tr_owned)
         .collect::<Vec<_>>()
         .join(" · ");
     let _ = response.on_hover_text(meta);
@@ -1066,7 +1066,7 @@ fn bottom_bar(ui: &mut Ui, msg_id: i64, poll: &PollMsg, width: f32, show_results
     if !shows_revote(poll, msg_id, show_results) {
         return;
     }
-    let label = crate::i18n::tr("content.revote", "重新投票");
+    let label = crate::i18n::tr("content.revote", "own.web.vote_again_6737f64f");
     let galley =
         ui.painter()
             .layout_no_wrap(label, FontId::proportional(BOTTOM_SIZE), theme::link());

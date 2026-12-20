@@ -55,45 +55,44 @@ impl VideoPlayerStyle {
     /// 卡片标题 / 预览卡副标题。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Classic => "经典",
-            Self::Immersive => "沉浸",
+            Self::Classic => "ThemeClassic",
+            Self::Immersive => "own.legacy.immersive_3613f20a",
         }
     }
 
     /// 当前语言下的标题（渲染处用这个，`label()` 只留作中文兜底）。
     ///
-    /// 只有 `Classic` 在 `assets/locales` 里有同义条目（ThemeClassic）；`Immersive` 与两条说明
-    /// 文案语言包没有，走自有文案表。
+    /// `Classic` 用语言包 `ThemeClassic`；`Immersive` 与说明文案没有语言包条目，走 own.json 自有文案。
     pub fn label_text(self) -> String {
         match self {
-            Self::Classic => crate::i18n::tr("ThemeClassic", "经典"),
-            Self::Immersive => crate::i18n::tr_own(self.label()),
+            Self::Classic => crate::i18n::tr("ThemeClassic", "ThemeClassic"),
+            Self::Immersive => crate::i18n::tr_owned(self.label()),
         }
     }
 
     /// 当前语言下的卡片说明。
     pub fn description_text(self) -> String {
-        crate::i18n::tr_own(self.description())
+        crate::i18n::tr_owned(self.description())
     }
 
     /// 当前语言下的完整名称（设置主页 / 预览卡标题）。
     pub fn detail_text(self) -> String {
-        crate::i18n::tr_own(self.detail())
+        crate::i18n::tr_owned(self.detail())
     }
 
     /// 卡片说明。
     pub fn description(self) -> &'static str {
         match self {
             Self::Classic => "",
-            Self::Immersive => "音轨 / 字幕 / 画质",
+            Self::Immersive => "own.settings-misc.udio_subtitles_quality_9e64423c",
         }
     }
 
     /// 设置主页 / 预览卡里展示的完整名称。
     pub fn detail(self) -> &'static str {
         match self {
-            Self::Classic => "经典（默认）",
-            Self::Immersive => "沉浸",
+            Self::Classic => "own.legacy.classic_default_8510116e",
+            Self::Immersive => "own.legacy.immersive_3613f20a",
         }
     }
 }

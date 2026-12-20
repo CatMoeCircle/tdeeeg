@@ -141,12 +141,12 @@ fn choose_dialog(
     closed: &mut bool,
 ) {
     let title = if data.can_join_groups {
-        crate::i18n::tr("ChooseGroup", "选择群组")
+        crate::i18n::tr("ChooseGroup", "ChooseGroup")
     } else {
-        crate::i18n::tr("ChooseChannel", "选择频道")
+        crate::i18n::tr("ChooseChannel", "ChooseChannel")
     };
-    let cancel = crate::i18n::tr("Cancel", "取消");
-    let add = crate::i18n::tr("Add", "添加");
+    let cancel = crate::i18n::tr("Cancel", "Cancel");
+    let add = crate::i18n::tr("Add", "TodoAddTasksButton");
     // 选中项放 Cell：内容区改它、底栏按钮读它，两边都是共享借用（弹窗内容 / 底栏是两个
     // 闭包，同时可变借用同一个局部会编译不过）。
     let selected = std::cell::Cell::new(bot.selected);
@@ -164,7 +164,7 @@ fn choose_dialog(
                         "profile-bot-add-search",
                         data.bot_user_id,
                     )))
-                    .hint_text(crate::i18n::tr("Search", "搜索"))
+                    .hint_text(crate::i18n::tr("Search", "Search"))
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(8.0);
@@ -271,10 +271,10 @@ fn rights_dialog(
     let channel = target.is_channel;
     let forum = target.is_forum;
     let title = crate::i18n::tr("AddToGroupOrChannel", "添加到群组或频道");
-    let cancel = crate::i18n::tr("Cancel", "取消");
-    let admin_label = crate::i18n::tr_own("以管理员身份添加机器人");
-    let member_label = crate::i18n::tr_own("以成员身份添加机器人");
-    let as_admin_label = crate::i18n::tr_own("以管理员身份添加");
+    let cancel = crate::i18n::tr("Cancel", "Cancel");
+    let admin_label = crate::i18n::tr_owned("以管理员身份添加机器人");
+    let member_label = crate::i18n::tr_owned("以成员身份添加机器人");
+    let as_admin_label = crate::i18n::tr_owned("以管理员身份添加");
     let as_admin = std::cell::Cell::new(bot.as_admin);
     let mut rights = bot.rights;
     let result = settings_kit::modal_dialog(
@@ -331,39 +331,39 @@ fn rights_dialog(
             if channel {
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminChangeChannelInfo", "修改频道信息"),
+                    &crate::i18n::tr("EditAdminChangeChannelInfo", "EditAdminChangeChannelInfo"),
                     &mut rights.can_change_info,
                 );
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminPostMessages", "发布消息"),
+                    &crate::i18n::tr("EditAdminPostMessages", "EventLogPromotedPostMessages"),
                     &mut rights.can_post_messages,
                 );
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminEditMessages", "编辑消息"),
+                    &crate::i18n::tr("EditAdminEditMessages", "EventLogPromotedEditMessages"),
                     &mut rights.can_edit_messages,
                 );
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminDeleteMessages", "删除消息"),
+                    &crate::i18n::tr("EditAdminDeleteMessages", "DeleteSingleMessagesTitle"),
                     &mut rights.can_delete_messages,
                 );
             } else {
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminChangeGroupInfo", "修改群组信息"),
+                    &crate::i18n::tr("EditAdminChangeGroupInfo", "EditAdminChangeGroupInfo"),
                     &mut rights.can_change_info,
                 );
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminGroupDeleteMessages", "删除消息"),
+                    &crate::i18n::tr("EditAdminGroupDeleteMessages", "DeleteSingleMessagesTitle"),
                     &mut rights.can_delete_messages,
                 );
             }
             right_row(
                 ui,
-                &crate::i18n::tr("EditAdminBanUsers", "封禁用户"),
+                &crate::i18n::tr("EditAdminBanUsers", "EventLogPromotedBanUsers"),
                 &mut rights.can_restrict_members,
             );
             right_row(
@@ -374,39 +374,39 @@ fn rights_dialog(
             if !channel {
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminPinMessages", "置顶消息"),
+                    &crate::i18n::tr("EditAdminPinMessages", "PinnedMessage"),
                     &mut rights.can_pin_messages,
                 );
                 if forum {
                     // 语言包没有话题管理位的独立 key，自有 key（与群编辑页一致）。
                     right_row(
                         ui,
-                        &crate::i18n::web("groupEdit.rightManageTopics", "管理话题"),
+                        &crate::i18n::tr_owned("ManageTopicsPermission"),
                         &mut rights.can_manage_topics,
                     );
                 }
             }
             right_row(
                 ui,
-                &crate::i18n::web("groupEdit.rightVideoChats", "管理视频聊天"),
+                &crate::i18n::tr_owned("EventLogPromotedManageCall"),
                 &mut rights.can_manage_video_chats,
             );
             right_row(
                 ui,
-                &crate::i18n::tr("EditAdminAddAdmins", "添加管理员"),
+                &crate::i18n::tr("EditAdminAddAdmins", "ChannelAddAdmin"),
                 &mut rights.can_promote_members,
             );
             if channel {
                 right_row(
                     ui,
-                    &crate::i18n::tr("EditAdminManageDirect", "管理私信"),
+                    &crate::i18n::tr("EditAdminManageDirect", "EditAdminManageDirect"),
                     &mut rights.can_manage_direct_messages,
                 );
             } else {
                 // 语言包没有匿名管理位的独立 key，自有 key（与群编辑页一致）。
                 right_row(
                     ui,
-                    &crate::i18n::web("groupEdit.rightAnonymous", "匿名管理"),
+                    &crate::i18n::tr_owned("own.web.groupedit_rightanonymous_84b2b58e"),
                     &mut rights.is_anonymous,
                 );
             }
@@ -481,9 +481,9 @@ fn visible_sections<'a>(
         .collect();
     // 语言包没有「我管理的频道 / 我管理的群组」这种分组标题，用自有文案。
     vec![
-        (crate::i18n::tr_own("我管理的频道"), channels),
-        (crate::i18n::tr_own("我管理的群组"), managed),
-        (crate::i18n::tr_own("群组"), groups),
+        (crate::i18n::tr_owned("我管理的频道"), channels),
+        (crate::i18n::tr_owned("我管理的群组"), managed),
+        (crate::i18n::tr_owned("FilterGroups"), groups),
     ]
 }
 
@@ -493,10 +493,10 @@ fn empty_text(data: &BotAddData<'_>, query: &str) -> String {
     let bot = data.bot_name.trim();
     if bot.is_empty() {
         return match (data.can_join_groups, searching) {
-            (true, false) => crate::i18n::tr_own("没有可添加的群组或频道"),
-            (true, true) => crate::i18n::tr_own("没有匹配的群组或频道"),
-            (false, false) => crate::i18n::tr_own("没有可添加的频道"),
-            (false, true) => crate::i18n::tr_own("没有匹配的频道"),
+            (true, false) => crate::i18n::tr_owned("没有可添加的群组或频道"),
+            (true, true) => crate::i18n::tr_owned("没有匹配的群组或频道"),
+            (false, false) => crate::i18n::tr_owned("没有可添加的频道"),
+            (false, true) => crate::i18n::tr_owned("没有匹配的频道"),
         };
     }
     // 语言包没有这句，自有文案。

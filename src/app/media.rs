@@ -302,7 +302,7 @@ impl App {
                     );
                 }
                 let title = if media.caption.trim().is_empty() {
-                    "视频".to_owned()
+                    "AttachVideo".to_owned()
                 } else {
                     media.caption.clone()
                 };
@@ -325,7 +325,7 @@ impl App {
                 self.start_media(
                     SessionKind::Video,
                     &message,
-                    "圆视频".to_owned(),
+                    "AttachRound".to_owned(),
                     item.file_id,
                     item.file_size.max(0) as u64,
                     item.local_path.as_deref(),
@@ -529,7 +529,7 @@ impl App {
             return;
         }
         let runtime = crate::paths::media_runtime_dir();
-        let title = "圆视频".to_owned();
+        let title = "AttachRound".to_owned();
         let result = match local_path {
             Some(path) => MediaSession::local(
                 SessionKind::Video,
@@ -604,7 +604,7 @@ impl App {
         if item.video_note {
             return;
         }
-        let title = "语音".to_owned();
+        let title = "SharedVoiceTab2".to_owned();
         let file_id = item.file_id;
         let size = item.file_size.max(0) as u64;
         let local_path = item.local_path.as_deref();
@@ -690,7 +690,7 @@ impl App {
         self.start_media(
             SessionKind::Audio,
             &message,
-            "语音".to_string(),
+            "SharedVoiceTab2".to_string(),
             voice.file_id,
             voice.file_size.max(0) as u64,
             voice.local_path.as_deref(),
@@ -1403,13 +1403,13 @@ impl App {
             if size <= 0 && local_path.is_none() {
                 self.queue
                     .request_download(file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_own("正在下载视频，请稍候"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("正在下载视频，请稍候"));
                 return;
             }
             self.start_media(
                 SessionKind::Video,
                 &message,
-                crate::i18n::tr_own("视频"),
+                crate::i18n::tr_owned("AttachVideo"),
                 file_id,
                 size.max(0) as u64,
                 local_path.as_deref(),
@@ -1443,7 +1443,7 @@ impl App {
             }
         }
         if entries.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_own("该媒体暂不可打开"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("该媒体暂不可打开"));
             return;
         }
         let index = entries
@@ -1464,17 +1464,17 @@ impl App {
     /// 文件句柄直接来自服务消息内嵌的 `chatPhoto`，不需要再向 TDLib 要聊天头像。
     pub(crate) fn open_service_photo(&mut self, message_id: i64) {
         let Some(message) = self.viewer_message(message_id) else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("头像消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("头像消息已不可用"));
             return;
         };
         let MessageContent::Service(service) = &message.content else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("头像消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("头像消息已不可用"));
             return;
         };
         let Some(view) =
             crate::store::service_photo::ServicePhotoView::from_message_content(&service.data)
         else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("头像文件缺失"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("头像文件缺失"));
             return;
         };
 
@@ -1482,10 +1482,10 @@ impl App {
             if animation.size == 0 && animation.local_path.is_none() {
                 self.queue
                     .request_download(animation.file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_own("正在下载头像，请稍候"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("正在下载头像，请稍候"));
                 return;
             }
-            let title = crate::i18n::tr_own("头像");
+            let title = crate::i18n::tr_owned("AccDescrProfilePicture");
             self.start_media(
                 SessionKind::Video,
                 &message,
@@ -1503,7 +1503,7 @@ impl App {
             .iter()
             .any(|photo| photo.file_id > 0 || photo.local_path.is_some())
         {
-            crate::ui::components::toast::error(crate::i18n::tr_own("头像文件缺失"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("头像文件缺失"));
             return;
         }
         self.stop_media();
@@ -1614,8 +1614,8 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("图片加载失败");
-        let title = crate::i18n::tr_own("图片");
+            .then_some("own.web.failed_to_load_image_d28be491");
+        let title = crate::i18n::tr_owned("AttachPhoto");
         let view = crate::ui::overlays::media_viewer::ImageView {
             title: &title,
             caption: &entry.caption,
@@ -1715,9 +1715,9 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("图片加载失败");
+            .then_some("own.web.failed_to_load_image_d28be491");
         let title = if media.file_name.trim().is_empty() {
-            "图片"
+            "AttachPhoto"
         } else {
             media.file_name.as_str()
         };
@@ -1789,11 +1789,11 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("图片加载失败");
+            .then_some("own.web.failed_to_load_image_d28be491");
         let title = path
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("图片");
+            .unwrap_or("AttachPhoto");
         let view = crate::ui::overlays::media_viewer::ImageView {
             title,
             caption: &self.image_smoke_caption,
@@ -1923,7 +1923,7 @@ fn quality_options(media: &MediaContent) -> Vec<crate::ui::overlays::media_viewe
     let mut qualities = Vec::with_capacity(media.alternative_videos.len() + 1);
     qualities.push(crate::ui::overlays::media_viewer::Quality {
         id: 0,
-        label: "原画".to_owned(),
+        label: "QualityOriginal".to_owned(),
         codec: String::new(),
         size: media.file_size.max(0) as u64,
     });

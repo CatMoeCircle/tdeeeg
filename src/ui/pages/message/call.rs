@@ -177,43 +177,43 @@ fn title_text(call: &CallMsg, outgoing: bool) -> String {
     if outgoing {
         if reason == "callDiscardReasonMissed" {
             if video {
-                crate::i18n::tr("CallMessageVideoOutgoingMissed", "已取消的视频通话")
+                crate::i18n::tr("CallMessageVideoOutgoingMissed", "CallMessageVideoOutgoingMissed")
             } else {
-                crate::i18n::tr("CallMessageOutgoingMissed", "通话已取消")
+                crate::i18n::tr("CallMessageOutgoingMissed", "CallMessageOutgoingMissed")
             }
         } else if video {
-            crate::i18n::tr("CallMessageVideoOutgoing", "拨出视频通话")
+            crate::i18n::tr("CallMessageVideoOutgoing", "CallMessageVideoOutgoing")
         } else {
-            crate::i18n::tr("CallMessageOutgoing", "拨出通话")
+            crate::i18n::tr("CallMessageOutgoing", "CallMessageOutgoing")
         }
     } else if reason == "callDiscardReasonMissed" {
         if video {
-            crate::i18n::tr("CallMessageVideoIncomingMissed", "未接视频来电")
+            crate::i18n::tr("CallMessageVideoIncomingMissed", "CallMessageVideoIncomingMissed")
         } else {
-            crate::i18n::tr("CallMessageIncomingMissed", "未接")
+            crate::i18n::tr("CallMessageIncomingMissed", "CallMessageIncomingMissed")
         }
     } else if reason == "callDiscardReasonDeclined" {
         if video {
-            crate::i18n::tr_own("已拒接视频通话").to_owned()
+            crate::i18n::tr_owned("own.message.eclined_video_call_751874b5").to_owned()
         } else {
-            crate::i18n::tr_own("已拒接").to_owned()
+            crate::i18n::tr_owned("own.message.eclined_fd90332a").to_owned()
         }
     } else if video {
-        crate::i18n::tr("CallMessageVideoIncoming", "视频来电")
+        crate::i18n::tr("CallMessageVideoIncoming", "CallMessageVideoIncoming")
     } else {
-        crate::i18n::tr("CallMessageIncoming", "来电")
+        crate::i18n::tr("CallMessageIncoming", "CallMessageIncoming")
     }
 }
 
 /// 状态行：接通写「已接通 · 通话时长 1:23」，未接通只写「未接通」。
 fn status_text(call: &CallMsg) -> String {
     if call.duration > 0 && !is_missed(&call.reason) {
-        crate::i18n::tr_text("已接通 · 通话时长 {}").replacen(
+        crate::i18n::tr_owned("own.message.onnected_duration_3740ad96").replacen(
             "{}",
             &duration_text(call.duration),
             1,
         )
     } else {
-        crate::i18n::tr_own("未接通").to_owned()
+        crate::i18n::tr_owned("own.message.ot_connected_45209293").to_owned()
     }
 }

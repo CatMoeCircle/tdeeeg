@@ -12,7 +12,7 @@ use crate::ui::components::widgets;
 use crate::ui::pages::settings_page::SettingsCommand;
 use eframe::egui::{self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Ui, Vec2};
 
-const TOOL_KINDS: [&str; 3] = ["只读", "写入", "本地"];
+const TOOL_KINDS: [&str; 3] = ["own.web.read_ffc1d065", "own.web.write_9e93bdcc", "own.web.local_e8666c37"];
 
 fn kind_colors(kind: usize) -> (Color32, Color32) {
     match kind {
@@ -94,13 +94,13 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     }
     let extra = &mut settings.ai_extra;
 
-    out.back = kit::page_scaffold(ui, "AI 工具", |ui| {
+    out.back = kit::page_scaffold(ui, "PremiumPreviewAIEditor", |ui| {
         ui.add_space(8.0);
 
         // ── 搜索工具：接口地址 / 模型 / Key 都可以单独配 ──
-        kit::section_header(ui, "搜索工具");
+        kit::section_header(ui, "own.web.search_tool_307c22c9");
         pad_card(ui, 16.0, |ui| {
-            let desc = "联网搜索公开网页。接口地址留空 = 用当前 AI 供应商的接口和 Key（由供应商自己搜）；填了 = 搜索交给这套接口执行。";
+            let desc = "own.web.search_the_public_web_leave_the_en_e4ee7ad5";
             let (_head, ctrl) = card_head(ui, "web_search", desc, true, 13.5);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -116,8 +116,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 if stacked_field(
                     ui,
-                    "接口地址",
-                    "留空 = 用当前 AI 供应商的接口和 Key",
+                    "own.web.endpoint_29f5babe",
+                    "own.web.empty_current_ai_provider_s_endpoi_8a0bd95e",
                     &mut extra.search_endpoint,
                     false,
                 ) {
@@ -126,8 +126,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(8.0);
                 if stacked_field(
                     ui,
-                    "搜索模型",
-                    "留空 = 用当前会话的模型",
+                    "own.web.search_model_df558627",
+                    "own.web.empty_the_model_used_in_this_conve_13ba3f59",
                     &mut extra.search_model,
                     false,
                 ) {
@@ -147,11 +147,11 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(4.0);
                 let (row, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
-                let save_w = chip_width(ui, "保存");
+                let save_w = chip_width(ui, "Save");
                 let key_hint = if extra.search_key_saved {
-                    crate::i18n::tr_text("已保存（留空再保存 = 清除）")
+                    crate::i18n::tr_owned("own.web.saved_save_empty_to_clear_3f2ebe61")
                 } else {
-                    crate::i18n::tr_text("留空 = 用当前 AI 供应商的 Key")
+                    crate::i18n::tr_owned("own.web.empty_current_ai_provider_s_key_338c162e")
                 };
                 let field =
                     Rect::from_min_size(row.min, Vec2::new(row.width() - save_w - 8.0, 36.0));
@@ -172,7 +172,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if chip_button(
                     ui,
                     save_rect,
-                    "保存",
+                    "Save",
                     1,
                     true,
                     ui.scope_id().with("ai_search_key_save"),
@@ -218,10 +218,10 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(32.0);
 
         // ── 工具清单：开关；写类工具可以跳过审核（开启前先确认风险）──
-        kit::section_header(ui, "工具清单");
+        kit::section_header(ui, "own.web.tools_81341e87");
         wrapped(
             ui,
-            "关掉的工具不会发给模型。写类工具默认每次调用都要你确认。",
+            "own.web.disabled_tools_are_not_sent_to_the_eaa40d30",
             12.0,
             theme::text_faint(),
             0.0,
@@ -246,7 +246,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let (head, ctrl) = card_head(ui, &t.name, &t.desc, true, 13.5);
                 let (bg, fg) = kind_colors(t.kind);
                 let name_w = text_w(ui, &t.name, FontId::monospace(13.5));
-                let tag_label = TOOL_KINDS.get(t.kind).copied().unwrap_or("只读");
+                let tag_label = TOOL_KINDS.get(t.kind).copied().unwrap_or("own.web.read_ffc1d065");
                 kit::tag(
                     ui,
                     Pos2::new(head.left() + name_w + 8.0, head.top() + 3.0),
@@ -270,8 +270,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         let mut skip = t.skip_approval;
                         if kit::switch_row(
                             ui,
-                            "跳过审核",
-                            Some("不再弹确认卡片，AI 会直接执行"),
+                            "own.web.skip_approval_53b5de93",
+                            Some("own.web.no_confirmation_card_the_ai_execut_80465337"),
                             &mut skip,
                         ) {
                             if skip {
@@ -299,7 +299,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .frame(ai_modal_frame())
                 .show(ui.ctx(), |ui| {
                     ui.set_width(360.0);
-                    ai_modal_title(ui, "确定跳过审核？");
+                    ai_modal_title(ui, "own.web.skip_approval_for_this_tool_76d390ce");
                     wrapped(
                         ui,
                         &format!("开启后「{name}」被调用时不再弹确认卡片，AI 会在没有你确认的情况下直接执行。只在完全信任当前模型和供应商时开启。"),
@@ -307,7 +307,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         theme::text_muted(),
                         0.0,
                     );
-                    let (sec, pri) = ai_modal_actions(ui, "仍然开启", "取消");
+                    let (sec, pri) = ai_modal_actions(ui, "own.web.enable_anyway_1016fbf3", "Cancel");
                     if sec {
                         close = true;
                     }

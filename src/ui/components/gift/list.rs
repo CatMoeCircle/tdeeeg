@@ -35,22 +35,18 @@ pub fn grid(ui: &mut Ui, data: &ProfileData, state: &mut ProfileUiState, out: &m
     if data.gifts.is_empty() {
         if data.gifts_loading || !data.gifts_loaded {
             // 加载中：指示器 + 文案（不能只给一行字，用户分不清是加载还是空）。
-            centered_loading(
-                ui,
-                &crate::i18n::web("lng_contacts_loading", "加载中…"),
-                24.0,
-            );
+            centered_loading(ui, &crate::i18n::tr_owned("Loading"), 24.0);
         } else if data.gift_collection_id != 0 {
             centered_hint(
                 ui,
-                &crate::i18n::web("lng_gift_collection_empty_title", "还没有礼物"),
+                &crate::i18n::tr_owned("own.web.lng_gift_collection_empty_title_7c9950e3"),
                 14.0,
                 theme::text_primary(),
                 24.0,
             );
             centered_hint(
                 ui,
-                &crate::i18n::web("lng_gift_collection_empty_text", "这个收藏夹里还没有礼物"),
+                &crate::i18n::tr_owned("own.web.lng_gift_collection_empty_text_7287ad6c"),
                 12.0,
                 theme::text_faint(),
                 4.0,
@@ -105,7 +101,7 @@ pub fn grid(ui: &mut Ui, data: &ProfileData, state: &mut ProfileUiState, out: &m
 fn collection_tabs(ui: &mut Ui, data: &ProfileData, out: &mut ProfileOutcome) {
     let mut items: Vec<(i32, String, Option<StickerItem>)> = vec![(
         0,
-        crate::i18n::web("lng_gift_collection_all", "全部礼物"),
+        crate::i18n::tr_owned("own.web.lng_gift_collection_all_4d18e1bb"),
         None,
     )];
     for collection in &data.gift_collections {

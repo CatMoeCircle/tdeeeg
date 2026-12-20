@@ -35,75 +35,75 @@ fn privacy_def(
 ) {
     match i {
         0 => (
-            "手机号码",
+            "ActionBotDocumentPhone",
             Some("PrivacyPhone"),
-            "谁可以看见我的手机号码？",
+            "PrivacyPhoneTitle",
             Some("PrivacyPhoneTitle"),
         ),
         1 => (
-            "最后上线时间和在线状态",
+            "PrivacyLastSeen",
             Some("PrivacyLastSeen"),
-            "谁可以看到我的最后上线的时间？",
+            "LastSeenTitle",
             Some("LastSeenTitle"),
         ),
         2 => (
-            "头像",
+            "AccDescrProfilePicture",
             Some("PrivacyProfilePhoto"),
-            "谁能看见我的头像？",
+            "PrivacyProfilePhotoTitle",
             Some("PrivacyProfilePhotoTitle"),
         ),
         3 => (
-            "个人简介",
+            "BioLimitTitle",
             Some("PrivacyBio"),
-            "谁可以看到我的个人简介？",
+            "PrivacyBioTitle",
             Some("PrivacyBioTitle"),
         ),
         4 => (
-            "出生日期",
+            "PrivacyBirthday",
             Some("PrivacyBirthday"),
-            "谁能看到我的生日？",
+            "PrivacyBirthdayTitle",
             Some("PrivacyBirthdayTitle"),
         ),
         5 => (
-            "保存的音乐",
+            "PrivacyMusic",
             Some("PrivacyMusic"),
-            "谁可以看到我个人资料页中保存的音乐？",
+            "PrivacyMusicTitle",
             Some("PrivacyMusicTitle"),
         ),
         6 => (
-            "转发的消息",
+            "PrivacyForwards",
             Some("PrivacyForwards"),
-            "转发我的消息时，谁可以链接至我的账号？",
+            "PrivacyForwardsTitle",
             Some("PrivacyForwardsTitle"),
         ),
         7 => (
-            "通话",
+            "CallsDataUsage",
             Some("Calls"),
-            "谁可以呼叫我？",
+            "WhoCanCallMe",
             Some("WhoCanCallMe"),
         ),
         8 => (
-            "礼物",
+            "Gift2Gift",
             Some("PrivacyGifts"),
-            "自动显示礼物的来源",
+            "PrivacyGiftsTitle",
             Some("PrivacyGiftsTitle"),
         ),
         9 => (
-            "语音消息",
+            "AttachAudio",
             Some("PrivacyVoiceMessages"),
-            "谁可以给我发送语音或视频消息？",
+            "PrivacyVoiceMessagesTitle",
             Some("PrivacyVoiceMessagesTitle"),
         ),
         10 => (
-            "消息",
+            "StarsTransactionFloodskipNumberName",
             Some("PrivacyMessages"),
-            "谁可以给我发消息？",
+            "PrivacyMessagesTitle",
             Some("PrivacyMessagesTitle"),
         ),
         _ => (
-            "邀请",
+            "Invite",
             Some("PrivacyInvites"),
-            "谁可以邀请我？",
+            "WhoCanAddMe",
             Some("WhoCanAddMe"),
         ),
     }
@@ -142,8 +142,8 @@ fn privacy_vis(settings: &Settings, i: usize) -> Visibility {
 /// 可见性标签
 fn vis_label(vis: Visibility) -> String {
     match vis {
-        Visibility::Everyone => crate::i18n::tr("LastSeenEverybody", "所有人"),
-        Visibility::Contacts => crate::i18n::tr("LastSeenContacts", "我的联系人"),
+        Visibility::Everyone => crate::i18n::tr("LastSeenEverybody", "LastSeenEverybody"),
+        Visibility::Contacts => crate::i18n::tr("LastSeenContacts", "StoryPrivacyOptionContacts"),
         Visibility::Nobody => crate::i18n::tr("LastSeenNobody", "没人"),
     }
 }
@@ -152,12 +152,12 @@ fn privacy_summary(settings: &Settings, i: usize) -> String {
     let vis = privacy_vis(settings, i);
     if i == 10 {
         match vis {
-            Visibility::Everyone => crate::i18n::tr("LastSeenEverybody", "所有人"),
+            Visibility::Everyone => crate::i18n::tr("LastSeenEverybody", "LastSeenEverybody"),
             Visibility::Contacts => crate::i18n::tr(
                 "PrivacyMessagesContactsAndPremium",
-                "我的联系人与高级版订阅用户",
+                "PrivacyMessagesContactsAndPremium",
             ),
-            Visibility::Nobody => crate::i18n::tr("PrivateMessagesChargePrice", "付费消息"),
+            Visibility::Nobody => crate::i18n::tr("PrivateMessagesChargePrice", "PrivateMessagesChargePrice"),
         }
     } else {
         vis_label(vis)
@@ -175,9 +175,9 @@ fn blocked_subtitle(settings: &Settings) -> String {
 
 fn two_step_subtitle(settings: &Settings) -> String {
     if settings.privacy.two_step {
-        crate::i18n::tr("NotificationsOn", "开启")
+        crate::i18n::tr("NotificationsOn", "NotificationsOn")
     } else {
-        crate::i18n::tr("NotificationsOff", "关闭")
+        crate::i18n::tr("NotificationsOff", "Close")
     }
 }
 
@@ -186,23 +186,23 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
         format!(
             "{} {} {}",
             ttl_duration(settings.security_extra.custom_days),
-            crate::i18n::tr_declension(
+            crate::i18n::tr_plural(
                 "Hours",
                 "{0} 小时",
                 i64::from(settings.security_extra.custom_hours),
             ),
-            crate::i18n::tr_declension(
+            crate::i18n::tr_plural(
                 "Minutes",
                 "{0} 分钟",
                 i64::from(settings.security_extra.custom_minutes),
             )
         )
     } else if settings.privacy.auto_delete == AutoDelete::Off {
-        crate::i18n::tr("ShortMessageLifetimeForever", "关闭")
+        crate::i18n::tr("ShortMessageLifetimeForever", "Close")
     } else {
-        crate::i18n::tr_text("所有新聊天中的消息将在 {} 后自动删除。").replacen(
+        crate::i18n::tr_owned("own.legacy.all_messages_in_new_chats_will_be_acb6fdce").replacen(
             "{}",
-            &crate::i18n::tr_text(settings.privacy.auto_delete.label()),
+            &crate::i18n::tr_owned(settings.privacy.auto_delete.label()),
             1,
         )
     }
@@ -210,7 +210,7 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
 
 fn account_ttl_subtitle(days: u32) -> String {
     // 模板串先翻译模板、再填参数，否则渲染后的整句查不到表项（AGENTS §7.1）。
-    crate::i18n::tr_text("如果 {} 不登录，账号将被删除").replacen("{}", &ttl_duration(days), 1)
+    crate::i18n::tr_owned("如果 {} 不登录，账号将被删除").replacen("{}", &ttl_duration(days), 1)
 }
 
 fn align_exception_names(ids: &[i64], names: &mut Vec<String>) {
@@ -247,7 +247,7 @@ fn exceptions_editor(
     align_exception_names(ids, names);
     ui.add_space(4.0);
     modal_section(ui, title);
-    if input_row(ui, input, hint, &crate::i18n::tr("Add", "添加")) {
+    if input_row(ui, input, hint, &crate::i18n::tr("Add", "TodoAddTasksButton")) {
         let query = input.trim().to_owned();
         if !query.is_empty() {
             input.clear();
@@ -265,7 +265,7 @@ fn exceptions_editor(
         widgets::text(
             ui,
             Pos2::new(rect.left() + 4.0, rect.center().y - 7.0),
-            "暂无例外",
+            "own.settings-account.o_exceptions_yet_06201553",
             12.0,
             theme::text_faint(),
         );
@@ -286,7 +286,7 @@ fn exceptions_editor(
                 ui,
                 rect.right() - 4.0,
                 rect.center().y,
-                &crate::i18n::tr("Remove", "移除"),
+                &crate::i18n::tr("Remove", "RemoveWallpaperAction"),
                 RED,
                 (salt, i),
             ) {
@@ -315,7 +315,7 @@ fn exceptions_help(i: usize) -> String {
     match i {
         0 => crate::i18n::tr(
             "PrivacyPhoneInfo2",
-            "您可以将个别用户或群组添加为例外，以覆盖上面的设定。",
+            "PrivacyForwardsInfo2",
         ),
         2 => crate::i18n::tr(
             "PrivacyProfilePhotoInfo2",
@@ -323,36 +323,36 @@ fn exceptions_help(i: usize) -> String {
         ),
         3 => crate::i18n::tr(
             "PrivacyBioInfo3",
-            "您可以选择哪些用户或群组不能查看您的个人简介。",
+            "PrivacyBioInfo3",
         ),
         4 => crate::i18n::tr(
             "PrivacyBirthdayInfo3",
-            "你可以将部分用户或群组设为上述设置的例外。",
+            "PrivacyBirthdayInfo3",
         ),
         5 => crate::i18n::tr(
             "PrivacyMusicInfo3",
-            "您可以选择不会看到您的已保存的音乐的用户或整个群组。",
+            "PrivacyMusicInfo3",
         ),
         6 => crate::i18n::tr(
             "PrivacyForwardsInfo2",
-            "您可以将个别用户或群组添加为例外，以覆盖上面的设定。",
+            "PrivacyForwardsInfo2",
         ),
-        7 => crate::i18n::tr("CustomCallInfo", "上面的设置项将决定这些用户是否能呼叫您。"),
+        7 => crate::i18n::tr("CustomCallInfo", "CustomCallInfo"),
         8 => crate::i18n::tr(
             "CustomShareGiftsInfo",
-            "您可以将个别用户或整个群组新增为例外，以覆盖上面的设定。",
+            "CustomShareGiftsInfo",
         ),
         9 => crate::i18n::tr(
             "PrivacyVoiceMessagesInfo2",
-            "您可以添加例外用户或群组以覆盖上述设置。",
+            "PrivacyVoiceMessagesInfo2",
         ),
         11 => crate::i18n::tr(
             "CustomShareInfo",
-            "上面的设置项将决定这些用户是否能添加您到群组或频道。",
+            "CustomShareInfo",
         ),
         _ => crate::i18n::tr(
             "CustomShareSettingsHelp",
-            "您可以将用户或整个群组设为例外，不受以上设置的限制。",
+            "CustomShareSettingsHelp",
         ),
     }
 }
@@ -403,8 +403,8 @@ fn privacy_item_modal(
     }
     let mut commands = Vec::new();
     let id = format!("privacy_item_{i}");
-    let primary_label = crate::i18n::tr("Save", "保存");
-    let secondary_label = crate::i18n::tr("Cancel", "取消");
+    let primary_label = crate::i18n::tr("Save", "Save");
+    let secondary_label = crate::i18n::tr("Cancel", "Cancel");
     let outcome = modal_dialog_buttons(
         ui,
         ModalSpec {
@@ -445,11 +445,11 @@ fn privacy_item_modal(
                     }
                     ui.add_space(8.0);
                     let phone_info = if vis == Visibility::Nobody {
-                        crate::i18n::tr("PrivacyPhoneInfo3", "对于将您的号码加入联系人列表的用户，只有当您将其添加为联系人后，对方才会看到您的号码。")
+                        crate::i18n::tr("PrivacyPhoneInfo3", "PrivacyPhoneInfo3")
                     } else {
                         crate::i18n::tr(
                             "PrivacyPhoneInfo",
-                            "已将您的手机号码保存到联系人的用户也将在 Telegram 上看到它。",
+                            "PrivacyPhoneInfo",
                         )
                     };
                     paragraph(ui, &phone_info);
@@ -460,7 +460,7 @@ fn privacy_item_modal(
                         ui.add_space(12.0);
                         modal_section(
                             ui,
-                            &crate::i18n::tr("PrivacyPhoneTitle2", "谁可以通过手机号码找到我？"),
+                            &crate::i18n::tr("PrivacyPhoneTitle2", "PrivacyPhoneTitle2"),
                         );
                         let mut find_idx = if phone_find == Visibility::Nobody {
                             0
@@ -487,15 +487,15 @@ fn privacy_item_modal(
                     ui.add_space(8.0);
                     paragraph(
                         ui,
-                        &crate::i18n::tr("CustomHelp", "除非您是高级版订阅用户，对于您不愿意分享最后上线时间的对象，他们最后的上线时间您将也无法看到。取而代之的是大致的上线时间（如：最近、一周内、一个月内）。"),
+                        &crate::i18n::tr("CustomHelp", "CustomHelp"),
                     );
                     ui.add_space(12.0);
                     kit::divider(ui);
                     ui.add_space(4.0);
                     let _ = kit::switch_row(
                         ui,
-                        &crate::i18n::tr("HideReadTime", "隐藏已读时间"),
-                        Some(crate::i18n::tr_own("对方看不到你已经读过消息。").as_str()),
+                        &crate::i18n::tr("HideReadTime", "HideReadTime"),
+                        Some(crate::i18n::tr_owned("own.settings-account.eople_can_t_see_when_you_ve_read_t_ea357870").as_str()),
                         &mut hide_read,
                     );
                     ui.add_space(8.0);
@@ -505,7 +505,7 @@ fn privacy_item_modal(
                     modal_section(ui, &who);
                     if choice_row(
                         ui,
-                        &crate::i18n::tr("LastSeenEverybody", "所有人"),
+                        &crate::i18n::tr("LastSeenEverybody", "LastSeenEverybody"),
                         vis == Visibility::Everyone,
                     ) {
                         vis = Visibility::Everyone;
@@ -515,7 +515,7 @@ fn privacy_item_modal(
                         ui,
                         &crate::i18n::tr(
                             "PrivacyMessagesContactsAndPremium",
-                            "我的联系人与高级版订阅用户",
+                            "PrivacyMessagesContactsAndPremium",
                         ),
                         vis == Visibility::Contacts,
                     ) {
@@ -524,7 +524,7 @@ fn privacy_item_modal(
                     ui.add_space(8.0);
                     if choice_row(
                         ui,
-                        &crate::i18n::tr("PrivateMessagesChargePrice", "付费消息"),
+                        &crate::i18n::tr("PrivateMessagesChargePrice", "PrivateMessagesChargePrice"),
                         vis == Visibility::Nobody,
                     ) {
                         vis = Visibility::Nobody;
@@ -539,7 +539,7 @@ fn privacy_item_modal(
                         ui.add_space(12.0);
                         modal_section(
                             ui,
-                            &crate::i18n::tr("PrivateMessagesExceptionsHeader", "例外"),
+                            &crate::i18n::tr("PrivateMessagesExceptionsHeader", "NotificationsExceptions"),
                         );
                         paragraph(
                             ui,
@@ -549,13 +549,13 @@ fn privacy_item_modal(
                             ),
                         );
                         ui.add_space(8.0);
-                        let label = crate::i18n::tr("PrivateMessagesExceptions", "免收费用");
+                        let label = crate::i18n::tr("PrivateMessagesExceptions", "RemoveMessageFeeTitle");
                         let ex = &mut settings.security_extra.privacy_exceptions[i];
                         exceptions_editor(
                             ui,
                             "always",
                             &label,
-                            "输入用户名或群组名称后添加",
+                            "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
                             &mut ex.always_input,
                             &mut ex.always_ids,
                             &mut ex.always,
@@ -579,7 +579,7 @@ fn privacy_item_modal(
             }
             // 例外块（例外列表直接读写 Settings，取消不回滚——服务端请求已发出）。
             if i != 10 {
-                modal_section(ui, &crate::i18n::tr("AddExceptions", "添加例外"));
+                modal_section(ui, &crate::i18n::tr("AddExceptions", "ChannelAddException"));
                 ui.add_space(2.0);
                 paragraph(ui, &exceptions_help(i));
                 ui.add_space(8.0);
@@ -591,14 +591,14 @@ fn privacy_item_modal(
                     privacy_exception_blocks_visible(i, vis, has_always, has_never);
                 let share_style = matches!(i, 1 | 3 | 4 | 5);
                 let always_label = if share_style {
-                    crate::i18n::tr("AlwaysShareWith", "总是分享给")
+                    crate::i18n::tr("AlwaysShareWith", "AlwaysShareWith")
                 } else {
-                    crate::i18n::tr("AlwaysAllow", "总是允许")
+                    crate::i18n::tr("AlwaysAllow", "AlwaysAllow")
                 };
                 let never_label = if share_style {
-                    crate::i18n::tr("NeverShareWith", "从不共享给")
+                    crate::i18n::tr("NeverShareWith", "NeverShareWith")
                 } else {
-                    crate::i18n::tr("NeverAllow", "从不允许")
+                    crate::i18n::tr("NeverAllow", "NeverAllow")
                 };
                 if show_always {
                     let ex = &mut settings.security_extra.privacy_exceptions[i];
@@ -606,7 +606,7 @@ fn privacy_item_modal(
                         ui,
                         "always",
                         &always_label,
-                        "输入用户名或群组名称后添加",
+                        "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
                         &mut ex.always_input,
                         &mut ex.always_ids,
                         &mut ex.always,
@@ -624,7 +624,7 @@ fn privacy_item_modal(
                         ui,
                         "never",
                         &never_label,
-                        "输入用户名或群组名称后添加",
+                        "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
                         &mut ex.never_input,
                         &mut ex.never_ids,
                         &mut ex.never,
@@ -702,11 +702,11 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
     out.back = kit::page_scaffold(
         ui,
-        &crate::i18n::tr("PrivacySettings", "隐私和安全"),
+        &crate::i18n::tr("PrivacySettings", "PrivacySettings"),
         |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             // ── A. 安全──
-            kit::section_header(ui, "安全");
+            kit::section_header(ui, "Page4Title");
             let blocked_text = blocked_subtitle(settings);
             let two_step_text = two_step_subtitle(settings);
             let auto_delete_text = auto_delete_subtitle(settings);
@@ -716,7 +716,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if list_row(
                     ui,
                     Some(Icon::ShieldAlert),
-                    &crate::i18n::tr("BlockedUsers", "已屏蔽的用户"),
+                    &crate::i18n::tr("BlockedUsers", "BlockedUsers"),
                     &blocked_text,
                     true,
                     true,
@@ -728,7 +728,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if list_row(
                     ui,
                     Some(Icon::KeyRound),
-                    &crate::i18n::tr("TwoStepVerification", "两步验证"),
+                    &crate::i18n::tr("TwoStepVerification", "TwoStepVerification"),
                     &two_step_text,
                     true,
                     true,
@@ -753,7 +753,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if list_row(
                     ui,
                     Some(Icon::RotateCcw),
-                    &crate::i18n::tr("AutoDeleteMessages", "自动删除消息"),
+                    &crate::i18n::tr("AutoDeleteMessages", "AutoDeleteMessages"),
                     &auto_delete_text,
                     true,
                     true,
@@ -766,7 +766,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     let _ = list_row(
                         ui,
                         Some(Icon::MailOpen),
-                        &crate::i18n::tr("EmailLogin", "邮箱登录"),
+                        &crate::i18n::tr("EmailLogin", "EmailLogin"),
                         &login_email,
                         false,
                         false,
@@ -777,7 +777,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 if list_row(
                     ui,
                     Some(Icon::Smartphone),
-                    &crate::i18n::tr("SessionsTitle", "设备"),
+                    &crate::i18n::tr("SessionsTitle", "Devices"),
                     &sessions_text,
                     true,
                     true,
@@ -789,7 +789,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_end(ui);
 
             // ── B. 可见性和权限──
-            kit::section_header(ui, &crate::i18n::tr("PrivacyTitle", "隐私"));
+            kit::section_header(ui, &crate::i18n::tr("PrivacyTitle", "PrivacyTitle"));
             kit::card(ui, |ui| {
                 for i in 0..PRIVACY_ITEM_COUNT {
                     if i > 0 {
@@ -806,13 +806,13 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_end(ui);
 
             // ── C. 账号删除时间──
-            kit::section_header(ui, &crate::i18n::tr("DeleteMyAccount", "删除我的账号"));
+            kit::section_header(ui, &crate::i18n::tr("DeleteMyAccount", "DeleteMyAccount"));
             let account_text = account_ttl_subtitle(settings.security_extra.account_ttl_days);
             kit::card(ui, |ui| {
                 if list_row(
                     ui,
                     Some(Icon::Trash2),
-                    "账号自动删除",
+                    "DeleteAccountIfAwayFor2",
                     &account_text,
                     true,
                     true,
@@ -824,11 +824,11 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_end(ui);
 
             // ── D. 敏感内容──
-            kit::section_header(ui, "敏感内容");
+            kit::section_header(ui, "SensitiveTitle");
             let available = settings.security_extra.sensitive_available;
             let available_desc =
-                crate::i18n::tr("ShowSensitiveContentInfo", "不隐藏包含仅适合成人观看的媒体");
-            let unavailable_desc = crate::i18n::tr_text("当前账号暂不支持修改该设置");
+                crate::i18n::tr("ShowSensitiveContentInfo", "ShowSensitiveContentInfo");
+            let unavailable_desc = crate::i18n::tr_owned("own.web.this_account_cannot_change_this_se_04cebca7");
             let sensitive_desc: &str = if available {
                 &available_desc
             } else {
@@ -837,7 +837,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if available {
                 if kit::switch_card(
                     ui,
-                    &crate::i18n::tr("ShowSensitiveContent", "显示 18+ 内容"),
+                    &crate::i18n::tr("ShowSensitiveContent", "ShowSensitiveContent"),
                     sensitive_desc,
                     &mut settings.security_extra.ignore_sensitive,
                     Vec2::new(36.0, 20.0),
@@ -850,7 +850,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    &crate::i18n::tr("ShowSensitiveContent", "显示 18+ 内容"),
+                    &crate::i18n::tr("ShowSensitiveContent", "ShowSensitiveContent"),
                     sensitive_desc,
                     settings.security_extra.ignore_sensitive,
                     Vec2::new(36.0, 20.0),
@@ -883,8 +883,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "确认非联系人会话",
-                    "打开与不在联系人中的人的私聊前先询问。",
+                    "own.web.confirm_non_contact_chats_3ee5e3fb",
+                    "own.web.ask_before_opening_a_private_chat_028edea5",
                     &mut settings.security_extra.lockdown_non_contacts,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -893,8 +893,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "确认非联系人会话",
-                    "打开与不在联系人中的人的私聊前先询问。",
+                    "own.web.confirm_non_contact_chats_3ee5e3fb",
+                    "own.web.ask_before_opening_a_private_chat_028edea5",
                     settings.security_extra.lockdown_non_contacts,
                     Vec2::new(36.0, 20.0),
                 );
@@ -903,8 +903,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "确认 Mini App",
-                    "每次启动 Mini App 前都询问。",
+                    "own.web.confirm_mini_apps_c5566750",
+                    "own.web.ask_every_time_before_launching_a_a7776c1c",
                     &mut settings.security_extra.lockdown_mini_apps,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -913,8 +913,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "确认 Mini App",
-                    "每次启动 Mini App 前都询问。",
+                    "own.web.confirm_mini_apps_c5566750",
+                    "own.web.ask_every_time_before_launching_a_a7776c1c",
                     settings.security_extra.lockdown_mini_apps,
                     Vec2::new(36.0, 20.0),
                 );
@@ -923,8 +923,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "风险文件警告",
-                    "打开风险文件前警告；可执行文件只能在文件夹中定位。",
+                    "own.web.warn_about_risky_files_c6dc4832",
+                    "own.web.warn_before_opening_risky_files_ex_bcae6b77",
                     &mut settings.security_extra.lockdown_warn_files,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -933,8 +933,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "风险文件警告",
-                    "打开风险文件前警告；可执行文件只能在文件夹中定位。",
+                    "own.web.warn_about_risky_files_c6dc4832",
+                    "own.web.warn_before_opening_risky_files_ex_bcae6b77",
                     settings.security_extra.lockdown_warn_files,
                     Vec2::new(36.0, 20.0),
                 );

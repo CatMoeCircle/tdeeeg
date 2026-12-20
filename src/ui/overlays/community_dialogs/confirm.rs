@@ -23,10 +23,7 @@ pub(super) fn confirm_delete_modal(
     let screen = ctx.viewport_rect();
     let width = 320.0_f32.min((screen.width() - SCREEN_PADDING * 2.0).max(200.0));
     let title_height = 24.0;
-    let desc = crate::i18n::web(
-        "lng_community_delete_sure",
-        "确定要删除此社群吗？这将解除所有关联聊天。",
-    );
+    let desc = crate::i18n::tr_owned("own.community.delete_confirm");
     let desc_galley = text_galley(
         ui,
         &desc,
@@ -61,7 +58,7 @@ pub(super) fn confirm_delete_modal(
             Pos2::new(panel_rect.left() + 20.0, panel_rect.top() + 20.0),
             Vec2::new((width - 40.0).max(1.0), title_height),
         ),
-        &crate::i18n::web("lng_community_delete", "删除社群"),
+        &crate::i18n::tr_owned("own.community.delete"),
         16.0,
         theme::text_primary(),
         LineStyle {
@@ -83,8 +80,8 @@ pub(super) fn confirm_delete_modal(
 
     // 底部按钮：取消（ghost）+ 删除（红底白字），右对齐、间距 8。
     let buttons_top = panel_rect.top() + 20.0 + title_height + 8.0 + desc_height + 20.0;
-    let delete_label = crate::i18n::web("lng_community_delete", "删除社群");
-    let cancel_label = crate::i18n::web("lng_cancel", "取消");
+    let delete_label = crate::i18n::tr_owned("own.community.delete");
+    let cancel_label = crate::i18n::tr_owned("Cancel");
     let delete_width = text_galley(
         ui,
         &delete_label,

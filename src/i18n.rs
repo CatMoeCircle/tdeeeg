@@ -13,9 +13,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
+use intl_pluralrules::{PluralCategory, PluralRuleType, PluralRules};
 use serde_json::Value;
+use unic_langid::LanguageIdentifier;
 
 /// 「未接翻译键」标记：**只在 debug 构建编译**，release 里不存在这段代码
 /// （正式包不带上调试面板、下划线，也不承担任何运行时开销）。
@@ -24,103 +26,135 @@ pub mod debug;
 
 use crate::settings::LangPackInfo;
 
-/// 手写映射分片（assets/lang/keys/<area>.json）。
-///
-/// 键是**页面里写的中文原文**，值是二选一：
-/// - 语言包 key：必须存在于 assets/lang/unigram-en.json（单测与 scripts/check-i18n-keys.py
-///   都会校验），用来把「中文原文与语言包译文措辞不同」的文案接回语言包 key，见 AGENTS §7.2；
-/// - own:<英文>：语言包没有对应界面时的自有文案（AI / Mini App / 自有功能），
-///   等价于往 assets/lang/own-en.json 里加一条，只是按页面分片、方便核对来源。
-///
-/// 新增文案只改 JSON；错 key、重复映射由脚本与单测拦截。
-fn key_shards() -> [(&'static str, &'static str); 7] {
-    [
-        (
-            "message",
-            crate::assets::text("assets/lang/keys/message.json"),
-        ),
-        (
-            "settings-account",
-            crate::assets::text("assets/lang/keys/settings-account.json"),
-        ),
-        (
-            "settings-misc",
-            crate::assets::text("assets/lang/keys/settings-misc.json"),
-        ),
-        (
-            "profile",
-            crate::assets::text("assets/lang/keys/profile.json"),
-        ),
-        (
-            "overlays",
-            crate::assets::text("assets/lang/keys/overlays.json"),
-        ),
-        ("shell", crate::assets::text("assets/lang/keys/shell.json")),
-        (
-            "appdata",
-            crate::assets::text("assets/lang/keys/appdata.json"),
-        ),
-    ]
+/// TDLib `languagePackStringValuePluralized` 的六种复数形态。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PluralForms {
+    pub zero: String,
+    pub one: String,
+    pub two: String,
+    pub few: String,
+    pub many: String,
+    pub other: String,
 }
 
-/// 分片合并结果：（中文原文 → 语言包 key，中文原文 → 自有英文）。
-fn extra_mappings() -> &'static (HashMap<String, String>, HashMap<String, String>) {
-    static MAPS: OnceLock<(HashMap<String, String>, HashMap<String, String>)> = OnceLock::new();
-    MAPS.get_or_init(|| {
-        let mut keys = HashMap::new();
-        let mut own = HashMap::new();
-        for (_area, json) in key_shards() {
-            let Ok(map) = serde_json::from_str::<HashMap<String, String>>(json) else {
-                continue;
-            };
-            for (source, target) in map {
-                if let Some(english) = target.strip_prefix("own:") {
-                    own.insert(source, english.to_string());
-                } else if !target.trim().is_empty() {
-                    keys.insert(source, target);
-                }
-            }
+impl PluralForms {
+    /// 按 CLDR 类别取形；该类别未填（TDLib 对不使用的类别给空串）时退回其它形态。
+    fn pick(&self, category: PluralCategory) -> &str {
+        let candidate = match category {
+            PluralCategory::ZERO => &self.zero,
+            PluralCategory::ONE => &self.one,
+            PluralCategory::TWO => &self.two,
+            PluralCategory::FEW => &self.few,
+            PluralCategory::MANY => &self.many,
+            PluralCategory::OTHER => &self.other,
+        };
+        if !candidate.is_empty() {
+            return candidate;
         }
-        (keys, own)
+        self.fallback()
+    }
+
+    /// `other` 优先的兜底文本（无数量参数 / 某一形态为空时）。
+    fn fallback(&self) -> &str {
+        [
+            self.other.as_str(),
+            self.one.as_str(),
+            self.many.as_str(),
+            self.few.as_str(),
+            self.two.as_str(),
+            self.zero.as_str(),
+        ]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .unwrap_or("")
+    }
+
+    fn from_tdlib(value: &Value) -> Self {
+        let field = |name: &str| {
+            value
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Self {
+            zero: field("zero_value"),
+            one: field("one_value"),
+            two: field("two_value"),
+            few: field("few_value"),
+            many: field("many_value"),
+            other: field("other_value"),
+        }
+    }
+}
+
+/// 一个语言包：`strings` 是可无参取用的兜底文案，`plurals` 保留复数键的完整六形态。
+///
+/// 与 `tdgram/src/locales/td-en.json` 的 `{ strings, plurals }` 结构一致；
+/// 读取旧版纯平面缓存时 `plurals` 为空，仍按旧行为使用 `strings`。
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LanguagePack {
+    pub strings: HashMap<String, String>,
+    pub plurals: HashMap<String, PluralForms>,
+}
+
+fn current_pack() -> &'static RwLock<Arc<LanguagePack>> {
+    static PACK: OnceLock<RwLock<Arc<LanguagePack>>> = OnceLock::new();
+    PACK.get_or_init(|| RwLock::new(Arc::new(LanguagePack::default())))
+}
+
+/// 自有文案译文：语义 key（`own.*`）→ 各语言文本；与 TDLib 官方语言包分开。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+struct OwnTranslations {
+    en: String,
+    #[serde(rename = "zh-CN")]
+    zh_cn: String,
+    #[serde(rename = "zh-TW")]
+    zh_tw: String,
+    ru: String,
+}
+
+fn own_table() -> &'static HashMap<String, OwnTranslations> {
+    static OWN: OnceLock<HashMap<String, OwnTranslations>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        serde_json::from_str(crate::assets::text("assets/lang/own.json")).unwrap_or_default()
     })
 }
 
-fn current_pack() -> &'static RwLock<HashMap<String, String>> {
-    static PACK: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
-    PACK.get_or_init(|| RwLock::new(HashMap::new()))
-}
-
-fn zh_to_key() -> &'static HashMap<String, String> {
-    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    MAP.get_or_init(|| {
-        let mut map: HashMap<String, String> =
-            serde_json::from_str(crate::assets::text("assets/lang/zh-to-key.json"))
-                .unwrap_or_default();
-        // 手写分片优先：分片是逐条核对过的「这个界面用这个 key」，
-        // 生成表只是中文原文反查（同一个中文在别的界面可能对应另一个 key）。
-        // own: 条目还要把生成表里的旧映射删掉，否则会先命中语言包 key、轮不到自有英文。
-        let extra = extra_mappings();
-        for source in extra.1.keys() {
-            map.remove(source);
-        }
-        for (source, key) in &extra.0 {
-            map.insert(source.clone(), key.clone());
-        }
-        map
-    })
+/// 按当前界面语言取自有 key 的译文；没有该语言时走英文，再没有就当作未命中。
+fn own_lookup(key: &str) -> Option<String> {
+    if !key.starts_with("own.") {
+        return None;
+    }
+    let entry = own_table().get(key)?;
+    let locale = current_own_locale().read().ok().and_then(|locale| *locale);
+    let text = match locale {
+        Some("zh-CN") => &entry.zh_cn,
+        Some("zh-TW") => &entry.zh_tw,
+        Some("ru") => &entry.ru,
+        Some("en") | Some(_) | None => &entry.en,
+    };
+    (!text.is_empty()).then(|| text.clone())
 }
 
 /// 页面里可直接用的 key 查询：当前本地语言包 → 本地英文兜底 → own。
 pub fn tr(key: &str, own: &str) -> String {
     if let Ok(pack) = current_pack().read() {
-        if let Some(text) = pack.get(key) {
+        if let Some(text) = pack.strings.get(key) {
             return text.clone();
         }
     }
-    bundled_en()
-        .get(key)
-        .cloned()
-        .unwrap_or_else(|| own.to_owned())
+    if let Some(text) = bundled_en_pack().strings.get(key) {
+        return text.clone();
+    }
+    if let Some(text) = own_lookup(key) {
+        return text;
+    }
+    // 迁移后的调用点常把 fallback 也写成了显式 key；fallback 不是 key 时仍原样返回。
+    direct_translation(own).unwrap_or_else(|| own.to_string())
 }
 
 /// 严格查询：当前语言包 → 打包英文 → **None**。
@@ -130,11 +164,100 @@ pub fn tr(key: &str, own: &str) -> String {
 /// 「语言包没拉到 / key 拼错 / 换了 key」全部伪装成正常界面，排查成本极高。
 pub fn lookup_exact(key: &str) -> Option<String> {
     if let Ok(pack) = current_pack().read() {
-        if let Some(text) = pack.get(key) {
+        if let Some(text) = pack.strings.get(key) {
             return Some(text.clone());
         }
     }
-    bundled_en().get(key).cloned()
+    bundled_en_pack().strings.get(key).cloned()
+}
+
+/// 显式 key 直查：TDLib 官方 key / own.* 语义 key，不再从中文原文反查。
+fn direct_translation(key: &str) -> Option<String> {
+    lookup_exact(key).or_else(|| own_lookup(key))
+}
+
+fn current_plural_code() -> &'static RwLock<String> {
+    static CODE: OnceLock<RwLock<String>> = OnceLock::new();
+    CODE.get_or_init(|| RwLock::new("en".to_owned()))
+}
+
+/// 语言包 ID → CLDR plural code（zh-hans → zh、pt-br → pt）。TDLib 的
+/// `languagePackInfo.plural_code` 也是这个值；内置语言没有该字段时从这里取。
+fn plural_code_for_pack(pack_id: &str) -> String {
+    pack_id
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .filter(|code| !code.is_empty())
+        .unwrap_or("en")
+        .to_ascii_lowercase()
+}
+
+fn plural_category(code: &str, count_text: &str) -> Option<PluralCategory> {
+    let langid: LanguageIdentifier = code.parse().ok()?;
+    let rules = PluralRules::create(langid, PluralRuleType::CARDINAL).ok()?;
+    rules.select(count_text).ok()
+}
+
+fn plural_in_pack(
+    pack: &LanguagePack,
+    key: &str,
+    count_text: &str,
+    plural_code: &str,
+) -> Option<String> {
+    if let Some(forms) = pack.plurals.get(key) {
+        let text = match plural_category(plural_code, count_text) {
+            Some(category) => forms.pick(category),
+            None => forms.fallback(),
+        };
+        if !text.is_empty() {
+            return Some(text.to_owned());
+        }
+    }
+    pack.strings
+        .get(key)
+        .filter(|text| !text.is_empty())
+        .cloned()
+}
+
+fn select_plural(key: &str, count_text: &str) -> Option<String> {
+    let code = current_plural_code()
+        .read()
+        .ok()
+        .map(|code| code.clone())
+        .unwrap_or_else(|| "en".to_owned());
+    if let Ok(pack) = current_pack().read() {
+        if let Some(text) = plural_in_pack(&pack, key, count_text, &code) {
+            return Some(text);
+        }
+    }
+    // 当前语言缺这条时走打包英文；此时必须按英文规则选形，
+    // 不能拿当前语言（如俄语）的规则去挑英文六形态。
+    plural_in_pack(bundled_en_pack(), key, count_text, "en")
+}
+
+fn fill_plural_count(template: &str, count_text: &str) -> String {
+    template
+        .replace("{0}", count_text)
+        .replace("{n}", count_text)
+}
+
+/// 按当前语言复数规则取形，**不替换占位符**。给还有 `{1}...` 参数的模板用。
+pub fn lookup_plural(key: &str, count: i64) -> Option<String> {
+    select_plural(key, &count.to_string())
+}
+
+/// 按当前语言复数规则取形并替换数量占位符（`{0}` / `{n}`）。
+pub fn tr_plural(key: &str, own: &str, count: i64) -> String {
+    tr_plural_with_count_text(key, own, &count.to_string())
+}
+
+/// 数量文本不一定是整数（例如 "1.5"）：选形和占位符都使用同一段文本。
+pub fn tr_plural_with_count_text(key: &str, own: &str, count_text: &str) -> String {
+    let template = select_plural(key, count_text)
+        .or_else(|| direct_translation(own))
+        .unwrap_or_else(|| own.to_string());
+    fill_plural_count(&template, count_text)
 }
 
 /// 语言包 key 的当前语言译文；缺 key 时返回 key 本身。
@@ -143,7 +266,12 @@ pub fn lookup_exact(key: &str) -> Option<String> {
 /// 缺 key 时显示英文原文也好过空白）。服务消息的**文案**必须走
 /// [lookup_exact] 并在缺 key 时报错，不要用这个。
 pub fn tr_owned(key: &str) -> String {
-    lookup_exact(key).unwrap_or_else(|| key.to_owned())
+    if bypassing() {
+        return key.to_string();
+    }
+    lookup_exact(key)
+        .or_else(|| own_lookup(key))
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// 带 `{0}`–`{9}` 占位符的语言包 key：先取译文，再按顺序填入 `args`。
@@ -159,29 +287,13 @@ pub fn tr_key_fmt(key: &str, args: &[(&str, &str)]) -> String {
     text
 }
 
-/// 复数资源条目（TDLib `languagePackStringValuePluralized`）的通用取用。
+/// 模板 key 先取译文再按 `{}` 顺序填参。
 ///
-/// 语言包把条目折叠在基键下（`Days` / `Weeks` / `StarsCount`，不带 `_one` / `_other`），
-/// 数量占位符在打包英文 / 缓存语言包里是 `{0}`，TDLib 直连回来的原始值是 `{n}`；
-/// 两种都填。缓存只保留一个复数形式，`count == 1` 时把英文词尾的 `s` 去掉。
-pub fn tr_declension(key: &str, own: &str, count: i64) -> String {
-    let text = tr(key, own)
-        .replace("{0}", &count.to_string())
-        .replace("{n}", &count.to_string());
-    if count == 1 && text.ends_with('s') && !text.ends_with("ss") {
-        return text[..text.len() - 1].to_owned();
-    }
-    text
-}
-
-/// 模板串先取译文再填参：`tr_fmt("代理延迟 {} ms", &[seconds.to_string()])`。
-///
-/// `tr_own` 是精确查表，`format!("{} 个活跃", n)` 出来的成品串永远匹配不上；模板必须以
-/// **原文**过一遍翻译表，再替换 `{}`。具名占位符（`{name}`）直接用
-/// [tr_named]（不要自己 replace，漏改一处就会露出 `{name}`）。
+/// 模板必须是显式 key（官方 key 或 `own.*`）；译文里的 `{}` 由这里按顺序填充。
+/// 具名占位符（`{name}`）直接用 [tr_named]（不要自己 replace，漏改一处就会露出 `{name}`）。
 #[track_caller]
 pub fn tr_fmt(template: &str, values: &[String]) -> String {
-    let mut text = tr_text(template);
+    let mut text = tr_owned(template);
     for value in values {
         let Some(index) = text.find("{}") else {
             break;
@@ -194,54 +306,17 @@ pub fn tr_fmt(template: &str, values: &[String]) -> String {
 /// 具名占位符版本：`tr_named("账户不存在: {id}", &[("id", &id.to_string())])`。
 #[track_caller]
 pub fn tr_named(template: &str, values: &[(&str, &str)]) -> String {
-    let mut text = tr_text(template);
+    let mut text = tr_owned(template);
     for (name, value) in values {
         text = text.replace(&format!("{{{name}}}"), value);
     }
     text
 }
 
-/// 少数页面的自有标题在 TDLib zh-hans 里不是完全同名，补一层显式映射。
-fn explicit_key(text: &str) -> Option<&'static str> {
-    match text {
-        "设置" => Some("Settings"),
-        "下一步" => Some("Next"),
-        "搜索" => Some("Search"),
-        "编辑资料" => Some("EditProfile"),
-        "网络和代理" => Some("ProxySettings"),
-        "文件夹" => Some("Filters"),
-        "设备" => Some("Devices"),
-        "翻译" => Some("TranslateMessages"),
-        "我的 Stars" => Some("MenuTelegramStars"),
-        "Gram 收入" => Some("GramEarnings"),
-        "对话壁纸" => Some("ChatWallpaper"),
-        "存储占用" => Some("StorageUsage"),
-        "钱包" => Some("WalletTitle"),
-        // 下载管理器里「本地副本被删掉」的状态
-        // FileDownloadCell）没有这个状态，按 §7.2「 无对应界面时使用自有 key」
-        // 登记为自有 key（英文值见 OWN_EN）。
-        "该文件已被删除" => Some("own.downloads.file_deleted"),
-        // 私密聊天空会话介绍（没有对应界面文案：ChatView 对 secret chat 不画空态
-        // 底部只有 Pending / Closed 两种状态条文案）：按 §7.2「 无对应界面时使用
-        // 自有 key」登记。右侧是**自有** key（own.secret_chat.*）
-        // 英文值见 OWN_EN —— 切英文时不会露出中文。
-        "此对话已端到端加密，只有您和对方可以阅读。" => {
-            Some("own.secret_chat.e2e")
-        }
-        "消息仅保存在您和对方的设备上，不经过云端。" => {
-            Some("own.secret_chat.local")
-        }
-        "在资料页可以查看加密密钥，并设置阅后即焚计时器。" => {
-            Some("own.secret_chat.manage")
-        }
-        _ => None,
-    }
-}
-
 // ── 开发者选项的「整页不翻译」作用域（H9）──────────────────
 //
 // 开发者页里大量使用的是 kit 控件（button / switch_card / section_header / paragraph…），
-// 它们内部都会 tr_own。与其在页面里逐个换成不翻译的版本，不如在页面入口开一个作用域，
+// 它们内部都会 tr_owned。与其在页面里逐个换成不翻译的版本，不如在页面入口开一个作用域，
 // 让这段时间内的所有翻译查表直接返回原文——语义清晰，也不会漏掉新加的控件。
 
 static BYPASS_DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -268,176 +343,18 @@ pub(crate) fn without_translation<R>(add: impl FnOnce() -> R) -> R {
     add()
 }
 
-/// 把自有中文文案映射到 TDLib/ key，再按当前语言输出。
-/// 精确命中才替换；未命中的自有文案原样保留。
-#[track_caller]
-pub fn tr_own(text: &str) -> String {
-    if bypassing() {
-        return text.to_string();
-    }
-    #[cfg(debug_assertions)]
-    let caller = std::panic::Location::caller().to_string();
-    let key = explicit_key(text).or_else(|| zh_to_key().get(text).map(String::as_str));
-    if let Some(key) = key {
-        // 自有 key（`own.*`）：语言包 / 打包英文里都没有条目，直接走自有译文表。
-        // 不能落到下面的 `tr(key, text)`——那会把中文原文当成「打包英文兜底」原样返回，
-        // 切到英文时界面就露出中文。
-        if key.starts_with("own.") {
-            let rendered = own_localized(key, text);
-            #[cfg(debug_assertions)]
-            debug::record_alias(&rendered, debug::Kind::NonTdlib);
-            return rendered;
-        }
-        let translated = tr(key, text);
-        if translated != text {
-            // 绿色：命中了 TDLib / 语言包 key（正确状态，仅调试对照用）。
-            #[cfg(debug_assertions)]
-            {
-                debug::record(text, &caller, debug::Kind::Tdlib);
-                debug::record_alias(&translated, debug::Kind::Tdlib);
-            }
-            return translated;
-        }
-    }
-    // 没有对应key 的自有文案：语言包反查（译文完全一致）。
-    if let Some(translated) = web_translate(text) {
-        // 黄色：能显示译文，但没走 TDLib 语言包 key（落在 语言包）。
-        #[cfg(debug_assertions)]
-        {
-            debug::record(text, &caller, debug::Kind::NonTdlib);
-            debug::record_alias(&translated, debug::Kind::NonTdlib);
-        }
-        return translated;
-    }
-    match own_by_text(text) {
-        Some(translated) => {
-            #[cfg(debug_assertions)]
-            {
-                debug::record(text, &caller, debug::Kind::NonTdlib);
-                debug::record_alias(&translated, debug::Kind::NonTdlib);
-            }
-            translated
-        }
-        None => {
-            // 三层全落空：这里要分「硬编码」还是「有译文但当前语言短路了」。
-            // own_by_text 在中文界面下会直接返回 None（中文不需要译文），
-            // 所以颜色判定走与语言无关的 has_non_tdlib_text。
-            #[cfg(debug_assertions)]
-            debug::record(
-                text,
-                &caller,
-                if has_non_tdlib_text(text) {
-                    debug::Kind::NonTdlib
-                } else {
-                    debug::Kind::Hardcoded
-                },
-            );
-            text.to_owned()
-        }
-    }
+/// 显式 key 是否有可用译文（语言包 / 自有译文）。
+pub fn has_translation(key: &str) -> bool {
+    !key.trim().is_empty() && direct_translation(key).is_some()
 }
 
-/// 文案 → 当前语言译文（key 优先，其次中文原文反查，最后 `assets/locales` 语言包）。
-///
-/// 与 [tr_own] 的区别：返回 **Option**，未命中就是 None，调用方自己决定兜底。
-/// 给「带占位符的模板」用：先用函数指针/内联表拿到模板原文，再交给它按当前语言取译文，
-/// 最后才 `format!` 填参数——不能用渲染后的「12 个下载中」去查表，那样永远查不到。
-#[track_caller]
-pub fn lookup_text(text: &str) -> Option<String> {
-    #[cfg(debug_assertions)]
-    let caller = std::panic::Location::caller().to_string();
-    if text.trim().is_empty() {
-        return None;
-    }
-    let key = explicit_key(text).or_else(|| zh_to_key().get(text).map(String::as_str));
-    if let Some(key) = key {
-        if key.starts_with("own.") {
-            return Some(own_localized(key, text));
-        }
-        let translated = tr(key, text);
-        if translated != text {
-            #[cfg(debug_assertions)]
-            debug::record(text, &caller, debug::Kind::Tdlib);
-            return Some(translated);
-        }
-    }
-    // 命中 包 / 自有表都算「没用 TDLib key」：debug 下标记成黄色。
-    if let Some(translated) = web_translate(text).or_else(|| own_by_text(text)) {
-        #[cfg(debug_assertions)]
-        debug::record(text, &caller, debug::Kind::NonTdlib);
-        return Some(translated);
-    }
-    // 中文界面下 own_by_text 会短路；有表项的仍算黄色（未用 TDLib 键），否则红色。
-    #[cfg(debug_assertions)]
-    if has_non_tdlib_text(text) {
-        debug::record(text, &caller, debug::Kind::NonTdlib);
-    } else {
-        debug::record(text, &caller, debug::Kind::Hardcoded);
-    }
-    None
+fn parse_bundle() -> LanguagePack {
+    serde_json::from_str::<LanguagePack>(crate::assets::text("assets/lang/unigram-en.json"))
+        .unwrap_or_default()
 }
 
-/// 这句文案**有没有** 语言包或自有表的条目——与当前界面语言无关。
-///
-/// `tr_text` / `own_by_text` 在中文界面下会直接短路（中文不需要译文），所以不能用它们
-/// 判断"到底有没有 key"。调试标记要的正是这个与语言无关的事实：有 → 黄色（走了翻译但
-/// 不是 TDLib 语言包 key），没有 → 红色（源码硬编码）。
-///
-/// 这句文案有没有可用的翻译（语言包 key / `assets/locales` 语言包 / 自有表）——**不登记调试标记**。
-///
-/// 给「同一个出口既画界面标签、也画用户数据」的绘制 helper 用：只有确实有译文的才过
-/// `tr_own`，避免把用户昵称 / 群名误翻，也不会在调试面板里把用户数据标成硬编码。
-pub fn has_translation(text: &str) -> bool {
-    if text.trim().is_empty() {
-        return false;
-    }
-    if explicit_key(text).is_some() || zh_to_key().contains_key(text) {
-        return true;
-    }
-    if web_locales().reverse.contains_key(text) {
-        return true;
-    }
-    own_text_table().contains_key(text)
-}
-
-pub fn has_non_tdlib_text(text: &str) -> bool {
-    if web_locales().reverse.contains_key(text) {
-        return true;
-    }
-    own_text_table().contains_key(text)
-}
-
-/// [lookup_text] 的非 Option 版本：未命中时返回原文。
-///
-/// 未命中时（仅 debug 构建）登记到 [debug] 表，UI 上给这段文案画标记。
-#[track_caller]
-pub fn tr_text(text: &str) -> String {
-    if bypassing() {
-        return text.to_string();
-    }
-    match lookup_text(text) {
-        Some(translated) => translated,
-        None => {
-            #[cfg(debug_assertions)]
-            debug::record(
-                text,
-                std::panic::Location::caller().to_string().as_str(),
-                debug::Kind::Hardcoded,
-            );
-            text.to_string()
-        }
-    }
-}
-
-fn parse_bundle() -> HashMap<String, String> {
-    serde_json::from_str::<HashMap<String, String>>(crate::assets::text(
-        "assets/lang/unigram-en.json",
-    ))
-    .unwrap_or_default()
-}
-
-fn bundled_en() -> &'static HashMap<String, String> {
-    static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn bundled_en_pack() -> &'static LanguagePack {
+    static EN: OnceLock<LanguagePack> = OnceLock::new();
     EN.get_or_init(parse_bundle)
 }
 
@@ -459,17 +376,36 @@ pub fn load_packs(data_dir: &Path) -> Vec<LangPackInfo> {
 }
 
 /// 读取某个本地语言包（<data_dir>/langpack/<id>.json）。
-pub fn load_pack(data_dir: &Path, pack_id: &str) -> Option<HashMap<String, String>> {
+pub fn load_pack(data_dir: &Path, pack_id: &str) -> Option<LanguagePack> {
     let text = std::fs::read_to_string(pack_path(data_dir, pack_id)).ok()?;
-    serde_json::from_str::<HashMap<String, String>>(&text).ok()
+    parse_pack_json(&text)
 }
 
-/// 将打包的语言包英文语言包预填到本地缓存，保证首次离线启动也有可切换语言。
+/// 新格式是 `{ strings, plurals }`；旧版缓存是纯 `String` map，读作只有 strings
+/// 的旧包（仍能显示字段里的兜底形态，重新联网切换语言后会写回新格式）。
+fn parse_pack_json(text: &str) -> Option<LanguagePack> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    if value.get("strings").is_some() || value.get("plurals").is_some() {
+        return serde_json::from_value::<LanguagePack>(value).ok();
+    }
+    let strings: HashMap<String, String> = serde_json::from_value(value).ok()?;
+    Some(LanguagePack {
+        strings,
+        plurals: HashMap::new(),
+    })
+}
+
+/// 将打包的英文语言包预填到本地缓存，保证首次离线启动也有可切换语言。
 pub fn ensure_bundled_english(data_dir: &Path) -> Result<(), String> {
-    if pack_path(data_dir, "en").exists() {
+    let bundle = bundled_en_pack();
+    let needs_seed = match load_pack(data_dir, "en") {
+        Some(pack) => pack.plurals.is_empty() && !bundle.plurals.is_empty(),
+        None => true,
+    };
+    if !needs_seed {
         return Ok(());
     }
-    save_pack(data_dir, "en", bundled_en())
+    save_pack(data_dir, "en", bundle)
 }
 
 /// 本地语言包文件路径（`<data_dir>/langpack/<id>.json`）。
@@ -493,16 +429,12 @@ pub(crate) fn sort_packs(packs: &mut [LangPackInfo]) {
 }
 
 /// 把在线拉到的语言包写回 `<data_dir>/langpack/<id>.json`（原子替换）。
-pub fn save_pack(
-    data_dir: &Path,
-    pack_id: &str,
-    strings: &HashMap<String, String>,
-) -> Result<(), String> {
+pub fn save_pack(data_dir: &Path, pack_id: &str, pack: &LanguagePack) -> Result<(), String> {
     let dir = data_dir.join("langpack");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
     let path = pack_path(data_dir, pack_id);
     let tmp = dir.join(format!(".{pack_id}.json.tmp"));
-    let text = serde_json::to_string(strings).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string(pack).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, text).map_err(|e| format!("写 {} 失败：{e}", tmp.display()))?;
     // Windows 的 rename 不能覆盖已存在的目标文件。
     if path.exists() {
@@ -519,13 +451,13 @@ pub fn save_packs(data_dir: &Path, packs: &[LangPackInfo]) -> Result<(), String>
     std::fs::write(dir.join("packs.json"), text).map_err(|e| e.to_string())
 }
 
-/// TDLib `languagePackString[]` → 扁平 key-value（JSON 是唯一实现）。
+/// TDLib `languagePackString[]` → 语言包（JSON 是唯一实现）。
 ///
-/// 与 `scripts/fetch-langpack.py::flatten` 保持一致：ordinary 取原文，pluralized
-/// 取 other/one/many/few/two/zero 中的第一个值（没有复数参数时当单数用），
+/// ordinary 取原文；pluralized 把六种形态完整放进 `plurals`，同时把
+/// other/one/many/few/two/zero 的首个非空形态放进 `strings` 作为无计数兜底。
 /// deleted / 空 key 跳过。
-pub fn parse_tdlib_strings(strings: &[Value]) -> HashMap<String, String> {
-    let mut out = HashMap::new();
+pub fn parse_tdlib_strings(strings: &[Value]) -> LanguagePack {
+    let mut pack = LanguagePack::default();
     for item in strings {
         let Some(key) = item.get("key").and_then(Value::as_str) else {
             continue;
@@ -541,27 +473,22 @@ pub fn parse_tdlib_strings(strings: &[Value]) -> HashMap<String, String> {
         match kind {
             "languagePackStringValueOrdinary" => {
                 if let Some(text) = value.and_then(|v| v.get("value")).and_then(Value::as_str) {
-                    out.insert(key.to_owned(), text.to_owned());
+                    pack.strings.insert(key.to_string(), text.to_string());
                 }
             }
             "languagePackStringValuePluralized" => {
-                let text = [
-                    "other_value",
-                    "one_value",
-                    "many_value",
-                    "few_value",
-                    "two_value",
-                    "zero_value",
-                ]
-                .iter()
-                .find_map(|field| value.and_then(|v| v.get(*field)).and_then(Value::as_str))
-                .unwrap_or_default();
-                out.insert(key.to_owned(), text.to_owned());
+                let Some(value) = value else {
+                    continue;
+                };
+                let forms = PluralForms::from_tdlib(value);
+                pack.strings
+                    .insert(key.to_string(), forms.fallback().to_string());
+                pack.plurals.insert(key.to_string(), forms);
             }
             _ => {}
         }
     }
-    out
+    pack
 }
 
 /// `getLocalizationTargetInfo.language_packs` / `languagePackInfo[]` → 语言页列表（JSON 是唯一实现）。
@@ -636,7 +563,7 @@ pub fn builtin_packs(data_dir: &Path) -> Vec<LangPackInfo> {
 
 #[derive(Default)]
 pub struct I18n {
-    pack: HashMap<String, String>,
+    pack: Arc<LanguagePack>,
 }
 
 impl I18n {
@@ -644,288 +571,37 @@ impl I18n {
         Self::default()
     }
 
-    /// 同步文案层：语言包 id → `assets/locales` 代号（zh-hans → zh-CN …）。
-    ///
-    /// 每次 `set_pack_strings` 之后调用；没有该语言时传 None（只用语言包与自有表）。
+    /// 同步自有文案语言：语言包 id → own.json 代号（zh-hans → zh-CN …），
+    /// 同时切换复数规则使用的语言（zh-hans → zh、pt-br → pt）。
     pub fn set_pack_locale(&mut self, pack_id: &str) {
-        set_web_locale(web_locale_for_pack(pack_id));
+        set_own_locale(own_locale_for_pack(pack_id));
+        if let Ok(mut code) = current_plural_code().write() {
+            *code = plural_code_for_pack(pack_id);
+        }
     }
 
-    /// 用本地语言包（scripts/fetch-langpack.py 落盘）覆盖语言包 key。
-    pub fn set_pack_strings(&mut self, strings: HashMap<String, String>) {
-        self.pack = strings.clone();
+    /// 用本地语言包覆盖当前语言包（字符串 + 复数六形态）。
+    pub fn set_pack(&mut self, pack: LanguagePack) {
+        let shared = Arc::new(pack);
+        self.pack = Arc::clone(&shared);
         if let Ok(mut current) = current_pack().write() {
-            *current = strings;
+            *current = shared;
         }
     }
 
     /// key 优先当前语言包，其次本地英文，最后调用方自有文案。
     pub fn tr<'a>(&'a self, key: &str, own: &'a str) -> &'a str {
         self.pack
+            .strings
             .get(key)
             .map(String::as_str)
-            .or_else(|| bundled_en().get(key).map(String::as_str))
+            .or_else(|| bundled_en_pack().strings.get(key).map(String::as_str))
             .unwrap_or(own)
     }
 }
 
-// ── 语言包（文案与翻译）────────────────
-//
-// // 键名保持一致（`language.desc`、`settings.title`…）。
-// 所以按 zh-CN 的值反查 key 就能拿到保持一致的译文，切换语言时立即生效。
-// 这是 语言包 key（`lng_*` / `Language`）覆盖不到的「自有文案」那一层。
-
-fn web_locale_tables() -> [(&'static str, &'static str); 4] {
-    [
-        ("en", crate::assets::text("assets/locales/en.json")),
-        ("zh-CN", crate::assets::text("assets/locales/zh-CN.json")),
-        ("zh-TW", crate::assets::text("assets/locales/zh-TW.json")),
-        ("ru", crate::assets::text("assets/locales/ru.json")),
-    ]
-}
-
-/// 功能分片文案（只补缺失键）：9 个功能 × 4 种语言。
-fn web_feature_shards() -> [(&'static str, &'static str); 36] {
-    [
-        (
-            "en",
-            crate::assets::text("assets/locales/features/boostPage.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/boostPage.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/boostPage.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/boostPage.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/inlineBots.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/inlineBots.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/inlineBots.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/inlineBots.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/inviteLinkEdit.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/inviteLinkEdit.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/inviteLinkEdit.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/inviteLinkEdit.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/locationShare.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/locationShare.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/locationShare.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/locationShare.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/nav.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/nav.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/nav.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/nav.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/secretChatCreate.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/secretChatCreate.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/secretChatCreate.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/secretChatCreate.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/starsGram.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/starsGram.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/starsGram.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/starsGram.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/statsPage.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/statsPage.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/statsPage.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/statsPage.ru.json"),
-        ),
-        (
-            "en",
-            crate::assets::text("assets/locales/features/walletPage.en.json"),
-        ),
-        (
-            "zh-CN",
-            crate::assets::text("assets/locales/features/walletPage.zh-CN.json"),
-        ),
-        (
-            "zh-TW",
-            crate::assets::text("assets/locales/features/walletPage.zh-TW.json"),
-        ),
-        (
-            "ru",
-            crate::assets::text("assets/locales/features/walletPage.ru.json"),
-        ),
-    ]
-}
-
-#[derive(Default)]
-struct WebLocales {
-    /// 语言 -> (点分 key -> 文案)
-    tables: HashMap<&'static str, HashMap<String, String>>,
-    /// zh-CN 原文 -> key（把中文文案反查到 的 key）
-    reverse: HashMap<String, String>,
-}
-
-fn flatten_json(value: &Value, prefix: &str, out: &mut HashMap<String, String>) {
-    match value {
-        Value::Object(map) => {
-            for (key, value) in map {
-                let key = if prefix.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{prefix}.{key}")
-                };
-                flatten_json(value, &key, out);
-            }
-        }
-        Value::String(text) => {
-            out.insert(prefix.to_owned(), text.clone());
-        }
-        _ => {}
-    }
-}
-
-/// 解析 vue-i18n 的链接文案（`"@:lng_xxx"` → 同语言 / 英文表里的同名 key）。
-fn resolve_links(table: &mut HashMap<String, String>, en: &HashMap<String, String>) {
-    let linked: Vec<(String, String)> = table
-        .iter()
-        .filter_map(|(key, value)| {
-            value
-                .strip_prefix("@:")
-                .map(|target| (key.clone(), target.to_owned()))
-        })
-        .collect();
-    for (key, target) in linked {
-        // 只替换能解析到的链接；解析不到（如指向）留到查询时按当前语言包取。
-        if let Some(text) = table.get(&target).or_else(|| en.get(&target)).cloned() {
-            if !text.is_empty() && !text.starts_with("@:") {
-                table.insert(key, text);
-            }
-        }
-    }
-}
-
-fn web_locales() -> &'static WebLocales {
-    static WEB: OnceLock<WebLocales> = OnceLock::new();
-    WEB.get_or_init(|| {
-        let mut tables: HashMap<&'static str, HashMap<String, String>> = HashMap::new();
-        for (locale, json) in web_locale_tables() {
-            let Ok(value) = serde_json::from_str::<Value>(json) else {
-                continue;
-            };
-            let mut table = HashMap::new();
-            flatten_json(&value, "", &mut table);
-            tables.insert(locale, table);
-        }
-        for (locale, json) in web_feature_shards() {
-            let Ok(value) = serde_json::from_str::<Value>(json) else {
-                continue;
-            };
-            let mut shard = HashMap::new();
-            flatten_json(&value, "", &mut shard);
-            let table = tables.entry(locale).or_default();
-            // 分片只补缺失键，主包永远优先。
-            for (key, text) in shard {
-                table.entry(key).or_insert(text);
-            }
-        }
-        let en = tables.get("en").cloned().unwrap_or_default();
-        for locale in ["en", "zh-CN", "zh-TW", "ru"] {
-            if let Some(table) = tables.get_mut(locale) {
-                resolve_links(table, &en);
-            }
-        }
-        let mut reverse = HashMap::new();
-        if let Some(table) = tables.get("zh-CN") {
-            for (key, text) in table {
-                if text.is_empty() || text.len() > 160 || text.starts_with("@:") {
-                    continue;
-                }
-                reverse.entry(text.clone()).or_insert_with(|| key.clone());
-            }
-        }
-        WebLocales { tables, reverse }
-    })
-}
-
-/// 语言包 id → 语言包代号；没有该语言时返回 None（继续走）。
-pub fn web_locale_for_pack(pack_id: &str) -> Option<&'static str> {
+/// 语言包 id → own.json 的语言代号；没有该语言时返回 None。
+pub fn own_locale_for_pack(pack_id: &str) -> Option<&'static str> {
     let id = pack_id.trim().to_lowercase();
     if id.is_empty() {
         return None;
@@ -945,134 +621,14 @@ pub fn web_locale_for_pack(pack_id: &str) -> Option<&'static str> {
     None
 }
 
-fn current_web_locale() -> &'static RwLock<Option<&'static str>> {
+fn current_own_locale() -> &'static RwLock<Option<&'static str>> {
     static LOCALE: OnceLock<RwLock<Option<&'static str>>> = OnceLock::new();
     LOCALE.get_or_init(|| RwLock::new(None))
 }
 
-/// 切换语言时同步文案层（None = 该语言没有 `assets/locales` 译文，只用语言包与自有表）。
-pub fn set_web_locale(locale: Option<&'static str>) {
-    if let Ok(mut current) = current_web_locale().write() {
+/// 切换语言时同步 own.json 取词语言；None 表示只走语言包 + own.json 的英文。
+pub fn set_own_locale(locale: Option<&'static str>) {
+    if let Ok(mut current) = current_own_locale().write() {
         *current = locale;
     }
-}
-
-/// 当前语言 → 英文 → own。
-pub fn web(key: &str, own: &str) -> String {
-    if bypassing() {
-        return own.to_string();
-    }
-    let locales = web_locales();
-    let locale = current_web_locale()
-        .read()
-        .ok()
-        .and_then(|locale| *locale)
-        .unwrap_or("zh-CN");
-    let text = locales
-        .tables
-        .get(locale)
-        .and_then(|table| table.get(key))
-        .filter(|text| !text.is_empty())
-        .or_else(|| locales.tables.get("en").and_then(|table| table.get(key)))
-        .cloned()
-        .unwrap_or_else(|| own.to_owned());
-    // `"@:lng_xxx"` 链接：指向语言包 key，交给当前语言包解析。
-    match text.strip_prefix("@:") {
-        Some(target) => tr(target, own),
-        None => text,
-    }
-}
-
-/// 带占位符的文案：`web_fmt("language.switched", "已切换到 {name}", &[("name", name)])`。
-pub fn web_fmt(key: &str, own: &str, args: &[(&str, &str)]) -> String {
-    let mut text = web(key, own);
-    for (name, value) in args {
-        text = text.replace(&format!("{{{name}}}"), value);
-    }
-    text
-}
-
-/// 自有文案（没有对应界面时使用，见 §7.2）的译文表：自有 key → 英文。
-///
-/// 中文原文由调用方作为 own 传入，这张表只补其它语言；key 命名统一 `own.<页面>.<用途>`。
-const OWN_EN: &[(&str, &str)] = &[
-    (
-        "own.secret_chat.e2e",
-        "This chat is end-to-end encrypted. Only you and the other person can read its messages.",
-    ),
-    (
-        "own.secret_chat.local",
-        "Messages are stored only on your and their devices, not in the cloud.",
-    ),
-    (
-        "own.secret_chat.manage",
-        "You can view the encryption key and set a self-destruct timer in the profile.",
-    ),
-    ("own.downloads.file_deleted", "This file was deleted"),
-];
-
-/// 自有文案表（`assets/lang/own-en.json`，中文原文 → 英文）。
-///
-/// 语言包与 `assets/locales` 都没有的自有文案放这里：页面照常传中文原文，`tr_own`
-/// 在语言包 / `assets/locales` 两层都落空后查这张表，切英文时不会露出中文。
-/// 新增条目只改 JSON，不用动代码。
-
-fn own_text_table() -> &'static HashMap<String, String> {
-    static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut table: HashMap<String, String> =
-            serde_json::from_str(crate::assets::text("assets/lang/own-en.json"))
-                .unwrap_or_default();
-        for (source, english) in &extra_mappings().1 {
-            table
-                .entry(source.clone())
-                .or_insert_with(|| english.clone());
-        }
-        table
-    })
-}
-
-fn own_by_text(text: &str) -> Option<String> {
-    let table = own_text_table();
-    let locale = current_web_locale().read().ok().and_then(|locale| *locale);
-    // 只有明确切到非中文语言时才用自有英文表：语言包还没加载（None）与中文包一致，
-    // 保持中文原文——否则启动瞬间 / 单测环境会突然冒出英文，与 tr_own 既有行为也不符。
-    match locale {
-        Some("zh-CN") | Some("zh-TW") | None => return None,
-        _ => {}
-    }
-    table.get(text).filter(|value| !value.is_empty()).cloned()
-}
-
-/// 自有 key 按当前界面语言取译文：中文语言包（zh-hans / zh-hant）沿用调用方的中文原文；
-/// 其它语言（含语言包还没加载时的 None）用 [OWN_EN]，与语言包 key 的「打包英文兜底」一致。
-fn own_localized(key: &str, own: &str) -> String {
-    let locale = current_web_locale().read().ok().and_then(|locale| *locale);
-    if matches!(locale, Some("zh-CN") | Some("zh-TW")) {
-        return own.to_string();
-    }
-    OWN_EN
-        .iter()
-        .find(|(candidate, _)| *candidate == key)
-        .map(|(_, text)| (*text).to_string())
-        .unwrap_or_else(|| own.to_string())
-}
-
-/// 中文原文 → key → 当前语言译文；没有对应key 时返回 None。
-fn web_translate(text: &str) -> Option<String> {
-    let locale = current_web_locale()
-        .read()
-        .ok()
-        .and_then(|locale| *locale)?;
-    let locales = web_locales();
-    let key = locales.reverse.get(text)?;
-    let translated = locales
-        .tables
-        .get(locale)
-        .and_then(|table| table.get(key))
-        .or_else(|| locales.tables.get("en").and_then(|table| table.get(key)))?;
-    if translated.is_empty() || translated == text {
-        return None;
-    }
-    Some(translated.clone())
 }

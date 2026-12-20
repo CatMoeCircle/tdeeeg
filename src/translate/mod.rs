@@ -12,7 +12,7 @@ pub mod lang_detect;
 /// 是 100+ 项全表（`TRANSLATE_TARGET_LANGUAGES`），原生版设置页只暴露前 12 项
 /// （`src/ui/pages/settings_net/translate.rs` 与 `common::target_lang_code` 同序）。
 pub const TARGET_LANGS: [(&str, &str); 12] = [
-    ("简体中文", "zh-CN"),
+    ("LanguageName", "zh-CN"),
     ("繁體中文", "zh-TW"),
     ("English", "en"),
     ("日本語", "ja"),
@@ -42,7 +42,7 @@ pub fn ui_language_label(index: usize) -> &'static str {
     crate::settings::LANGUAGES
         .get(index)
         .map(|(name, _)| *name)
-        .unwrap_or("简体中文")
+        .unwrap_or("LanguageName")
 }
 
 /// 目标语言下标 → TDLib 语言码。`target == 0` 表示跟随界面语言包。
@@ -67,7 +67,7 @@ pub fn option_count() -> usize {
 /// 保证「菜单下标 == `settings.translate.target`」的语义只有一种。
 pub fn option_labels() -> Vec<String> {
     let mut labels = Vec::with_capacity(TARGET_OPTIONS);
-    labels.push(crate::i18n::tr_own("跟随语言包"));
+    labels.push(crate::i18n::tr_owned("own.web.follow_language_pack_ccbab9ba"));
     labels.extend(TARGET_LANGS.iter().map(|(label, _)| (*label).to_string()));
     labels
 }
@@ -80,7 +80,7 @@ pub fn target_label(target: usize, ui_language_index: usize) -> &'static str {
     TARGET_LANGS
         .get(target - 1)
         .map(|(name, _)| *name)
-        .unwrap_or("简体中文")
+        .unwrap_or("LanguageName")
 }
 
 /// 空译文的语义：Telegram 对「原文已经是目标语言」的消息会返回空字符串，那不算失败。
@@ -114,5 +114,5 @@ fn classify_empty_reason(reason: Option<&str>) -> EmptyTranslation {
 /// 没有对应 key（它没有「空译文」这一态，`Resources.xml` 里只有
 /// `TranslationFailedAlert1/2`），保留自有中文。
 pub fn already_target_text() -> String {
-    crate::i18n::tr_own("该消息已经是目标语言，无需翻译")
+    crate::i18n::tr_owned("该消息已经是目标语言，无需翻译")
 }

@@ -45,11 +45,11 @@ pub(crate) fn trial_block_reason(premium: bool, trial: &SpeechTrial) -> Option<S
     if premium || !trial.known || trial.left_count > 0 || trial.weekly_count <= 0 {
         return None;
     }
-    let head = crate::i18n::tr(
+    let head = crate::i18n::tr_plural(
         "TranscriptionTrialEnd",
         "本周的 {0} 次免费语音转文字已用完。",
-    )
-    .replace("{0}", &trial.weekly_count.to_string());
+        i64::from(trial.weekly_count),
+    );
     let tail = if trial.next_reset_date > 0 {
         crate::i18n::tr(
             "TranscriptionTrialEndWaitOrBuy",
@@ -75,18 +75,21 @@ pub(crate) fn trial_remaining_note(premium: bool, trial: &SpeechTrial) -> Option
         return None;
     }
     let text = if trial.next_reset_date > 0 {
-        crate::i18n::tr(
+        crate::i18n::tr_plural(
             "TranscriptionTrialLeftUntil",
             "本周还剩 {0} 次免费语音转文字，额度将在 {1} 重置。",
+            i64::from(trial.left_count),
         )
-        .replace("{0}", &trial.left_count.to_string())
         .replace(
             "{1}",
             &crate::data::text::day_label(trial.next_reset_date as i64),
         )
     } else {
-        crate::i18n::tr("TranscriptionTrialLeft", "本周还剩 {0} 次免费语音转文字。")
-            .replace("{0}", &trial.left_count.to_string())
+        crate::i18n::tr_plural(
+            "TranscriptionTrialLeft",
+            "本周还剩 {0} 次免费语音转文字。",
+            i64::from(trial.left_count),
+        )
     };
     Some(text.replace("**", ""))
 }

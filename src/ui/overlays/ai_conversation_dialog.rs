@@ -133,13 +133,13 @@ pub fn format_updated_at(now: f64, updated_at: u64) -> String {
     };
     let secs = now_ms.saturating_sub(updated_at) / 1000;
     if secs < 60 {
-        crate::i18n::tr_own("几秒前")
+        crate::i18n::tr_owned("own.overlays.ust_now_1673e71d")
     } else if secs < 3600 {
-        crate::i18n::tr_text("{} 分钟前").replacen("{}", &(secs / 60).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.minutes_ago_9eeeb277").replacen("{}", &(secs / 60).to_string(), 1)
     } else if secs < 86_400 {
-        crate::i18n::tr_text("{} 小时前").replacen("{}", &(secs / 3600).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.hours_ago_32120cf3").replacen("{}", &(secs / 3600).to_string(), 1)
     } else if secs < 7 * 86_400 {
-        crate::i18n::tr_text("{} 天前").replacen("{}", &(secs / 86_400).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.days_ago_342fbbcc").replacen("{}", &(secs / 86_400).to_string(), 1)
     } else {
         unix_date(updated_at)
     }
@@ -170,9 +170,9 @@ pub fn row_meta(row: &AiConversationRow, now: f64) -> String {
             format_tokens(row.context_limit)
         )
     } else {
-        crate::i18n::tr("WalletUnknown", "未知")
+        crate::i18n::tr("WalletUnknown", "WalletUnknown")
     };
-    crate::i18n::tr_text("{} 次请求 · 上下文 {} · {}")
+    crate::i18n::tr_owned("own.overlays.requests_context_c945865c")
         .replacen("{}", &row.requests.to_string(), 1)
         .replacen("{}", &context, 1)
         .replacen("{}", &format_updated_at(now, row.updated_at), 1)
@@ -360,14 +360,14 @@ impl AiConversationDialogState {
                         widgets::text(
                             ui,
                             Pos2::new(left, header.top() + 20.0),
-                            "会话管理",
+                            "own.web.sessions_35a427a6",
                             18.0,
                             theme::text_primary(),
                         );
                         let subtitle = if chat_title.trim().is_empty() {
-                            crate::i18n::tr_own("会话跟随当前聊天")
+                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch_49a2f100")
                         } else {
-                            crate::i18n::tr_text("会话跟随当前聊天 · {}").replacen(
+                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch_86ab7724").replacen(
                                 "{}",
                                 chat_title.trim(),
                                 1,
@@ -438,7 +438,7 @@ impl AiConversationDialogState {
                         widgets::text(
                             ui,
                             Pos2::new(new_rect.left() + 28.0, baseline(new_rect.center().y, 13.0)),
-                            "新建会话",
+                            "own.web.new_chat_3da224c4",
                             13.0,
                             theme::on_brand(),
                         );
@@ -453,7 +453,7 @@ impl AiConversationDialogState {
                             centered_text(
                                 ui,
                                 empty.center(),
-                                "还没有会话，点「+ 新建会话」开始",
+                                "own.overlays.o_conversations_yet_tap_new_conver_af32e167",
                                 12.0,
                                 theme::text_faint(),
                             );
@@ -530,12 +530,12 @@ impl AiConversationDialogState {
                             widgets::text(
                                 ui,
                                 Pos2::new(text_left, card.top() + 20.0),
-                                "删除会话？",
+                                "own.overlays.elete_conversation_2ac13617",
                                 16.0,
                                 theme::text_primary(),
                             );
-                            let question = crate::i18n::tr_text(
-                                "删除会话「{}」？删除后这条会话的历史会一起删掉。",
+                            let question = crate::i18n::tr_owned(
+                                "own.overlays.elete_its_message_history_will_als_a2260acf",
                             )
                             .replacen("{}", title.as_str(), 1);
                             draw_elided(
@@ -562,7 +562,7 @@ impl AiConversationDialogState {
                                 ui,
                                 cancel_rect,
                                 Id::unique("ai_conv_confirm_cancel"),
-                                "取消",
+                                "Cancel",
                                 13.0,
                                 theme::text_primary(),
                                 Some(theme::secondary_button_bg()),
@@ -574,7 +574,7 @@ impl AiConversationDialogState {
                                 ui,
                                 delete_rect,
                                 Id::unique("ai_conv_confirm_delete"),
-                                "删除",
+                                "Delete",
                                 13.0,
                                 Color32::WHITE,
                                 Some(theme::error()),
@@ -672,7 +672,7 @@ fn draw_row(
         );
         ui.painter()
             .rect_filled(badge, CornerRadius::same(6), theme::brand());
-        centered_text(ui, badge.center(), "当前", 11.0, theme::on_brand());
+        centered_text(ui, badge.center(), "own.web.current_25e74dce", 11.0, theme::on_brand());
     } else {
         let open_rect = Rect::from_min_size(
             Pos2::new(pill_right - 44.0, center_y - 11.0),
@@ -682,7 +682,7 @@ fn draw_row(
             ui,
             open_rect,
             Id::unique(("ai_conv_row_open", row.id.as_str())),
-            "打开",
+            "BotOpen",
             12.0,
             theme::brand(),
             None,

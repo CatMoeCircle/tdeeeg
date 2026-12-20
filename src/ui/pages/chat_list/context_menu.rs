@@ -143,14 +143,14 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
     if archived {
         items.push(menu_item(
             ChatMenuEntry::Unarchive,
-            "取消归档",
+            "Unarchive",
             Icon::ArchiveRestore,
             false,
         ));
     } else {
         items.push(menu_item(
             ChatMenuEntry::Archive,
-            "归档",
+            "Archive",
             Icon::Archive,
             false,
         ));
@@ -160,12 +160,12 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
     if input.source.is_pinned(chat) {
         items.push(menu_item(
             ChatMenuEntry::Unpin,
-            "取消置顶",
+            "Gift2Unpin",
             Icon::PinOff,
             false,
         ));
     } else {
-        items.push(menu_item(ChatMenuEntry::Pin, "置顶", Icon::Pin, false));
+        items.push(menu_item(ChatMenuEntry::Pin, "PinToTop", Icon::Pin, false));
     }
 
     // 标为已读 / 标为未读：始终给出这一项，
@@ -196,7 +196,7 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
     if input.folders.is_empty() {
         items.push(menu_item(
             ChatMenuEntry::CreateFolder,
-            "新建分组",
+            "FilterNew",
             Icon::FolderPlus,
             false,
         ));
@@ -211,7 +211,7 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
             if chat.folder_ids.contains(&folder.id) {
                 children.push(menu_item(
                     ChatMenuEntry::FolderRemove(folder.id),
-                    crate::i18n::tr_own("从「{}」移出").replacen("{}", &folder.name, 1),
+                    crate::i18n::tr_owned("own.shell.emove_from_361f74af").replacen("{}", &folder.name, 1),
                     Icon::FolderMinus,
                     true,
                 ));
@@ -227,12 +227,12 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         children.push(ChatMenuItemSpec::Separator);
         children.push(menu_item(
             ChatMenuEntry::ManageFolders,
-            "管理分组",
+            "FilterEditAll",
             Icon::Folder,
             false,
         ));
         items.push(ChatMenuItemSpec::Submenu {
-            label: "加入分组".to_owned(),
+            label: "FilterAddTo".to_owned(),
             icon: Icon::FolderPlus,
             children,
         });
@@ -243,12 +243,12 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         if chat.muted {
             items.push(menu_item(
                 ChatMenuEntry::Unmute,
-                "取消静音",
+                "PlayerAudioUnmute",
                 Icon::BellRing,
                 false,
             ));
         } else {
-            items.push(menu_item(ChatMenuEntry::Mute, "静音", Icon::BellOff, false));
+            items.push(menu_item(ChatMenuEntry::Mute, "Mute", Icon::BellOff, false));
         }
     }
 
@@ -261,7 +261,7 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         items.push(ChatMenuItemSpec::Separator);
         items.push(menu_item(
             ChatMenuEntry::ClearHistory,
-            crate::i18n::tr("ClearHistory", "清空历史记录"),
+            crate::i18n::tr("ClearHistory", "ClearHistory"),
             Icon::Trash2,
             true,
         ));
@@ -272,19 +272,19 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
     match chat.kind {
         ChatKind::Group => items.push(menu_item(
             ChatMenuEntry::LeaveGroup,
-            "退出群组",
+            "LeaveMegaMenu",
             Icon::LogOut,
             true,
         )),
         ChatKind::Channel => items.push(menu_item(
             ChatMenuEntry::LeaveChannel,
-            "退出频道",
+            "LeaveChannelMenu",
             Icon::LogOut,
             true,
         )),
         _ => items.push(menu_item(
             ChatMenuEntry::DeleteChat,
-            "删除会话",
+            "own.settings-misc.elete_conversation_19cf29f8",
             Icon::Trash2,
             true,
         )),
@@ -297,20 +297,20 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         items.push(ChatMenuItemSpec::Separator);
         items.push(menu_item(
             ChatMenuEntry::CopyJson,
-            "复制 chat JSON",
+            "own.web.copy_chat_json_23573726",
             Icon::Copy,
             false,
         ));
         if chat.user_id.is_some() {
             items.push(menu_item(
                 ChatMenuEntry::CopyJsonUser,
-                "复制 user JSON",
+                "own.web.copy_user_json_f1939de7",
                 Icon::Copy,
                 false,
             ));
             items.push(menu_item(
                 ChatMenuEntry::CopyJsonUserFull,
-                "复制 userFullInfo JSON",
+                "own.web.copy_userfullinfo_json_acae8a3f",
                 Icon::Copy,
                 false,
             ));
@@ -453,7 +453,7 @@ fn build_menu(
             } => {
                 let action = menu_entry_action(*entry, chat, source);
                 let slot = Rc::clone(slot);
-                let mut row = MenuItem::new(crate::i18n::tr_own(label), move || {
+                let mut row = MenuItem::new(crate::i18n::tr_owned(label), move || {
                     *slot.borrow_mut() = Some(action);
                 })
                 .icon(*icon);
@@ -469,7 +469,7 @@ fn build_menu(
             } => {
                 let submenu = build_menu(children, chat, source, slot);
                 menu =
-                    menu.item(MenuItem::submenu(crate::i18n::tr_own(label), submenu).icon(*icon));
+                    menu.item(MenuItem::submenu(crate::i18n::tr_owned(label), submenu).icon(*icon));
             }
         }
     }

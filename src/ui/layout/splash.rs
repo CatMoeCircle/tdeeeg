@@ -495,11 +495,9 @@ fn error_card(
         wrap_w,
     );
     let hint_text = if error.contains("API") || error.contains("凭据") {
-        crate::i18n::tr_text(
-            "可在登录设置里填写自定义 API ID / Hash，或设置环境变量 TG_API_ID / TG_API_HASH。",
-        )
+        crate::i18n::tr_owned("own.legacy.set_a_custom_api_id_hash_in_the_lo_205d9e2c")
     } else {
-        crate::i18n::tr_text("可在登录设置里检查 API 参数，或点「重试」重新加载 TDLib。")
+        crate::i18n::tr_owned("own.legacy.check_the_api_settings_in_the_logi_82274a7a")
     };
     let hint = ui.painter().layout(
         hint_text.to_owned(),
@@ -533,7 +531,7 @@ fn error_card(
         theme::error().gamma_multiply(alpha),
     );
     let title = ui.painter().layout_no_wrap(
-        crate::i18n::tr_text("TDLib 启动失败").to_owned(),
+        crate::i18n::tr_owned("own.overlays.ouldn_t_start_tdlib_c45d495b").to_owned(),
         FontId::proportional(16.0),
         theme::text_primary().gamma_multiply(alpha),
     );
@@ -567,11 +565,11 @@ fn error_card(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
             ui.set_opacity(alpha);
-            if settings_kit::button(ui, "重试", true) {
+            if settings_kit::button(ui, "Retry", true) {
                 action = Some(AuthAction::RetryStartup);
             }
             ui.add_space(8.0);
-            if settings_kit::button(ui, "登录设置", false) {
+            if settings_kit::button(ui, "own.web.login_settings_56660d26", false) {
                 action = Some(AuthAction::ToggleLoginSettings);
             }
         },

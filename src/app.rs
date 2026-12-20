@@ -394,14 +394,14 @@ impl ConnectionState {
     fn label(self) -> String {
         match self {
             ConnectionState::WaitingForNetwork => {
-                crate::i18n::tr("WaitingForNetwork", "等待连接网络…")
+                crate::i18n::tr("WaitingForNetwork", "WaitingForNetwork")
             }
-            ConnectionState::Connecting => crate::i18n::tr("Connecting", "连接中…"),
+            ConnectionState::Connecting => crate::i18n::tr("Connecting", "Connecting"),
             ConnectionState::ConnectingToProxy => {
                 crate::i18n::tr("ConnectingToProxy", "正在连接代理…")
             }
-            ConnectionState::Updating => crate::i18n::tr("Updating", "正在刷新…"),
-            ConnectionState::Ready => crate::i18n::tr("Connected", "已连接"),
+            ConnectionState::Updating => crate::i18n::tr("Updating", "Updating"),
+            ConnectionState::Ready => crate::i18n::tr("Connected", "Connected"),
         }
     }
 

@@ -45,7 +45,7 @@ pub fn community_avatar(
     }
     // 名称还没从缓存里拿到时用「社区」的首字兜底（同义）
     // 空标题在 avatars::paint 里会直接跳过渐变底，折叠卡上会缺一块。
-    let fallback = crate::i18n::web("lng_community_title", "社区");
+    let fallback = crate::i18n::tr_owned("own.community.title");
     let title = if title.trim().is_empty() {
         fallback.as_str()
     } else {

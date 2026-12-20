@@ -58,7 +58,7 @@ pub fn ui(_page: &mut CodePage, ui: &mut Ui, auth: &mut AuthSession) -> Vec<Auth
 
     // 垂直居中：按 间距先量出内容总高
     //（160 + 8 + 标题 + 8 + 说明 + 24 + [号码 + 16] + 40 + 8 + 40）。
-    let title = crate::i18n::tr("YourCode", "手机验证");
+    let title = crate::i18n::tr("YourCode", "YourCode");
     let title_h = text_height(ui, &title, 20.0, COL_W);
     let desc_h = text_height(ui, &desc, 14.0, COL_W);
     let phone_h = if phone.is_empty() {
@@ -179,7 +179,7 @@ fn code_input(ui: &mut Ui, rect: Rect, auth: &mut AuthSession) -> InputOutcome {
         .font(FontId::proportional(18.0))
         .text_color(theme::text_primary())
         .hint_text(
-            RichText::new(crate::i18n::tr("Code", "验证码"))
+            RichText::new(crate::i18n::tr("Code", "PasswordCode"))
                 .size(16.0)
                 .color(theme::text_faint()),
         );
@@ -229,7 +229,7 @@ fn submit_button(ui: &mut Ui, pending: bool, enabled: bool) -> bool {
         let font = FontId::proportional(14.0);
         let label = ui
             .painter()
-            .layout_no_wrap("提交中…".to_owned(), font, text_color);
+            .layout_no_wrap("own.web.submitting_17e519c5".to_owned(), font, text_color);
         let spinner = 14.0;
         let gap = 6.0;
         let total = spinner + gap + label.size().x;
@@ -251,7 +251,7 @@ fn submit_button(ui: &mut Ui, pending: bool, enabled: bool) -> bool {
             text_color,
         );
     } else {
-        let label = crate::i18n::tr("Next", "下一步");
+        let label = crate::i18n::tr("Next", "Next");
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,

@@ -647,7 +647,7 @@ fn draw_search(ui: &mut Ui, state: &mut PickerState, options: &PickerOptions<'_>
             .margin(egui::Margin::ZERO)
             .align(Align2::LEFT_CENTER)
             .desired_width(edit_rect.width())
-            .hint_text(crate::i18n::tr("emojiPanel.search", "搜索表情")),
+            .hint_text(crate::i18n::tr("emojiPanel.search", "own.web.search_emoji_f8f3beb5")),
     );
     if response.changed() {
         state.generation = state.generation.wrapping_add(1).max(1);
@@ -891,7 +891,7 @@ fn draw_row(
             row_ui.painter().text(
                 Pos2::new(rect.left() + 10.0, rect.center().y),
                 Align2::LEFT_CENTER,
-                crate::i18n::tr("NoEmojiFound", "未找到表情"),
+                crate::i18n::tr("NoEmojiFound", "NoEmojiFound"),
                 FontId::proportional(13.0),
                 theme::text_faint(),
             );

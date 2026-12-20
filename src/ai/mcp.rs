@@ -143,7 +143,7 @@ fn validate_server_for_platform(
     if !valid_server_name(name) {
         problems.push("名称只能使用字母、数字、- 和 _，长度 1–32".to_string());
     } else if taken.iter().any(|other| name_key(other) == name_key(name)) {
-        problems.push("已有同名 MCP 服务器".to_string());
+        problems.push("own.settings-misc.n_mcp_server_with_this_name_alread_c98926a8".to_string());
     }
     let transport = if server.transport == "stdio" {
         "stdio"
@@ -152,29 +152,29 @@ fn validate_server_for_platform(
     };
     if transport == "stdio" {
         if !stdio_allowed {
-            problems.push("当前平台只支持 URL 连接".to_string());
+            problems.push("own.settings-misc.nly_url_connections_are_supported_94956e8d".to_string());
         }
         if server.command.trim().is_empty() {
-            problems.push("启动命令不能为空".to_string());
+            problems.push("own.settings-misc.nter_a_launch_command_99c81dcf".to_string());
         }
-        validate_rows(&server.env, true, "环境变量", &mut problems);
+        validate_rows(&server.env, true, "own.settings-misc.nvironment_variables_8da07705", &mut problems);
     } else {
         if !valid_http_url(&server.url) {
-            problems.push("请输入 http:// 或 https:// 地址".to_string());
+            problems.push("own.settings-misc.nter_an_http_or_https_url_18f040e1".to_string());
         }
-        validate_rows(&server.headers, false, "请求头", &mut problems);
+        validate_rows(&server.headers, false, "own.settings-misc.eaders_7cabf2e2", &mut problems);
         if server.auth == "token" {
             if server.token.trim().is_empty() {
-                problems.push("Bearer 令牌不能为空".to_string());
+                problems.push("own.settings-misc.nter_a_bearer_token_f1db9445".to_string());
             } else if !valid_token(server.token.trim()) {
-                problems.push("Bearer 令牌含非法字符".to_string());
+                problems.push("own.settings-misc.he_bearer_token_contains_invalid_c_3ebcaa7b".to_string());
             }
             if server
                 .headers
                 .iter()
                 .any(|row| row.key.trim().eq_ignore_ascii_case("Authorization"))
             {
-                problems.push("使用 Bearer 令牌时不要再单独添加 Authorization 请求头".to_string());
+                problems.push("own.settings-misc.o_not_add_a_separate_authorization_1d751342".to_string());
             }
         }
     }
@@ -338,7 +338,7 @@ fn rpc_error_text(error: &Value) -> String {
     let message = error
         .get("message")
         .and_then(Value::as_str)
-        .unwrap_or("未知错误");
+        .unwrap_or("own.web.unknown_error_5f76edc5");
     match error.get("code").and_then(Value::as_i64) {
         Some(code) => format!("MCP 错误 {code}：{message}"),
         None => format!("MCP 错误：{message}"),

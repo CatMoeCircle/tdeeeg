@@ -102,14 +102,14 @@ fn build(data: &ComposerMenuData<'_>, slot: Rc<RefCell<Option<ComposerMenuAction
         let slot = Rc::clone(slot);
         move || *slot.borrow_mut() = Some(ComposerMenuAction::Edit(command))
     };
-    let undo = crate::i18n::tr("Undo", "撤销");
-    let redo = crate::i18n::tr("Redo", "重做");
-    let cut = crate::i18n::tr("Cut", "剪切");
-    let copy = crate::i18n::tr("Copy", "复制");
-    let paste = crate::i18n::tr("Paste", "粘贴");
-    let delete = crate::i18n::tr("Delete", "删除");
-    let select_all = crate::i18n::tr("SelectAll", "全选");
-    let formatting = crate::i18n::tr("TextFormatting", "格式设置");
+    let undo = crate::i18n::tr("Undo", "own.profile.evoke_9fcefd8d");
+    let redo = crate::i18n::tr("Redo", "Redo");
+    let cut = crate::i18n::tr("Cut", "Cut");
+    let copy = crate::i18n::tr("Copy", "Copy");
+    let paste = crate::i18n::tr("Paste", "Paste");
+    let delete = crate::i18n::tr("Delete", "Delete");
+    let select_all = crate::i18n::tr("SelectAll", "SelectAll");
+    let formatting = crate::i18n::tr("TextFormatting", "Formatting");
 
     // 格式子菜单：点击同样走 slot，区间用**打开菜单那一刻**的选区。
     let format_slot = Rc::clone(&slot);

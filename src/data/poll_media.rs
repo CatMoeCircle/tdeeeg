@@ -169,12 +169,12 @@ impl PollMediaMenuAction {
     pub fn label(self) -> String {
         use crate::i18n;
         match self {
-            PollMediaMenuAction::Gallery => i18n::web("chat.photosAndVideos", "图片和视频"),
-            PollMediaMenuAction::Audio => i18n::tr("AttachMusic", "音乐"),
-            PollMediaMenuAction::Sticker => i18n::tr("AttachSticker", "贴纸"),
-            PollMediaMenuAction::Location => i18n::tr("AttachLocation", "位置"),
-            PollMediaMenuAction::Link => i18n::tr_own("链接"),
-            PollMediaMenuAction::Remove => i18n::tr_own("移除"),
+            PollMediaMenuAction::Gallery => i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+            PollMediaMenuAction::Audio => i18n::tr("AttachMusic", "AttachMusic"),
+            PollMediaMenuAction::Sticker => i18n::tr("AttachSticker", "AttachSticker"),
+            PollMediaMenuAction::Location => i18n::tr("AttachLocation", "ChatLocation"),
+            PollMediaMenuAction::Link => i18n::tr_owned("SetUrlPlaceholder"),
+            PollMediaMenuAction::Remove => i18n::tr_owned("RemoveWallpaperAction"),
         }
     }
 
@@ -201,14 +201,18 @@ pub fn check_target(target: PollMediaTarget, media: &PollMedia) -> Result<(), St
             if media.allowed_for_description() {
                 Ok(())
             } else {
-                Err(crate::i18n::tr_text("简介不支持这种媒体"))
+                Err(crate::i18n::tr_owned(
+                    "own.legacy.this_media_type_isn_t_supported_in_6750a2c2",
+                ))
             }
         }
         PollMediaTarget::Option(_) => {
             if media.allowed_for_option() {
                 Ok(())
             } else {
-                Err(crate::i18n::tr_text("投票选项不支持这种媒体"))
+                Err(crate::i18n::tr_owned(
+                    "own.legacy.this_media_type_isn_t_supported_in_8dfd6c6a",
+                ))
             }
         }
     }

@@ -461,17 +461,17 @@ pub fn scroll_switch_popup(
     let text_x = rect.left() + 46.0;
     let progress = visual.progress.clamp(0.0, 1.0);
     let title = if visual.cancelled {
-        crate::i18n::tr_text("已取消")
+        crate::i18n::tr_owned("StarsSubscriptionStatusCancelled")
     } else if progress >= 0.999 {
         if visual.touch && !visual.release_pending {
-            crate::i18n::tr_text("松开切换")
+            crate::i18n::tr_owned("own.legacy.release_to_switch_045b6cbf")
         } else {
-            crate::i18n::tr_text("即将切换")
+            crate::i18n::tr_owned("own.legacy.switching_e3551cfd")
         }
     } else if visual.dir > 0 {
-        crate::i18n::tr_text("继续向上滚动")
+        crate::i18n::tr_owned("own.legacy.keep_scrolling_up_e99d4062")
     } else {
-        crate::i18n::tr_text("继续向下滚动")
+        crate::i18n::tr_owned("own.legacy.keep_scrolling_down_ef7b3565")
     };
     paint_text(
         &overlay,
@@ -482,9 +482,9 @@ pub fn scroll_switch_popup(
         width - 58.0,
     );
     let target_line = if visual.cancelled {
-        crate::i18n::tr_text("未切换分组")
+        crate::i18n::tr_owned("own.legacy.folder_unchanged_35257975")
     } else {
-        crate::i18n::tr_text("切换到「{target_name}」").replace("{target_name}", target_name)
+        crate::i18n::tr_owned("own.legacy.switch_to_target_name_e5fd50eb").replace("{target_name}", target_name)
     };
     paint_text(
         &overlay,

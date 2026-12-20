@@ -404,7 +404,7 @@ impl App {
             Action::Select { host, value } => match host {
                 Host::Composer => {
                     let Some(text) = self.composer_emoji_text(&value) else {
-                        crate::ui::components::toast::warning("自定义表情仍在加载，请稍后再试");
+                        crate::ui::components::toast::warning("own.appdata.ustom_emoji_are_still_loading_try_34aca6c4");
                         return;
                     };
                     let old = self.draft.clone();
@@ -764,7 +764,7 @@ impl App {
                             false,
                         ),
                     );
-                    crate::ui::components::toast::success("已保存到收藏");
+                    crate::ui::components::toast::success("own.web.saved_to_saved_messages_8778485f");
                 }
             }
             MessageAction::Viewers(id) => {
@@ -821,7 +821,7 @@ impl App {
                 }
             }
             MessageAction::PollRetract(_) => {
-                crate::ui::components::toast::warning("当前版本暂不支持撤回投票");
+                crate::ui::components::toast::warning("own.appdata.etracting_a_vote_isn_t_supported_i_05bbe548");
             }
             MessageAction::PollStop(id) => {
                 if let Some(chat_id) = self.selected_chat {
@@ -1006,8 +1006,8 @@ impl App {
             ProfileUiAction::Call(_chat_id) => {
                 // 通话（VoIP）需要 tgcalls 级媒体层，本客户端没有实现；V2 要求「做不了就不假装
                 // 做」——所以只给一句明确的中文原因，不先跳进私聊制造「正在呼叫」的错觉。
-                crate::ui::components::toast::info(crate::i18n::tr_own(
-                    "通话功能暂不支持（尚未实现语音与视频通话）",
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.legacy.calls_aren_t_supported_yet_voice_a_75e077c1",
                 ));
             }
             _ => {}
@@ -1025,8 +1025,8 @@ impl App {
             || url.starts_with("tel:"))
             && !url.chars().any(char::is_control);
         if !allowed {
-            crate::ui::components::toast::warning(crate::i18n::tr_own(
-                "仅支持打开 http/https 链接",
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.appdata.nly_http_https_links_can_be_opened_92cb5a27",
             ));
             return;
         }

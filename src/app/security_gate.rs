@@ -144,10 +144,10 @@ impl super::App {
                 };
                 (
                     "app-confirm-open-file",
-                    "风险文件警告",
+                    "own.web.warn_about_risky_files_c6dc4832",
                     body,
                     if *reveal_only {
-                        "在文件夹中显示"
+                        "ShowInFolder"
                     } else {
                         "确认打开"
                     },
@@ -164,7 +164,7 @@ impl super::App {
                 if kit::button(ui, primary_label, true) {
                     return ModalChoice::Primary;
                 }
-                if kit::button(ui, "取消", false) {
+                if kit::button(ui, "Cancel", false) {
                     return ModalChoice::Close;
                 }
                 ModalChoice::None

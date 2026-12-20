@@ -243,13 +243,13 @@ fn direct_messages_topic_from_json(
     let user = users.get(&sender_id);
     let deleted = user.map(|user| user.deleted).unwrap_or(true);
     let title = if self_user_id == Some(sender_id) {
-        crate::i18n::tr("SavedMessages", "我的收藏")
+        crate::i18n::tr("SavedMessages", "SavedMessages")
     } else if deleted {
-        crate::i18n::tr("HiddenUser", "已注销账户")
+        crate::i18n::tr("HiddenUser", "HiddenName")
     } else {
         user.map(UserInfo::display)
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| crate::i18n::tr("HiddenUser", "已注销账户"))
+            .unwrap_or_else(|| crate::i18n::tr("HiddenUser", "HiddenName"))
     };
     let display = user.map(UserInfo::display).unwrap_or_default();
     Some(TopicItem {

@@ -222,7 +222,7 @@ pub(crate) fn set_bottom_overlay_inset(ctx: &egui::Context, height: f32) {
 /// 居中的提示文案（空态、错误）。
 pub fn centered_hint(ui: &mut Ui, text: impl Into<String>) {
     // 共享空态/错误出口：调用方常直接传中文常量，统一在这里过翻译表。
-    let text = crate::i18n::tr_own(&text.into());
+    let text = crate::i18n::tr_owned(&text.into());
     ui.vertical_centered(|ui| {
         ui.add_space(24.0);
         ui.label(RichText::new(text).color(theme::text_muted()));

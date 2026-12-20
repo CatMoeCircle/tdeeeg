@@ -30,10 +30,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
         GiftKind::Regular(regular) => {
             rows.push(DetailRow {
                 entities: Vec::new(),
-                label: Some(crate::i18n::web(
-                    "lng_credits_box_history_entry_peer_in",
-                    "来自",
-                )),
+                label: Some(crate::i18n::tr_owned("Gift2From")),
                 kind: DetailKind::Party,
                 value: String::new(),
                 party: gift.sender.clone(),
@@ -42,7 +39,9 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             });
             rows.push(DetailRow {
                 entities: Vec::new(),
-                label: Some(crate::i18n::web("lng_gift_link_label_date", "日期")),
+                label: Some(crate::i18n::tr_owned(
+                    "ChannelAffiliateProgramProgramsSortDate",
+                )),
                 kind: DetailKind::Text,
                 value: format!(
                     "{} {}",
@@ -55,7 +54,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             });
             rows.push(DetailRow {
                 entities: Vec::new(),
-                label: Some(crate::i18n::web("lng_gift_link_label_value", "价值")),
+                label: Some(crate::i18n::tr_owned("GiftValue2")),
                 kind: DetailKind::Stars,
                 value: regular.star_count.to_string(),
                 party: None,
@@ -77,12 +76,12 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
         GiftKind::Upgraded(upgraded) => {
             rows.push(DetailRow {
                 entities: Vec::new(),
-                label: Some(crate::i18n::web("lng_gift_unique_owner", "所有者")),
+                label: Some(crate::i18n::tr_owned("ChatTagOwner")),
                 kind: DetailKind::Party,
                 value: if upgraded.owner.is_some() {
                     String::new()
                 } else if upgraded.owner_name.is_empty() {
-                    crate::i18n::web("lng_credits_box_history_entry_anonymous", "匿名")
+                    crate::i18n::tr_owned("StarsReactionAnonymous")
                 } else {
                     upgraded.owner_name.clone()
                 },
@@ -91,17 +90,17 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
                 accent: true,
             });
             rows.push(attribute_row(
-                crate::i18n::web("lng_gift_unique_model", "型号"),
+                crate::i18n::tr_owned("Gift2AttributeModel"),
                 &upgraded.model.name,
                 upgraded.model.rarity.as_ref(),
             ));
             rows.push(attribute_row(
-                crate::i18n::web("lng_gift_unique_backdrop", "背景"),
+                crate::i18n::tr_owned("Gift2ResaleFilterBackdrop"),
                 &upgraded.backdrop.name,
                 upgraded.backdrop.rarity.as_ref(),
             ));
             rows.push(attribute_row(
-                crate::i18n::web("lng_gift_unique_symbol", "图案"),
+                crate::i18n::tr_owned("BackgroundPattern"),
                 &upgraded.symbol.name,
                 upgraded.symbol.rarity.as_ref(),
             ));
@@ -109,7 +108,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             {
                 rows.push(DetailRow {
                     entities: Vec::new(),
-                    label: Some(crate::i18n::web("lng_gift_unique_value", "价值")),
+                    label: Some(crate::i18n::tr_owned("GiftValue2")),
                     kind: DetailKind::Value,
                     value,
                     party: None,
@@ -120,9 +119,8 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             if upgraded.total_upgraded_count > 0 || upgraded.max_upgraded_count > 0 {
                 rows.push(DetailRow {
                     entities: Vec::new(),
-                    label: Some(crate::i18n::web(
-                        "lng_gift_unique_availability_label",
-                        "发行量",
+                    label: Some(crate::i18n::tr_owned(
+                        "own.web.lng_gift_unique_availability_label_3a787d90",
                     )),
                     kind: DetailKind::Text,
                     value: format!(
@@ -165,8 +163,10 @@ fn attribute_row(label: String, name: &str, rarity: Option<&GiftRarity>) -> Deta
 fn rarity_text(rarity: &GiftRarity) -> Option<String> {
     match rarity {
         GiftRarity::PerMille(_) => rarity.percent_text(),
-        GiftRarity::Uncommon => Some(crate::i18n::web("lng_gift_uncommon_tag", "少见")),
-        GiftRarity::Rare => Some(crate::i18n::web("lng_gift_rare_tag", "稀有")),
+        GiftRarity::Uncommon => Some(crate::i18n::tr_owned(
+            "own.web.lng_gift_uncommon_tag_8f14ae2b",
+        )),
+        GiftRarity::Rare => Some(crate::i18n::tr_owned("GiftRarityRare")),
         GiftRarity::Epic => Some("epic".to_owned()),
         GiftRarity::Legendary => Some("legendary".to_owned()),
     }
@@ -196,7 +196,6 @@ pub(super) fn sender_title(gift: &GiftTile) -> String {
         .sender
         .as_ref()
         .map(|sender| sender.name.clone())
-        .unwrap_or_else(|| crate::i18n::web("lng_credits_box_history_entry_anonymous", "匿名"));
-    crate::i18n::web("lng_action_gift_got_subtitle", "收到来自 {user} 的礼物")
-        .replace("{user}", &name)
+        .unwrap_or_else(|| crate::i18n::tr_owned("StarsReactionAnonymous"));
+    crate::i18n::tr_owned("own.web.lng_action_gift_got_subtitle_3962e8b6").replace("{user}", &name)
 }

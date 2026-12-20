@@ -87,17 +87,17 @@ pub(super) fn member_entries(
                 GroupEditAction::Copy(format!("@{}", member.username.trim())),
             ),
             MemberMenuAction::CopyUserLink => entry(
-                crate::i18n::tr("CopyLink", "复制链接"),
+                crate::i18n::tr("CopyLink", "FragmentUsernameCopy"),
                 Icon::Link2,
                 GroupEditAction::Copy(format!("https://t.me/{}", member.username.trim())),
             ),
             MemberMenuAction::Promote => entry(
-                crate::i18n::tr("SetAsAdmin", "设为管理员"),
+                crate::i18n::tr("SetAsAdmin", "SetAsAdmin"),
                 Icon::Shield,
                 GroupEditAction::OpenAdminRights(member.id),
             ),
             MemberMenuAction::EditRights => entry(
-                crate::i18n::tr("EditAdminRights", "管理员权限"),
+                crate::i18n::tr("EditAdminRights", "EditAdmin"),
                 Icon::KeyRound,
                 GroupEditAction::OpenAdminRights(member.id),
             ),
@@ -124,7 +124,7 @@ pub(super) fn member_entries(
             ),
             MemberMenuAction::DeleteFromList => EditMenuEntry {
                 // 语言包没有「从封禁列表移除」的独立 key（它走 Unban），自有 key。
-                label: crate::i18n::web("groupEdit.deleteFromList", "从列表中移除"),
+                label: crate::i18n::tr_owned("ChannelDeleteFromList"),
                 icon: Icon::Ban,
                 action: GroupEditAction::DeleteBannedMember(member.id),
                 danger: true,
@@ -136,19 +136,19 @@ pub(super) fn member_entries(
 /// 邀请链接行的菜单条目（与行内「复制 / 编辑 / 撤销」三个按钮同一套条件）。
 pub(super) fn invite_entries(link: &GroupInviteLinkRow) -> Vec<EditMenuEntry> {
     let mut entries = vec![entry(
-        crate::i18n::tr("CopyLink", "复制链接"),
+        crate::i18n::tr("CopyLink", "FragmentUsernameCopy"),
         Icon::Link2,
         GroupEditAction::Copy(link.invite_link.clone()),
     )];
     // 已过期链接不给编辑 / 撤销入口。
     if !link.is_expired {
         entries.push(entry(
-            crate::i18n::web("inviteLinkEdit.editAction", "编辑"),
+            crate::i18n::tr_owned("Edit"),
             Icon::Pencil,
             GroupEditAction::EditInviteLink(link.invite_link.clone()),
         ));
         entries.push(EditMenuEntry {
-            label: crate::i18n::tr("InviteLinksRevoke", "撤销"),
+            label: crate::i18n::tr("InviteLinksRevoke", "own.profile.evoke_9fcefd8d"),
             icon: Icon::Ban,
             action: GroupEditAction::RevokeInviteLink(link.invite_link.clone()),
             danger: true,

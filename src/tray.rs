@@ -475,10 +475,10 @@ mod imp {
             eprintln!("[tray] CreatePopupMenu 失败，右键菜单不可用");
             return;
         };
-        // 菜单文案走自有文案（tr_own）：
+        // 菜单文案走自有文案（tr_owned）：
         // 品牌名，不能直接用在 tdeeeg 上（i18n 映射需要改 src/i18n.rs，不在本文件范围）。
-        let show_text = wide(&crate::i18n::tr_own("显示窗口"));
-        let quit_text = wide(&crate::i18n::tr_own("退出"));
+        let show_text = wide(&crate::i18n::tr_owned("显示窗口"));
+        let quit_text = wide(&crate::i18n::tr_owned("own.appdata.eave_feecb1e6"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_ID_SHOW, PCWSTR(show_text.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, MENU_ID_QUIT, PCWSTR(quit_text.as_ptr()));
 

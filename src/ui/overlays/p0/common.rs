@@ -10,7 +10,7 @@ use crate::ui::components::icons;
 use crate::ui::components::widgets;
 
 pub(super) fn tr(text: &str) -> String {
-    crate::i18n::tr_own(text)
+    crate::i18n::tr_owned(text)
 }
 
 pub(super) fn label(ui: &mut Ui, text: &str) {

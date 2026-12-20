@@ -24,7 +24,7 @@ impl super::AiInputState {
             attachments: Vec::new(),
             quote: None,
             quote_sync: None,
-            placeholder: crate::i18n::tr_own("问点什么…"),
+            placeholder: crate::i18n::tr_owned("own.web.ask_anything_8b2dd2a9"),
             explicit_menu: None,
             dismissed_token: false,
             menu_opened: None,
@@ -174,8 +174,8 @@ impl super::AiInputState {
         let query = self.query().to_lowercase();
         match open {
             AiInputMenu::Sources => {
-                let name = crate::i18n::tr_own("图片");
-                let desc = crate::i18n::tr_own("从本机选择，发给 AI 识别");
+                let name = crate::i18n::tr_owned("AttachPhoto");
+                let desc = crate::i18n::tr_owned("own.web.pick_from_this_device_and_send_to_528db4fb");
                 if !query.is_empty()
                     && !name.to_lowercase().contains(&query)
                     && !"files".contains(&query)
@@ -201,7 +201,7 @@ impl super::AiInputState {
                 vec![AiInputRow {
                     key: "c:summarize".to_owned(),
                     name: "/summarize".to_owned(),
-                    desc: crate::i18n::tr_own("总结目前的对话"),
+                    desc: crate::i18n::tr_owned("own.web.digest_the_thread_so_far_940cd44e"),
                     header: false,
                     nested: false,
                     disabled: false,
@@ -222,7 +222,7 @@ impl super::AiInputState {
                         disabled: false,
                         attach: false,
                         icon: group.icon.map(AiInputRowIcon::Ai),
-                        tag: Some(crate::i18n::tr_own("{} 个模型").replacen(
+                        tag: Some(crate::i18n::tr_owned("own.overlays.models_61f3238d").replacen(
                             "{}",
                             &group.models.len().to_string(),
                             1,
@@ -362,7 +362,7 @@ impl super::AiInputState {
         if !model.thinks {
             return Vec::new();
         }
-        let mut out = vec![crate::i18n::tr_own("关闭"), crate::i18n::tr_own("默认")];
+        let mut out = vec![crate::i18n::tr_owned("Close"), crate::i18n::tr_owned("Default")];
         if model.levels.is_empty() {
             out.extend(["low".to_owned(), "medium".to_owned(), "high".to_owned()]);
         } else {

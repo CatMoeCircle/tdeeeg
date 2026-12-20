@@ -42,7 +42,7 @@ pub(super) fn render_forward(
         ctx,
         "p0-forward-message",
         // ChooseChatsPopup 的分享模式标题（Strings.ShareSendTo）。
-        &crate::i18n::tr("ShareSendTo", "发送给…"),
+        &crate::i18n::tr("ShareSendTo", "ShareSendTo"),
         460.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -50,7 +50,7 @@ pub(super) fn render_forward(
                 &mut *ui,
                 "forward-search",
                 &mut draft.query,
-                "搜索",
+                "Search",
                 false,
                 128,
                 -1.0,
@@ -59,7 +59,7 @@ pub(super) fn render_forward(
             if draft.share_link.is_none() {
                 note(
                     &mut *ui,
-                    &crate::i18n::tr_text("已选择 {} 条消息")
+                    &crate::i18n::tr_owned("own.overlays.messages_selected_e7ac3190")
                         .replacen("{}", &draft.message_ids.len().to_string(), 1),
                     theme::text_faint(),
                 );
@@ -67,7 +67,7 @@ pub(super) fn render_forward(
             ui.add_space(2.0);
             let chats = visible_chats(data.forward_chats, &draft.query, data.selected_chat);
             if chats.is_empty() {
-                note(&mut *ui, "没有可转发的会话", theme::text_muted());
+                note(&mut *ui, "own.overlays.o_chats_to_forward_to_e516b340", theme::text_muted());
             } else {
                 // 列表放在固定高度的内层滚动区：外层 modal body 因此不会长出滚动条，
                 // 卡片宽度不会被滚动条撑宽（否则右侧会多出 20+ 的空白，和底栏对不齐）。
@@ -193,14 +193,14 @@ fn open_send_menu(ctx: &egui::Context, anchor: Rect, has_caption: bool, when_onl
     use crate::ui::components::context_menu::{ContextMenu, Menu, MenuItem};
     let mut menu = Menu::new().item(
         MenuItem::new(
-            crate::i18n::tr("HideSendersName", "隐藏发送者名称"),
+            crate::i18n::tr("HideSendersName", "HideSendersName"),
             || set_send_menu_choice(SendMenuChoice::SendCopy),
         )
         .icon(Icon::UserRound),
     );
     if has_caption {
         menu = menu.item(
-            MenuItem::new(crate::i18n::tr("HideCaption", "隐藏说明"), || {
+            MenuItem::new(crate::i18n::tr("HideCaption", "HideCaption"), || {
                 set_send_menu_choice(SendMenuChoice::RemoveCaptions)
             })
             .icon(Icon::FileText),
@@ -209,20 +209,20 @@ fn open_send_menu(ctx: &egui::Context, anchor: Rect, has_caption: bool, when_onl
     menu = menu
         .separator()
         .item(
-            MenuItem::new(crate::i18n::tr("SendWithoutSound", "无声发送"), || {
+            MenuItem::new(crate::i18n::tr("SendWithoutSound", "SendWithoutSound"), || {
                 set_send_menu_choice(SendMenuChoice::Silent)
             })
             .icon(Icon::BellOff),
         )
         .item(
-            MenuItem::new(crate::i18n::tr("ScheduleMessage", "定时消息"), || {
+            MenuItem::new(crate::i18n::tr("ScheduleMessage", "ScheduleMessage"), || {
                 set_send_menu_choice(SendMenuChoice::Schedule)
             })
             .icon(Icon::CalendarClock),
         );
     if when_online {
         menu = menu.item(
-            MenuItem::new(crate::i18n::tr("SendWhenOnline", "在线时发送"), || {
+            MenuItem::new(crate::i18n::tr("SendWhenOnline", "SendWhenOnline"), || {
                 set_send_menu_choice(SendMenuChoice::WhenOnline)
             })
             .icon(Icon::Clock),
@@ -283,7 +283,7 @@ fn forward_footer(
     field_ui.add(
         egui::TextEdit::singleline(&mut draft.comment)
             .id_salt("forward-comment")
-            .hint_text(crate::i18n::tr("ShareComment", "添加评论…"))
+            .hint_text(crate::i18n::tr("ShareComment", "ShareComment"))
             .font(FontId::proportional(14.0))
             .text_color(theme::text_primary())
             .frame(egui::Frame::NONE)

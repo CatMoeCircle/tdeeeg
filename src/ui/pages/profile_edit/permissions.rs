@@ -38,7 +38,7 @@ pub(super) fn permissions_page(
         let mut send = state.permissions.can_send_basic_messages;
         if switch_text_row(
             ui,
-            &crate::i18n::tr("UserRestrictionsSend", "发送消息"),
+            &crate::i18n::tr("UserRestrictionsSend", "SendMessage"),
             None,
             lock,
             &mut send,
@@ -110,14 +110,14 @@ pub(super) fn permissions_page(
             let right_pad = 16.0;
             let rows: [(&str, &str); 9] = [
                 ("UserRestrictionsSendPhotos", "照片"),
-                ("UserRestrictionsSendVideos", "视频"),
-                ("UserRestrictionsSendFiles", "文件"),
-                ("UserRestrictionsSendMusic", "音乐"),
-                ("UserRestrictionsSendVoices", "语音"),
+                ("UserRestrictionsSendVideos", "AttachVideo"),
+                ("UserRestrictionsSendFiles", "FilesDataUsage"),
+                ("UserRestrictionsSendMusic", "AttachMusic"),
+                ("UserRestrictionsSendVoices", "SharedVoiceTab2"),
                 ("UserRestrictionsSendRound", "圆形视频"),
-                ("UserRestrictionsSendStickers", "贴纸"),
+                ("UserRestrictionsSendStickers", "AttachSticker"),
                 ("UserRestrictionsSendGifs", "GIF"),
-                ("UserRestrictionsSendPolls", "投票"),
+                ("UserRestrictionsSendPolls", "PublicPoll"),
             ];
             let width = ui.available_width();
             let card_w = (width - indent - right_pad).max(120.0);
@@ -183,7 +183,7 @@ pub(super) fn permissions_page(
             ),
             (
                 "UserRestrictionsPinMessages",
-                "置顶消息",
+                "PinnedMessage",
                 &mut state.permissions.can_pin_messages,
             ),
             (
@@ -260,7 +260,7 @@ pub(super) fn permissions_page(
 
     // ── 3. 慢速模式──
     if supergroup {
-        section_title(ui, &crate::i18n::tr("Slowmode", "慢速模式"));
+        section_title(ui, &crate::i18n::tr("Slowmode", "Slowmode"));
         card_pad(ui, Margin::same(16), |ui| {
             let labels: Vec<String> = SLOW_MODE_OPTIONS
                 .iter()
@@ -282,7 +282,7 @@ pub(super) fn permissions_page(
             ui.add_space(8.0);
             page_hint(
                 ui,
-                &crate::i18n::web("groupEdit.slowmodeAbout", "成员发送消息的间隔限制。"),
+                &crate::i18n::tr_owned("own.profile.imits_how_often_members_can_send_m_34ffecdb"),
             );
         });
         section_end(ui);
@@ -304,9 +304,8 @@ pub(super) fn permissions_page(
                 if switch_flat_row(
                     ui,
                     &crate::i18n::tr("BoostsNoRestrict", "助推者不受限制"),
-                    Some(&crate::i18n::web(
-                        "groupEdit.boostsAbout",
-                        "助推该群组达到一定等级的成员不受发送限制。",
+                    Some(&crate::i18n::tr_owned(
+                        "own.profile.embers_who_boost_this_group_to_a_c_7c716a3f",
                     )),
                     lock,
                     &mut enabled,
@@ -382,7 +381,7 @@ pub(super) fn permissions_page(
             truncate_text(
                 ui,
                 Pos2::new(rect.left() + 48.0, rect.center().y - 8.5),
-                &crate::i18n::tr("AddException", "添加例外"),
+                &crate::i18n::tr("AddException", "ChannelAddException"),
                 14.0,
                 theme::text_primary(),
                 (rect.width() - 80.0).max(40.0),
@@ -402,7 +401,7 @@ pub(super) fn permissions_page(
         app_card(ui, |ui| {
             empty_hint(
                 ui,
-                &crate::i18n::web("groupEdit.restrictedEmpty", "暂无受限成员"),
+                &crate::i18n::tr_owned("own.profile.o_restricted_members_dff76699"),
             );
         });
     }
@@ -423,7 +422,7 @@ pub(super) fn event_log_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupE
         ui.add_space(48.0);
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-        let title = crate::i18n::web("groupEdit.noEventsTitle", "暂无近期操作");
+        let title = crate::i18n::tr_owned("own.profile.o_recent_actions_93dde6d1");
         let g =
             ui.painter()
                 .layout_no_wrap(title, FontId::proportional(14.0), theme::text_primary());
@@ -433,10 +432,7 @@ pub(super) fn event_log_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupE
             theme::text_primary(),
         );
         ui.add_space(6.0);
-        let hint = crate::i18n::web(
-            "groupEdit.noEventsText",
-            "这里会显示群组管理相关的操作记录。",
-        );
+        let hint = crate::i18n::tr_owned("own.profile.ecent_group_management_actions_wil_2506909a");
         let hg = ui
             .painter()
             .layout_no_wrap(hint, FontId::proportional(12.0), theme::text_faint());

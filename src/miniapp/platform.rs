@@ -106,7 +106,7 @@ impl BackendStatus {
                     backend: Backend::None,
                     runtime_version: None,
                     loader_present: false,
-                    reason: Some(crate::i18n::tr_text(
+                    reason: Some(crate::i18n::tr_owned(
                         "Mini App 宿主目前只接入 Windows WebView2（独立窗口）；用 wry-backend feature 可在 Linux/macOS 上启用 wry WebView（未验证）",
                     )),
                 }

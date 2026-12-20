@@ -190,7 +190,7 @@ fn open_picker(ctx: &egui::Context, data: &SenderPickerData<'_>, anchor: Rect) {
     let mut menu = Menu::new()
         .width(260.0)
         .max_height(400.0)
-        .header(crate::i18n::tr("SendMessageAsTitle", "以哪个身份发送消息…"));
+        .header(crate::i18n::tr("SendMessageAsTitle", "SendMessageAsTitle"));
     for entry in data.entries {
         let action = if entry.needs_premium {
             SenderPickerAction::PremiumRequired

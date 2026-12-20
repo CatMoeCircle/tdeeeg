@@ -164,14 +164,14 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     widgets::text(
         ui,
         Pos2::new(header.left() + 16.0, header.center().y - 8.0),
-        "预览",
+        "ProfileBotPreviewTab",
         12.0,
         theme::text_muted(),
     );
     let mode_label = if settings.security_extra.preview_mode == 0 {
-        crate::i18n::tr("PrivateChats", "私聊")
+        crate::i18n::tr("PrivateChats", "AutodownloadPrivateChats")
     } else {
-        crate::i18n::tr("AutoDownloadGroups", "群组")
+        crate::i18n::tr("AutoDownloadGroups", "FilterGroups")
     };
     let mw = text_w(ui, &mode_label, 12.0);
     widgets::text(
@@ -234,9 +234,9 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
 
     let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
     let content_top = toast.top() + 38.0;
-    let sample_contact = crate::i18n::tr_text("示例联系人");
-    let sample_user = crate::i18n::tr_text("示例用户");
-    let sample_group = crate::i18n::tr_text("示例群组");
+    let sample_contact = crate::i18n::tr_owned("own.web.sample_contact_c6b48149");
+    let sample_user = crate::i18n::tr_owned("own.web.sample_user_398bf7a9");
+    let sample_group = crate::i18n::tr_owned("own.web.sample_group_e380c15b");
     let mut x = toast.left() + 12.0;
     if identity {
         widgets::avatar(
@@ -251,26 +251,26 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     }
     let my_name = settings.profile.first_name.as_str();
     let title = if !enabled {
-        crate::i18n::tr_text("通知已关闭")
+        crate::i18n::tr_owned("own.web.notifications_off_22430492")
     } else if !identity {
-        crate::i18n::tr_text("新消息")
+        crate::i18n::tr_owned("own.web.new_message_64187323")
     } else if settings.security_extra.preview_mode == 0 {
         format!("{sample_contact} → {my_name}")
     } else {
         sample_group.clone()
     };
     let body_text = if !enabled {
-        crate::i18n::tr_text("关闭后不会弹出系统通知")
+        crate::i18n::tr_owned("own.web.system_notifications_will_not_appe_b6f847d7")
     } else if !identity {
-        crate::i18n::tr_text("你有一条新消息")
+        crate::i18n::tr_owned("YouHaveNewMessage")
     } else {
         let sample = if settings.security_extra.preview_mode == 0 {
-            crate::i18n::tr_text("这是一条消息预览")
+            crate::i18n::tr_owned("own.web.this_is_a_message_preview_29f65902")
         } else {
-            crate::i18n::tr_text("大家好，这是一条群消息预览")
+            crate::i18n::tr_owned("own.web.hello_everyone_this_is_a_group_mes_8aba472e")
         };
         if !settings.notifications.preview {
-            crate::i18n::tr_text("你有一条新消息")
+            crate::i18n::tr_owned("YouHaveNewMessage")
         } else if settings.security_extra.preview_mode == 1 && identity {
             format!("{sample_user}: {sample}")
         } else {
@@ -294,8 +294,8 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
 
     // 预览模式切换（居中）
     let pills_top = body.top() + 24.0 + 104.0 + 16.0;
-    let private_label = crate::i18n::tr("PrivateChats", "私聊");
-    let group_label = crate::i18n::tr("AutoDownloadGroups", "群组");
+    let private_label = crate::i18n::tr("PrivateChats", "AutodownloadPrivateChats");
+    let group_label = crate::i18n::tr("AutoDownloadGroups", "FilterGroups");
     let w1 = text_w(ui, &private_label, 12.0) + 24.0;
     let w2 = text_w(ui, &group_label, 12.0) + 24.0;
     let total = w1 + 8.0 + w2;
@@ -356,14 +356,14 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     widgets::text(
         &fui,
         Pos2::new(inner.left(), inner.center().y - 7.5),
-        "显示内容",
+        "own.web.show_content_102d692a",
         12.0,
         theme::text_faint(),
     );
-    fui.add_space(text_w(&fui, "显示内容", 12.0) + 4.0);
+    fui.add_space(text_w(&fui, "own.web.show_content_102d692a", 12.0) + 4.0);
     if chip(
         &mut fui,
-        &crate::i18n::tr("ShowSendersName", "显示发送者名称"),
+        &crate::i18n::tr("ShowSendersName", "ShowSendersName"),
         settings.security_extra.show_sender_name,
         enabled,
     ) {
@@ -372,7 +372,7 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     }
     if chip(
         &mut fui,
-        &crate::i18n::tr("MessagePreview", "显示消息预览"),
+        &crate::i18n::tr("MessagePreview", "MessagePreview"),
         settings.notifications.preview,
         enabled,
     ) {
@@ -400,28 +400,28 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
     out.back = kit::page_scaffold(
         ui,
-        &crate::i18n::tr("NotificationsAndSounds", "通知和声音"),
+        &crate::i18n::tr("NotificationsAndSounds", "NotificationsAndSounds"),
         |ui| {
             // 行/卡片的垂直节奏全部显式 add_space，对齐 space-y-*。
             ui.spacing_mut().item_spacing.y = 0.0;
             // ── A. 显示效果──
-            kit::section_header(ui, "显示效果");
+            kit::section_header(ui, "own.web.preview_d2bd4e37");
             section_desc(
                 ui,
-                "实时预览系统通知弹窗的外观，下方开关会立即反映在预览中。",
+                "own.web.live_preview_of_the_system_notific_de422572",
             );
             ui.add_space(10.0);
             changed |= preview_card(ui, settings, &mut out.commands);
             section_end(ui);
 
             // ── B. 通知──
-            kit::section_header(ui, "通知");
-            section_desc(ui, "控制何时弹出系统通知，不改变弹窗内容样式。");
+            kit::section_header(ui, "Notifications");
+            section_desc(ui, "own.web.control_when_system_notifications_9f74907e");
             ui.add_space(10.0);
             if kit::switch_card(
                 ui,
-                "桌面通知",
-                "收到新消息时显示系统通知弹窗",
+                "own.web.desktop_notifications_401c2312",
+                "own.web.show_a_system_notification_when_a_62b0e039",
                 &mut settings.notifications.desktop,
                 Vec2::new(36.0, 20.0),
             ) {
@@ -432,8 +432,8 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if enabled {
                 if kit::switch_card(
                     ui,
-                    "窗口在前台时也通知",
-                    "关闭后仅在窗口失焦或最小化时弹出",
+                    "own.web.notify_when_app_is_focused_3654a542",
+                    "own.web.when_off_notifications_only_appear_66eda153",
                     &mut settings.security_extra.when_app_focused,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -442,8 +442,8 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "窗口在前台时也通知",
-                    "关闭后仅在窗口失焦或最小化时弹出",
+                    "own.web.notify_when_app_is_focused_3654a542",
+                    "own.web.when_off_notifications_only_appear_66eda153",
                     settings.security_extra.when_app_focused,
                     Vec2::new(36.0, 20.0),
                 );

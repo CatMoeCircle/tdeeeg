@@ -52,10 +52,10 @@ impl BottomNavRoute {
 
     pub fn label(self) -> String {
         match self {
-            Self::Chats => crate::i18n::tr("FilterChats", "聊天"),
-            Self::Contacts => crate::i18n::tr("Contacts", "联系人"),
-            Self::Settings => crate::i18n::tr("Settings", "设置"),
-            Self::Profile => crate::i18n::tr("UserColorTabProfile", "个人资料"),
+            Self::Chats => crate::i18n::tr("FilterChats", "FilterChats"),
+            Self::Contacts => crate::i18n::tr("Contacts", "AutodownloadContacts"),
+            Self::Settings => crate::i18n::tr("Settings", "Settings"),
+            Self::Profile => crate::i18n::tr("UserColorTabProfile", "UserColorTabProfile"),
         }
     }
 }

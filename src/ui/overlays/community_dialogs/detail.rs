@@ -142,9 +142,8 @@ fn detail_body(ui: &mut Ui, data: &CommunityDetailData, actions: &mut Vec<Commun
             if data.rows.is_empty() {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(width, EMPTY_STATE_HEIGHT), Sense::hover());
-                let text = crate::i18n::web_fmt(
-                    "lng_community_chats",
-                    "{count} 个聊天",
+                let text = crate::i18n::tr_named(
+                    "own.community.chat_count",
                     &[("count", "0")],
                 );
                 draw_line(
@@ -177,24 +176,21 @@ fn detail_body(ui: &mut Ui, data: &CommunityDetailData, actions: &mut Vec<Commun
             detail_section(
                 ui,
                 width,
-                "lng_community_chats_joined",
-                "你已加入的聊天",
+                "own.community.chats_joined",
                 &joined,
                 actions,
             );
             detail_section(
                 ui,
                 width,
-                "lng_community_chats_viewable",
-                "可查看的聊天",
+                "own.community.chats_viewable",
                 &viewable,
                 actions,
             );
             detail_section(
                 ui,
                 width,
-                "lng_community_chats_requestable",
-                "隐藏的聊天",
+                "own.community.chats_requestable",
                 &hidden,
                 actions,
             );
@@ -206,7 +202,6 @@ fn detail_section(
     ui: &mut Ui,
     width: f32,
     label_key: &str,
-    label_fallback: &str,
     rows: &[&CommunityChatRowData],
     actions: &mut Vec<CommunityDetailAction>,
 ) {
@@ -215,7 +210,7 @@ fn detail_section(
     }
     let (title_rect, _) =
         ui.allocate_exact_size(Vec2::new(width, SECTION_TITLE_HEIGHT), Sense::hover());
-    let label = crate::i18n::web(label_key, label_fallback);
+    let label = crate::i18n::tr_owned(label_key);
     draw_line(
         ui,
         Rect::from_min_size(

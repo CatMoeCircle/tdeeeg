@@ -281,7 +281,7 @@ impl App {
             crate::ui::components::toast::success(if add {
                 "已加入分组"
             } else {
-                "已移出分组"
+                "own.appdata.emoved_from_the_folder_13fb7ec4"
             });
             return;
         }
@@ -307,7 +307,7 @@ impl App {
             return;
         };
         let Some(folder) = remove_chat_from_folder_json(detail, chat_id) else {
-            crate::ui::components::toast::warning("分组信息解析失败");
+            crate::ui::components::toast::warning("own.appdata.ouldn_t_parse_the_folder_info_cb86289e");
             return;
         };
         self.send(

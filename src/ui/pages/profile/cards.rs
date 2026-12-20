@@ -44,10 +44,7 @@ pub(super) fn saved_cards(
     if has_music {
         let (label, _) = ui.allocate_exact_size(Vec2::new(full_w, 22.0), Sense::hover());
         // 保存的音乐（lng_settings_saved_music_privacy）。
-        let text = crate::i18n::tr_own(&crate::i18n::web(
-            "lng_settings_saved_music_privacy",
-            "保存的音乐",
-        ));
+        let text = crate::i18n::tr_owned(&crate::i18n::tr_owned("PrivacyMusic"));
         // `text-sm font-semibold mb-2`（14 / 600，下边距 8）。
         paint_text(
             ui,
@@ -498,7 +495,7 @@ pub(crate) fn wallet_overlay(
             // 卡片下方一排横向胶囊：左「关闭」，右「钱包」（仅自己）。
             let close_w = 112.0; // w-28
             let gap_between = 12.0; // gap-3
-            let wallet_label = crate::i18n::web("walletPage.title", "钱包");
+            let wallet_label = crate::i18n::tr_owned("WalletTitle");
             let wallet_w = if data.kind == ProfileKind::Own {
                 16.0 + 16.0 + 8.0 + wallet_text_width(ui, &wallet_label, 14.0)
             } else {
@@ -625,7 +622,7 @@ pub(super) fn personal_channel_card(ui: &mut Ui, data: &ProfileData, out: &mut P
     // 头部：`flex items-baseline justify-between px-3.5 pt-3 pb-1.5`
     // 左 `text-sm font-semibold`，右订阅数徽标 `px-2 py-0.5 rounded-full text-xs font-medium`，
     // 徽标颜色用该用户的主题色（profileAccent：文字主色、底同色 10%）。
-    let header = crate::i18n::tr_own("个人频道");
+    let header = crate::i18n::tr_owned("EditProfileChannelTitle");
     paint_text(
         ui,
         Pos2::new(card.left() + 14.0, card.top() + 12.0),
@@ -644,8 +641,11 @@ pub(super) fn personal_channel_card(ui: &mut Ui, data: &ProfileData, out: &mut P
     );
     if channel.subscribers > 0 {
         // 订阅数：官方 `Subscribers` key（en `{0} subscribers`），按当前语言包取值并替换计数。
-        let label = crate::i18n::tr("Subscribers", &format!("{} 位订阅者", channel.subscribers))
-            .replacen("{0}", &channel.subscribers.to_string(), 1);
+        let label = crate::i18n::tr_plural(
+            "Subscribers",
+            &format!("{} 位订阅者", channel.subscribers),
+            i64::from(channel.subscribers),
+        );
         let (accent, _) = theme::avatar_gradient(data.accent as usize);
         let w = galley_w(ui, &label, 12.0) + 16.0;
         let pill = Rect::from_min_size(
@@ -746,7 +746,7 @@ pub(super) fn counts_loading_row(ui: &mut Ui) {
     widgets::text(
         ui,
         Pos2::new(rect.center().x - 28.0, rect.center().y - 8.0),
-        "加载中…",
+        "Loading",
         12.5,
         theme::text_faint(),
     );
@@ -790,11 +790,10 @@ pub(super) fn community_entry_card(ui: &mut Ui, data: &ProfileData) {
         .as_ref()
         .map(|display| display.chat_count)
         .unwrap_or(0);
-    let fallback = crate::i18n::web("lng_community_title", "社区");
+    let fallback = crate::i18n::tr_owned("own.community.title");
     let title = if name.is_empty() { fallback } else { name };
-    let subtitle = crate::i18n::web_fmt(
-        "lng_community_profile_status",
-        "社区 · {count} 个聊天",
+    let subtitle = crate::i18n::tr_named(
+        "own.community.profile_status",
         &[("count", &chat_count.to_string())],
     );
 

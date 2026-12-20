@@ -1964,7 +1964,7 @@ fn sender_display_label(msg: &MessageView, name: &str) -> String {
         .map(|bot| bot.trim_start_matches('@'))
         .filter(|bot| !bot.is_empty())
     {
-        let connector = crate::i18n::tr("ViaBot", "通过");
+        let connector = crate::i18n::tr("ViaBot", "StarsTransactionSource");
         let connector = connector.trim();
         if !connector.is_empty() {
             label.push_str(&format!(" {connector} @{bot}"));
@@ -2006,9 +2006,9 @@ fn comments_bar_label(count: i32) -> String {
     // 0 条，否则已知有评论的帖子会在交互更新后显示「留言」。未知时
     // 单数 `Comment`（「评论」）显示，等真正的计数回来再换成「N 条评论」。
     if count > 0 {
-        crate::i18n::tr("Comments", "{0} Comments").replace("{0}", &count.to_string())
+        crate::i18n::tr_plural("Comments", "{0} Comments", i64::from(count))
     } else if count < 0 {
-        crate::i18n::tr("Comment", "评论")
+        crate::i18n::tr("Comment", "Comment")
     } else {
         crate::i18n::tr("LeaveAComment", "Leave a comment")
     }
@@ -2362,7 +2362,7 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
     let title_text = reply.sender.clone();
     let body_text = if reply.loading {
         // 加载态用 （随语言包翻译），不再写死中文。
-        crate::i18n::tr("Loading", "加载中…")
+        crate::i18n::tr("Loading", "Loading")
     } else {
         reply.text.clone()
     };
@@ -2426,7 +2426,7 @@ fn forward_block(ui: &mut Ui, msg: &MessageView) {
     // 对齐 Unigram MessageForwardHeader：第一行只写「转发自」，第二行
     // 小头像 + 来源名；来源频道 / 匿名管理员署名跟在名称后的括号里。
     ui.label(
-        RichText::new(crate::i18n::tr("ForwardedFrom", "转发自"))
+        RichText::new(crate::i18n::tr("ForwardedFrom", "ForwardedFrom"))
             .size(11.5)
             .color(color),
     );
@@ -2542,7 +2542,7 @@ impl StatusMeta {
     ) -> Self {
         let mut meta = clock_text(msg.date);
         if msg.edited {
-            meta.push_str(&format!(" {}", crate::i18n::tr("EditedMessage", "已编辑")));
+            meta.push_str(&format!(" {}", crate::i18n::tr("EditedMessage", "EditedMessage")));
         }
         if let Some(signature) = footer_signature(msg, opts) {
             meta.push_str(" · ");
@@ -3034,8 +3034,8 @@ pub fn day_label(ts: i64) -> String {
         .unwrap_or(ts);
     let (today, day) = (day_index(now), day_index(ts));
     match today - day {
-        0 => crate::i18n::tr("ShortToday", "今天"),
-        1 => crate::i18n::tr("ShortYesterday", "昨天"),
+        0 => crate::i18n::tr("ShortToday", "SearchTipToday"),
+        1 => crate::i18n::tr("ShortYesterday", "ShortYesterday"),
         2..=6 => format!("周{}", WEEKDAYS[(day + 3).rem_euclid(7) as usize]),
         _ => {
             let (year, month, date) = civil_from_days(day);
@@ -3049,7 +3049,7 @@ pub fn day_label(ts: i64) -> String {
     }
 }
 
-const WEEKDAYS: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+const WEEKDAYS: [&str; 7] = ["DateDay", "一", "二", "三", "四", "五", "六"];
 
 /// 时间戳 → 天序号（东八区自然日，用于日期分组比较）。
 pub fn day_index(ts: i64) -> i64 {

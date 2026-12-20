@@ -268,10 +268,10 @@ impl ChecklistDraft {
     /// 这里是 UI 侧门禁（V1 第一层），那边是提交端第二层防御，文案保持一致。
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.title.trim().is_empty() {
-            return Some("请填写清单标题");
+            return Some("own.overlays.nter_a_checklist_title_58b00dd6");
         }
         if self.normalized_tasks().is_empty() {
-            return Some("请至少添加一个任务");
+            return Some("own.overlays.dd_at_least_one_task_7a6d3288");
         }
         None
     }
@@ -363,7 +363,7 @@ pub fn checklist_premium_banner(is_premium: bool) -> Option<&'static str> {
     if is_premium {
         None
     } else {
-        Some("发送清单需要 Telegram Premium")
+        Some("own.web.sending_checklists_requires_telegr_2341909d")
     }
 }
 
@@ -401,11 +401,11 @@ impl ReportReason {
     pub fn label(self) -> String {
         match self {
             Self::Spam => crate::i18n::tr("ReportChatSpam", "垃圾信息或诈骗"),
-            Self::Violence => crate::i18n::tr("ReportChatViolence", "暴力"),
+            Self::Violence => crate::i18n::tr("ReportChatViolence", "ReportChatViolence"),
             Self::Porn => crate::i18n::tr("ReportChatPornography", "色情内容"),
             Self::ChildAbuse => crate::i18n::tr("ReportChatChild", "儿童虐待"),
-            Self::Copyright => crate::i18n::tr_own("侵犯版权"),
-            Self::Other => crate::i18n::tr("LocalOther", "其他"),
+            Self::Copyright => crate::i18n::tr_owned("own.overlays.opyright_006a03c7"),
+            Self::Other => crate::i18n::tr("LocalOther", "LocalOther"),
         }
     }
 }

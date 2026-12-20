@@ -42,7 +42,7 @@ pub fn groups_from_settings(extra: &AiExtra) -> Vec<PromptGroup> {
             continue;
         }
         let name = provider.name.trim();
-        let name = if name.is_empty() { "未配置" } else { name };
+        let name = if name.is_empty() { "own.web.not_configured_63595e95" } else { name };
         let icon = ai_icons::all()
             .iter()
             .find(|item| item.key == provider.icon)
@@ -77,7 +77,7 @@ pub fn groups_from_settings(extra: &AiExtra) -> Vec<PromptGroup> {
             })
             .collect();
         out.push(PromptGroup {
-            name: crate::i18n::tr_own(name),
+            name: crate::i18n::tr_owned(name),
             icon,
             models,
         });
@@ -103,7 +103,7 @@ pub fn set_ai_mode(extra: &mut AiExtra, on: bool) {
 pub fn composer_config(extra: &AiExtra, chat_id: i64, quote: Option<String>) -> AiInputConfig {
     AiInputConfig {
         chat_id,
-        placeholder: crate::i18n::tr_own("问点什么…"),
+        placeholder: crate::i18n::tr_owned("own.web.ask_anything_8b2dd2a9"),
         busy: false,
         switch_button: extra.switch_button,
         quote,

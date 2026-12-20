@@ -189,7 +189,7 @@ pub fn contacts_list(
 
 /// 页头：24pt 标题 + 联系人数量胶囊，不用横线切分。
 fn header(ui: &Ui, head: Rect, top_safe: f32, count: usize) {
-    let title = crate::i18n::tr("Contacts", "联系人");
+    let title = crate::i18n::tr("Contacts", "AutodownloadContacts");
     let title_pos = Pos2::new(head.left() + 18.0, head.top() + top_safe + 16.0);
     let galley = layout_line(
         ui,
@@ -388,7 +388,7 @@ fn mutual_badge(ui: &mut Ui, row: Rect, contact: &ContactItem) -> Option<egui::R
         )
         .show(|ui| {
             ui.label(
-                egui::RichText::new(crate::i18n::tr_own("互为联系人"))
+                egui::RichText::new(crate::i18n::tr_owned("互为联系人"))
                     .size(12.0)
                     .color(theme::text_primary()),
             );
@@ -476,7 +476,7 @@ pub fn contact_details_placeholder(ui: &mut Ui) {
         Rect::from_center_size(center, Vec2::splat(38.0)),
         theme::brand(),
     );
-    let title = crate::i18n::tr("SelectContact", "选择联系人");
+    let title = crate::i18n::tr("SelectContact", "SelectContact");
     let title = layout_line(
         ui,
         &title,

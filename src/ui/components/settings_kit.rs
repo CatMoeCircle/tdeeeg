@@ -406,7 +406,13 @@ pub fn content_column(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 /// 组内小说明（12px 次要色，左侧 16 内边距）。
 pub fn caption(ui: &mut Ui, text: &str) {
     let width = ui.available_width();
-    let galley = widgets::wrap_galley(ui, text, 12.0, theme::text_muted(), (width - 32.0).max(40.0));
+    let galley = widgets::wrap_galley(
+        ui,
+        text,
+        12.0,
+        theme::text_muted(),
+        (width - 32.0).max(40.0),
+    );
     let height = (galley.size().y + 8.0).max(22.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     widgets::paint_wrapped(
@@ -423,7 +429,7 @@ pub fn caption(ui: &mut Ui, text: &str) {
 
 fn text_row_impl(ui: &mut Ui, label: &str, hint: &str, value: &mut String, secret: bool) -> bool {
     // hint 是输入框占位文案，调用方传中文常量时需要在这里翻译（label 已走 widgets::text）。
-    let hint = crate::i18n::tr_own(hint);
+    let hint = crate::i18n::tr_owned(hint);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::hover());
     widgets::text(
         ui,
@@ -653,22 +659,13 @@ impl SliderStops<'_> {
                     min + (max - min) * (index as f32 / (n - 1) as f32)
                 }
             }
-            Self::Values(values) => values
-                .get(index)
-                .copied()
-                .unwrap_or(max)
-                .clamp(min, max),
+            Self::Values(values) => values.get(index).copied().unwrap_or(max).clamp(min, max),
         }
     }
 }
 
 /// 最近档位：返回 (档位下标, 档位值)；等值距优先较低档，范围外先夹进 `[min, max]`。
-fn slider_nearest_stop(
-    stops: SliderStops<'_>,
-    min: f32,
-    max: f32,
-    raw: f32,
-) -> (usize, f32) {
+fn slider_nearest_stop(stops: SliderStops<'_>, min: f32, max: f32, raw: f32) -> (usize, f32) {
     let count = stops.count(min, max);
     let raw = raw.clamp(min, max);
     if count == 0 {
@@ -811,26 +808,33 @@ pub fn slider_row_u8_configured(
 ) -> bool {
     let value_text = value.to_string();
     let (min, max) = (*range.start() as f32, *range.end() as f32);
-    slider_row_impl(ui, label, desc, suffix, &value_text, move |child, bubble_bounds| {
-        let old = *value;
-        let mut current = old as f32;
-        slider_control(
-            child,
-            &mut current,
-            min..=max,
-            config,
-            suffix,
-            label,
-            bubble_bounds,
-        );
-        let new = current.round().clamp(min, max) as u8;
-        if new != old {
-            *value = new;
-            true
-        } else {
-            false
-        }
-    })
+    slider_row_impl(
+        ui,
+        label,
+        desc,
+        suffix,
+        &value_text,
+        move |child, bubble_bounds| {
+            let old = *value;
+            let mut current = old as f32;
+            slider_control(
+                child,
+                &mut current,
+                min..=max,
+                config,
+                suffix,
+                label,
+                bubble_bounds,
+            );
+            let new = current.round().clamp(min, max) as u8;
+            if new != old {
+                *value = new;
+                true
+            } else {
+                false
+            }
+        },
+    )
 }
 
 /// u32 滑条行（缓存上限等，大范围配合 step_by）。旧 API：连续 + 每帧按 `step` 量化。
@@ -867,26 +871,33 @@ pub fn slider_row_u32_configured(
 ) -> bool {
     let value_text = value.to_string();
     let (min, max) = (*range.start() as f32, *range.end() as f32);
-    slider_row_impl(ui, label, desc, suffix, &value_text, move |child, bubble_bounds| {
-        let old = *value;
-        let mut current = old as f32;
-        slider_control(
-            child,
-            &mut current,
-            min..=max,
-            config,
-            suffix,
-            label,
-            bubble_bounds,
-        );
-        let new = current.round().clamp(min, max) as u32;
-        if new != old {
-            *value = new;
-            true
-        } else {
-            false
-        }
-    })
+    slider_row_impl(
+        ui,
+        label,
+        desc,
+        suffix,
+        &value_text,
+        move |child, bubble_bounds| {
+            let old = *value;
+            let mut current = old as f32;
+            slider_control(
+                child,
+                &mut current,
+                min..=max,
+                config,
+                suffix,
+                label,
+                bubble_bounds,
+            );
+            let new = current.round().clamp(min, max) as u32;
+            if new != old {
+                *value = new;
+                true
+            } else {
+                false
+            }
+        },
+    )
 }
 
 /// RGB 通道滑条行：72pt 高，标题行左侧是通道字母（R/G/B），右侧保留可点击编辑的
@@ -975,8 +986,8 @@ fn reduced_motion(ctx: &egui::Context) -> bool {
         static SYSTEM_ANIMATIONS: OnceLock<bool> = OnceLock::new();
         let system_animations = *SYSTEM_ANIMATIONS.get_or_init(|| {
             use windows::Win32::UI::WindowsAndMessaging::{
-                SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-                SystemParametersInfoW,
+                SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
             };
             // Win32 BOOL 就是 i32：1 = 开启动画，0 = 已关闭。
             let mut enabled: i32 = 1;
@@ -1195,10 +1206,7 @@ fn paint_slider_ticks(
     };
     let y = rect.center().y + SLIDER_TICK_Y;
     let paint_one = |index: usize, is_selected: bool| {
-        let x = slider_thumb_x(
-            rect,
-            slider_ratio(stops.at(min, max, index), min, max),
-        );
+        let x = slider_thumb_x(rect, slider_ratio(stops.at(min, max, index), min, max));
         let radius = if is_selected {
             if dense {
                 1.45
@@ -1305,8 +1313,7 @@ fn slider_control(
                 if pressed && pointer_pos.is_some() {
                     pointer_engaged = true;
                     if let Some(pointer) = pointer_pos {
-                        let raw = (min
-                            + (max - min) * slider_ratio_at_x(rect, pointer.x))
+                        let raw = (min + (max - min) * slider_ratio_at_x(rect, pointer.x))
                             .clamp(min, max);
                         let (index, target) = if snap {
                             slider_nearest_stop(stops, min, max, raw)
@@ -1326,8 +1333,8 @@ fn slider_control(
                 } else if let Some(pointer) = pointer_pos {
                     // 松手 / 一帧快速点按：用指针的最终位置直接提交目标档位，避免丢点击。
                     pointer_engaged = true;
-                    let raw = (min + (max - min) * slider_ratio_at_x(rect, pointer.x))
-                        .clamp(min, max);
+                    let raw =
+                        (min + (max - min) * slider_ratio_at_x(rect, pointer.x)).clamp(min, max);
                     let (index, target) = if snap {
                         slider_nearest_stop(stops, min, max, raw)
                     } else {
@@ -1394,12 +1401,8 @@ fn slider_control(
                 let rail_steps = slider_keyboard_steps(ui, &response);
                 if rail_steps != 0.0 {
                     *value = match legacy_step {
-                        Some(step) => {
-                            snap_slider_value(*value + rail_steps * step, min, max, step)
-                        }
-                        None => {
-                            (*value + rail_steps * (max - min) / 100.0).clamp(min, max)
-                        }
+                        Some(step) => snap_slider_value(*value + rail_steps * step, min, max, step),
+                        None => (*value + rail_steps * (max - min) / 100.0).clamp(min, max),
                     };
                 }
                 if let Some(requested) = slider_accesskit_set_value(ui, response.id) {
@@ -1514,7 +1517,11 @@ fn slider_control(
         };
         let track_rest = dim(theme::slider_track());
         let track_hover = dim(theme::slider_track_hover());
-        painter.rect_filled(track_rect, track_radius, theme::blend(track_rest, track_hover, hover_t));
+        painter.rect_filled(
+            track_rect,
+            track_radius,
+            theme::blend(track_rest, track_hover, hover_t),
+        );
 
         let ratio = slider_ratio(paint_value, min, max);
         let thumb_x = slider_thumb_x(rect, ratio);
@@ -1524,7 +1531,8 @@ fn slider_control(
 
         // 激活轨道：从轨道左端到滑块右缘（最大值覆盖整条轨道），胶囊圆角。
         let fill_right = (thumb_x + SLIDER_THUMB_R).clamp(track_rect.left(), track_rect.right());
-        let fill_rect = Rect::from_min_max(track_rect.min, Pos2::new(fill_right, track_rect.bottom()));
+        let fill_rect =
+            Rect::from_min_max(track_rect.min, Pos2::new(fill_right, track_rect.bottom()));
         if fill_rect.width() > 0.5 {
             let fill_color = dim(theme::slider_fill(emphasis));
             painter.rect_filled(fill_rect, track_radius, fill_color);
@@ -1559,10 +1567,8 @@ fn slider_control(
             let shadow_radius = radius + 1.0;
             let shadow_rect = Rect::from_center_size(center, Vec2::splat(shadow_radius * 2.0));
             painter.add(
-                theme::slider_thumb_shadow(emphasis.max(pulse * 0.6)).as_shape(
-                    shadow_rect,
-                    CornerRadius::same(shadow_radius.ceil() as u8),
-                ),
+                theme::slider_thumb_shadow(emphasis.max(pulse * 0.6))
+                    .as_shape(shadow_rect, CornerRadius::same(shadow_radius.ceil() as u8)),
             );
         }
         let thumb_high = dim(theme::slider_thumb_high());
@@ -1581,8 +1587,7 @@ fn slider_control(
         // 文字用目标档位，松手后（淡出期间）用最终提交值。
         if bubble_t > 0.001 {
             let label = slider_value_label(target_value, suffix);
-            let galley =
-                painter.layout_no_wrap(label, FontId::proportional(13.0), theme::brand());
+            let galley = painter.layout_no_wrap(label, FontId::proportional(13.0), theme::brand());
             let bubble_size = Vec2::new(
                 (galley.size().x + SLIDER_BUBBLE_PAD_X * 2.0).max(36.0),
                 SLIDER_BUBBLE_H,
@@ -1700,16 +1705,10 @@ pub fn button_danger(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button_impl(ui, label, true, enabled, true)
 }
 
-fn button_impl(
-    ui: &mut Ui,
-    label: &str,
-    primary: bool,
-    enabled: bool,
-    danger: bool,
-) -> bool {
-    // 按钮文案统一走 tr_own：调用方传中文原文时按 zh-to-key / 语言包自动翻译
+fn button_impl(ui: &mut Ui, label: &str, primary: bool, enabled: bool, danger: bool) -> bool {
+    // 按钮文案统一走 tr_owned：调用方传显式 key（官方 key 或 own.*）
     // （见 AGENTS §7.1）。本地化后再量宽，否则英文按钮会被中文宽度撑开。
-    let label = crate::i18n::tr_own(label);
+    let label = crate::i18n::tr_owned(label);
     let g =
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(13.5), Color32::WHITE);
@@ -1773,7 +1772,7 @@ fn button_impl(
 
 /// 小圆角标签（当前设备 / 已连接 / 未验证）。返回占用矩形。
 pub fn tag(ui: &Ui, pos: Pos2, text: &str, bg: Color32, fg: Color32) -> Rect {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let g = ui
         .painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(10.5), fg);
@@ -1826,7 +1825,7 @@ pub fn small_button_width(label: &str) -> f32 {
 }
 
 pub fn small_button(ui: &mut Ui, label: &str, primary: bool) -> bool {
-    let label = crate::i18n::tr_own(label);
+    let label = crate::i18n::tr_owned(label);
     let g =
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), Color32::WHITE);
@@ -1917,7 +1916,7 @@ pub fn segment_bar(
         } else {
             theme::text_muted()
         };
-        let label = crate::i18n::tr_own(label);
+        let label = crate::i18n::tr_owned(label);
         let g = ui
             .painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(14.0), color);
@@ -1969,7 +1968,7 @@ pub fn segment_compact(ui: &mut Ui, id: &str, labels: &[&str], selected: &mut us
         } else {
             theme::text_muted()
         };
-        let label = crate::i18n::tr_own(label);
+        let label = crate::i18n::tr_owned(label);
         let g = ui
             .painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), color);
@@ -2000,7 +1999,7 @@ pub enum SelectStyle {
 }
 
 fn clipped_text(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w: f32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let g = ui
         .painter()
         .layout(text.to_owned(), FontId::proportional(size), color, max_w);
@@ -2061,7 +2060,7 @@ pub fn select(
 ) -> Option<usize> {
     let selected = current
         .filter(|i| *i < options.len())
-        .map(|i| crate::i18n::tr_own(options[i].0))
+        .map(|i| crate::i18n::tr_owned(options[i].0))
         .unwrap_or_else(|| "—".to_string());
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click());
     let popup_id = egui::Id::unique(("kit_select_popup", id));
@@ -2161,7 +2160,7 @@ pub fn select_row(
     current: usize,
     combo_w: f32,
 ) -> Option<usize> {
-    let desc = crate::i18n::tr_own(desc);
+    let desc = crate::i18n::tr_owned(desc);
     let full = ui.available_width();
     let text_max = (full - combo_w - 16.0).max(120.0);
     let dg = ui.painter().layout(
@@ -2269,8 +2268,8 @@ fn paint_selectable_card_bg(ui: &Ui, rect: Rect, selected: bool, hovered: bool) 
 
 /// 开关卡片（p-4 rounded-xl：标题 + 说明在左，开关在右）。返回是否切换。
 pub fn switch_card(ui: &mut Ui, title: &str, desc: &str, value: &mut bool, size: Vec2) -> bool {
-    let title = crate::i18n::tr_own(title);
-    let desc = crate::i18n::tr_own(desc);
+    let title = crate::i18n::tr_owned(title);
+    let desc = crate::i18n::tr_owned(desc);
     let width = ui.available_width();
     let text_max = (width - 32.0 - size.x - 16.0).max(80.0);
     let tg = widgets::wrap_galley_raw(ui, &title, 14.0, theme::text_primary(), text_max);
@@ -2307,8 +2306,8 @@ pub fn switch_card(ui: &mut Ui, title: &str, desc: &str, value: &mut bool, size:
 
 /// 只读开关卡片（opacity-50、不可点）。
 pub fn switch_card_readonly(ui: &mut Ui, title: &str, desc: &str, value: bool, size: Vec2) {
-    let title = crate::i18n::tr_own(title);
-    let desc = crate::i18n::tr_own(desc);
+    let title = crate::i18n::tr_owned(title);
+    let desc = crate::i18n::tr_owned(desc);
     let width = ui.available_width();
     let text_max = (width - 32.0 - size.x - 16.0).max(80.0);
     let tg = widgets::wrap_galley_raw(ui, &title, 14.0, theme::text_primary(), text_max);
@@ -2371,7 +2370,7 @@ pub fn action_button_at(ui: &Ui, rect: Rect, id: &str, label: &str, primary: boo
         theme::text_primary()
     };
     let g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_own(label),
+        crate::i18n::tr_owned(label),
         FontId::proportional(14.0),
         color,
     );
@@ -2393,7 +2392,7 @@ pub fn pill_group(ui: &mut Ui, id: &str, labels: &[&str], selected: &mut usize) 
     let start = ui.cursor().min;
     let mut x = start.x;
     for (i, label) in labels.iter().enumerate() {
-        let label = crate::i18n::tr_own(label);
+        let label = crate::i18n::tr_owned(label);
         let g = ui.painter().layout_no_wrap(
             label.to_owned(),
             FontId::proportional(14.0),
@@ -2659,7 +2658,7 @@ where
                     let reserved = if has_header { 92.0 } else { 56.0 };
                     let title_max = (hrect.right() - reserved - title_x).max(24.0);
                     let mut job = egui::text::LayoutJob::single_section(
-                        crate::i18n::tr_own(title),
+                        crate::i18n::tr_owned(title),
                         egui::TextFormat {
                             font_id: FontId::proportional(16.0),
                             color: theme::text_primary(),
@@ -2672,11 +2671,8 @@ where
                     job.wrap.overflow_character = Some('…');
                     let galley = ui.painter().layout_job(job);
                     let title_y = hrect.center().y - galley.size().y * 0.5;
-                    ui.painter().galley(
-                        Pos2::new(title_x, title_y),
-                        galley,
-                        theme::text_primary(),
-                    );
+                    ui.painter()
+                        .galley(Pos2::new(title_x, title_y), galley, theme::text_primary());
                     let close_rect = Rect::from_center_size(
                         Pos2::new(hrect.right() - 16.0 - 16.0, hrect.center().y),
                         Vec2::splat(32.0),

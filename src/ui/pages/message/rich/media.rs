@@ -549,7 +549,7 @@ fn audio_block(ui: &mut Ui, audio: &RichAudio, ctx: &BlockCtx) -> bool {
     let text_left = icon_rect.right() + 10.0;
     let text_width = (duration_x - 10.0 - text_left).max(40.0);
     let title = if audio.title.trim().is_empty() {
-        crate::i18n::tr_own("音频")
+        crate::i18n::tr_owned("SharedMusicTab2")
     } else {
         audio.title.trim().to_owned()
     };
@@ -844,17 +844,17 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         icons::paint(ui, icon, button_icon_rect, icon_color);
     }
     let hint = match state {
-        LoadState::Ready => crate::i18n::tr("OpenFile", "打开文件"),
-        LoadState::Failed => crate::i18n::tr("Retry", "重试"),
-        LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
-        _ => crate::i18n::tr("Download", "下载"),
+        LoadState::Ready => crate::i18n::tr("OpenFile", "OpenFile"),
+        LoadState::Failed => crate::i18n::tr("Retry", "Retry"),
+        LoadState::Pending => crate::i18n::tr("Downloading", "Downloading"),
+        _ => crate::i18n::tr("Download", "DownloadsTabs"),
     };
     let _ = button.on_hover_text(hint);
 
     let text_left = icon_rect.right() + 10.0;
     let text_width = (button_rect.left() - 10.0 - text_left).max(40.0);
     let name = if document.file_name.trim().is_empty() {
-        crate::i18n::tr_own("文件")
+        crate::i18n::tr_owned("FilesDataUsage")
     } else {
         document.file_name.trim().to_owned()
     };
@@ -966,14 +966,14 @@ fn append_document_status(
 ) -> String {
     let status = match state {
         LoadState::Pending => {
-            let downloading = crate::i18n::tr("Downloading", "下载中");
+            let downloading = crate::i18n::tr("Downloading", "Downloading");
             match document_download_percent(progress, fallback_total) {
                 Some(percent) => format!("{downloading} {percent}%"),
                 None => downloading,
             }
         }
         LoadState::Ready => crate::i18n::tr("Downloaded", "已下载"),
-        LoadState::Failed => crate::i18n::tr("DownloadFailed", "下载失败"),
+        LoadState::Failed => crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"),
         LoadState::Idle | LoadState::Unavailable => return meta,
     };
     if !meta.is_empty() {

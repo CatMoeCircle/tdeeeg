@@ -15,12 +15,12 @@ use super::{
 
 /// E. 加载指示器样式（区块标题 + PreviewCard 三列网格）。
 fn loader_style_section(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
-    section_header(ui, "加载指示器样式");
+    section_header(ui, "own.web.loading_indicator_style_daeff000");
     ui.add_space(12.0);
     let subtitle = if settings.loading_style == LoadingStyle::Ring2 {
-        crate::i18n::tr_text("圆环 (默认)")
+        crate::i18n::tr_owned("own.web.ring_default_30ddacd4")
     } else {
-        crate::i18n::tr_text(settings.loading_style.label())
+        crate::i18n::tr_owned(settings.loading_style.label())
     };
     preview_card(ui, &subtitle, theme::card_bg(), |ui| {
         const GAP: f32 = 12.0;
@@ -71,9 +71,9 @@ fn loader_style_section(ui: &mut Ui, settings: &mut Settings, changed: &mut bool
                 *style,
             );
             let label = if *style == LoadingStyle::Ring2 {
-                crate::i18n::tr_text("圆环 (默认)")
+                crate::i18n::tr_owned("own.web.ring_default_30ddacd4")
             } else {
-                crate::i18n::tr_text(style.label())
+                crate::i18n::tr_owned(style.label())
             };
             let color = theme::text_muted();
             let g = ui
@@ -109,9 +109,9 @@ fn avatar_position_section(
     section_header(ui, "导航栏头像位置");
     ui.add_space(12.0);
     let subtitle = if settings.avatar_in_titlebar {
-        crate::i18n::tr_text("标题栏模式")
+        crate::i18n::tr_owned("own.web.title_bar_mode_8bc584c8")
     } else {
-        crate::i18n::tr_text("默认模式")
+        crate::i18n::tr_owned("own.web.default_mode_c8b07e7b")
     };
     // PreviewCard（class="mb-6"，正文 body-class="p-4" 不另铺底色——
     // 窗口本体是白底 + 边框 + shadow-sm，从卡片底上浮起来）。
@@ -381,7 +381,7 @@ pub fn appearance_page(
 
     let back = crate::ui::components::settings_kit::back_header(
         ui,
-        &crate::i18n::tr("Appearance", "外观"),
+        &crate::i18n::tr("Appearance", "ChangeChannelNameColor2"),
     );
     crate::ui::components::settings_kit::page_body(ui, "settings_page_appearance", |ui| {
         egui::Frame::new()
@@ -398,7 +398,7 @@ pub fn appearance_page(
                         ui,
                         Icon::Palette,
                         Color32::from_rgb(0x25, 0x63, 0xeb),
-                        &crate::i18n::tr("Theme", "主题"),
+                        &crate::i18n::tr("Theme", "Theme"),
                         "",
                         "",
                     ) {
@@ -409,7 +409,7 @@ pub fn appearance_page(
                         ui,
                         Icon::Image,
                         Color32::from_rgb(0x25, 0x63, 0xeb),
-                        &crate::i18n::tr("ChatWallpaper", "聊天壁纸"),
+                        &crate::i18n::tr("ChatWallpaper", "ChatBackground"),
                         "",
                         "",
                     ) {

@@ -242,7 +242,7 @@ fn draw_search_box(ui: &mut Ui, state: &mut PickerState) {
             .margin(egui::Margin::ZERO)
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(edit_rect.width())
-            .hint_text(crate::i18n::tr("Search", "搜索")),
+            .hint_text(crate::i18n::tr("Search", "Search")),
     );
 
     let mut changed = response.changed();
@@ -407,8 +407,8 @@ fn draw_group(
         );
         // 懒加载组右侧补总数（Stickers 计数；已加载的组不重复显示）。
         if group.lazy && group.size > 0 {
-            let count =
-                crate::i18n::tr("Stickers", "{0} 张表情").replace("{0}", &group.size.to_string());
+            let size = group.size.min(i64::MAX as usize) as i64;
+            let count = crate::i18n::tr_plural("Stickers", "{0} 张表情", size);
             ui.painter().text(
                 Pos2::new(
                     header.right() - PANEL_PADDING - GROUP_HEADER_PADDING,
@@ -568,9 +568,9 @@ fn draw_sticker_menu(ui: &mut Ui, state: &mut PickerState) {
     };
     let popup_id = menu_id.with("popup");
     let favorite_label = if menu.is_favorite {
-        crate::i18n::tr("DeleteFromFavorites", "从收藏中删除")
+        crate::i18n::tr("DeleteFromFavorites", "DeleteFromFavorites")
     } else {
-        crate::i18n::tr("AddToFavorites", "添加到收藏")
+        crate::i18n::tr("AddToFavorites", "AddToFavorites")
     };
     let recent_label = crate::i18n::tr("DeleteFromRecent", "从最近使用列表中删除");
     let frame = egui::Frame::new()
@@ -678,7 +678,7 @@ pub(super) fn draw_sticker_pane(
     let tile = grid_tile(width);
     // 搜索态（有查询或宿主正在搜索）没有胶囊行，只有结果分组。
     let search_mode = !state.media_query.trim().is_empty() || media.sticker_searching;
-    let no_result_text = crate::i18n::tr("NoStickersFound", "没有符合条件的贴纸包");
+    let no_result_text = crate::i18n::tr("NoStickersFound", "ChooseStickerSetNotFound");
 
     let mut jump_to = None;
     if !search_mode && !media.sticker_groups.is_empty() {

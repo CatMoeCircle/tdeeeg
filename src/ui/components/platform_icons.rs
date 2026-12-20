@@ -34,16 +34,16 @@ fn transparent_image() -> egui::ColorImage {
 
 /// 平台名（PLATFORM_I18N_KEY 的语言包中文文案；礼物为自定义 key）。
 pub fn label(platform: TxPlatform) -> String {
-    crate::i18n::tr_own(match platform {
-        TxPlatform::Premium => "Premium 机器人",
+    crate::i18n::tr_owned(match platform {
+        TxPlatform::Premium => "StarsTransactionBot",
         TxPlatform::AppStore => "App Store",
         TxPlatform::GooglePlay => "Google Play",
         TxPlatform::Fragment => "Fragment",
         TxPlatform::Ads => "Telegram Ads",
         TxPlatform::Api => "Telegram API",
-        TxPlatform::Search => "帖子搜索",
-        TxPlatform::Gift => "礼物",
-        TxPlatform::Unsupported => "未知来源",
+        TxPlatform::Search => "StarsTransactionPostsSearch",
+        TxPlatform::Gift => "Gift2Gift",
+        TxPlatform::Unsupported => "own.web.unknown_source_13f5a71b",
     })
 }
 

@@ -502,7 +502,7 @@ fn default_providers() -> Vec<AiProviderEntry> {
             false,
         ),
         AiProviderEntry::make(
-            "小米 MiMo",
+            "own.settings-misc.iaomi_mimo_74d94e5e",
             "https://api.mimo.ai/v1",
             "",
             &["mimo-7b-rl"],
@@ -510,7 +510,7 @@ fn default_providers() -> Vec<AiProviderEntry> {
             false,
         ),
         AiProviderEntry::make(
-            "智谱 GLM",
+            "own.settings-misc.hipu_glm_5e4d6369",
             "https://open.bigmodel.cn/api/paas/v4",
             "",
             &["glm-4-air"],
@@ -526,7 +526,7 @@ fn default_providers() -> Vec<AiProviderEntry> {
             false,
         ),
         AiProviderEntry::make(
-            "本地模型",
+            "own.settings-misc.ocal_model_b0253cd0",
             "http://127.0.0.1:11434/v1",
             "",
             &["qwen2.5:7b"],
@@ -555,7 +555,7 @@ fn demo_available_models(provider_name: &str) -> Vec<crate::ai::protocol::Remote
                 max_output: 393_000,
             },
         ],
-        "小米 MiMo" => [
+        "小米 MiMo" | "own.settings-misc.iaomi_mimo_74d94e5e" => [
             "mimo-v2.5-asr",
             "mimo-v2.5-tts",
             "mimo-v2.5-tts-voiceclone",
@@ -618,7 +618,7 @@ fn default_conversations() -> Vec<AiConversationEntry> {
         ..Default::default()
     });
     v.push(AiConversationEntry {
-        chat: "TDEEEG 官方群组".to_owned(),
+        chat: "own.web.tdeeeg_official_group_084423be".to_owned(),
         title: "新版本更新了什么".to_owned(),
         updated: "11-15 20:21".to_owned(),
         requests: 6,
@@ -651,7 +651,7 @@ fn default_tools() -> Vec<AiToolEntry> {
     let write = [
         ("send_message", "发送文本消息"),
         ("edit_message", "编辑消息文本"),
-        ("delete_message", "删除消息"),
+        ("delete_message", "DeleteSingleMessagesTitle"),
         ("call_tdlib_method", "直接调用任意 TDLib 方法"),
     ];
     let mut v: Vec<AiToolEntry> = read

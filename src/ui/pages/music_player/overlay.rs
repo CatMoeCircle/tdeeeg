@@ -112,7 +112,7 @@ pub(super) fn overlay_left(
     let title = track
         .as_ref()
         .map(|track| track.title.as_str())
-        .unwrap_or("未播放");
+        .unwrap_or("AccDescrMsgNotPlayed");
     let (title_rect, _) = child.allocate_exact_size(Vec2::new(content_w, 22.0), Sense::hover());
     centered_truncated_text(
         &mut child,

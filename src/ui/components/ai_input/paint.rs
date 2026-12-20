@@ -90,8 +90,8 @@ impl super::AiInputState {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
                 scroll.show(ui, |ui| {
                     ui.set_width(input_width);
-                    let hint = crate::i18n::tr_own(&self.placeholder);
-                    let drag_hint = crate::i18n::tr_own("松开以添加附件");
+                    let hint = crate::i18n::tr_owned(&self.placeholder);
+                    let drag_hint = crate::i18n::tr_owned("own.message.elease_to_attach_e05d1b3b");
                     let response = ui.add(
                         egui::TextEdit::multiline(&mut self.text)
                             .id(text_id)
@@ -188,7 +188,7 @@ impl super::AiInputState {
     }
 
     fn draw_quote_chip(&mut self, ui: &mut Ui, name: &str, actions: &mut Vec<AiInputAction>) {
-        let token = crate::i18n::tr_own("@回复消息").replace("{'@'}", "@");
+        let token = crate::i18n::tr_owned("own.overlays.reply_to_message_9fe855d2").replace("{'@'}", "@");
         let text = format!("{token} {name}");
         let text_w = measure_raw(ui, &text, 12.0).min(200.0);
         let width = 54.0 + text_w;
@@ -302,7 +302,7 @@ impl super::AiInputState {
         let maxed = self.effort_maxed();
         let groups_empty = self.groups.is_empty();
         let model_label = if groups_empty {
-            crate::i18n::tr_own("未配置")
+            crate::i18n::tr_owned("own.web.not_configured_63595e95")
         } else {
             self.current()
                 .map(|(_, model)| model.name.clone())
@@ -460,7 +460,7 @@ pub(super) fn measure_raw(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 pub(super) fn measure_label(ui: &Ui, text: &str, size: f32) -> f32 {
-    measure_raw(ui, &crate::i18n::tr_own(text), size)
+    measure_raw(ui, &crate::i18n::tr_owned(text), size)
 }
 
 pub(super) fn paint_truncated_raw(

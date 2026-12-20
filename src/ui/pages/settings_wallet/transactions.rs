@@ -121,7 +121,7 @@ pub(super) fn transaction_row(ui: &mut Ui, tx: &Transaction, width: f32) -> bool
         let red_soft = Color32::from_rgba_unmultiplied(RED.r(), RED.g(), RED.b(), 26);
         ui.painter().rect_filled(badge, 4.0, red_soft);
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr("StarsFailed", "失败"),
+            crate::i18n::tr("StarsFailed", "WalletTransferStatusFailed"),
             FontId::proportional(10.0),
             RED,
         );
@@ -371,7 +371,7 @@ fn row_texts(tx: &Transaction) -> (String, String) {
         let title = if !tx.peer_title.is_empty() {
             tx.peer_title.clone()
         } else if tx.peer_user_id != 0 || tx.peer_chat_id != 0 {
-            crate::i18n::tr("StarsTransactionUnknown", "未知用户")
+            crate::i18n::tr("StarsTransactionUnknown", "StarsTransactionUnknown")
         } else if let Some(platform) = tx.platform {
             platform_icons::label(platform)
         } else if !kind.is_empty() {
@@ -386,7 +386,10 @@ fn row_texts(tx: &Transaction) -> (String, String) {
         };
         if tx.refund {
             subtitle.push_str(" · ");
-            subtitle.push_str(&crate::i18n::tr("lng_channel_earn_history_return", "退款"));
+            subtitle.push_str(&crate::i18n::tr(
+                "lng_channel_earn_history_return",
+                "MonetizationTransactionRefund",
+            ));
         }
         return (title, subtitle);
     }

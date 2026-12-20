@@ -27,7 +27,7 @@ pub(super) fn render_delete(
     let revoke_ref = revoke;
     let revoke = RefCell::new(*revoke_ref);
     let actions_out = RefCell::new(Vec::new());
-    let title_text = crate::i18n::tr("DeleteSingleMessagesTitle", "删除消息");
+    let title_text = crate::i18n::tr("DeleteSingleMessagesTitle", "DeleteSingleMessagesTitle");
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-delete-message",
@@ -37,9 +37,9 @@ pub(super) fn render_delete(
             note(
                 &mut *ui,
                 &if ids.len() == 1 {
-                    crate::i18n::tr("AreYouSureDeleteSingleMessage", "您确定要删除这条消息吗？")
+                    crate::i18n::tr("AreYouSureDeleteSingleMessage", "AreYouSureDeleteSingleMessage")
                 } else {
-                    crate::i18n::tr("AreYouSureDeleteFewMessages", "您确定要删除这些消息吗？")
+                    crate::i18n::tr("AreYouSureDeleteFewMessages", "AreYouSureUnsaveFewMessages")
                 },
                 theme::text_muted(),
             );
@@ -68,7 +68,7 @@ pub(super) fn render_delete(
                             .replace("{0}", "")
                     }
                 } else {
-                    crate::i18n::tr("DeleteForAll", "为所有成员删除")
+                    crate::i18n::tr("DeleteForAll", "DeleteForAll")
                 };
                 // 只有一行 checkbox，没有副标题；用空 desc 去掉说明行。
                 let _ = settings_kit::switch_card(
@@ -81,13 +81,13 @@ pub(super) fn render_delete(
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("删除"), true) {
+            if settings_kit::button(&mut *ui, &tr("Delete"), true) {
                 actions_out.borrow_mut().push(P0Action::Delete {
                     message_ids: ids.to_vec(),
                     revoke: *revoke.borrow(),
                 });
             }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -113,31 +113,31 @@ pub(super) fn render_pin(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-pin-message",
-        "置顶消息",
+        "PinnedMessage",
         420.0,
         |ui| {
             note(
                 &mut *ui,
-                "置顶后会在会话顶部显示这条消息。",
+                "PinMessageAlertChat",
                 theme::text_muted(),
             );
             ui.add_space(12.0);
             let _ = settings_kit::switch_card(
                 &mut *ui,
-                "静默置顶",
-                "不发送置顶通知",
+                "own.overlays.in_silently_1f216d83",
+                "own.overlays.on_t_notify_members_483d4f6a",
                 &mut *disable_notification.borrow_mut(),
                 Vec2::new(40.0, 24.0),
             );
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("置顶"), true) {
+            if settings_kit::button(&mut *ui, &tr("PinToTop"), true) {
                 actions_out.borrow_mut().push(P0Action::Pin {
                     id,
                     disable_notification: *disable_notification.borrow(),
                 });
             }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -197,7 +197,7 @@ pub(super) fn render_report(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-report-message",
-        &crate::i18n::tr("ReportMessages", "举报消息"),
+        &crate::i18n::tr("ReportMessages", "ReportMessages"),
         420.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -207,22 +207,22 @@ pub(super) fn render_report(
                     draft.reason = Some(reason);
                 }
             }
-            label(&mut *ui, "补充说明（可选）");
+            label(&mut *ui, "Report2CommentOptional");
             text_field(
                 &mut *ui,
                 "report-comment",
                 &mut draft.comment,
-                "补充说明",
+                "Report2Comment",
                 true,
                 255,
                 -1.0,
             );
             if submitted.get() && draft.reason.is_none() {
-                note(&mut *ui, "请选择举报原因", theme::error());
+                note(&mut *ui, "own.web.please_choose_a_report_reason_a895029a", theme::error());
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {
-            if settings_kit::button(&mut *ui, &tr("举报"), true) {
+            if settings_kit::button(&mut *ui, &tr("Report2"), true) {
                 submitted.set(true);
                 let draft = draft_cell.borrow();
                 if let Some(reason) = draft.reason {
@@ -233,7 +233,7 @@ pub(super) fn render_report(
                     });
                 }
             }
-            if settings_kit::button(&mut *ui, &tr("取消"), false) {
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None

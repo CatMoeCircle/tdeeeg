@@ -78,10 +78,12 @@ impl App {
     /// 只写「个人账号」或「频道」——空数字比错数字更难被发现。
     fn sender_subtitle(&self, sender: MessageSenderId) -> String {
         match sender {
-            MessageSenderId::User(_) => crate::i18n::tr("VoipGroupPersonalAccount", "个人账号"),
+            MessageSenderId::User(_) => {
+                crate::i18n::tr("VoipGroupPersonalAccount", "VoipGroupPersonalAccount")
+            }
             MessageSenderId::Chat(chat_id) => {
                 let Some(chat) = self.chat_by_id(chat_id) else {
-                    return crate::i18n::tr("ChannelMono", "频道");
+                    return crate::i18n::tr("ChannelMono", "FilterChannels");
                 };
                 let count = chat
                     .supergroup_id
@@ -94,15 +96,14 @@ impl App {
                     })
                     .filter(|count| *count > 0);
                 match count {
-                    Some(count) => crate::i18n::web_fmt(
-                        "privacy.subscribersCount",
-                        "{count} 位订阅者",
+                    Some(count) => crate::i18n::tr_named(
+                        "own.web.privacy_subscriberscount_dd5691ba",
                         &[(
                             "count",
                             &crate::settings::server::group_digits(count as u64),
                         )],
                     ),
-                    None => crate::i18n::tr("ChannelMono", "频道"),
+                    None => crate::i18n::tr("ChannelMono", "FilterChannels"),
                 }
             }
         }
@@ -114,7 +115,10 @@ impl App {
             MessageSenderId::User(user_id) => match self.users.get(&user_id) {
                 Some(user) => (user.display(), user.accent, user.photo.clone()),
                 None => (
-                    crate::i18n::tr_named("用户 {user_id}", &[("user_id", &user_id.to_string())]),
+                    crate::i18n::tr_named(
+                        "own.appdata.ser_user_id_c3b390df",
+                        &[("user_id", &user_id.to_string())],
+                    ),
                     (user_id.rem_euclid(8)) as u8,
                     None,
                 ),
@@ -122,7 +126,10 @@ impl App {
             MessageSenderId::Chat(chat_id) => match self.chat_by_id(chat_id) {
                 Some(chat) => (chat.title.clone(), chat.accent, chat.photo.clone()),
                 None => (
-                    crate::i18n::tr_named("会话 {chat_id}", &[("chat_id", &chat_id.to_string())]),
+                    crate::i18n::tr_named(
+                        "own.appdata.hat_chat_id_78711f46",
+                        &[("chat_id", &chat_id.to_string())],
+                    ),
                     (chat_id.rem_euclid(8)) as u8,
                     None,
                 ),

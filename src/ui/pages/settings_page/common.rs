@@ -25,7 +25,7 @@ pub enum SettingsAction {
 pub(crate) fn section_header(ui: &mut Ui, label: &str) {
     ui.add_space(4.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
-    let text = crate::i18n::tr_own(label).to_uppercase();
+    let text = crate::i18n::tr_owned(label).to_uppercase();
     // text-sm（14）font-semibold uppercase tracking-wider text-gray-500
     let g =
         ui.painter()
@@ -138,12 +138,12 @@ pub(crate) fn preview_card(
             widgets::text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 9.0),
-                "预览",
+                "ProfileBotPreviewTab",
                 12.0,
                 theme::text_muted(),
             );
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_own(subtitle),
+                crate::i18n::tr_owned(subtitle),
                 egui::FontId::proportional(12.0),
                 theme::text_faint(),
             );

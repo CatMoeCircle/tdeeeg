@@ -214,12 +214,12 @@ fn render_form(
         FormMode::Share => "p0-share-schedule-dialog",
     };
     let title = match mode {
-        FormMode::Schedule => "定时发送",
-        FormMode::Reschedule { .. } => "重新定时",
-        FormMode::Share => "定时发送",
+        FormMode::Schedule => "Schedule",
+        FormMode::Reschedule { .. } => "MessageScheduleEditTime",
+        FormMode::Share => "Schedule",
     };
     // 弹窗标题在 modal 里自绘，先翻译再传进去（与其它弹窗一致）。
-    let title = crate::i18n::tr_own(title);
+    let title = crate::i18n::tr_owned(title);
     let outcome = settings_kit::modal_dialog(
         ctx,
         id,
@@ -230,9 +230,9 @@ fn render_form(
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 14.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                preset(&mut *ui, "30 分钟后", now.saturating_add(1800), &mut draft);
-                preset(&mut *ui, "1 小时后", now.saturating_add(3600), &mut draft);
-                preset(&mut *ui, "1 天后", now.saturating_add(86_400), &mut draft);
+                preset(&mut *ui, "own.message.n_30_minutes_962f6cf1", now.saturating_add(1800), &mut draft);
+                preset(&mut *ui, "own.message.n_1_hour_9471dde7", now.saturating_add(3600), &mut draft);
+                preset(&mut *ui, "own.message.n_1_day_c2ab7e13", now.saturating_add(86_400), &mut draft);
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -240,14 +240,14 @@ fn render_form(
                 let date_w = (total - 12.0) * 0.68;
                 let time_w = total - 12.0 - date_w;
                 ui.vertical(|ui| {
-                    label(&mut *ui, "日期");
+                    label(&mut *ui, "ChannelAffiliateProgramProgramsSortDate");
                     if editor(&mut *ui, "schedule-date", &mut draft.date, true, date_w) {
                         let value = draft.date.clone();
                         draft.set_date(value);
                     }
                 });
                 ui.vertical(|ui| {
-                    label(&mut *ui, "时间");
+                    label(&mut *ui, "Time");
                     if editor(&mut *ui, "schedule-time", &mut draft.time, false, time_w) {
                         let value = draft.time.clone();
                         draft.set_time(value);
@@ -256,20 +256,20 @@ fn render_form(
             });
             let valid = draft.is_valid(now);
             let preview = if draft.send_when_online {
-                crate::i18n::tr_text("上线时发送")
+                crate::i18n::tr_owned("SendWhenOnline")
             } else if draft.unix_time > 0 {
-                crate::i18n::tr_text("定时发送：{} {}")
+                crate::i18n::tr_owned("own.legacy.scheduled_8ad1a21e")
                     .replacen("{}", &draft.date, 1)
                     .replacen("{}", &draft.time, 1)
             } else {
-                crate::i18n::tr_text("定时发送：—")
+                crate::i18n::tr_owned("own.legacy.scheduled_0c5cac0b")
             };
             widgets::text(ui, ui.cursor().min, &preview, 12.0, theme::text_muted());
             ui.add_space(18.0);
             if !valid {
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_own(
-                        "时间必须晚于现在 30 秒，且在 367 天内",
+                    egui::RichText::new(crate::i18n::tr_owned(
+                        "own.message.ime_must_be_at_least_30_seconds_fr_d7827c4e",
                     ))
                     .size(12.0)
                     .color(theme::error()),
@@ -277,15 +277,15 @@ fn render_form(
             }
             if chat_id.is_none() && !matches!(mode, FormMode::Share) {
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_own("请先选择会话"))
+                    egui::RichText::new(crate::i18n::tr_owned("own.message.elect_a_chat_first_059c9424"))
                         .size(12.0)
                         .color(theme::error()),
                 );
             }
             let _ = settings_kit::switch_card(
                 &mut *ui,
-                "静默发送",
-                "发送时不发出通知",
+                "AccDescrChanSilentOn",
+                "own.message.end_without_sound_409d04db",
                 &mut draft.silent,
                 Vec2::new(40.0, 24.0),
             );
@@ -295,9 +295,9 @@ fn render_form(
             let mut submitted = false;
             if settings_kit::button(
                 &mut *ui,
-                &crate::i18n::tr_own(match mode {
-                    FormMode::Reschedule { .. } => "重新定时",
-                    _ => "定时发送",
+                &crate::i18n::tr_owned(match mode {
+                    FormMode::Reschedule { .. } => "MessageScheduleEditTime",
+                    _ => "Schedule",
                 }),
                 true,
             ) {
@@ -307,7 +307,7 @@ fn render_form(
                         push_schedule_action(&mut actions_out, mode, chat_id, share, request);
                 }
             }
-            if settings_kit::button(&mut *ui, &crate::i18n::tr_own("上线时发送"), false) {
+            if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("SendWhenOnline"), false) {
                 let request = ScheduleRequest::SendWhenOnline {
                     silent: draft.silent,
                 };
@@ -315,7 +315,7 @@ fn render_form(
             }
             if submitted {
                 ModalChoice::Close
-            } else if settings_kit::button(&mut *ui, &crate::i18n::tr_own("取消"), false) {
+            } else if settings_kit::button(&mut *ui, &crate::i18n::tr_owned("Cancel"), false) {
                 ModalChoice::Close
             } else {
                 ModalChoice::None
@@ -444,18 +444,18 @@ pub fn render_manager(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "scheduled-messages-dialog",
-        "定时消息",
+        "ScheduleMessage",
         512.0,
         |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 8.0);
             if sorted.is_empty() {
                 let text = if loading {
-                    "加载中…"
+                    "Loading"
                 } else {
-                    "暂无定时消息"
+                    "own.legacy.no_scheduled_messages_667ff9ab"
                 };
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_own(text))
+                    egui::RichText::new(crate::i18n::tr_owned(text))
                         .size(13.0)
                         .color(theme::text_muted()),
                 );
@@ -470,22 +470,22 @@ pub fn render_manager(
                         .show(&mut *ui, |ui| {
                             ui.set_width(ui.available_width());
                             let when = if message.send_when_online {
-                                crate::i18n::tr_text("上线时发送")
+                                crate::i18n::tr_owned("SendWhenOnline")
                             } else if let Some(at) = message.send_at {
                                 format!("{} {}", date_value(at), time_value(at))
                             } else {
-                                crate::i18n::tr_text("时间未知")
+                                crate::i18n::tr_owned("own.legacy.time_unknown_6478dde4")
                             };
                             widgets::text(ui, ui.cursor().min, &when, 11.0, theme::brand());
                             ui.add_space(20.0);
                             let preview = if message.preview.trim().is_empty() {
-                                "[消息]"
+                                "own.message.message_75861e54"
                             } else {
                                 message.preview.as_str()
                             };
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(crate::i18n::tr_own(preview))
+                                    egui::RichText::new(crate::i18n::tr_owned(preview))
                                         .size(14.0)
                                         .color(theme::text_primary()),
                                 )
@@ -494,17 +494,17 @@ pub fn render_manager(
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                if settings_kit::small_button(&mut *ui, "立即发送", false) {
+                                if settings_kit::small_button(&mut *ui, "MessageScheduleSend", false) {
                                     actions_out.borrow_mut().push(P0Action::ScheduledSendNow {
                                         chat_id,
                                         message_id: message.id,
                                     });
                                 }
-                                if settings_kit::small_button(&mut *ui, "改期", false) {
+                                if settings_kit::small_button(&mut *ui, "own.message.eschedule_c463bd5e", false) {
                                     *event_out.borrow_mut() =
                                         Some(ScheduledManagerEvent::Reschedule(message.clone()));
                                 }
-                                if settings_kit::small_button(&mut *ui, "删除", false) {
+                                if settings_kit::small_button(&mut *ui, "Delete", false) {
                                     actions_out.borrow_mut().push(P0Action::ScheduledDelete {
                                         chat_id,
                                         message_id: message.id,

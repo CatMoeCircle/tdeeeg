@@ -91,7 +91,7 @@ pub fn show_detail(ui: &mut Ui, page: SettingsPage) -> bool {
     if page != SettingsPage::Home {
         return false;
     }
-    let title = crate::i18n::tr("Settings", "设置");
-    widgets::placeholder(ui, Icon::Settings, &title, "从左侧选择一项设置");
+    let title = crate::i18n::tr("Settings", "Settings");
+    widgets::placeholder(ui, Icon::Settings, &title, "own.settings-misc.elect_a_setting_on_the_left_cd48fff2");
     true
 }

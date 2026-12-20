@@ -28,7 +28,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
 
     // 固定页头（与其它二级页一致，不随内容滚动）：返回圆钮 + 标题 + 右侧搜索框。
     let mut search_changed = false;
-    let back = kit::page_header(ui, "全部 AI 会话", |right| {
+    let back = kit::page_header(ui, "own.web.all_ai_sessions_edf0c0a1", |right| {
         let (rect, _) = right.allocate_exact_size(Vec2::new(224.0, 30.0), Sense::hover());
         if conv_search_box(right, rect, &mut extra.conv_query) {
             search_changed = true;
@@ -69,7 +69,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                 if groups.is_empty() {
                     ui.add_space(24.0);
                     // 空态提示按可用宽度自动换行并居中（窄屏不溢出）。
-                    let message = crate::i18n::tr_text(
+                    let message = crate::i18n::tr_owned(
                         "还没有 AI 会话：在聊天输入框发送第一条消息会自动建一个。",
                     );
                     let max_w = (ui.available_width() - 24.0).max(80.0);
@@ -130,7 +130,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                                 let resp = field_rect_resp(
                                     ui,
                                     field,
-                                    "重命名",
+                                    "Rename",
                                     &mut extra.conv_edit_title,
                                     false,
                                     13.5,
@@ -200,7 +200,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                         let title = extra.conv_edit_title.trim().to_owned();
                         if !title.is_empty() && title != extra.conversations[i].title {
                             extra.conversations[i].title = title;
-                            note = Some(crate::i18n::tr_text("已重命名（仅本地记录）"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.renamed_local_record_only_4c3444e0"));
                             changed = true;
                         }
                     }
@@ -226,7 +226,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                 .frame(ai_modal_frame())
                 .show(ui.ctx(), |ui| {
                     ui.set_width(340.0);
-                    ai_modal_title(ui, "删除会话");
+                    ai_modal_title(ui, "own.settings-misc.elete_conversation_19cf29f8");
                     wrapped(
                         ui,
                         &format!("删除会话「{title}」？它的用量记录会一起删掉。"),
@@ -234,7 +234,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                         theme::text_muted(),
                         0.0,
                     );
-                    let (sec, pri) = ai_modal_actions(ui, "删除", "取消");
+                    let (sec, pri) = ai_modal_actions(ui, "Delete", "Cancel");
                     if sec {
                         close = true;
                     }
@@ -307,7 +307,7 @@ fn conv_search_box(ui: &mut Ui, rect: Rect, query: &mut String) -> bool {
             egui::TextEdit::singleline(query)
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::same(0))
-                .hint_text("搜索会话…")
+                .hint_text("own.web.search_sessions_6ede66f2")
                 .font(FontId::proportional(12.0))
                 .desired_width(inner.width()),
         )
@@ -396,7 +396,7 @@ fn conv_row_actions(ui: &mut Ui, row: Rect, idx: usize) -> (bool, bool, bool) {
         Vec2::splat(28.0),
     );
     let ren = Rect::from_min_size(Pos2::new(del.left() - 30.0, del.top()), Vec2::splat(28.0));
-    let open_w = text_w(ui, "打开", FontId::proportional(12.0)) + 20.0;
+    let open_w = text_w(ui, "BotOpen", FontId::proportional(12.0)) + 20.0;
     let open = Rect::from_min_size(
         Pos2::new(ren.left() - 4.0 - open_w, row.center().y - 13.0),
         Vec2::new(open_w, 26.0),
@@ -406,7 +406,7 @@ fn conv_row_actions(ui: &mut Ui, row: Rect, idx: usize) -> (bool, bool, bool) {
         ui.painter().rect_filled(open, 8.0, theme::list_hover());
     }
     let galley = ui.painter().layout_no_wrap(
-        crate::i18n::tr_text("打开"),
+        crate::i18n::tr_owned("BotOpen"),
         FontId::proportional(12.0),
         theme::text_muted(),
     );
@@ -458,7 +458,7 @@ fn conversation_row(ui: &mut Ui, c: &AiConversationEntry, idx: usize) -> (bool, 
         kit::tag(
             ui,
             Pos2::new(x + name_w + 4.0, rect.top() + 10.0),
-            "当前",
+            "own.web.current_25e74dce",
             theme::brand_softer(),
             theme::brand(),
         );

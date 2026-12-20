@@ -302,7 +302,7 @@ fn draw_transcript_block(
             ui.horizontal(|ui| {
                 crate::ui::components::widgets::spinner(ui, 14.0);
                 ui.add(egui::Label::new(
-                    RichText::new(crate::i18n::tr_own("识别中…"))
+                    RichText::new(crate::i18n::tr_owned("识别中…"))
                         .size(TRANSCRIPT_SIZE)
                         .color(theme::text_muted()),
                 ));
@@ -466,7 +466,7 @@ fn voice_note(ui: &mut Ui, msg: &MessageView, item: &VoiceItem) {
                         .on_hover_cursor(CursorIcon::PointingHand)
                         .on_hover_text(crate::i18n::tr(
                             "BoostFeatureVoiceToTextConversion",
-                            "语音转文字",
+                            "PremiumPreviewVoiceToText",
                         ));
                     if btn_resp.clicked() {
                         clicked_transcribe = true;

@@ -57,7 +57,7 @@ pub(super) fn right_aligned(
 
 /// 自动换行的段落文字（说明 / 警告）。
 pub(super) fn paragraph(ui: &mut Ui, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     ui.add(egui::Label::new(egui::RichText::new(text).size(size).color(color)).wrap());
     ui.add_space(2.0);
 }

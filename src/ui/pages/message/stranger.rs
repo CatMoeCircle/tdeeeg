@@ -161,7 +161,7 @@ pub fn action_bar(ui: &mut Ui, actions: &StrangerActions) -> Option<StrangerActi
             theme::text_faint()
         },
     );
-    let close = close.on_hover_text(i18n::tr("Close", "关闭"));
+    let close = close.on_hover_text(i18n::tr("Close", "Close"));
     if close.clicked() {
         clicked = Some(StrangerAction::Dismiss);
     }
@@ -171,21 +171,21 @@ pub fn action_bar(ui: &mut Ui, actions: &StrangerActions) -> Option<StrangerActi
     if actions.unarchive {
         slots.push((
             StrangerAction::Unarchive,
-            i18n::tr("Unarchive", "取消归档"),
+            i18n::tr("Unarchive", "Unarchive"),
             theme::brand(),
         ));
     }
     if actions.add_contact {
         slots.push((
             StrangerAction::AddContact,
-            i18n::tr("AddContactChat", "添加联系人"),
+            i18n::tr("AddContactChat", "AddContactTitle"),
             theme::brand(),
         ));
     }
     if actions.block {
         slots.push((
             StrangerAction::Block,
-            i18n::tr("ReportSpamUser", "屏蔽用户"),
+            i18n::tr("ReportSpamUser", "ReportSpamUser"),
             theme::error(),
         ));
     }
@@ -255,9 +255,9 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
     // 标题只有名称（Unigram `ChatAccountInfo.Title = user.FullName()`），不拼 @username。
     let title = data.title.clone();
     let status = if data.is_contact {
-        i18n::tr("ContactInfoIsContact", "联系人")
+        i18n::tr("ContactInfoIsContact", "AutodownloadContacts")
     } else {
-        i18n::tr("ContactInfoIsNotContact", "非联系人")
+        i18n::tr("ContactInfoIsNotContact", "FilterNonContacts")
     };
     let label_color = theme::text_muted();
     let value_color = theme::text_primary();
@@ -273,16 +273,16 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
             (false, true) => flag.to_owned(),
             _ => country.to_owned(),
         };
-        rows.push((i18n::tr("ContactInfoPhone", "电话号码"), value));
+        rows.push((i18n::tr("ContactInfoPhone", "BotAuthPhoneNumber"), value));
     }
     let month_year = month_year(data.registration_year, data.registration_month);
     if !month_year.is_empty() {
-        rows.push((i18n::tr("ContactInfoRegistration", "注册于"), month_year));
+        rows.push((i18n::tr("ContactInfoRegistration", "ContactInfoRegistration"), month_year));
     }
     if data.common_groups > 0 {
         rows.push((
-            i18n::tr("ContactInfoCommonGroups", "共同群组"),
-            i18n::tr_declension("Groups", "{0} 个群组", i64::from(data.common_groups)),
+            i18n::tr("ContactInfoCommonGroups", "ContactInfoCommonGroups"),
+            i18n::tr_plural("Groups", "{0} 个群组", i64::from(data.common_groups)),
         ));
     }
 
@@ -324,7 +324,7 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
         .clone()
         .filter(|text| !text.trim().is_empty());
     let verified = footer.is_some();
-    let footer_text = footer.unwrap_or_else(|| i18n::tr("ContactInfoNotVerified", "非官方账号"));
+    let footer_text = footer.unwrap_or_else(|| i18n::tr("ContactInfoNotVerified", "ContactInfoNotVerified"));
     let footer_g = ui.painter().layout(
         footer_text,
         FontId::proportional(footer_size),
@@ -533,45 +533,45 @@ pub fn account_card(ui: &mut Ui, data: &StrangerAccountData, outer_w: f32) -> Re
 pub fn relative_time_text(timestamp: i64, now: i64) -> String {
     let elapsed = (now - timestamp).max(0);
     if elapsed < 60 {
-        return i18n::tr("LessMinuteAgo", "刚刚");
+        return i18n::tr("LessMinuteAgo", "LessMinuteAgo");
     }
     if elapsed < 3_600 {
         let minutes = elapsed / 60;
         return if minutes <= 1 {
-            i18n::tr("MinuteAgo", "一分钟前")
+            i18n::tr("MinuteAgo", "MinuteAgo")
         } else {
-            i18n::tr_declension("MinutesAgo", "{0} 分钟前", minutes)
+            i18n::tr_plural("MinutesAgo", "{0} 分钟前", minutes)
         };
     }
     if elapsed < 86_400 {
         let hours = elapsed / 3_600;
         return if hours <= 1 {
-            i18n::tr("HourAgo", "一小时前")
+            i18n::tr("HourAgo", "HourAgo")
         } else {
-            i18n::tr_declension("HoursAgo", "{0} 小时前", hours)
+            i18n::tr_plural("HoursAgo", "{0} 小时前", hours)
         };
     }
     let days = elapsed / 86_400;
     if days < 30 {
         return if days <= 1 {
-            i18n::tr("DayAgo", "前一天")
+            i18n::tr("DayAgo", "DayAgo")
         } else {
-            i18n::tr_declension("DaysAgo", "{0} 天前", days)
+            i18n::tr_plural("DaysAgo", "{0} 天前", days)
         };
     }
     if days < 365 {
         let months = days / 30;
         return if months <= 1 {
-            i18n::tr("MonthAgo", "一个月前")
+            i18n::tr("MonthAgo", "MonthAgo")
         } else {
-            i18n::tr_declension("MonthsAgo", "{0} 个月前", months)
+            i18n::tr_plural("MonthsAgo", "{0} 个月前", months)
         };
     }
     let years = days / 365;
     if years <= 1 {
-        i18n::tr("YearAgo", "一年前")
+        i18n::tr("YearAgo", "YearAgo")
     } else {
-        i18n::tr_declension("YearsAgo", "{0} 年前", years)
+        i18n::tr_plural("YearsAgo", "{0} 年前", years)
     }
 }
 
@@ -601,7 +601,7 @@ pub fn month_year_for(year: i32, month: i32, pattern: &str) -> String {
             "七月",
             "八月",
             "九月",
-            "十月",
+            "October",
             "十一月",
             "十二月",
         ];

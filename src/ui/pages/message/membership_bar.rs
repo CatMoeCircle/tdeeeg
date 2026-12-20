@@ -253,7 +253,7 @@ fn measure(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 fn paint_center_text(ui: &Ui, pill: Rect, text: &str, color: Color32, size: f32, pad: f32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let max_w = (pill.width() - pad * 2.0).max(1.0);
     let text = elide(ui, &text, size, max_w);
     let (width, height) = measure_box(ui, &text, size);
@@ -270,7 +270,7 @@ fn paint_center_text(ui: &Ui, pill: Rect, text: &str, color: Color32, size: f32,
 }
 
 fn paint_text_centered(ui: &Ui, rect: Rect, text: &str, color: Color32, size: f32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let (width, height) = measure_box(ui, &text, size);
     widgets::text(
         ui,

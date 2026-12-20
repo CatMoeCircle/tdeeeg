@@ -15,8 +15,8 @@ const ART_PATH: &str = "assets/animations/AuthorizationStateWaitRegistration.tgs
 
 pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
     let mut actions = Vec::new();
-    let title = crate::i18n::tr("YourName", "您的姓名");
-    let desc = crate::i18n::tr("RegisterText", "请输入您的姓名");
+    let title = crate::i18n::tr("YourName", "YourName");
+    let desc = crate::i18n::tr("RegisterText", "RegisterText");
     let col = form::column_rect(ui, 88.0, &title, &desc);
     let pending = auth.is_pending();
     let mut submit = false;
@@ -42,7 +42,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             let first = form::input(
                 ui,
                 &mut auth.first_name,
-                &crate::i18n::tr("FirstName", "名字（必填）"),
+                &crate::i18n::tr("FirstName", "FirstName"),
                 false,
                 pending,
                 "login_register_focus",
@@ -54,7 +54,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             let last = form::input(
                 ui,
                 &mut auth.last_name,
-                &crate::i18n::tr("LastName", "姓氏（可选）"),
+                &crate::i18n::tr("LastName", "LastName"),
                 false,
                 pending,
                 "login_register_focus",
@@ -65,7 +65,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
 
             let enabled = !auth.first_name.trim().is_empty() && !pending;
-            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "确定"));
+            let clicked = form::button(ui, pending, enabled, &crate::i18n::tr("OK", "OK"));
             submit = clicked
                 || form::submitted_with_enter(ui, &first)
                 || form::submitted_with_enter(ui, &last);

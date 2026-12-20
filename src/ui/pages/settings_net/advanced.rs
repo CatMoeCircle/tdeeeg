@@ -115,32 +115,32 @@ pub fn advanced_page(
         .data_mut(|data| data.get_temp::<Option<String>>(delete_confirm_id))
         .flatten();
 
-    out.back = kit::page_scaffold(ui, "高级", |ui| {
+    out.back = kit::page_scaffold(ui, "PrivacyAdvanced", |ui| {
         // ── 连接设置（只读）──
         kit::section_header(ui, "连接设置");
         ui.add_space(8.0);
         paragraph(
             ui,
-            "当前生效的连接参数（只读）。如需更改，请在添加新账户时通过登录页面右上角的设置按钮配置。",
+            "own.web.active_connection_parameters_read_dba741c5",
             12.0,
             theme::text_faint(),
         );
         ui.add_space(20.0);
         kit::switch_card_readonly(
             ui,
-            "使用测试数据中心",
-            "连接到 Telegram 测试服务器",
+            "own.web.use_test_data_center_9307d83d",
+            "own.web.connect_to_telegram_test_servers_414ffce8",
             settings.advanced.test_dc,
             Vec2::new(44.0, 24.0),
         );
         ui.add_space(12.0);
         kit::switch_card_readonly(
             ui,
-            "自定义 API ID / Hash",
+            "own.web.custom_api_id_hash_a34c5be3",
             if settings.net_extra.custom_api {
-                "已启用自定义凭据"
+                "own.web.custom_credentials_enabled_2caf80ec"
             } else {
-                "使用内置默认凭据"
+                "own.web.using_built_in_default_credentials_9fd88452"
             },
             settings.net_extra.custom_api,
             Vec2::new(44.0, 24.0),
@@ -148,11 +148,11 @@ pub fn advanced_page(
         section_sep(ui);
 
         // ── 账户 ──
-        kit::section_header(ui, "账户");
+        kit::section_header(ui, "own.web.accounts_c3d92b20");
         ui.add_space(8.0);
         paragraph(
             ui,
-            "可同时登录多个账户，并在账户之间快速切换。",
+            "own.web.sign_in_to_multiple_accounts_and_s_ff827e2f",
             12.0,
             theme::text_faint(),
         );
@@ -235,12 +235,12 @@ pub fn advanced_page(
                             // 只有当前账户能退出登录（其他账户先切过去）。
                             if account.active
                                 && account.logged_in
-                                && kit::button(ui, "退出登录", false)
+                                && kit::button(ui, "LogOutTitle", false)
                             {
                                 logout_open = true;
                             }
                             // 未登录账户：行内删除入口（确认后删注册表条目与该账户数据目录）。
-                            if account.can_remove && kit::small_button(ui, "删除", false) {
+                            if account.can_remove && kit::small_button(ui, "Delete", false) {
                                 delete_target = Some(account.id.clone());
                             }
                         });
@@ -255,26 +255,26 @@ pub fn advanced_page(
         ui.add_space(16.0);
         let (add_rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
-        if kit::action_button_at(ui, add_rect, "add_account", "添加账户", false) {
+        if kit::action_button_at(ui, add_rect, "add_account", "AddAccount", false) {
             // 跳到登录页：App 负责切换顶层视图，返回时恢复当前账户的会话
             open_login = true;
         }
         section_sep(ui);
 
         // ── 后台运行 ──
-        kit::section_header(ui, "后台运行");
+        kit::section_header(ui, "own.web.background_d8478a38");
         ui.add_space(8.0);
         paragraph(
             ui,
-            "窗口隐藏到托盘或最小化时，应用仍保持收发消息与通知。",
+            "own.web.messages_and_notifications_keep_wo_46b1cc69",
             12.0,
             theme::text_faint(),
         );
         ui.add_space(20.0);
         if kit::switch_card(
             ui,
-            "后台运行时启用效率模式",
-            "最小化 10 秒后由系统按低功耗方式调度本应用，隐藏到托盘 60 秒后挂起界面渲染进程，回到前台立即恢复。收发消息与通知照常，后台传输速度可能略降；播放音视频期间自动暂停。",
+            "own.web.use_efficiency_mode_while_running_ee3d35ab",
+            "own.settings-account.ends_the_app_to_low_power_scheduli_228b842e",
             &mut settings.net_extra.background_efficiency,
             Vec2::new(44.0, 24.0),
         ) {
@@ -283,18 +283,18 @@ pub fn advanced_page(
         section_sep(ui);
 
         // ── 关于 ──
-        kit::section_header(ui, "关于");
+        kit::section_header(ui, "own.settings-account.bout_bed172ef");
         ui.add_space(20.0);
         card_frame_pad(ui, false, 0, version_row);
         ui.add_space(20.0);
         card_frame_pad(ui, false, 0, |ui| {
             kv_line(
                 ui,
-                "数据中心",
+                "own.web.data_center_18997927",
                 if settings.advanced.test_dc {
-                    "测试 (Test DC)"
+                    "own.web.test_dc_31e8d862"
                 } else {
-                    "正式 (Main DC)"
+                    "own.web.main_dc_69ed0251"
                 },
             );
             kit::divider(ui);
@@ -309,7 +309,7 @@ pub fn advanced_page(
                 };
                 kv_line(ui, "API Hash", &masked);
             } else {
-                kv_line(ui, "API 凭据", "内置默认");
+                kv_line(ui, "own.web.api_credentials_ec4aaa77", "own.web.built_in_default_4bc96315");
             }
         });
     });
@@ -318,20 +318,20 @@ pub fn advanced_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "advanced_logout_confirm",
-            "退出登录",
+            "LogOutTitle",
             448.0,
             |ui| {
                 paragraph(
                     ui,
-                    "退出后当前账户的本地会话将关闭，需要重新登录。此操作不会删除 Telegram 账户。",
+                    "own.settings-account.ogging_out_ends_the_local_session_6e2a1e98",
                     13.0,
                     theme::text_muted(),
                 );
             },
             Some(|ui: &mut Ui| -> kit::ModalChoice {
-                if kit::button(ui, "退出登录", true) {
+                if kit::button(ui, "LogOutTitle", true) {
                     kit::ModalChoice::Primary
-                } else if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                } else if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                     kit::ModalChoice::Close
                 } else {
                     kit::ModalChoice::None
@@ -340,7 +340,7 @@ pub fn advanced_page(
         );
         if modal.primary {
             commands.push(kit::SettingsCommand::LogOut);
-            note = Some(crate::i18n::tr_text("正在退出登录…"));
+            note = Some(crate::i18n::tr_owned("own.legacy.signing_out_4522a24b"));
             logout_open = false;
         } else if modal.closed {
             logout_open = false;
@@ -352,20 +352,20 @@ pub fn advanced_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "advanced_delete_account_confirm",
-            "删除账户",
+            "own.settings-account.elete_account_92598406",
             448.0,
             |ui| {
                 paragraph(
                     ui,
-                    "从本机删除该账户的登录数据与缓存。Telegram 账户本身不会被删除。",
+                    "own.settings-account.emoves_this_account_s_sign_in_data_56cf15d1",
                     13.0,
                     theme::text_muted(),
                 );
             },
             Some(|ui: &mut Ui| -> kit::ModalChoice {
-                if kit::button(ui, "删除", true) {
+                if kit::button(ui, "Delete", true) {
                     kit::ModalChoice::Primary
-                } else if kit::button(ui, &crate::i18n::tr("Cancel", "取消"), false) {
+                } else if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
                     kit::ModalChoice::Close
                 } else {
                     kit::ModalChoice::None
@@ -391,8 +391,8 @@ pub fn advanced_page(
 
 /// 只读键值行。
 fn kv_line(ui: &mut Ui, label: &str, value: &str) {
-    // 右侧值是裸 layout_no_wrap 绘制，不会自动 tr_own（AGENTS §7.1）。
-    let value = crate::i18n::tr_own(value);
+    // 右侧值是裸 layout_no_wrap 绘制，不会自动 tr_owned（AGENTS §7.1）。
+    let value = crate::i18n::tr_owned(value);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
     widgets::text(
         ui,

@@ -288,7 +288,7 @@ fn overlay_compact_bar(
         let track = state.current();
         let cover_photo = track.and_then(|track| track.cover.as_ref());
         let performer = track.map(|track| track.performer.as_str()).unwrap_or("");
-        let title = track.map(|track| track.title.as_str()).unwrap_or("未播放");
+        let title = track.map(|track| track.title.as_str()).unwrap_or("AccDescrMsgNotPlayed");
         paint_music_cover(
             ui,
             cover,

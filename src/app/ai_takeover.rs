@@ -162,7 +162,10 @@ impl App {
                 .get(chat_id)
                 .map(|chat| chat.title.clone())
                 .unwrap_or_default();
-            self.ai_takeover_status(&title, "上次失败：10 分钟内回复过多，已暂停自动回复");
+            self.ai_takeover_status(
+                &title,
+                "own.appdata.ast_failure_too_many_replies_withi_712c5f92",
+            );
             self.ai_takeover.pending.remove(&chat_id);
             return;
         }
@@ -175,7 +178,10 @@ impl App {
             return;
         };
         let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
-            self.ai_takeover_status(&chat_title, "上次失败：AI 供应商 / 模型未配置（设置 → AI）");
+            self.ai_takeover_status(
+                &chat_title,
+                "own.appdata.ast_failure_ai_provider_model_not_eed0e13d",
+            );
             self.ai_takeover.pending.remove(&chat_id);
             return;
         };
@@ -253,7 +259,7 @@ impl App {
                     self.ai_takeover_status(
                         &chat_title,
                         &crate::i18n::tr_named(
-                            "上次失败：{error}",
+                            "own.appdata.ast_failure_error_d1862bdb",
                             &[("error", &error.to_string())],
                         ),
                     );
@@ -269,11 +275,14 @@ impl App {
                     .entry(chat_id)
                     .or_default()
                     .push(now);
-                self.ai_takeover_status(&chat_title, "刚刚自动回复");
+                self.ai_takeover_status(&chat_title, "own.appdata.uto_replied_just_now_4848ee1e");
             }
             Err(error) => self.ai_takeover_status(
                 &chat_title,
-                &crate::i18n::tr_named("上次失败：{error}", &[("error", &error.to_string())]),
+                &crate::i18n::tr_named(
+                    "own.appdata.ast_failure_error_d1862bdb",
+                    &[("error", &error.to_string())],
+                ),
             ),
         }
     }
@@ -287,7 +296,7 @@ impl App {
             .find(|chat| chat.title == chat_title)
         {
             chat.status = status.to_string();
-            if status.starts_with("刚刚") {
+            if status == "own.appdata.uto_replied_just_now_4848ee1e" {
                 chat.session_len = chat.session_len.saturating_add(1);
             }
         }

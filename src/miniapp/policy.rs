@@ -113,17 +113,17 @@ impl UrlError {
     pub fn reason_zh(self) -> &'static str {
         match self {
             UrlError::Empty => "Mini App 地址为空",
-            UrlError::TooLong => "Mini App 地址过长",
-            UrlError::BadCharacters => "Mini App 地址包含非法字符",
-            UrlError::BadScheme => "Mini App 只允许 https 地址",
-            UrlError::MissingHost => "Mini App 地址缺少域名",
-            UrlError::UserInfo => "Mini App 地址不允许携带账号凭证",
-            UrlError::NonAsciiHost => "Mini App 域名必须是 punycode（不允许非 ASCII 字符）",
-            UrlError::IpLiteral => "Mini App 不允许使用 IP 地址",
-            UrlError::PrivateHost => "Mini App 不允许访问本机 / 内网地址",
-            UrlError::TelegramHost => "Telegram 内部链接不能作为 Mini App 页面加载",
-            UrlError::BadPort => "Mini App 只允许 https 默认端口",
-            UrlError::BadHost => "Mini App 域名格式无效",
+            UrlError::TooLong => "own.legacy.the_mini_app_url_is_too_long_d9fe8640",
+            UrlError::BadCharacters => "own.legacy.the_mini_app_url_contains_invalid_4f85fdf1",
+            UrlError::BadScheme => "own.legacy.mini_apps_must_use_an_https_url_4245002b",
+            UrlError::MissingHost => "own.legacy.the_mini_app_url_is_missing_a_host_e4beeb9a",
+            UrlError::UserInfo => "own.legacy.the_mini_app_url_must_not_contain_c87c5aee",
+            UrlError::NonAsciiHost => "own.legacy.the_mini_app_host_must_be_punycode_e68bdf1d",
+            UrlError::IpLiteral => "own.legacy.mini_apps_must_not_use_ip_addresse_3932ed67",
+            UrlError::PrivateHost => "own.legacy.mini_apps_must_not_access_local_or_788da8bf",
+            UrlError::TelegramHost => "own.legacy.telegram_internal_links_cannot_be_15a24f64",
+            UrlError::BadPort => "own.legacy.mini_apps_must_use_the_default_htt_f27fd279",
+            UrlError::BadHost => "own.legacy.the_mini_app_host_is_not_valid_4b4a9278",
         }
     }
 }

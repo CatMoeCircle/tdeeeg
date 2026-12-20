@@ -651,9 +651,8 @@ fn draw_caption(
         CornerRadius::same(CARD_RADIUS),
         theme::composer_surface(),
     );
-    let placeholder = crate::i18n::web_fmt(
-        "attachment.captionPh",
-        "{name} 的描述",
+    let placeholder = crate::i18n::tr_named(
+        "own.web.attachment_captionph_a7f58a22",
         &[("name", item.name.as_str())],
     );
     let mut field_ui = ui.new_child(
@@ -736,9 +735,9 @@ fn draw_caption(
     let mut x = cover_rect.right() + GAP;
     let button_h = CAPTION_FIELD_H + 4.0;
     let label = if item.cover.is_some() {
-        crate::i18n::web("lng_context_edit_cover", "编辑封面")
+        crate::i18n::tr_owned("own.web.lng_context_edit_cover_0a0774f9")
     } else {
-        crate::i18n::web("attachment.addCover", "添加封面")
+        crate::i18n::tr_owned("own.web.attachment_addcover_6bf239a1")
     };
     let width = button_width(ui, &label);
     let pick_rect = Rect::from_min_size(
@@ -750,7 +749,7 @@ fn draw_caption(
     }
     x += width + GAP;
     if item.cover.is_some() {
-        let clear = crate::i18n::web("lng_context_clear_cover", "清除封面");
+        let clear = crate::i18n::tr_owned("own.web.lng_context_clear_cover_321bfa9a");
         let clear_width = button_width(ui, &clear);
         let clear_rect = Rect::from_min_size(
             egui::pos2(x, row_top + (COVER_ROW_H - button_h) * 0.5),

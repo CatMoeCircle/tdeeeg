@@ -297,7 +297,7 @@ pub(super) fn draw_line(
 ) -> Rect {
     // 社区弹窗的标题 / 选项 / 说明都从这里画；聊天名、简介等用户数据没有译文，原样画。
     let text = if crate::i18n::has_translation(text) {
-        crate::i18n::tr_own(text)
+        crate::i18n::tr_owned(text)
     } else {
         text.to_string()
     };

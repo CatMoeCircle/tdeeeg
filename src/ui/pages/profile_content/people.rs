@@ -26,7 +26,7 @@ pub(super) fn member_list(
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
-            crate::i18n::tr_own("暂无成员"),
+            crate::i18n::tr_owned("own.profile.o_members_yet_d14b5cff"),
             FontId::proportional(14.0),
             theme::text_faint(),
         );

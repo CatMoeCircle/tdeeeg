@@ -38,7 +38,7 @@ const SEMANTIC_PALETTE: [Rgb; 8] = [
 
 /// 行内文字标签（占位宽高，用于水平排列）。
 fn inline_label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let g = ui
         .painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), color);
@@ -78,7 +78,7 @@ pub fn message_sections(
 ) {
     let extra = &mut settings.appearance_extra;
 
-    kit::section_header(ui, "聊天页面");
+    kit::section_header(ui, "own.web.chat_page_fb5e6ee7");
     ui.add_space(4.0);
 
     // 预览卡
@@ -87,7 +87,7 @@ pub fn message_sections(
     } else {
         Color32::from_rgb(0xf5, 0xf5, 0xf5)
     };
-    crate::ui::pages::settings_page::preview_card(ui, "消息气泡", body_bg, |ui| {
+    crate::ui::pages::settings_page::preview_card(ui, "own.web.message_bubbles_2898c3af", body_bg, |ui| {
         bubble_preview(ui, &*extra, account);
     });
     ui.add_space(16.0);
@@ -109,7 +109,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
     let mut radius = extra.message_corner_radius();
     if kit::slider_row_u8(
         ui,
-        &crate::i18n::tr("BubbleRadius", "消息圆角"),
+        &crate::i18n::tr("BubbleRadius", "BubbleRadius"),
         None,
         &mut radius,
         0..=24,
@@ -156,7 +156,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
     if kit::slider_row_u8(
         ui,
         "媒体尺寸比例",
-        Some("不影响文字"),
+        Some("own.settings-misc.ffects_media_only_not_text_fa5bd190"),
         &mut media,
         60..=120,
         "%",
@@ -178,7 +178,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
     if kit::switch_row(
         ui,
         "点击机器人命令添加到输入框",
-        Some("关闭时复制命令"),
+        Some("own.settings-misc.opies_the_command_when_off_3b6578bc"),
         &mut extra.bot_command_insert,
     ) {
         changed = true;
@@ -192,7 +192,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
 fn self_name<'a>(account: &PreviewAccount<'a>) -> &'a str {
     let name = account.name.trim();
     if name.is_empty() {
-        "我"
+        "own.web.me_34f201bc"
     } else {
         name
     }
@@ -229,7 +229,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     };
 
     // ── 他人消息：36px 头像贴底 + 气泡（宽度贴合文案， max-w-70%）──
-    let in_text = crate::i18n::tr_text("这是他人发来的一条消息预览");
+    let in_text = crate::i18n::tr_owned("own.web.this_is_a_preview_of_a_message_fro_d3808be5");
     let in_text_w = ui
         .painter()
         .layout_no_wrap(
@@ -280,7 +280,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     widgets::text(
         ui,
         Pos2::new(incoming.left() + 12.0, incoming.top() + 8.0),
-        "我",
+        "own.web.me_34f201bc",
         12.0,
         theme::brand(),
     );
@@ -294,7 +294,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     ui.add_space(12.0);
 
     // ── 自己消息：右对齐（预览底色 #e3fee0）──
-    let out_text = crate::i18n::tr_text("这是你发送的一条消息预览");
+    let out_text = crate::i18n::tr_owned("own.web.this_is_a_preview_of_a_message_you_602e3a96");
     let out_text_w = ui
         .painter()
         .layout_no_wrap(
@@ -401,9 +401,9 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
 
     let subtitle = match settings.folder_style {
         FolderStyle::Soft => "Telegram",
-        FolderStyle::Tabs => "标签样式",
-        FolderStyle::Pills => "胶囊样式",
-        FolderStyle::Text => "文本样式",
+        FolderStyle::Tabs => "own.web.tabs_style_81b21041",
+        FolderStyle::Pills => "own.web.pills_style_73d6480e",
+        FolderStyle::Text => "AccDescrIVTextStyle",
     };
     let body_bg = if theme::is_dark() {
         Color32::from_rgb(0x11, 0x18, 0x27)
@@ -448,7 +448,7 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
         if settings.show_folder_unread {
             kit::divider(ui);
             let mut messages = extra.unread_count_mode == UnreadCountMode::Messages;
-            if kit::switch_row(ui, "显示未读消息数量", None, &mut messages) {
+            if kit::switch_row(ui, "BadgeNumberUnread", None, &mut messages) {
                 extra.unread_count_mode = if messages {
                     UnreadCountMode::Messages
                 } else {
@@ -458,13 +458,13 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
             }
         }
         kit::divider(ui);
-        if kit::switch_row(ui, "显示分组图标", None, &mut settings.show_folder_icons) {
+        if kit::switch_row(ui, "own.web.show_folder_icons_f5bc22c0", None, &mut settings.show_folder_icons) {
             local = true;
         }
         kit::divider(ui);
         if kit::switch_row(
             ui,
-            "滚动到顶/底切换分组",
+            "own.web.scroll_to_edge_to_switch_folders_814c41f2",
             None,
             &mut extra.scroll_switch_folder,
         ) {
@@ -479,9 +479,9 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
 /// 预览卡内的样式选择器（4 档分段按钮）。
 fn style_selector(ui: &mut Ui, style: &mut FolderStyle) {
     // 统一走全局「品牌实心胶囊」分段控件（kit::segment_compact）。
-    let tabs_label = crate::i18n::tr("TopicsLayoutTabs", "标签");
-    let pills_label = crate::i18n::tr_text("胶囊");
-    let text_label = crate::i18n::tr("Text", "文本");
+    let tabs_label = crate::i18n::tr("TopicsLayoutTabs", "TopicsLayoutTabs");
+    let pills_label = crate::i18n::tr_owned("own.web.pills_3f566944");
+    let text_label = crate::i18n::tr("Text", "Text");
     let labels = [
         "Telegram",
         tabs_label.as_str(),
@@ -512,25 +512,25 @@ fn folder_tabbar(
 ) {
     let tabs = [
         FolderTabPreview {
-            name: crate::i18n::tr_text("全部"),
+            name: crate::i18n::tr_owned("SuggestStickersAll"),
             unread_chats: 5,
             unread_messages: 18,
             icon: Icon::Chat,
         },
         FolderTabPreview {
-            name: crate::i18n::tr_text("个人"),
+            name: crate::i18n::tr_owned("own.web.private_2d7c0c32"),
             unread_chats: 2,
             unread_messages: 7,
             icon: Icon::UserRound,
         },
         FolderTabPreview {
-            name: crate::i18n::tr_text("群组"),
+            name: crate::i18n::tr_owned("FilterGroups"),
             unread_chats: 8,
             unread_messages: 24,
             icon: Icon::Contacts,
         },
         FolderTabPreview {
-            name: crate::i18n::tr_text("频道"),
+            name: crate::i18n::tr_owned("FilterChannels"),
             unread_chats: 3,
             unread_messages: 9,
             icon: Icon::Megaphone,
@@ -718,14 +718,14 @@ pub fn chat_list_extra(
     let muted_only = settings.appearance_extra.badge_on_left_muted_only;
     let extra = &mut settings.appearance_extra;
 
-    kit::section_header(ui, "聊天列表");
+    kit::section_header(ui, "own.web.chat_list_ab196ff1");
     ui.add_space(4.0);
     let body_bg = if theme::is_dark() {
         Color32::from_rgb(0x11, 0x18, 0x27)
     } else {
         Color32::WHITE
     };
-    crate::ui::pages::settings_page::preview_card(ui, "聊天列表", body_bg, |ui| {
+    crate::ui::pages::settings_page::preview_card(ui, "own.web.chat_list_ab196ff1", body_bg, |ui| {
         chat_row_preview(
             ui,
             avatar_radius,
@@ -746,8 +746,8 @@ pub fn chat_list_extra(
         let mut avatar = settings.avatar_radius;
         if kit::slider_row_u8(
             ui,
-            "头像圆角角度",
-            Some("0 = 方形，100 = 圆形"),
+            "own.web.avatar_corner_radius_923254c7",
+            Some("own.settings-misc.square_100_circle_4c8cdddd"),
             &mut avatar,
             0..=100,
             "",
@@ -777,14 +777,14 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "未读消息图标显示在左边", None, &mut extra.badge_on_left)
+        if kit::switch_row(ui, "own.web.show_unread_badge_on_the_left_27cdcd6f", None, &mut extra.badge_on_left)
         {
             local = true;
         }
         if extra.badge_on_left
             && switch_row_sub(
                 ui,
-                "只对静音消息生效",
+                "own.web.muted_chats_only_61fac77c",
                 None,
                 &mut extra.badge_on_left_muted_only,
             )
@@ -793,7 +793,7 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "未读数显示为 99+", None, &mut settings.unread_99_plus) {
+        if kit::switch_row(ui, "own.web.99_unread_badge_ca1232a0", None, &mut settings.unread_99_plus) {
             local = true;
         }
         kit::divider(ui);
@@ -805,7 +805,7 @@ pub fn chat_list_extra(
         widgets::text(
             ui,
             Pos2::new(label.left() + 16.0, label.top() + 1.0),
-            "归档位置",
+            "own.web.archive_position_442d21cc",
             14.0,
             theme::text_muted(),
         );
@@ -854,7 +854,7 @@ fn chat_row_preview(
     widgets::text(
         ui,
         Pos2::new(x, row.top() + 8.0),
-        "我",
+        "own.web.me_34f201bc",
         14.0,
         theme::text_primary(),
     );
@@ -899,10 +899,10 @@ fn chat_row_preview(
             Priority::Low,
         );
         tx += 20.0;
-        widgets::text(ui, Pos2::new(tx, y2), "我：", 12.0, theme::text_faint());
+        widgets::text(ui, Pos2::new(tx, y2), "own.settings-misc.e_f88a646b", 12.0, theme::text_faint());
         tx += 24.0;
     }
-    widgets::text(ui, Pos2::new(tx, y2), "消息预览", 12.0, theme::text_muted());
+    widgets::text(ui, Pos2::new(tx, y2), "BotShareMessagePreview", 12.0, theme::text_muted());
 
     if !show_left {
         let g =
@@ -957,7 +957,7 @@ fn forum_avatar_row(ui: &mut Ui, value: &mut bool, radius_pct: u8) -> bool {
     widgets::text(
         ui,
         Pos2::new(av.right() + 12.0, rect.center().y - 9.0),
-        "话题模式头像跟随圆角",
+        "own.web.forum_avatars_follow_radius_06cc15e4",
         14.0,
         theme::text_primary(),
     );
@@ -996,9 +996,9 @@ fn forum_avatar_row(ui: &mut Ui, value: &mut bool, radius_pct: u8) -> bool {
 fn archive_position_buttons(ui: &mut Ui, value: &mut ArchivePosition, narrow: bool) -> bool {
     // 统一走全局「品牌实心胶囊」分段控件（kit::segment_compact）。
     let labels: &[&str] = if narrow {
-        &["对话列表", "隐藏"]
+        &["own.settings-misc.hat_list_13d00fbc", "HideAd"]
     } else {
-        &["全部对话", "侧边栏导航", "隐藏"]
+        &["FilterAllChats", "TopicsSidebar", "HideAd"]
     };
     let all = ArchivePosition::options_for_layout(narrow);
     let effective = value.effective_for_layout(narrow);
@@ -1033,14 +1033,14 @@ fn switch_row_sub(ui: &mut Ui, label: &str, desc: Option<&str>, value: &mut bool
 /// E. 语义色（ThemeSettings 语义色区块：标题 + 卡片行 + 说明）。
 pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
     let extra = &mut settings.appearance_extra;
-    kit::section_header(ui, "语义色");
+    kit::section_header(ui, "own.web.semantic_colors_63266f54");
     ui.add_space(4.0);
     let c = kit::card(ui, |ui| {
         let mut local = false;
         ui.add_space(4.0);
         local |= semantic_row(
             ui,
-            "成功色",
+            "own.web.success_1f8f4599",
             &mut extra.success_color,
             theme::SUCCESS_RGB,
             SemanticSlot::Success,
@@ -1049,7 +1049,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
         kit::divider(ui);
         local |= semantic_row(
             ui,
-            "警告色",
+            "own.web.warning_02887405",
             &mut extra.warning_color,
             theme::WARNING_RGB,
             SemanticSlot::Warning,
@@ -1058,7 +1058,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
         kit::divider(ui);
         local |= semantic_row(
             ui,
-            "危险色",
+            "own.web.danger_4af09cf9",
             &mut extra.error_color,
             theme::ERROR_RGB,
             SemanticSlot::Error,
@@ -1069,7 +1069,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
     });
     *changed |= c;
     ui.add_space(8.0);
-    crate::ui::pages::settings_page::hint(ui, "自定义成功 / 警告 / 危险色；留空则使用默认语义色。");
+    crate::ui::pages::settings_page::hint(ui, "own.web.customize_success_warning_danger_l_fe7c652a");
 }
 
 /// 语义色行：左侧 32px 圆色块 + 标题/状态 + 右侧色块按钮与恢复链接；点击展开行内调色板。
@@ -1103,9 +1103,9 @@ fn semantic_row(
         theme::text_primary(),
     );
     let hint_text = if value.is_some() {
-        "已自定义"
+        "own.web.customized_14f3ad14"
     } else {
-        "使用默认值"
+        "own.web.using_default_3825822c"
     };
     widgets::text(
         ui,
@@ -1128,7 +1128,7 @@ fn semantic_row(
     let mut link_clicked = false;
     if value.is_some() {
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr("Reset", "重置"),
+            crate::i18n::tr("Reset", "Reset"),
             FontId::proportional(12.0),
             theme::brand(),
         );
@@ -1315,7 +1315,7 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
             }
         }
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_text("暂无已保存壁纸"),
+            crate::i18n::tr_owned("暂无已保存壁纸"),
             FontId::proportional(14.0),
             theme::text_faint(),
         );
@@ -1374,7 +1374,7 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
                         .max_rect(button_rect)
                         .layout(Layout::right_to_left(Align::Center)),
                 );
-                let remove = kit::small_button(&mut child, "移除", false);
+                let remove = kit::small_button(&mut child, "RemoveWallpaperAction", false);
                 (response.clicked(), remove)
             });
             if remove {
@@ -1411,8 +1411,8 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
         ui.add_space(4.0);
         let r = kit::switch_row(
             ui,
-            "深色模式下使用深色壁纸",
-            Some("切换后重新加载对应的已安装壁纸"),
+            "own.web.use_dark_wallpaper_in_dark_mode_d5f086a4",
+            Some("own.web.reloads_the_matching_installed_wal_00b7530c"),
             &mut extra.wallpaper_dark_mode,
         );
         ui.add_space(4.0);

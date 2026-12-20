@@ -60,7 +60,7 @@ fn radio_off_border() -> Color32 {
 /// uppercase tracking-wider 灰字 + 右侧 1px 横线（h-px flex-1）。
 pub(super) fn section_head(ui: &mut Ui, label: &str) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-    let text = crate::i18n::tr_own(label).to_uppercase();
+    let text = crate::i18n::tr_owned(label).to_uppercase();
     let g = ui
         .painter()
         .layout_no_wrap(text, theme::bold_font(14.0), theme::text_muted());
@@ -144,7 +144,7 @@ pub(super) fn truncate_font(
     color: Color32,
     max_w: f32,
 ) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     if max_w <= 0.0 || text.is_empty() {
         return;
     }
@@ -180,7 +180,7 @@ fn layout_row(
     color: Color32,
     max_w: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let mut job = egui::text::LayoutJob::single_section(
         text,
         egui::TextFormat {
@@ -248,7 +248,7 @@ pub(super) fn paint_pill(
     bg: Color32,
     fg: Color32,
 ) -> f32 {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let g = ui
         .painter()
         .layout_no_wrap(text, theme::medium_font(11.0), fg);
@@ -772,7 +772,7 @@ pub(super) fn single_field(
     value: &mut String,
     editable: bool,
 ) -> bool {
-    let hint = crate::i18n::tr_own(hint);
+    let hint = crate::i18n::tr_owned(hint);
     paint_input_frame(ui, rect);
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
@@ -807,7 +807,7 @@ pub(super) fn multiline_field(
     value: &mut String,
     editable: bool,
 ) -> bool {
-    let hint = crate::i18n::tr_own(hint);
+    let hint = crate::i18n::tr_owned(hint);
     paint_input_frame(ui, rect);
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
@@ -912,7 +912,7 @@ pub(super) fn loading_skeleton(ui: &mut Ui, rows: usize, avatar: bool) {
 
 /// 错误态（py-10 text-center text-sm text-red-500）。
 pub(super) fn error_row(ui: &mut Ui, error: &str) {
-    let error = crate::i18n::tr_own(error);
+    let error = crate::i18n::tr_owned(error);
     ui.add_space(40.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
     let g = ui
@@ -931,7 +931,7 @@ pub(super) fn error_row(ui: &mut Ui, error: &str) {
 
 /// 卡片内空态（px-4 py-8 text-center text-sm text-gray-400）。
 pub(super) fn empty_hint(ui: &mut Ui, text: &str) {
-    let text = crate::i18n::tr_own(text);
+    let text = crate::i18n::tr_owned(text);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
     let g = ui
         .painter()

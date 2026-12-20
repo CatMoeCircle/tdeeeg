@@ -87,11 +87,11 @@ pub(crate) fn p0_send_target(chat_id: i64) -> Result<(), String> {
 /// 名片发送的资料校验：用户不在 store / 没有手机号都要返回中文原因，
 pub(crate) fn p0_contact_phone(user: Option<&UserInfo>) -> Result<String, String> {
     let Some(user) = user else {
-        return Err("找不到该联系人的资料".to_string());
+        return Err("own.appdata.ouldn_t_find_this_contact_s_profil_4bc52035".to_string());
     };
     match user.phone.as_deref().map(str::trim) {
         Some(phone) if !phone.is_empty() => Ok(phone.to_string()),
-        _ => Err("该联系人没有可分享的手机号".to_string()),
+        _ => Err("own.appdata.his_contact_has_no_phone_number_to_7cbf28a7".to_string()),
     }
 }
 
@@ -101,10 +101,10 @@ pub(crate) fn p0_contact_phone(user: Option<&UserInfo>) -> Result<String, String
 /// 界面门禁是第一层，这里是不经过界面的直达路由 / 命令入口的第二层。
 pub(crate) fn p0_checklist_error(title: &str, tasks: &[String]) -> Option<&'static str> {
     if title.trim().is_empty() {
-        return Some("请填写清单标题");
+        return Some("own.overlays.nter_a_checklist_title_58b00dd6");
     }
     if tasks.iter().all(|task| task.trim().is_empty()) {
-        return Some("请至少添加一个任务");
+        return Some("own.overlays.dd_at_least_one_task_7a6d3288");
     }
     None
 }
@@ -219,7 +219,7 @@ impl App {
                         .find(|contact| contact.id == user_id)
                         .map(|contact| contact.name.clone())
                 })
-                .unwrap_or_else(|| "联系人".to_owned());
+                .unwrap_or_else(|| "AutodownloadContacts".to_owned());
             let id = self.chats.ordered_ids().into_iter().max().unwrap_or(0) + 1000;
             let mut chat = ChatItem::default();
             chat.id = id;
@@ -391,7 +391,7 @@ impl App {
                     "TodoCompleteForbidden",
                     "{0} has restricted others from editing this checklist.",
                 )
-                .replace("{0}", &crate::i18n::tr_own("发起人"))
+                .replace("{0}", &crate::i18n::tr_owned("own.appdata.rganizer_89d282d2"))
                 .replace("**", ""),
             );
             return;
@@ -448,7 +448,7 @@ impl App {
         option_ids: Vec<i32>,
     ) -> Result<(), String> {
         if option_ids.is_empty() {
-            return Err("请选择投票选项".to_owned());
+            return Err("own.appdata.hoose_a_poll_option_11627a34".to_owned());
         }
         if self.mock {
             if let Some(message) = self
@@ -471,7 +471,7 @@ impl App {
         ) {
             Ok(())
         } else {
-            Err("投票请求未能入队".to_owned())
+            Err("own.appdata.ote_request_couldn_t_be_queued_2c0c61d3".to_owned())
         }
     }
 
@@ -505,17 +505,17 @@ impl App {
             .filter(|option| !option.is_empty())
             .collect();
         if question.is_empty() {
-            return Err("请填写投票问题".to_owned());
+            return Err("own.appdata.nter_a_poll_question_c6dc8657".to_owned());
         }
         if !(2..=10).contains(&options.len()) {
-            return Err("投票需要 2–10 个选项".to_owned());
+            return Err("own.appdata.poll_needs_210_options_453b8ccf".to_owned());
         }
         if quiz
             && correct_option
                 .map(|index| index >= options.len())
                 .unwrap_or(true)
         {
-            return Err("请选择测验正确答案".to_owned());
+            return Err("own.appdata.hoose_the_correct_quiz_answer_decf8975".to_owned());
         }
         let poll_options: Vec<td::InputPollOption> = options
             .iter()
@@ -749,7 +749,7 @@ impl App {
     pub(crate) fn send_contact(&mut self, chat_id: i64, user_id: i64) -> Result<(), String> {
         p0_send_target(chat_id)?;
         let Some(user) = self.users.get(&user_id) else {
-            return Err("找不到该联系人的资料".to_string());
+            return Err("own.appdata.ouldn_t_find_this_contact_s_profil_4bc52035".to_string());
         };
         let phone_number = p0_contact_phone(Some(user))?;
         let contact = td::Contact::contact {
@@ -790,7 +790,7 @@ impl App {
             self.messages.push(MessageView {
                 id,
                 outgoing: true,
-                sender: "我".to_owned(),
+                sender: "own.web.me_34f201bc".to_owned(),
                 text: serde_json::to_value(&content)
                     .ok()
                     .and_then(|value| {
@@ -799,7 +799,7 @@ impl App {
                             .and_then(Value::as_str)
                             .map(str::to_owned)
                     })
-                    .unwrap_or_else(|| "消息".to_owned()),
+                    .unwrap_or_else(|| "StarsTransactionFloodskipNumberName".to_owned()),
                 date: unix_now(),
                 ..MessageView::default()
             });
@@ -821,7 +821,7 @@ impl App {
         ) {
             Ok(())
         } else {
-            Err("发送请求未能入队".to_owned())
+            Err("own.appdata.end_request_couldn_t_be_queued_b0f7e636".to_owned())
         }
     }
 
@@ -887,7 +887,7 @@ impl App {
         ) {
             Ok(())
         } else {
-            Err("定时消息请求未能入队".to_owned())
+            Err("own.appdata.cheduled_message_request_couldn_t_7b97efe0".to_owned())
         }
     }
 
@@ -909,7 +909,7 @@ impl App {
         ) {
             Ok(())
         } else {
-            Err("删除定时消息请求未能入队".to_owned())
+            Err("own.appdata.elete_scheduled_message_request_co_f83c35f2".to_owned())
         }
     }
 

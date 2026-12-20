@@ -659,7 +659,10 @@ impl SessionInfo {
             if !self.application_name.trim().is_empty() {
                 parts.push(self.application_name.trim().to_owned());
             } else {
-                parts.push(crate::i18n::tr("OtherSessions", "其他会话"));
+                parts.push(crate::i18n::tr(
+                    "OtherSessions",
+                    "own.settings-misc.ther_chats_80fdd483",
+                ));
             }
         }
         parts.join(" · ")
@@ -1813,10 +1816,10 @@ pub fn tx_date_text(timestamp: i64) -> String {
     let hh = (timestamp.rem_euclid(day)) / 3600;
     let mm = (timestamp.rem_euclid(3600)) / 60;
     if date == today {
-        let label = crate::i18n::tr("Today", "今天");
+        let label = crate::i18n::tr("Today", "SearchTipToday");
         format!("{label} {hh:02}:{mm:02}")
     } else if date == civil_from_days((now - day).div_euclid(day)) {
-        let label = crate::i18n::tr("Yesterday", "昨天");
+        let label = crate::i18n::tr("Yesterday", "ShortYesterday");
         format!("{label} {hh:02}:{mm:02}")
     } else {
         format!(
@@ -1848,12 +1851,12 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 pub fn wallet_tx_to_view(tx: &WalletTransactionInfo) -> Transaction {
     let title = match tx.kind.as_str() {
-        "tonWalletTransactionTypeOnRampDeposit" => "充值",
+        "tonWalletTransactionTypeOnRampDeposit" => "WalletAddFunds",
         "tonWalletTransactionTypeTransfer" => {
             if tx.amount >= 0 {
                 "收到 Gram"
             } else {
-                "转出 Gram"
+                "own.web.sent_transfer_9acef729"
             }
         }
         "tonWalletTransactionTypeNftTransfer" => "转移收藏品",
@@ -2003,12 +2006,18 @@ fn star_tx_title(kind: &str, positive: bool) -> (&'static str, Option<TxPlatform
             ("广告提现", Some(TxPlatform::Ads), String::new())
         }
         "starTransactionTypeTelegramApiUsage" => ("API 用量", Some(TxPlatform::Api), String::new()),
-        "starTransactionTypePublicPostSearch" => {
-            ("帖子搜索", Some(TxPlatform::Search), String::new())
+        "starTransactionTypePublicPostSearch" => (
+            "StarsTransactionPostsSearch",
+            Some(TxPlatform::Search),
+            String::new(),
+        ),
+        "starTransactionTypeGiftPurchase" => {
+            ("Gift2StarsSelf", Some(TxPlatform::Gift), String::new())
         }
-        "starTransactionTypeGiftPurchase" => ("购买礼物", Some(TxPlatform::Gift), String::new()),
         "starTransactionTypeGiftSale" => ("出售礼物", Some(TxPlatform::Gift), String::new()),
-        "starTransactionTypeGiftUpgrade" => ("升级礼物", Some(TxPlatform::Gift), String::new()),
+        "starTransactionTypeGiftUpgrade" => {
+            ("Gift2UpgradeTitle", Some(TxPlatform::Gift), String::new())
+        }
         "starTransactionTypeUserDeposit" => ("收到 Stars", None, String::new()),
         "starTransactionTypeBotInvoiceSale"
         | "starTransactionTypeBotSubscriptionSale"
@@ -2026,7 +2035,9 @@ fn star_tx_title(kind: &str, positive: bool) -> (&'static str, Option<TxPlatform
         | "starTransactionTypePaidGroupCallReactionSend"
         | "starTransactionTypeSuggestedPostPaymentSend"
         | "starTransactionTypePremiumPurchase" => ("支付 Stars", None, String::new()),
-        "starTransactionTypeUnsupported" => ("其他", Some(TxPlatform::Unsupported), String::new()),
+        "starTransactionTypeUnsupported" => {
+            ("LocalOther", Some(TxPlatform::Unsupported), String::new())
+        }
         _ if positive => ("收到 Stars", None, String::new()),
         _ => ("支出 Stars", None, String::new()),
     }
@@ -2085,7 +2096,7 @@ pub fn device_to_view(info: &SessionInfo) -> DeviceSession {
         platform: info.platform(),
         location: info.location.clone(),
         last_active: if info.is_current {
-            crate::i18n::tr("Online", "在线")
+            crate::i18n::tr("Online", "Online")
         } else {
             tx_date_text(info.last_active_date)
         },
