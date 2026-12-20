@@ -213,15 +213,15 @@ fn natural_text_width(ui: &Ui, content: &TextContent) -> f32 {
     let styles = styles_for(&content.entities, &map, map.char_count());
     let quotes = quote_ranges(&content.entities, &map);
     let mut width: f32 = 0.0;
-    for (lo, hi) in paragraph_ranges(text) {
-        let quoted = quotes.iter().any(|&(qlo, qhi)| qlo < hi && lo < qhi);
+    for block in layout_blocks(text, &quotes, &[]) {
+        let quoted = block.quote.is_some();
         let (job, _, _) = paragraph_job(
             text,
             &map,
             &styles,
             &[],
-            lo,
-            hi,
+            block.lo,
+            block.hi,
             f32::INFINITY,
             quoted,
             false,
@@ -334,11 +334,9 @@ fn entity_body(
     // 一个引用块只有**一个**淡底 + 一条竖条 + 右上角一个引号，
     // 逐段各画一套会得到若干个圆角小方块和一堆引号。
     let mut paragraphs = Vec::new();
-    for (lo, hi) in paragraph_ranges(text) {
-        let quoted = quotes.iter().any(|&(qlo, qhi)| qlo < hi && lo < qhi);
-        let expandable = expandable_quotes
-            .iter()
-            .any(|&(qlo, qhi)| qlo < hi && lo < qhi);
+    for block in layout_blocks(text, &quotes, &expandable_quotes) {
+        let (lo, hi) = (block.lo, block.hi);
+        let quoted = block.quote.is_some();
         // 引用段落要左右各让出竖条和右上角引号的位置：右侧让不够，字形就会压在
         // 文字上（否则引号会与正文重叠）。
         let reserved = if quoted {
@@ -383,8 +381,8 @@ fn entity_body(
             reveal_galley,
             links,
             spoilers,
-            quoted,
-            expandable,
+            quote: block.quote,
+            expandable: block.expandable,
             char_base: lo,
             char_end: hi,
         });
@@ -417,8 +415,11 @@ struct LayoutParagraph {
     reveal_galley: Option<std::sync::Arc<egui::Galley>>,
     links: Vec<EntityLink>,
     spoilers: Vec<(usize, usize)>,
-    /// 段落级引用（`textEntityTypeBlockquote` / `…ExpandableBlockquote` 覆盖本段）。
-    quoted: bool,
+    /// 所属引用实体（`quote_ranges` 下标）；None = 普通段落。
+    ///
+    /// 同一个引用实体被换行 / 实体边界切出的多段共用这个下标，绘制时合并为
+    /// 一个容器；不同引用实体即使相邻也不会被误并成一个框。
+    quote: Option<usize>,
     /// 本段在**可折叠**引用里（`…ExpandableBlockQuote`）：折叠时只显示前 4 行。
     expandable: bool,
     /// 本段首字在整条消息里的 char 下标（链接 / emoji 的区间基准）。
@@ -459,7 +460,7 @@ fn paint_paragraphs(
     let mut quote_index = 0usize;
     while index < paragraphs.len() {
         let paragraph = &paragraphs[index];
-        if !paragraph.quoted {
+        if paragraph.quote.is_none() {
             let (rect, paragraph_tail) = paint_one_paragraph(
                 ui,
                 paragraph,
@@ -481,10 +482,11 @@ fn paint_paragraphs(
             index += 1;
             continue;
         }
-        // 收集这一段连续引用。
+        // 收集同一个引用实体的连续块（跨换行仍共用容器；相邻的另一个引用实体不并）。
+        let quote_id = paragraph.quote;
         let start = index;
         let mut end = index;
-        while end < paragraphs.len() && paragraphs[end].quoted {
+        while end < paragraphs.len() && paragraphs[end].quote == quote_id {
             end += 1;
         }
         let run = &paragraphs[start..end];
@@ -987,6 +989,87 @@ fn paragraph_ranges(text: &str) -> Vec<(usize, usize)> {
     }
     ranges.push((start, text.chars().count()));
     ranges
+}
+
+/// 正文的排版块：先按换行分段，再在引用实体边界处切开。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LayoutBlock {
+    lo: usize,
+    hi: usize,
+    /// 所属引用实体在 `quote_ranges` 里的下标；None = 普通正文。
+    quote: Option<usize>,
+    /// 所属引用实体是否可折叠。
+    expandable: bool,
+}
+
+/// 按引用实体边界把正文切成独立排版块。
+///
+/// TDLib 的 BlockQuote 是块级实体，但 `formattedText.text` 并不保证在
+/// `</blockquote>` 后带上换行（HTML 解析只记录实体范围）。若只按换行分段，
+/// 同一段里引用后的普通正文会被「与引用区间相交」一起判成 quoted，整段进
+/// 引用容器。这里在引用起止处强制切块；同一个引用实体跨换行切出的多块保留
+/// 同一个 `quote` 下标，仍由 `paint_paragraphs` 合并为一个容器。
+fn layout_blocks(
+    text: &str,
+    quotes: &[(usize, usize)],
+    expandable_quotes: &[(usize, usize)],
+) -> Vec<LayoutBlock> {
+    let is_expandable = |quote: &(usize, usize)| expandable_quotes.contains(quote);
+    let mut blocks = Vec::new();
+    for (lo, hi) in paragraph_ranges(text) {
+        if lo == hi {
+            // 空行保持空行语义；若引用实体覆盖这个位置，空行仍属于引用容器。
+            let quote = quotes.iter().position(|&(qlo, qhi)| qlo < lo && lo < qhi);
+            blocks.push(LayoutBlock {
+                lo,
+                hi,
+                quote,
+                expandable: quote.is_some_and(|id| is_expandable(&quotes[id])),
+            });
+            continue;
+        }
+        let mut spans: Vec<(usize, usize, usize)> = quotes
+            .iter()
+            .enumerate()
+            .filter_map(|(id, &(qlo, qhi))| {
+                let start = qlo.max(lo);
+                let end = qhi.min(hi);
+                (start < end).then_some((start, end, id))
+            })
+            .collect();
+        spans.sort_by_key(|&(start, end, _)| (start, end));
+        let mut cursor = lo;
+        for (start, end, id) in spans {
+            if end <= cursor {
+                continue;
+            }
+            let start = start.max(cursor);
+            if cursor < start {
+                blocks.push(LayoutBlock {
+                    lo: cursor,
+                    hi: start,
+                    quote: None,
+                    expandable: false,
+                });
+            }
+            blocks.push(LayoutBlock {
+                lo: start,
+                hi: end,
+                quote: Some(id),
+                expandable: is_expandable(&quotes[id]),
+            });
+            cursor = end;
+        }
+        if cursor < hi {
+            blocks.push(LayoutBlock {
+                lo: cursor,
+                hi,
+                quote: None,
+                expandable: false,
+            });
+        }
+    }
+    blocks
 }
 
 /// 单段排版：把 char 区间 [lo, hi) 按样式切成 section。
