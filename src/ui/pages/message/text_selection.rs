@@ -299,18 +299,6 @@ pub fn row_menu_blocked(ctx: &Context) -> bool {
             .is_some_and(|selection| selection.mode == Mode::Touch)
 }
 
-pub fn has_selection(ctx: &Context, message_id: i64) -> bool {
-    let Some(selection) = snapshot(ctx).selection else {
-        return false;
-    };
-    with_bodies(ctx, |bodies| {
-        let bodies = &*bodies;
-        bodies.entries.get(&message_id).is_some_and(|entry| {
-            range_for_in(bodies, &selection, message_id, entry.char_len).is_some()
-        })
-    })
-}
-
 /// 当前选区（单条消息内）的选中片段，以及它在原文里的 UTF-16 起始位置。
 pub fn selected_text_for(ctx: &Context, message_id: i64) -> Option<(String, usize)> {
     let selection = snapshot(ctx).selection?;
@@ -712,18 +700,27 @@ fn advance_touch(ctx: &Context, now: f64) {
                 }
                 store.touch = None;
             } else if let Some(cursor) = text_body_at(ctx, origin) {
-                store.selection = None;
-                store.handle_hits = None;
-                store.handle_grab = None;
-                store.drag_origin = None;
-                store.long_press_tap = false;
-                store.touch = Some(TouchWait {
-                    message_id: cursor.message_id,
-                    origin,
-                    start: now,
-                    cancelled: false,
-                });
-                store.touch_id = Some(touch_id);
+                // 起点被盖在正文之上的可点击控件（输入框吞点击底带 / TextEdit）接管：
+                // 这次按压归它，背后滚到输入条下的正文不能被长按选词。
+                let claimed =
+                    crate::ui::components::touch::click_widget_owns_press(ctx, origin, None);
+                if claimed {
+                    store.touch = None;
+                    store.touch_id = None;
+                } else {
+                    store.selection = None;
+                    store.handle_hits = None;
+                    store.handle_grab = None;
+                    store.drag_origin = None;
+                    store.long_press_tap = false;
+                    store.touch = Some(TouchWait {
+                        message_id: cursor.message_id,
+                        origin,
+                        start: now,
+                        cancelled: false,
+                    });
+                    store.touch_id = Some(touch_id);
+                }
             }
         }
     }

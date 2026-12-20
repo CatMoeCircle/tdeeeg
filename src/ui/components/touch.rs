@@ -161,6 +161,54 @@ fn step(ctx: &Context, id: Id, sample: &PointerSample, on_response: bool) -> Lon
     })
 }
 
+/// 按下点是否被盖在本控件之上的可点击控件接管。
+///
+/// 长按状态机只看起点是否落在响应矩形里：导航键、输入框吞点击底带这些后画的
+/// `Sense::click()` 控件盖在列表行 / 正文之上时，手指按在它们上面仍会被背后
+/// 的长按当成自己的，于是右击菜单 / 文本选词「透过」浮层弹出来。
+///
+/// egui 在每帧开头算好 `InteractionSnapshot::contains_pointer`：所有矩形覆盖指针的
+/// 控件都在里面（不像 `hovered` 在按住期间会被收窄成唯一的拖拽控件）。这里从中找
+/// click-sensitive 的控件。`target` 为自己的响应时，还必须确认这个控件画在 target
+/// 之上；不能只比较矩形包含关系——底部导航项和会话行往往只是部分重叠（长按点落在
+/// 两者交集里，但导航项的下半截超出该行的 interact_rect），按包含判断会把真正压在
+/// 上面的导航项漏掉，导航项自己的长按也仍会被下面的行误伤。绘制顺序取 egui 自己的
+/// 上一帧命中数据 `interactive_rects_last_pass`（后者在上），不猜矩形大小。
+/// 鼠标分支不走这里（桌面行为保持原样）。
+pub fn click_widget_owns_press(ctx: &Context, pos: Pos2, target: Option<Id>) -> bool {
+    // interaction_snapshot 内部持有 ctx 写锁：先把 id 取出来再 read_response，避免嵌套锁。
+    let under_pointer: Vec<Id> =
+        ctx.interaction_snapshot(|snapshot| snapshot.contains_pointer.iter().copied().collect());
+    let target_rect = target.and_then(|id| ctx.read_response(id).map(|resp| resp.interact_rect));
+    // 上一帧的可交互矩形按绘制顺序（top 在最后）。其中也含 drag-only 控件，但只用
+    // 它比较两个 click 控件的先后，不影响相对顺序。
+    let drawn = if target.is_some() {
+        ctx.interactive_rects_last_pass()
+    } else {
+        Vec::new()
+    };
+    let target_rank = target_rect.and_then(|rect| drawn.iter().rposition(|r| *r == rect));
+    under_pointer.into_iter().any(|id| {
+        if target == Some(id) {
+            return false;
+        }
+        let Some(resp) = ctx.read_response(id) else {
+            return false;
+        };
+        if !resp.enabled() || !resp.sense.senses_click() || !resp.interact_rect.contains(pos) {
+            return false;
+        }
+        let Some(target_rank) = target_rank else {
+            // 无 target（正文选词）或 target 不走交互矩形（hover-only）：保持旧的回退。
+            return target_rect.is_none_or(|target| target.contains_rect(resp.interact_rect));
+        };
+        drawn
+            .iter()
+            .rposition(|r| *r == resp.interact_rect)
+            .is_some_and(|rank| rank > target_rank)
+    })
+}
+
 /// 触摸/触控笔长按（约 500ms，移动容忍 ~8pt）是否在本次响应上成立。
 ///
 /// 结果按 `(Id, 按下序号)` 记忆，保证同一次长按只触发一次；触发时返回按下位置
@@ -176,9 +224,11 @@ pub fn long_press(ctx: &Context, resp: &Response) -> Option<Pos2> {
         return None;
     }
     // 起点必须落在响应上：手指按在别处再滑进来不算。
-    let on_response = sample
-        .origin
-        .is_some_and(|origin| resp.rect.contains(origin));
+    // 起点若被盖在上面的可点击控件（导航键 / 输入框吞点击底带等）接管，背后列表行
+    // 的长按不成立，否则会出现「透过」浮层弹菜单。
+    let on_response = sample.origin.is_some_and(|origin| {
+        resp.rect.contains(origin) && !click_widget_owns_press(ctx, origin, Some(resp.id))
+    });
     match step(ctx, resp.id, &sample, on_response) {
         LongPressStep::Fired(origin) => Some(origin),
         LongPressStep::Pending(remaining) => {
