@@ -68,3 +68,13 @@ pub(crate) fn unix_now() -> i64 {
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(0)
 }
+
+/// 复制文本到剪贴板，并弹出复制成功的 toast（V3：动作必须有可见结果）。
+///
+/// App 侧改剪贴板的入口（消息右键「复制文本」、资料信息行右键复制、编辑页成员 /
+/// 邀请链接菜单复制、发送者卡片点击复制）统一走这里，成功提示只有一处出处，
+/// 也不会和已经自带 toast 的调用方重复弹两条。
+pub(crate) fn copy_text_feedback(ctx: &egui::Context, text: impl Into<String>) {
+    ctx.copy_text(text.into());
+    crate::ui::components::toast::success(crate::i18n::tr("TextCopied", "已复制文本到剪贴板"));
+}

@@ -542,6 +542,10 @@ fn preformatted(ui: &mut Ui, text: &RichText, language: &str, ctx: &BlockCtx) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, Icon::Copy, &crate::i18n::tr_own("复制")).clicked() {
                         ui.ctx().copy_text(code.clone());
+                        crate::ui::components::toast::success(crate::i18n::tr(
+                            "TextCopied",
+                            "已复制文本到剪贴板",
+                        ));
                     }
                 });
             });

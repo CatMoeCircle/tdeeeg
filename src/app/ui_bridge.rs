@@ -371,7 +371,7 @@ impl App {
                         self.sender_card = None
                     }
                     crate::ui::overlays::account_menu::SenderCardAction::CopyText(text) => {
-                        ui.ctx().copy_text(text)
+                        super::helpers::copy_text_feedback(ui.ctx(), text);
                     }
                     crate::ui::overlays::account_menu::SenderCardAction::Mention(text) => {
                         self.draft.push_str(&text);
@@ -841,7 +841,7 @@ impl App {
                 self.p0_ui.toggle_selection(id);
             }
             MessageAction::ClearSelection => self.p0_ui.clear_selection(),
-            MessageAction::Copy(text) => ctx.copy_text(text),
+            MessageAction::Copy(text) => super::helpers::copy_text_feedback(ctx, text),
             MessageAction::Forward(ids) => self.p0_ui.open_forward(ids),
             MessageAction::Translate(id) => {
                 // 三种展示模式共用一条链路：弹窗模式在这里开弹窗，其余直接请求译文。
@@ -930,7 +930,7 @@ impl App {
             ProfileUiAction::Report(chat_id) => self.open_report_chat(chat_id),
             ProfileUiAction::SubmitReportChat => self.submit_report_chat(),
             ProfileUiAction::CloseReportChat => self.close_report_chat(),
-            ProfileUiAction::CopyText(text) => ctx.copy_text(text),
+            ProfileUiAction::CopyText(text) => super::helpers::copy_text_feedback(ctx, text),
             ProfileUiAction::OpenLocation {
                 latitude,
                 longitude,

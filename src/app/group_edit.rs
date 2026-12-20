@@ -600,7 +600,7 @@ impl App {
                 }
                 GroupEditAction::CreateDiscussion => self.create_group_edit_discussion(),
                 GroupEditAction::Retry => self.retry_group_edit(),
-                GroupEditAction::Copy(text) => ctx.copy_text(text),
+                GroupEditAction::Copy(text) => super::helpers::copy_text_feedback(ctx, text),
                 // 「编辑邀请链接」由页面内弹窗完成，保存时走 SaveInviteLink。
                 GroupEditAction::EditInviteLink(_) => {
                     crate::ui::components::toast::info(crate::i18n::web(

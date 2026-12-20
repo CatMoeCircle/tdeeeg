@@ -687,7 +687,8 @@ fn info_row_height(
 
 pub(super) fn copy_text(ui: &Ui, text: &str, out: &mut ProfileOutcome) {
     ui.ctx().copy_text(text.to_owned());
-    crate::ui::components::toast::success(crate::i18n::tr("TextCopied", "已复制文本到剪贴板"));
+    // 成功 toast 统一由 App 侧处理 `ProfileUiAction::CopyText` 时弹出，
+    // 否则这枚按钮和右键信息行菜单会各弹一次 / 弹得不一样。
     out.push(ProfileUiAction::CopyText(text.to_owned()));
 }
 

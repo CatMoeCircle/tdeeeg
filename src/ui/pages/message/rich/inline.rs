@@ -656,7 +656,13 @@ fn activate(ctx: &egui::Context, target: &LinkTarget) {
     match target {
         LinkTarget::Url(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
         LinkTarget::Email(email) => ctx.open_url(egui::OpenUrl::new_tab(format!("mailto:{email}"))),
-        LinkTarget::Copy(text) => ctx.copy_text(text.clone()),
+        LinkTarget::Copy(text) => {
+            ctx.copy_text(text.clone());
+            crate::ui::components::toast::success(crate::i18n::tr(
+                "TextCopied",
+                "已复制文本到剪贴板",
+            ));
+        }
         LinkTarget::BotCommand(command) => emit_bot_command(ctx, command.clone()),
     }
 }
