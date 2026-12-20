@@ -86,13 +86,13 @@ pub fn ai_takeover_page(
     settings.ai_extra.ensure_defaults();
     let extra = &mut settings.ai_extra;
 
-    out.back = kit::page_scaffold(ui, "own.web.private_chat_ai_takeover_7948be02", |ui| {
+    out.back = kit::page_scaffold(ui, "own.common.private_chat_ai_takeover", |ui| {
         // ── A. 总开关 / 接管时机 / 接管模型（单张卡片 p-4）──
         pad_card(ui, 16.0, |ui| {
             if kit::switch_row(
                 ui,
-                "own.web.enable_private_chat_takeover_25ceead2",
-                Some("own.web.master_switch_turning_it_off_pause_0c011363"),
+                "own.common.enable_private_chat_takeover",
+                Some("own.common.master_switch_turning_it_off_pauses_every_chat_settings_are_kept"),
                 &mut extra.takeover_enabled,
             ) {
                 changed = true;
@@ -101,13 +101,13 @@ pub fn ai_takeover_page(
             ui.add_space(12.0);
             // 接管时机：什么情况下才真的自动回复
             inset_panel(ui, field_bg(), |ui| {
-                widgets::text(ui, ui.cursor().min, "own.web.when_to_take_over_9cc6f093", 12.0, theme::text_primary());
+                widgets::text(ui, ui.cursor().min, "own.common.when_to_take_over", 12.0, theme::text_primary());
                 ui.add_space(20.0);
                 let mut activation = extra.takeover_activation.min(2);
-                let activation_refs = ["own.web.always_2925020d", "own.web.only_while_the_app_is_in_the_backg_92ad82b5", "own.web.after_being_idle_for_a_while_c5951663"];
+                let activation_refs = ["own.common.always", "own.common.only_while_the_app_is_in_the_background", "own.common.after_being_idle_for_a_while"];
                 let idle_labels: Vec<String> = IDLE_MINUTES
                     .iter()
-                    .map(|n| format!("闲置 {n} 分钟"))
+                    .map(|n| crate::i18n::tr_named("own.ai_settings.after_n_min_idle", &[("n", &n.to_string())]))
                     .collect();
                 let idle_refs: Vec<&str> = idle_labels.iter().map(|s| s.as_str()).collect();
                 let mut idle_idx = IDLE_MINUTES
@@ -163,7 +163,7 @@ pub fn ai_takeover_page(
             ui.add_space(12.0);
             wrapped(
                 ui,
-                "own.settings-misc.akeover_reuses_the_same_conversati_1a46d368",
+                "own.settings-misc.takeover_reuses_the_same_conversation_the_last_24_messages_are_k",
                 11.0,
                 theme::text_faint(),
                 0.0,
@@ -176,7 +176,7 @@ pub fn ai_takeover_page(
             widgets::text(
                 ui,
                 Pos2::new(label_row.left(), label_row.top() + 6.0),
-                "上下文压缩提示词",
+                "own.ai_settings.context_compression_prompt",
                 12.0,
                 theme::text_muted(),
             );
@@ -219,7 +219,7 @@ pub fn ai_takeover_page(
                     egui::TextEdit::multiline(&mut extra.takeover_compress_prompt)
                         .frame(egui::Frame::NONE)
                         .margin(egui::Margin::same(0))
-                        .hint_text("留空 = 用内置提示词")
+                        .hint_text(crate::i18n::tr_owned("own.ai_settings.leave_blank_use_the_built_in_prompt"))
                         .font(FontId::proportional(13.0))
                         .desired_width(prompt_rect.width() - 20.0)
                         .desired_rows(4),
@@ -231,7 +231,7 @@ pub fn ai_takeover_page(
             ui.add_space(4.0);
             wrapped(
                 ui,
-                "压缩时模型只会看到这段提示词和聊天记录。改完只影响之后的压缩，已有摘要不会重算。",
+                "own.ai_settings.when_compressing_the_model_sees_only_this_prompt_and_the_chat_hi",
                 11.0,
                 theme::text_faint(),
                 0.0,
@@ -262,12 +262,12 @@ pub fn ai_takeover_page(
                     widgets::text(
                         ui,
                         Pos2::new(row.left(), row.center().y - 8.0),
-                        "own.web.takeover_model_dfba53a1",
+                        "own.common.takeover_model",
                         12.0,
                         theme::text_primary(),
                     );
                     if !has_any_model {
-                        let bw = chip_width(ui, "own.web.open_settings_1f2998c9");
+                        let bw = chip_width(ui, "own.common.open_settings");
                         let btn = Rect::from_min_size(
                             Pos2::new(row.right() - bw, row.center().y - 13.0),
                             Vec2::new(bw, 26.0),
@@ -275,7 +275,7 @@ pub fn ai_takeover_page(
                         if chip_button(
                             ui,
                             btn,
-                            "own.web.open_settings_1f2998c9",
+                            "own.common.open_settings",
                             1,
                             true,
                             ui.scope_id().with("takeover_go_config"),
@@ -286,8 +286,8 @@ pub fn ai_takeover_page(
                     if has_any_model {
                         ui.add_space(8.0);
                         ui.columns(2, |cols| {
-                            value_box(&mut cols[0], "own.web.provider_703c9eb0", &provider_name);
-                            let model_placeholder = crate::i18n::tr_owned("own.legacy.no_model_selected_fbb8b240");
+                            value_box(&mut cols[0], "own.common.provider", &provider_name);
+                            let model_placeholder = crate::i18n::tr_owned("own.legacy.no_model_selected");
                             let model_text = if model_name.is_empty() {
                                 model_placeholder.as_str()
                             } else {
@@ -299,7 +299,7 @@ pub fn ai_takeover_page(
                         ui.add_space(2.0);
                         wrapped(
                             ui,
-                            "own.web.no_ai_provider_model_configured_ad_c04877aa",
+                            "own.common.no_ai_provider_model_configured_add_one_in_ai_settings",
                             11.0,
                             AMBER,
                             0.0,
@@ -311,7 +311,7 @@ pub fn ai_takeover_page(
             ui.add_space(8.0);
             wrapped(
                 ui,
-                "只接管你自己加进来的私聊。群聊、频道、机器人、收藏夹、秘密聊天一律不接管；对方发来的旧消息（超过 5 分钟）不会补回复。",
+                "own.ai_settings.only_private_chats_you_ve_started_are_covered_groups_channels_bo",
                 12.0,
                 theme::text_faint(),
                 0.0,
@@ -326,12 +326,12 @@ pub fn ai_takeover_page(
 
         // ── B. 已接管（默认折叠，点开才展开）──
         let count = extra.takeover_chats.len();
-        kit::section_header(ui, &format!("已接管（{count}）"));
+        kit::section_header(ui, &crate::i18n::tr_named("own.ai_settings.taken_over_count", &[("count", &count.to_string())]));
         ui.spacing_mut().item_spacing.y = old_item_spacing;
         if count == 0 {
             wrapped(
                 ui,
-                "own.web.no_chats_yet_pick_one_under_add_ch_ef80cf95",
+                "own.common.no_chats_yet_pick_one_under_add_chat_below",
                 12.0,
                 theme::text_faint(),
                 0.0,
@@ -359,14 +359,13 @@ pub fn ai_takeover_page(
             if i < extra.takeover_chats.len() {
                 let title = extra.takeover_chats[i].title.clone();
                 extra.takeover_chats.remove(i);
-                note = Some(format!(
-                    "已取消接管「{title}」{}",
-                    if cfg!(feature = "demo") {
-                        "（demo）"
-                    } else {
-                        ""
-                    }
-                ));
+                note = Some(
+                    crate::i18n::tr_named(
+                        "own.ai_settings.stopped_taking_over_title",
+                        &[("title", &title)],
+                    )
+                    .replacen("{}", if cfg!(feature = "demo") { "（demo）" } else { "" }, 1),
+                );
                 changed = true;
             }
         }
@@ -379,7 +378,7 @@ pub fn ai_takeover_page(
         if field_rect(
             ui,
             search_row,
-            "own.web.search_private_chats_by_name_or_us_1e3cf3ce",
+            "own.common.search_private_chats_by_name_or_username",
             &mut extra.takeover_query,
             false,
             13.5,
@@ -398,10 +397,10 @@ pub fn ai_takeover_page(
         if candidates.is_empty() {
             let msg = if q.is_empty() {
                 crate::i18n::tr_owned(
-                    "own.web.no_private_chats_available_yet_let_cd2d45a7",
+                    "own.common.no_private_chats_available_yet_let_the_chat_list_load_first_or_t",
                 )
             } else {
-                crate::i18n::tr_owned("own.web.no_matching_private_chat_320eab26")
+                crate::i18n::tr_owned("own.common.no_matching_private_chat")
             };
             wrapped(ui, &msg, 12.0, theme::text_faint(), 0.0);
         }
@@ -454,17 +453,16 @@ pub fn ai_takeover_page(
                     title: name.clone(),
                     enabled: cfg!(feature = "demo"),
                     delay_sec: 6,
-                    status: "own.web.no_reply_yet_62876aa5".to_owned(),
+                    status: "own.common.no_reply_yet".to_owned(),
                     ..Default::default()
                 });
-                note = Some(format!(
-                    "已加入接管配置「{name}」{}",
-                    if cfg!(feature = "demo") {
-                        "（demo）"
-                    } else {
-                        ""
-                    }
-                ));
+                note = Some(
+                    crate::i18n::tr_named(
+                        "own.ai_settings.added_name_to_takeover_settings",
+                        &[("name", &name)],
+                    )
+                    .replacen("{}", if cfg!(feature = "demo") { "（demo）" } else { "" }, 1),
+                );
                 changed = true;
             }
         }
@@ -481,11 +479,11 @@ pub fn ai_takeover_page(
 /// 接管时机提示。
 fn takeover_activation_hint(extra: &AiExtra) -> String {
     match extra.takeover_activation {
-        1 => crate::i18n::tr_owned("只有窗口不在前台（切到别的应用 / 最小化）时才回；你正在用这个 App 时，对方的消息会先留着，切走后再回。"),
+        1 => crate::i18n::tr_owned("own.ai_settings.replies_only_when_the_window_is_in_the_background_another_app_is"),
         2 => crate::i18n::tr_owned(
-            "连续 {} 分钟没有鼠标 / 键盘操作才回；你一回来操作就先不回，消息留着等你再次闲置。",
+            "own.ai_settings.auto_replies_are_sent_only_after_minutes_without_mouse_or_keyboa",
         )
         .replacen("{}", &extra.takeover_idle_minutes.to_string(), 1),
-        _ => crate::i18n::tr_owned("own.web.reply_whenever_the_other_side_writ_65ca263b"),
+        _ => crate::i18n::tr_owned("own.common.reply_whenever_the_other_side_writes_including_while_you_re_usin"),
     }
 }

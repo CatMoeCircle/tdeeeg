@@ -29,7 +29,7 @@ pub(super) fn effective_target(settings: &Settings) -> (String, &'static str) {
             NetExtra::target_langs()
                 .get(i)
                 .copied()
-                .unwrap_or("LanguageName")
+                .unwrap_or("简体中文")
                 .to_owned(),
             target_lang_code(i),
         )
@@ -151,7 +151,7 @@ fn provider_header(
     );
     if in_use {
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_owned("own.web.in_use_e6aa2cbd"),
+            crate::i18n::tr_owned("own.common.in_use"),
             FontId::proportional(11.0),
             theme::brand(),
         );
@@ -181,15 +181,15 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
     out.back = kit::page_scaffold(ui, "TranslateMessages", |ui| {
         // ── 显示方式 ──
-        section_label_desc(ui, "own.web.display_75589922", "own.web.how_single_message_translations_ar_5c1f221a");
+        section_label_desc(ui, "own.common.display", "own.common.how_single_message_translations_are_shown");
         let mode = settings.translate.mode.min(2);
         let mut pick_mode: Option<usize> = None;
         if mode_card(
             ui,
             Icon::Languages,
             theme::brand(),
-            "own.web.popup_fd42435b",
-            "own.web.right_click_translate_opens_a_popu_145e9f19",
+            "own.common.popup",
+            "own.common.right_click_translate_opens_a_popup_translating_the_whole_chat_r",
             None,
             mode == 0,
         ) {
@@ -200,8 +200,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::MessageSquare,
             GREEN,
-            "own.web.inline_in_message_e3c0d115",
-            "own.web.show_the_translation_inside_the_me_54ad8e19",
+            "own.common.inline_in_message",
+            "own.common.show_the_translation_inside_the_message_bubble_can_be_removed_an",
             None,
             mode == 1,
         ) {
@@ -212,8 +212,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             Icon::Type,
             PURPLE,
-            "own.web.replace_in_place_official_62f61cba",
-            "own.web.replace_the_original_text_with_the_77b00645",
+            "own.common.replace_in_place_official",
+            "own.common.replace_the_original_text_with_the_translation_a_shimmer_plays_w",
             None,
             mode == 2,
         ) {
@@ -226,16 +226,16 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 基础行为 ──
-        section_label_desc(ui, "own.web.behavior_448d3d7d", "own.web.control_the_message_translate_butt_6ebbd549");
+        section_label_desc(ui, "own.common.behavior", "own.common.control_the_message_translate_button_and_default_target_language");
         let (eff_label, eff_code) = effective_target(settings);
         let current_target = settings.translate.target.min(12);
         card_frame(ui, false, |ui| {
             let mut opts: Vec<(&str, bool)> = Vec::with_capacity(13);
-            opts.push(("own.web.follow_language_pack_ccbab9ba", true));
+            opts.push(("own.common.follow_language_pack", true));
             for l in NetExtra::target_langs() {
                 opts.push((l, true));
             }
-            let desc = crate::i18n::tr_owned("own.settings-account.ses_the_current_language_pack_unle_58cf0c13")
+            let desc = crate::i18n::tr_owned("own.settings-account.uses_the_current_language_pack_unless_set_here_currently_in_effe")
                 .replacen("{}", &eff_label, 1)
                 .replacen("{}", eff_code, 1);
             if let Some(i) = kit::select_row(
@@ -265,7 +265,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         card_frame(ui, false, |ui| {
             paragraph(
                 ui,
-                "own.settings-account.he_translate_entire_chats_bar_isn_55e53ff1",
+                "own.settings-account.the_translate_entire_chats_bar_isn_t_a_setting_it_appears_automa",
                 12.0,
                 theme::text_muted(),
             );
@@ -273,7 +273,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 不翻译的语言 ──
-        section_label_desc(ui, "DoNotTranslate", "own.web.messages_in_these_languages_are_ne_22816bca");
+        section_label_desc(ui, "DoNotTranslate", "own.common.messages_in_these_languages_are_never_auto_translated");
         let mut add_lang: Option<usize> = None;
         let mut remove_lang: Option<usize> = None;
         card_frame(ui, false, |ui| {
@@ -284,7 +284,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .map(|i| (*i, NetExtra::target_langs().get(*i).copied().unwrap_or("—")))
                 .collect();
             if items.is_empty() {
-                paragraph(ui, "own.web.no_excluded_languages_4b9e2a18", 12.0, theme::text_faint());
+                paragraph(ui, "own.common.no_excluded_languages", 12.0, theme::text_faint());
             } else if let Some(removed) = chips_remove(ui, &items) {
                 remove_lang = Some(removed);
             }
@@ -300,7 +300,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 None
             };
             let mut opts: Vec<(&str, bool)> = Vec::with_capacity(14);
-            opts.push(("own.web.add_language_ca67a1c6", true));
+            opts.push(("own.common.add_language", true));
             for (i, label) in NetExtra::target_langs().iter().enumerate() {
                 let blocked =
                     settings.net_extra.do_not_translate.contains(&i) || target_lang == Some(i);
@@ -331,14 +331,14 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         section_label_desc(
             ui,
             "翻译提供方",
-            "own.web.applies_to_the_whole_translation_s_297a08cb",
+            "own.common.applies_to_the_whole_translation_system_default_is_official_tele",
         );
         let ready = ready_ai_providers(settings);
         let ai_ready = !ready.is_empty();
         let ai_label = if ai_ready {
-            crate::i18n::tr_owned("own.web.ai_translation_77179444")
+            crate::i18n::tr_owned("own.common.ai_translation")
         } else {
-            crate::i18n::tr_owned("own.legacy.ai_translation_not_configured_91f792fd")
+            crate::i18n::tr_owned("own.legacy.ai_translation_not_configured")
         };
         let provider_card_x = ui.cursor().min.x;
         let provider_card_w = ui.available_width();
@@ -353,8 +353,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_message",
-                "own.web.message_translate_provider_b401b43d",
-                "own.web.provider_for_right_click_translate_f2f23b0f",
+                "own.common.message_translate_provider",
+                "own.common.provider_for_right_click_translate",
                 &opts,
                 cur_msg,
                 200.0,
@@ -374,8 +374,8 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_chat",
-                "own.web.chat_translate_provider_28876ad9",
-                "own.web.provider_for_the_chat_translate_ba_c8a52410",
+                "own.common.chat_translate_provider",
+                "own.common.provider_for_the_chat_translate_bar",
                 &opts,
                 cur_chat,
                 200.0,
@@ -420,9 +420,9 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui,
                 Icon::Sparkles,
                 PURPLE,
-                "own.web.ai_translation_77179444",
-                "own.web.use_an_llm_for_translation_561ca789",
-                if ai_ready { None } else { Some("own.web.not_configured_63595e95") },
+                "own.common.ai_translation",
+                "own.common.use_an_llm_for_translation",
+                if ai_ready { None } else { Some("own.common.not_configured") },
                 ai_active,
             );
             ui.add_space(12.0);
@@ -431,12 +431,12 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if !ai_ready {
                 paragraph(
                     ui,
-                    "own.settings-account.o_ai_provider_is_configured_yet_ad_ac297121",
+                    "own.settings-account.no_ai_provider_is_configured_yet_add_a_provider_and_api_key_in_a",
                     12.0,
                     theme::text_faint(),
                 );
                 ui.add_space(8.0);
-                if text_link(ui, "own.settings-account.o_to_ai_settings_37178049") {
+                if text_link(ui, "own.settings-account.go_to_ai_settings") {
                     open = Some(SettingsPage::Ai);
                 }
             } else {
@@ -476,7 +476,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     None,
                     48.0,
                     |ui| {
-                        field_label(ui, "own.web.provider_703c9eb0");
+                        field_label(ui, "own.common.provider");
                         if let Some(i) = kit::select_outline(
                             ui,
                             "translate_ai_provider",
@@ -505,11 +505,11 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 paragraph(
                     ui,
-                    "own.settings-account.roviders_and_models_are_configured_b3f7b43d",
+                    "own.settings-account.providers_and_models_are_configured_in_ai_settings_and_take_effe",
                     11.0,
                     theme::text_faint(),
                 );
-                if text_link(ui, "own.settings-account.o_to_ai_settings_37178049") {
+                if text_link(ui, "own.settings-account.go_to_ai_settings") {
                     open = Some(SettingsPage::Ai);
                 }
             }
@@ -528,15 +528,15 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // 聊天翻译栏被「隐藏」后的恢复入口（由 ChatDetailHeader 的翻译入口恢复
         // 原生版放到设置页，避免用户找不到入口）。
         if !settings.translate.chat_bar_hidden.is_empty() {
-            field_label(ui, "own.settings-account.hat_translation_bar_c418afb3");
+            field_label(ui, "own.settings-account.chat_translation_bar");
             paragraph(
                 ui,
-                "own.settings-account.ome_chats_hid_the_translate_entire_4c772df7",
+                "own.settings-account.some_chats_hid_the_translate_entire_chats_bar_in_the_message_vie",
                 11.0,
                 theme::text_muted(),
             );
             ui.add_space(8.0);
-            if kit::small_button(ui, "own.settings-account.estore_all_chat_translation_bars_a99e2209", false) {
+            if kit::small_button(ui, "own.settings-account.restore_all_chat_translation_bars", false) {
                 settings.translate.chat_bar_hidden.clear();
                 changed = true;
             }
@@ -546,7 +546,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // 底部说明
         paragraph(
             ui,
-            "own.web.when_translate_chat_is_on_only_mes_8d729768",
+            "own.common.when_translate_chat_is_on_only_messages_currently_in_the_viewpor",
             12.0,
             theme::text_faint(),
         );

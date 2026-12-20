@@ -105,7 +105,7 @@ impl AttachMenuItem {
     /// 行文字。key 均 / 语言包，见 AGENTS.md §7.2。
     pub fn label(self) -> String {
         match self {
-            AttachMenuItem::Photo => i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+            AttachMenuItem::Photo => i18n::tr_owned("own.common.photos_and_videos"),
             AttachMenuItem::File => i18n::tr("AttachDocument", "FilesDataUsage"),
             AttachMenuItem::Music => i18n::tr("AttachMusic", "AttachMusic"),
             AttachMenuItem::Checklist => i18n::tr("MessageTodoList", "MessageTodoList"),

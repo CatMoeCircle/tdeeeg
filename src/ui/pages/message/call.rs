@@ -194,9 +194,9 @@ fn title_text(call: &CallMsg, outgoing: bool) -> String {
         }
     } else if reason == "callDiscardReasonDeclined" {
         if video {
-            crate::i18n::tr_owned("own.message.eclined_video_call_751874b5").to_owned()
+            crate::i18n::tr_owned("own.message.declined_video_call").to_owned()
         } else {
-            crate::i18n::tr_owned("own.message.eclined_fd90332a").to_owned()
+            crate::i18n::tr_owned("own.message.declined").to_owned()
         }
     } else if video {
         crate::i18n::tr("CallMessageVideoIncoming", "CallMessageVideoIncoming")
@@ -208,12 +208,12 @@ fn title_text(call: &CallMsg, outgoing: bool) -> String {
 /// 状态行：接通写「已接通 · 通话时长 1:23」，未接通只写「未接通」。
 fn status_text(call: &CallMsg) -> String {
     if call.duration > 0 && !is_missed(&call.reason) {
-        crate::i18n::tr_owned("own.message.onnected_duration_3740ad96").replacen(
+        crate::i18n::tr_owned("own.message.connected_duration").replacen(
             "{}",
             &duration_text(call.duration),
             1,
         )
     } else {
-        crate::i18n::tr_owned("own.message.ot_connected_45209293").to_owned()
+        crate::i18n::tr_owned("own.message.not_connected").to_owned()
     }
 }

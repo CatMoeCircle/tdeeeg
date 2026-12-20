@@ -303,7 +303,7 @@ pub fn tr_fmt(template: &str, values: &[String]) -> String {
     text
 }
 
-/// 具名占位符版本：`tr_named("账户不存在: {id}", &[("id", &id.to_string())])`。
+/// 具名占位符版本：`tr_named("own.appdata.account_not_found_id_2", &[("id", &id.to_string())])`。
 #[track_caller]
 pub fn tr_named(template: &str, values: &[(&str, &str)]) -> String {
     let mut text = tr_owned(template);

@@ -49,9 +49,9 @@ pub enum ThemeMode {
 impl ThemeMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Light => "own.web.light_80ec9e2b",
+            Self::Light => "own.common.light",
             Self::Dark => "ThemeDark",
-            Self::System => "own.web.system_f4bbd91f",
+            Self::System => "own.common.system_2",
         }
     }
 
@@ -220,7 +220,7 @@ impl FolderStyle {
         match self {
             Self::Soft => "柔和",
             Self::Tabs => "TopicsLayoutTabs",
-            Self::Pills => "own.web.pills_3f566944",
+            Self::Pills => "own.common.pills",
             Self::Text => "PhotoEditorText",
         }
     }
@@ -268,11 +268,11 @@ impl LoadingStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ring2 => "圆环",
-            Self::Squircle => "own.web.squircle_d9049f7a",
+            Self::Squircle => "own.common.squircle",
             Self::Square => "CropSquare",
-            Self::Reuleaux => "own.web.reuleaux_9d683e2e",
-            Self::Infinity => "own.web.infinity_95739d7b",
-            Self::Trefoil => "own.web.trefoil_39ab91c6",
+            Self::Reuleaux => "own.common.reuleaux",
+            Self::Infinity => "own.common.infinity",
+            Self::Trefoil => "own.common.trefoil",
         }
     }
 
@@ -581,9 +581,9 @@ impl AutoDelete {
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Close",
-            Self::Day => "own.web.1_day_11f478b6",
-            Self::Week => "own.legacy.1_week_03f32022",
-            Self::Month => "own.web.1_month_1788026c",
+            Self::Day => "own.common.1_day",
+            Self::Week => "own.legacy.1_week",
+            Self::Month => "own.common.1_month",
         }
     }
     /// 语言包 key（只有「关闭」有同义条目；1 天 / 1 周 / 1 个月 没有）。
@@ -877,7 +877,7 @@ impl ProxySettings {
 
 /// 语言页可选语言（native, code）。
 pub const LANGUAGES: [(&str, &str); 8] = [
-    ("LanguageName", "zh-CN"),
+    ("简体中文", "zh-CN"),
     ("繁體中文", "zh-TW"),
     ("English", "en"),
     ("Русский", "ru"),
@@ -952,7 +952,7 @@ impl Default for LanguageSettings {
         Self {
             index: 0,
             pack_id: pack_id_for_index(0).to_owned(),
-            native_name: "LanguageName".to_owned(),
+            native_name: "简体中文".to_owned(),
         }
     }
 }
@@ -965,7 +965,7 @@ impl LanguageSettings {
             LANGUAGES
                 .get(self.index)
                 .map(|(name, _)| *name)
-                .unwrap_or("LanguageName")
+                .unwrap_or("简体中文")
         }
     }
 
@@ -1011,7 +1011,7 @@ impl AiSettings {
             "DeepSeek V3",
             "GPT-4o mini",
             "Qwen2.5",
-            "own.settings-misc.ocal_model_b0253cd0",
+            "own.settings-misc.local_model",
         ]
     }
 }

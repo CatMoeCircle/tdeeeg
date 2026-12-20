@@ -465,7 +465,7 @@ fn account_switch(
     accounts: &[AccountMenuRow],
     actions: &mut Vec<AuthAction>,
 ) -> f32 {
-    let hint = crate::i18n::tr_owned("own.web.login_switchbackhint_eeae59c4");
+    let hint = crate::i18n::tr_owned("own.common.already_have_an_account_logged_in");
     let hint_color = theme::text_faint();
     let hint_galley = ui
         .painter()
@@ -990,7 +990,7 @@ fn country_dropdown(
                                 let color = theme::text_faint();
                                 let g = ui.painter().layout_no_wrap(
                                     crate::i18n::tr_owned(
-                                        "own.legacy.no_matching_country_or_region_32ec8a3a",
+                                        "own.legacy.no_matching_country_or_region",
                                     ),
                                     FontId::proportional(12.0),
                                     color,
@@ -1143,9 +1143,9 @@ fn right_column(
                 Rect::from_center_size(Pos2::new(cx, qr_rect.center().y - 14.0), Vec2::splat(28.0)),
             );
             let label = if online {
-                crate::i18n::tr_owned("正在获取二维码…")
+                crate::i18n::tr_owned("own.ui.getting_qr_code")
             } else {
-                crate::i18n::tr_owned("own.shell.onnecting_to_telegram_ca0c2a54")
+                crate::i18n::tr_owned("own.shell.connecting_to_telegram")
             };
             centered_line(
                 ui,
@@ -1165,7 +1165,7 @@ fn right_column(
                     ui,
                     cx,
                     qr_rect.center().y + 44.0,
-                    &crate::i18n::tr_owned("own.shell.ouldn_t_connect_to_telegram_check_220d7e57"),
+                    &crate::i18n::tr_owned("own.shell.couldn_t_connect_to_telegram_check_your_network_or_proxy_setting"),
                     12.0,
                     theme::text_faint(),
                 );
@@ -1181,7 +1181,7 @@ fn right_column(
                 ui,
                 cx,
                 qr_rect.center().y + 22.0,
-                &crate::i18n::tr_owned("own.web.login_clicktoshowqr_c8538f38"),
+                &crate::i18n::tr_owned("own.common.click_to_show_qr_code"),
                 14.0,
                 theme::text_muted(),
             );

@@ -106,7 +106,7 @@ fn load_file(path: &Path) -> LoadOutcome {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             out.note = Some(crate::i18n::tr_named(
-                "读取配置文件失败（{e}），本次使用默认设置",
+                "own.settings.failed_to_read_the_config_file_e_using_default_settings",
                 &[("e", &e.to_string())],
             ))
         }
@@ -119,11 +119,11 @@ fn load_file(path: &Path) -> LoadOutcome {
                 let backup = backup_corrupt(path);
                 out.note = Some(match backup {
                     Some(p) => crate::i18n::tr_fmt(
-                        "own.appdata.he_settings_file_is_corrupted_e_ba_436e88c6",
+                        "own.appdata.the_settings_file_is_corrupted_e_backed_up_to_and_reverted_to_de",
                         &[e.to_string(), p.display().to_string()],
                     ),
                     None => crate::i18n::tr_named(
-                        "own.appdata.he_settings_file_is_corrupted_e_re_0e3e507f",
+                        "own.appdata.the_settings_file_is_corrupted_e_reverted_to_defaults",
                         &[("e", &e.to_string())],
                     ),
                 });
@@ -446,22 +446,22 @@ pub fn status() -> PersistStatus {
 /// 「上次保存」的短文案（相对时间，不引入时间库）。
 pub fn last_saved_label(last_saved: Option<Instant>) -> String {
     let Some(saved) = last_saved else {
-        return crate::i18n::tr_owned("own.legacy.not_saved_yet_9a08fa5e");
+        return crate::i18n::tr_owned("own.legacy.not_saved_yet");
     };
     let secs = saved.elapsed().as_secs();
     match secs {
-        0..=2 => crate::i18n::tr_owned("own.legacy.saved_just_now_b3c4227d"),
-        3..=59 => crate::i18n::tr_owned("own.legacy.saved_count_s_ago_1133b7ca").replacen(
+        0..=2 => crate::i18n::tr_owned("own.legacy.saved_just_now"),
+        3..=59 => crate::i18n::tr_owned("own.legacy.saved_count_s_ago").replacen(
             "{count}",
             &secs.to_string(),
             1,
         ),
-        60..=3599 => crate::i18n::tr_owned("own.legacy.saved_count_min_ago_53720863").replacen(
+        60..=3599 => crate::i18n::tr_owned("own.legacy.saved_count_min_ago").replacen(
             "{count}",
             &(secs / 60).to_string(),
             1,
         ),
-        _ => crate::i18n::tr_owned("own.legacy.saved_count_h_ago_d1e9ed25").replacen(
+        _ => crate::i18n::tr_owned("own.legacy.saved_count_h_ago").replacen(
             "{count}",
             &(secs / 3600).to_string(),
             1,

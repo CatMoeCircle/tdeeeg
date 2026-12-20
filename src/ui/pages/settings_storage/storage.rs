@@ -448,7 +448,7 @@ pub fn storage_detail_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome 
                             .layout(Layout::left_to_right(Align::Center)),
                     );
                     let toggle_label = if all_selected {
-                        crate::i18n::tr_owned("清空选择")
+                        crate::i18n::tr_owned("own.settings.clear_selection")
                     } else {
                         crate::i18n::tr("SelectAll", "SelectAll")
                     };
@@ -470,7 +470,7 @@ pub fn storage_detail_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome 
                     let clean_label = if selected_size > 0 {
                         format!("清理选中 · {}", fmt_mb(selected_size))
                     } else {
-                        crate::i18n::tr_owned("own.web.clean_selected_21ddaa01")
+                        crate::i18n::tr_owned("own.common.clean_selected")
                     };
                     if red_button(&mut right, &clean_label, selected_size > 0) {
                         ex.storage_clear_confirm = Some(usize::MAX);
@@ -511,10 +511,10 @@ pub fn storage_detail_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome 
         ui.add_space(32.0);
 
         // B. 按会话
-        kit::section_header(ui, "own.web.by_chat_30df3636");
+        kit::section_header(ui, "own.common.by_chat");
         kit::caption(
             ui,
-            "own.settings-misc.nly_the_50_chats_using_the_most_sp_2a394c40",
+            "own.settings-misc.only_the_50_chats_using_the_most_space_are_listed_separately_the",
         );
         ui.add_space(6.0);
         kit::card(ui, |ui| {

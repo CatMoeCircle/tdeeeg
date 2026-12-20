@@ -211,7 +211,7 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
             if chat.folder_ids.contains(&folder.id) {
                 children.push(menu_item(
                     ChatMenuEntry::FolderRemove(folder.id),
-                    crate::i18n::tr_owned("own.shell.emove_from_361f74af").replacen("{}", &folder.name, 1),
+                    crate::i18n::tr_owned("own.shell.remove_from").replacen("{}", &folder.name, 1),
                     Icon::FolderMinus,
                     true,
                 ));
@@ -284,7 +284,7 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         )),
         _ => items.push(menu_item(
             ChatMenuEntry::DeleteChat,
-            "own.settings-misc.elete_conversation_19cf29f8",
+            "own.settings-misc.delete_conversation",
             Icon::Trash2,
             true,
         )),
@@ -297,20 +297,20 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
         items.push(ChatMenuItemSpec::Separator);
         items.push(menu_item(
             ChatMenuEntry::CopyJson,
-            "own.web.copy_chat_json_23573726",
+            "own.common.copy_chat_json",
             Icon::Copy,
             false,
         ));
         if chat.user_id.is_some() {
             items.push(menu_item(
                 ChatMenuEntry::CopyJsonUser,
-                "own.web.copy_user_json_f1939de7",
+                "own.common.copy_user_json",
                 Icon::Copy,
                 false,
             ));
             items.push(menu_item(
                 ChatMenuEntry::CopyJsonUserFull,
-                "own.web.copy_userfullinfo_json_acae8a3f",
+                "own.common.copy_userfullinfo_json",
                 Icon::Copy,
                 false,
             ));

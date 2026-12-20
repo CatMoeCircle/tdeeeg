@@ -56,7 +56,7 @@ impl VideoPlayerStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Classic => "ThemeClassic",
-            Self::Immersive => "own.legacy.immersive_3613f20a",
+            Self::Immersive => "own.legacy.immersive",
         }
     }
 
@@ -84,15 +84,15 @@ impl VideoPlayerStyle {
     pub fn description(self) -> &'static str {
         match self {
             Self::Classic => "",
-            Self::Immersive => "own.settings-misc.udio_subtitles_quality_9e64423c",
+            Self::Immersive => "own.settings-misc.audio_subtitles_quality",
         }
     }
 
     /// 设置主页 / 预览卡里展示的完整名称。
     pub fn detail(self) -> &'static str {
         match self {
-            Self::Classic => "own.legacy.classic_default_8510116e",
-            Self::Immersive => "own.legacy.immersive_3613f20a",
+            Self::Classic => "own.legacy.classic_default",
+            Self::Immersive => "own.legacy.immersive",
         }
     }
 }

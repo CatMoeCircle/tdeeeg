@@ -111,7 +111,7 @@ const QR_DARK: Color = Color::rgb(0x0b, 0x0b, 0x0b);
 pub fn show(ctx: &egui::Context, address: &str) -> bool {
     let address = address.trim();
     let copy_label = crate::i18n::tr("WalletCopyAddress", "WalletCopyAddress");
-    let about = crate::i18n::tr("WalletReceiveInfo", "own.web.share_your_address_or_this_qr_code_4de08bd4");
+    let about = crate::i18n::tr("WalletReceiveInfo", "own.common.share_your_address_or_this_qr_code_to_receive_gram");
     let about_color = Color32::from_white_alpha(242);
     let mut copied = false;
     let mut closed = false;
@@ -173,7 +173,7 @@ pub fn show(ctx: &egui::Context, address: &str) -> bool {
             if address.is_empty() {
                 // 没有钱包地址：面板里居中提示，不再画白卡。
                 let galley = ui.painter().layout_no_wrap(
-                    crate::i18n::tr_owned("暂无钱包地址"),
+                    crate::i18n::tr_owned("own.ui.no_wallet_address_yet"),
                     egui::FontId::proportional(ABOUT_SIZE),
                     about_color,
                 );

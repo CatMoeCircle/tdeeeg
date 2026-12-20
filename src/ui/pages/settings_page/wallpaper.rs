@@ -77,9 +77,9 @@ fn chosen_wallpaper_row(
         ui,
         Pos2::new(thumb.right() + 12.0, rect.top() + 16.0),
         if is_video {
-            "own.legacy.custom_video_2ec53ade"
+            "own.legacy.custom_video"
         } else {
-            "own.legacy.custom_image_636f3cb4"
+            "own.legacy.custom_image"
         },
         13.0,
         theme::text_primary(),
@@ -96,7 +96,7 @@ fn chosen_wallpaper_row(
         widgets::text(
             ui,
             Pos2::new(thumb.right() + 12.0, rect.top() + 58.0),
-            "own.settings-misc.se_163cd255",
+            "own.settings-misc.use",
             11.5,
             theme::brand(),
         );
@@ -295,7 +295,7 @@ fn wallpaper_preview_card(
 
     // 两个气泡贴底：左下（白 90%）+ 右下（品牌色 90%）
     let in_g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_owned("对话壁纸预览"),
+        crate::i18n::tr_owned("own.settings.chat_wallpaper_preview"),
         egui::FontId::proportional(12.0),
         theme::text_primary(),
     );
@@ -382,12 +382,12 @@ fn wallpaper_preview_card(
     let cloud_default = crate::store::chat_background::has_default_background(for_dark);
     let label = match settings.wallpaper {
         Wallpaper::Default => {
-            cloud_name.unwrap_or_else(|| crate::i18n::tr_owned("own.web.follow_telegram_default_wallpaper_6b8dc173"))
+            cloud_name.unwrap_or_else(|| crate::i18n::tr_owned("own.common.follow_telegram_default_wallpaper"))
         }
-        Wallpaper::Image => crate::i18n::tr_owned("own.legacy.custom_image_636f3cb4"),
-        Wallpaper::Video => crate::i18n::tr_owned("own.legacy.custom_video_2ec53ade"),
-        w if w.is_gradient() => crate::i18n::tr_owned("own.legacy.gradient_wallpaper_a85debfc"),
-        _ => crate::i18n::tr_owned("own.web.solid_color_6b6bc163"),
+        Wallpaper::Image => crate::i18n::tr_owned("own.legacy.custom_image"),
+        Wallpaper::Video => crate::i18n::tr_owned("own.legacy.custom_video"),
+        w if w.is_gradient() => crate::i18n::tr_owned("own.legacy.gradient_wallpaper"),
+        _ => crate::i18n::tr_owned("own.common.solid_color"),
     };
     widgets::text(
         ui,
@@ -907,7 +907,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
                 // A. 默认壁纸：说明 + 预览卡 + 选项卡
                 section_header(ui, "默认壁纸");
-                hint(ui, "own.web.when_a_chat_has_no_custom_backgrou_67957ac2");
+                hint(ui, "own.common.when_a_chat_has_no_custom_background_new_chats_use_this_wallpape");
                 ui.add_space(20.0);
                 wallpaper_preview_card(ui, settings, &mut changed, &mut commands);
                 ui.add_space(16.0);
@@ -925,8 +925,8 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.set_width(width);
                     if switch_row(
                         ui,
-                        "own.web.full_screen_wallpaper_5fd21d53",
-                        Some("own.web.cover_the_chat_list_and_chat_area_b3b78b6b"),
+                        "own.common.full_screen_wallpaper",
+                        Some("own.common.cover_the_chat_list_and_chat_area_with_the_wallpaper_when_off_on"),
                         &mut settings.wallpaper_fullscreen,
                     ) {
                         changed = true;
@@ -935,7 +935,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     if kit::slider_row_u8(
                         ui,
                         "Spoiler",
-                        Some("own.web.reduces_wallpaper_interference_wit_61fd1861"),
+                        Some("own.common.reduces_wallpaper_interference_with_messages_and_ui"),
                         &mut settings.wallpaper_overlay,
                         0..=100,
                         "%",
@@ -965,7 +965,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 section_header(ui, "添加壁纸");
                 hint(
                     ui,
-                    "own.settings-misc.hoose_an_image_png_jpg_webp_bmp_or_07209563",
+                    "own.settings-misc.choose_an_image_png_jpg_webp_bmp_or_a_video_mp4_mov_mkv_webm_on",
                 );
                 ui.add_space(16.0);
                 if dashed_button(
@@ -977,7 +977,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         crate::filedlg::PickPurpose::CurrentWallpaper,
                     )
                     .set_title(crate::i18n::tr_owned(
-                        "own.legacy.choose_wallpaper_554fed01",
+                        "own.legacy.choose_wallpaper",
                     ))
                     .add_filter(
                         crate::i18n::tr("AttachPhoto", "AttachPhoto").as_str(),
@@ -1001,7 +1001,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
                         if !is_video && !is_image {
                             note = Some(crate::i18n::tr_owned(
-                                "own.legacy.unsupported_wallpaper_format_png_j_07b4bbfd",
+                                "own.legacy.unsupported_wallpaper_format_png_jpg_webp_bmp_mp4_mov_mkv_webm",
                             ));
                         } else {
                             if is_video {
@@ -1012,7 +1012,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 settings.wallpaper = Wallpaper::Image;
                             }
                             changed = true;
-                            note = Some(crate::i18n::tr_owned("own.legacy.wallpaper_updated_b7df3c8c"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.wallpaper_updated"));
                         }
                     }
                 }
@@ -1027,7 +1027,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 section_end(ui);
 
                 // C. 纯色壁纸：6 色方块（无文字标签）
-                section_header(ui, "own.web.solid_color_6b6bc163");
+                section_header(ui, "own.common.solid_color");
                 ui.add_space(20.0);
                 wallpaper_solid_grid(ui, settings, &mut changed);
                 section_end(ui);

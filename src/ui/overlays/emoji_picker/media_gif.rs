@@ -255,7 +255,7 @@ fn draw_grid(
                     hint_top + LOAD_MORE_HEIGHT / 2.0,
                 ),
                 Align2::CENTER_CENTER,
-                crate::i18n::tr("LoadMore", "own.web.load_more_3a0fab49"),
+                crate::i18n::tr("LoadMore", "own.common.load_more"),
                 FontId::proportional(LOAD_MORE_FONT),
                 theme::text_faint(),
             );
@@ -331,7 +331,7 @@ fn paint_saved_badge(ui: &mut Ui, id: Id, tile: Rect, hovered: bool) {
         theme::contrast_text(Color32::BLACK),
     );
     ui.interact(badge, id.with("saved_badge"), Sense::hover())
-        .on_hover_text(crate::i18n::tr("lng_media_type_saved", "own.web.saved_cdfab96f"));
+        .on_hover_text(crate::i18n::tr("lng_media_type_saved", "own.common.saved"));
 }
 
 fn saved_badge_rect(tile: Rect) -> Rect {

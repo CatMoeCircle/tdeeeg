@@ -60,7 +60,7 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
             "TopUpViaFragment",
         ),
         "starTransactionTypeFragmentWithdrawal" | "starTransactionTypeTelegramAdsWithdrawal" => {
-            tr("lng_wallet_row_withdrawal", "own.web.withdraw_a471daf0")
+            tr("lng_wallet_row_withdrawal", "own.common.withdraw")
         }
         "starTransactionTypeTelegramApiUsage" => tr(
             "lng_credits_box_history_entry_floodskip_about",

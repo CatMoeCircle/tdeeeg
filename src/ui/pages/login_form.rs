@@ -131,7 +131,7 @@ pub fn button(ui: &mut Ui, pending: bool, enabled: bool, label: &str) -> bool {
         let font = FontId::proportional(14.0);
         let message = ui
             .painter()
-            .layout_no_wrap("own.web.submitting_17e519c5".to_owned(), font, text_color);
+            .layout_no_wrap(crate::i18n::tr_owned("own.common.submitting"), font, text_color);
         let spinner = 14.0;
         let gap = 6.0;
         let total = spinner + gap + message.size().x;

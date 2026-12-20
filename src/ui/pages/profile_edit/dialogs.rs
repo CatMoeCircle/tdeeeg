@@ -115,9 +115,9 @@ pub(super) fn invite_edit_dialog(
     };
     let creating = draft.link.is_empty();
     let title = if creating {
-        crate::i18n::tr_owned("own.web.invitelinkedit_createtitle_681af247")
+        crate::i18n::tr_owned("own.common.create_invite_link")
     } else {
-        crate::i18n::tr_owned("own.web.edit_invite_link_d4cf0da4")
+        crate::i18n::tr_owned("own.common.edit_invite_link")
     };
     let mut save = false;
     let outcome = kit::modal_dialog(
@@ -128,14 +128,14 @@ pub(super) fn invite_edit_dialog(
         |ui| {
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
-            label_text(ui, &crate::i18n::tr_owned("own.web.link_name_1f67903a"));
+            label_text(ui, &crate::i18n::tr_owned("own.common.link_name"));
             single_field(
                 ui,
                 Rect::from_min_size(
                     Pos2::new(rect.left(), rect.top() + 20.0),
                     Vec2::new(width, 36.0),
                 ),
-                &crate::i18n::tr_owned("own.web.invitelinkedit_nameplaceholder_082bc83a"),
+                &crate::i18n::tr_owned("own.common.name_optional"),
                 &mut draft.name,
                 true,
             );
@@ -143,7 +143,7 @@ pub(super) fn invite_edit_dialog(
             widgets::text(
                 ui,
                 Pos2::new(row.left(), row.center().y - 8.0),
-                &crate::i18n::tr_owned("own.web.member_limit_2ab78983"),
+                &crate::i18n::tr_owned("own.common.member_limit"),
                 14.0,
                 theme::text_primary(),
             );
@@ -157,7 +157,7 @@ pub(super) fn invite_edit_dialog(
             }
             page_hint(
                 ui,
-                &crate::i18n::tr_owned("own.profile.means_unlimited_22f4a67d"),
+                &crate::i18n::tr_owned("own.profile.means_unlimited"),
             );
 
             // 有效期：永久 / 1 天 / 7 天 / 30 天（TDLib 的 expiration_date 是绝对 Unix 秒）。
@@ -166,7 +166,7 @@ pub(super) fn invite_edit_dialog(
             widgets::text(
                 ui,
                 Pos2::new(label_row.left(), label_row.top() + 1.0),
-                &crate::i18n::tr_owned("own.profile.xpiry_222460c0"),
+                &crate::i18n::tr_owned("own.profile.expiry"),
                 14.0,
                 theme::text_primary(),
             );
@@ -174,15 +174,15 @@ pub(super) fn invite_edit_dialog(
             let now = unix_now();
             let mut chip_x = chips.left();
             for (secs, label) in [
-                (0_i32, crate::i18n::tr_owned("own.profile.ever_40975243")),
-                (86_400_i32, crate::i18n::tr_owned("own.web.1_day_11f478b6")),
+                (0_i32, crate::i18n::tr_owned("own.profile.never")),
+                (86_400_i32, crate::i18n::tr_owned("own.common.1_day")),
                 (
                     604_800_i32,
-                    crate::i18n::tr_owned("own.web.7_days_e45a8107"),
+                    crate::i18n::tr_owned("own.common.7_days"),
                 ),
                 (
                     2_592_000_i32,
-                    crate::i18n::tr_owned("own.web.30_days_9401eee7"),
+                    crate::i18n::tr_owned("own.common.30_days"),
                 ),
             ] {
                 let g = ui.painter().layout_no_wrap(
@@ -245,9 +245,9 @@ pub(super) fn invite_edit_dialog(
             let mut join = draft.creates_join_request;
             if switch_text_row(
                 ui,
-                &crate::i18n::tr_owned("own.profile.equire_admin_approval_4f9aa7cb"),
+                &crate::i18n::tr_owned("own.profile.require_admin_approval"),
                 Some(&crate::i18n::tr_owned(
-                    "own.profile.embers_must_be_approved_by_an_admi_694e02e0",
+                    "own.profile.members_must_be_approved_by_an_admin_before_joining",
                 )),
                 false,
                 &mut join,
@@ -422,7 +422,7 @@ pub(super) fn admin_rights_dialog(
                 // 语言包没有匿名管理位的独立 key，自有 key。
                 toggle(
                     ui,
-                    crate::i18n::tr_owned("own.web.groupedit_rightanonymous_84b2b58e"),
+                    crate::i18n::tr_owned("own.common.anonymous_management"),
                     &mut rights.is_anonymous,
                 );
             }

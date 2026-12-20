@@ -133,13 +133,13 @@ pub fn format_updated_at(now: f64, updated_at: u64) -> String {
     };
     let secs = now_ms.saturating_sub(updated_at) / 1000;
     if secs < 60 {
-        crate::i18n::tr_owned("own.overlays.ust_now_1673e71d")
+        crate::i18n::tr_owned("own.overlays.just_now")
     } else if secs < 3600 {
-        crate::i18n::tr_owned("own.overlays.minutes_ago_9eeeb277").replacen("{}", &(secs / 60).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.minutes_ago").replacen("{}", &(secs / 60).to_string(), 1)
     } else if secs < 86_400 {
-        crate::i18n::tr_owned("own.overlays.hours_ago_32120cf3").replacen("{}", &(secs / 3600).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.hours_ago").replacen("{}", &(secs / 3600).to_string(), 1)
     } else if secs < 7 * 86_400 {
-        crate::i18n::tr_owned("own.overlays.days_ago_342fbbcc").replacen("{}", &(secs / 86_400).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.days_ago").replacen("{}", &(secs / 86_400).to_string(), 1)
     } else {
         unix_date(updated_at)
     }
@@ -172,7 +172,7 @@ pub fn row_meta(row: &AiConversationRow, now: f64) -> String {
     } else {
         crate::i18n::tr("WalletUnknown", "WalletUnknown")
     };
-    crate::i18n::tr_owned("own.overlays.requests_context_c945865c")
+    crate::i18n::tr_owned("own.overlays.requests_context")
         .replacen("{}", &row.requests.to_string(), 1)
         .replacen("{}", &context, 1)
         .replacen("{}", &format_updated_at(now, row.updated_at), 1)
@@ -360,14 +360,14 @@ impl AiConversationDialogState {
                         widgets::text(
                             ui,
                             Pos2::new(left, header.top() + 20.0),
-                            "own.web.sessions_35a427a6",
+                            "own.common.sessions",
                             18.0,
                             theme::text_primary(),
                         );
                         let subtitle = if chat_title.trim().is_empty() {
-                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch_49a2f100")
+                            crate::i18n::tr_owned("own.overlays.conversations_follow_the_current_chat")
                         } else {
-                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch_86ab7724").replacen(
+                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch").replacen(
                                 "{}",
                                 chat_title.trim(),
                                 1,
@@ -438,7 +438,7 @@ impl AiConversationDialogState {
                         widgets::text(
                             ui,
                             Pos2::new(new_rect.left() + 28.0, baseline(new_rect.center().y, 13.0)),
-                            "own.web.new_chat_3da224c4",
+                            "own.common.new_chat",
                             13.0,
                             theme::on_brand(),
                         );
@@ -453,7 +453,7 @@ impl AiConversationDialogState {
                             centered_text(
                                 ui,
                                 empty.center(),
-                                "own.overlays.o_conversations_yet_tap_new_conver_af32e167",
+                                "own.overlays.no_conversations_yet_tap_new_conversation_to_start",
                                 12.0,
                                 theme::text_faint(),
                             );
@@ -530,12 +530,12 @@ impl AiConversationDialogState {
                             widgets::text(
                                 ui,
                                 Pos2::new(text_left, card.top() + 20.0),
-                                "own.overlays.elete_conversation_2ac13617",
+                                "own.overlays.delete_conversation",
                                 16.0,
                                 theme::text_primary(),
                             );
                             let question = crate::i18n::tr_owned(
-                                "own.overlays.elete_its_message_history_will_als_a2260acf",
+                                "own.overlays.delete_its_message_history_will_also_be_deleted",
                             )
                             .replacen("{}", title.as_str(), 1);
                             draw_elided(
@@ -672,7 +672,7 @@ fn draw_row(
         );
         ui.painter()
             .rect_filled(badge, CornerRadius::same(6), theme::brand());
-        centered_text(ui, badge.center(), "own.web.current_25e74dce", 11.0, theme::on_brand());
+        centered_text(ui, badge.center(), "own.common.current", 11.0, theme::on_brand());
     } else {
         let open_rect = Rect::from_min_size(
             Pos2::new(pill_right - 44.0, center_y - 11.0),

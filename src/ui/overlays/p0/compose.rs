@@ -28,7 +28,7 @@ pub(super) fn render_new_chat(
     let outcome = settings_kit::modal_dialog(
         ctx,
         "p0-new-chat",
-        "own.web.new_chat_3da224c4",
+        "own.common.new_chat",
         460.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
@@ -55,7 +55,7 @@ pub(super) fn render_new_chat(
             if contacts.is_empty() {
                 note(
                     &mut *ui,
-                    "own.overlays.o_contacts_found_c5d20645",
+                    "own.overlays.no_contacts_found",
                     theme::text_muted(),
                 );
             } else {
@@ -164,13 +164,13 @@ pub(super) fn render_create(
                     if draft.members.is_empty() {
                         note(
                             &mut *ui,
-                            "own.overlays.o_members_selected_27615d88",
+                            "own.overlays.no_members_selected",
                             theme::text_faint(),
                         );
                     } else {
                         note(
                             &mut *ui,
-                            &crate::i18n::tr_owned("own.overlays.members_selected_cd9f6983")
+                            &crate::i18n::tr_owned("own.overlays.members_selected")
                                 .replacen("{}", &draft.members.len().to_string(), 1),
                             theme::text_muted(),
                         );
@@ -239,7 +239,7 @@ pub(super) fn render_contact_picker(
             if contacts.is_empty() {
                 note(
                     &mut *ui,
-                    "own.overlays.o_contacts_found_c5d20645",
+                    "own.overlays.no_contacts_found",
                     theme::text_muted(),
                 );
             } else {
@@ -319,9 +319,9 @@ fn map_zoom_controls(ui: &mut Ui, map: Rect, draft: &mut LocationDraft) {
 /// 原 web 层 `locationShare.*` 已并入 `own.web.*`，这里直接写显式 key。
 fn live_period_labels() -> Vec<String> {
     vec![
-        tr("own.web.15_minutes_cfc1d0a5"),
-        tr("own.web.1_hour_c8fb1c7a"),
-        tr("own.web.8_hours_759ce53b"),
+        tr("own.common.15_minutes"),
+        tr("own.common.1_hour"),
+        tr("own.common.8_hours"),
     ]
 }
 
@@ -340,7 +340,7 @@ fn coordinate_row(ui: &mut Ui, draft: &mut LocationDraft) {
                 theme::text_muted(),
             ),
             None => (
-                crate::i18n::tr_owned("own.overlays.nter_a_valid_latitude_and_longitud_e57c1854")
+                crate::i18n::tr_owned("own.overlays.enter_a_valid_latitude_and_longitude")
                     .to_owned(),
                 theme::error(),
             ),
@@ -359,7 +359,7 @@ fn coordinate_row(ui: &mut Ui, draft: &mut LocationDraft) {
         let has_my_location = draft.my_location.coordinates().is_some();
         if has_my_location {
             ui.add_space((ui.available_width() - 96.0).max(0.0));
-            if settings_kit::small_button(ui, &tr("own.web.my_location_68eacb03"), false) {
+            if settings_kit::small_button(ui, &tr("own.common.my_location"), false) {
                 draft.use_my_location();
             }
         }
@@ -428,24 +428,24 @@ pub(super) fn render_location(
                 let total = ui.available_width();
                 let width = (total - 12.0) * 0.5;
                 ui.vertical(|ui| {
-                    label(&mut *ui, "own.overlays.atitude_7e9f7787");
+                    label(&mut *ui, "own.overlays.latitude");
                     text_field(
                         &mut *ui,
                         "location-latitude",
                         &mut draft.latitude,
-                        "own.overlays.atitude_7e9f7787",
+                        "own.overlays.latitude",
                         false,
                         32,
                         width,
                     );
                 });
                 ui.vertical(|ui| {
-                    label(&mut *ui, "own.overlays.ongitude_7cfa2fed");
+                    label(&mut *ui, "own.overlays.longitude");
                     text_field(
                         &mut *ui,
                         "location-longitude",
                         &mut draft.longitude,
-                        "own.overlays.ongitude_7cfa2fed",
+                        "own.overlays.longitude",
                         false,
                         32,
                         width,
@@ -461,7 +461,7 @@ pub(super) fn render_location(
                 .map(|index| index + 1)
                 .unwrap_or(0);
             let mut choice = selected;
-            let mut labels = vec![tr("own.web.static_dc9c5b57")];
+            let mut labels = vec![tr("own.common.static")];
             labels.extend(live_period_labels());
             let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
             if settings_kit::pill_group(&mut *ui, "location-live-period", &label_refs, &mut choice)
@@ -473,12 +473,12 @@ pub(super) fn render_location(
                 };
             }
 
-            label(&mut *ui, "own.overlays.omment_optional_f946bf02");
+            label(&mut *ui, "own.overlays.comment_optional");
             text_field(
                 &mut *ui,
                 "location-caption",
                 &mut draft.caption,
-                "own.overlays.omment_optional_f946bf02",
+                "own.overlays.comment_optional",
                 false,
                 255,
                 -1.0,
@@ -527,7 +527,7 @@ pub(super) fn render_checklist(
             // 入口虽然已经锁了菜单，弹窗仍要能自证；提示条颜色走 theme::warning_soft()，
             // 不写死 #fef3c7（§6.1）。
             if super::state::checklist_premium_banner(data.is_premium).is_some() {
-                let message = crate::i18n::tr_owned("own.web.attachment_todoneedspremium_4f1ee47b");
+                let message = crate::i18n::tr_owned("own.common.attachment_todoneedspremium");
                 let wrap = (ui.available_width() - 28.0).max(80.0);
                 let galley = ui.painter().layout(
                     message,
@@ -836,14 +836,14 @@ pub(super) fn render_checklist(
             settings_kit::switch_card(
                 &mut *ui,
                 &crate::i18n::tr("TodoAllowAddingTasks", "允许其他人添加任务"),
-                "own.overlays.et_other_participants_add_tasks_to_b2d743ce",
+                "own.overlays.let_other_participants_add_tasks_to_the_checklist",
                 &mut draft.others_can_add_tasks,
                 Vec2::new(40.0, 24.0),
             );
             settings_kit::switch_card(
                 &mut *ui,
                 &crate::i18n::tr("TodoAllowMarkingDone", "允许其他人标记完成"),
-                "own.overlays.et_other_participants_mark_tasks_a_572efcb5",
+                "own.overlays.let_other_participants_mark_tasks_as_done",
                 &mut draft.others_can_mark_tasks_as_done,
                 Vec2::new(40.0, 24.0),
             );

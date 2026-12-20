@@ -70,31 +70,31 @@ pub fn context_line(data: &AiContextData) -> String {
     let mut parts: Vec<String> = Vec::new();
     match percent_of(data) {
         Some(pct) => parts.push(
-            crate::i18n::tr_owned("上下文 {pct}% {}/{}")
+            crate::i18n::tr_owned("own.ui.context_pct")
                 .replacen("{pct}", &pct.to_string(), 1)
                 .replacen("{}", &format_tokens(data.last_input_tokens), 1)
                 .replacen("{}", &format_tokens(data.context_length), 1),
         ),
-        None => parts.push(crate::i18n::tr_owned("own.web.context_window_unknown_a8ffcb7b")),
+        None => parts.push(crate::i18n::tr_owned("own.common.context_window_unknown")),
     }
     parts.push(
-        crate::i18n::tr_owned("own.overlays.nput_latest_6efc8fb3")
+        crate::i18n::tr_owned("own.overlays.input_latest")
             .replacen("{}", &format_tokens(data.input_tokens), 1)
             .replacen("{}", &format_tokens(data.last_input_tokens), 1),
     );
     parts.push(
-        crate::i18n::tr_owned("own.overlays.utput_latest_300e9143")
+        crate::i18n::tr_owned("own.overlays.output_latest")
             .replacen("{}", &format_tokens(data.output_tokens), 1)
             .replacen("{}", &format_tokens(data.last_output_tokens), 1),
     );
     if let Some(hit) = cache_hit_percent(data) {
         parts.push(
-            crate::i18n::tr_owned("own.overlays.ache_hit_hit_5e5d59f9")
+            crate::i18n::tr_owned("own.overlays.cache_hit_hit")
                 .replacen("{}", &format_tokens(data.cached_tokens), 1)
                 .replacen("{hit}", &hit.to_string(), 1),
         );
     }
-    parts.push(crate::i18n::tr_owned("own.overlays.requests_aae6a588").replacen("{}", &data.requests.to_string(), 1));
+    parts.push(crate::i18n::tr_owned("own.overlays.requests").replacen("{}", &data.requests.to_string(), 1));
     parts.join(" · ")
 }
 

@@ -121,26 +121,26 @@ pub fn advanced_page(
         ui.add_space(8.0);
         paragraph(
             ui,
-            "own.web.active_connection_parameters_read_dba741c5",
+            "own.common.active_connection_parameters_read_only_to_change_them_use_the_se",
             12.0,
             theme::text_faint(),
         );
         ui.add_space(20.0);
         kit::switch_card_readonly(
             ui,
-            "own.web.use_test_data_center_9307d83d",
-            "own.web.connect_to_telegram_test_servers_414ffce8",
+            "own.common.use_test_data_center",
+            "own.common.connect_to_telegram_test_servers",
             settings.advanced.test_dc,
             Vec2::new(44.0, 24.0),
         );
         ui.add_space(12.0);
         kit::switch_card_readonly(
             ui,
-            "own.web.custom_api_id_hash_a34c5be3",
+            "own.common.custom_api_id_hash",
             if settings.net_extra.custom_api {
-                "own.web.custom_credentials_enabled_2caf80ec"
+                "own.common.custom_credentials_enabled"
             } else {
-                "own.web.using_built_in_default_credentials_9fd88452"
+                "own.common.using_built_in_default_credentials"
             },
             settings.net_extra.custom_api,
             Vec2::new(44.0, 24.0),
@@ -148,11 +148,11 @@ pub fn advanced_page(
         section_sep(ui);
 
         // ── 账户 ──
-        kit::section_header(ui, "own.web.accounts_c3d92b20");
+        kit::section_header(ui, "own.common.accounts");
         ui.add_space(8.0);
         paragraph(
             ui,
-            "own.web.sign_in_to_multiple_accounts_and_s_ff827e2f",
+            "own.common.sign_in_to_multiple_accounts_and_switch_between_them",
             12.0,
             theme::text_faint(),
         );
@@ -262,19 +262,19 @@ pub fn advanced_page(
         section_sep(ui);
 
         // ── 后台运行 ──
-        kit::section_header(ui, "own.web.background_d8478a38");
+        kit::section_header(ui, "own.common.background_2");
         ui.add_space(8.0);
         paragraph(
             ui,
-            "own.web.messages_and_notifications_keep_wo_46b1cc69",
+            "own.common.messages_and_notifications_keep_working_while_the_window_is_mini",
             12.0,
             theme::text_faint(),
         );
         ui.add_space(20.0);
         if kit::switch_card(
             ui,
-            "own.web.use_efficiency_mode_while_running_ee3d35ab",
-            "own.settings-account.ends_the_app_to_low_power_scheduli_228b842e",
+            "own.common.use_efficiency_mode_while_running_in_background",
+            "own.settings-account.sends_the_app_to_low_power_scheduling_10_seconds_after_minimizin",
             &mut settings.net_extra.background_efficiency,
             Vec2::new(44.0, 24.0),
         ) {
@@ -283,18 +283,18 @@ pub fn advanced_page(
         section_sep(ui);
 
         // ── 关于 ──
-        kit::section_header(ui, "own.settings-account.bout_bed172ef");
+        kit::section_header(ui, "own.settings-account.about");
         ui.add_space(20.0);
         card_frame_pad(ui, false, 0, version_row);
         ui.add_space(20.0);
         card_frame_pad(ui, false, 0, |ui| {
             kv_line(
                 ui,
-                "own.web.data_center_18997927",
+                "own.common.data_center",
                 if settings.advanced.test_dc {
-                    "own.web.test_dc_31e8d862"
+                    "own.common.test_dc"
                 } else {
-                    "own.web.main_dc_69ed0251"
+                    "own.common.main_dc"
                 },
             );
             kit::divider(ui);
@@ -309,7 +309,7 @@ pub fn advanced_page(
                 };
                 kv_line(ui, "API Hash", &masked);
             } else {
-                kv_line(ui, "own.web.api_credentials_ec4aaa77", "own.web.built_in_default_4bc96315");
+                kv_line(ui, "own.common.api_credentials", "own.common.built_in_default");
             }
         });
     });
@@ -323,7 +323,7 @@ pub fn advanced_page(
             |ui| {
                 paragraph(
                     ui,
-                    "own.settings-account.ogging_out_ends_the_local_session_6e2a1e98",
+                    "own.settings-account.logging_out_ends_the_local_session_for_this_account_and_you_ll_n",
                     13.0,
                     theme::text_muted(),
                 );
@@ -340,7 +340,7 @@ pub fn advanced_page(
         );
         if modal.primary {
             commands.push(kit::SettingsCommand::LogOut);
-            note = Some(crate::i18n::tr_owned("own.legacy.signing_out_4522a24b"));
+            note = Some(crate::i18n::tr_owned("own.legacy.signing_out"));
             logout_open = false;
         } else if modal.closed {
             logout_open = false;
@@ -352,12 +352,12 @@ pub fn advanced_page(
         let modal = kit::modal_dialog(
             ui.ctx(),
             "advanced_delete_account_confirm",
-            "own.settings-account.elete_account_92598406",
+            "own.settings-account.delete_account",
             448.0,
             |ui| {
                 paragraph(
                     ui,
-                    "own.settings-account.emoves_this_account_s_sign_in_data_56cf15d1",
+                    "own.settings-account.removes_this_account_s_sign_in_data_and_cached_files_from_this_d",
                     13.0,
                     theme::text_muted(),
                 );

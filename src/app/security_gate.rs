@@ -144,7 +144,7 @@ impl super::App {
                 };
                 (
                     "app-confirm-open-file",
-                    "own.web.warn_about_risky_files_c6dc4832",
+                    "own.common.warn_about_risky_files",
                     body,
                     if *reveal_only {
                         "ShowInFolder"

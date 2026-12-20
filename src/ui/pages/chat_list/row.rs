@@ -723,10 +723,10 @@ fn paint_preview_text(
 fn media_label(media: Option<MediaKind>) -> &'static str {
     match media {
         Some(MediaKind::Photo) => "[照片]",
-        Some(MediaKind::Video) => "own.legacy.video_37cd7df0",
-        Some(MediaKind::Sticker) => "own.legacy.sticker_89167fc4",
-        Some(MediaKind::Voice) => "own.legacy.voice_message_de4af49d",
-        Some(MediaKind::File) => "own.legacy.file_dab7e76a",
+        Some(MediaKind::Video) => "own.legacy.video",
+        Some(MediaKind::Sticker) => "own.legacy.sticker",
+        Some(MediaKind::Voice) => "own.legacy.voice_message",
+        Some(MediaKind::File) => "own.legacy.file",
         Some(MediaKind::Link) => "[链接]",
         None => "",
     }

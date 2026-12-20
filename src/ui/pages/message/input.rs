@@ -518,12 +518,12 @@ pub fn bar_with_context(
             .min_size(egui::vec2(field_w, field_h))
             .align(egui::Align2::LEFT_TOP)
             .hint_text(if drag_active {
-                crate::i18n::tr_owned("own.message.elease_to_attach_e05d1b3b").to_owned()
+                crate::i18n::tr_owned("own.message.release_to_attach").to_owned()
             } else {
                 context
                     .placeholder
                     .clone()
-                    .unwrap_or_else(|| crate::i18n::tr_owned("own.web.lng_message_ph_4ba416c8"))
+                    .unwrap_or_else(|| crate::i18n::tr_owned("own.common.write_something"))
             })
             .text_color(theme::text_primary())
             .desired_rows(1)
@@ -921,7 +921,7 @@ fn field_height(
 ) -> f32 {
     let wrap = field_width(full_w, show_ai, show_sender).max(80.0);
     let text = if draft.is_empty() {
-        crate::i18n::tr_owned("own.web.lng_message_ph_4ba416c8")
+        crate::i18n::tr_owned("own.common.write_something")
     } else {
         draft.to_owned()
     };

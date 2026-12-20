@@ -248,7 +248,7 @@ fn settings_body(
                     Pos2::new(camera_rect.right() + 12.0, photo_rect.top()),
                     Pos2::new(photo_rect.right() - 16.0, photo_rect.bottom()),
                 ),
-                &crate::i18n::tr_owned("own.web.upload_a977650d"),
+                &crate::i18n::tr_owned("own.common.upload"),
                 14.0,
                 theme::text_primary(),
                 LineStyle {

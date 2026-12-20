@@ -20,13 +20,13 @@ use crate::ui::components::icons::{self, Icon};
 
 /// 7 种显示位置（顺序 = TOAST_PLACEMENTS）。
 pub const PLACEMENTS: [&str; 7] = [
-    "own.web.top_left_734cc2ec",
-    "own.web.top_10d58a88",
-    "own.web.top_right_34f14b0c",
-    "own.web.center_8cc04f72",
-    "own.web.bottom_left_default_2f081a1b",
-    "own.web.bottom_bf3a70b8",
-    "own.web.bottom_right_a3b8fce6",
+    "own.common.top_left",
+    "own.common.top",
+    "own.common.top_right",
+    "own.common.center",
+    "own.common.bottom_left_default",
+    "own.common.bottom",
+    "own.common.bottom_right",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

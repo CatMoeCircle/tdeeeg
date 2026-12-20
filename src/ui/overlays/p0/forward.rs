@@ -59,7 +59,7 @@ pub(super) fn render_forward(
             if draft.share_link.is_none() {
                 note(
                     &mut *ui,
-                    &crate::i18n::tr_owned("own.overlays.messages_selected_e7ac3190")
+                    &crate::i18n::tr_owned("own.overlays.messages_selected")
                         .replacen("{}", &draft.message_ids.len().to_string(), 1),
                     theme::text_faint(),
                 );
@@ -67,7 +67,7 @@ pub(super) fn render_forward(
             ui.add_space(2.0);
             let chats = visible_chats(data.forward_chats, &draft.query, data.selected_chat);
             if chats.is_empty() {
-                note(&mut *ui, "own.overlays.o_chats_to_forward_to_e516b340", theme::text_muted());
+                note(&mut *ui, "own.overlays.no_chats_to_forward_to", theme::text_muted());
             } else {
                 // 列表放在固定高度的内层滚动区：外层 modal body 因此不会长出滚动条，
                 // 卡片宽度不会被滚动条撑宽（否则右侧会多出 20+ 的空白，和底栏对不齐）。

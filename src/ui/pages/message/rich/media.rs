@@ -973,7 +973,7 @@ fn append_document_status(
             }
         }
         LoadState::Ready => crate::i18n::tr("Downloaded", "已下载"),
-        LoadState::Failed => crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"),
+        LoadState::Failed => crate::i18n::tr("DownloadFailed", "own.overlays.failed"),
         LoadState::Idle | LoadState::Unavailable => return meta,
     };
     if !meta.is_empty() {

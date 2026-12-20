@@ -264,7 +264,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 widgets::text(
                     ui,
                     Pos2::new(rect.left() + 16.0, rect.top() + 38.0),
-                    "own.web.when_off_media_files_are_never_dow_f9e71e26",
+                    "own.common.when_off_media_files_are_never_downloaded_automatically",
                     12.0,
                     theme::text_faint(),
                 );
@@ -294,7 +294,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 collapsible(
                     ui,
                     &crate::i18n::tr("AutoDownloadPhotos", "AttachPhoto"),
-                    "own.web.video_covers_images_stickers_audio_5477a747",
+                    "own.common.video_covers_images_stickers_audio_covers_etc",
                     &mut photos,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::Photo) {
@@ -320,7 +320,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 collapsible(
                     ui,
                     &crate::i18n::tr("AutoDownloadVideos", "AttachVideo"),
-                    "own.web.auto_download_videos_smaller_than_72c80a6c",
+                    "own.common.auto_download_videos_smaller_than_the_size_limit",
                     &mut videos,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::Video) {
@@ -345,7 +345,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 collapsible(
                     ui,
                     &crate::i18n::tr("AutoDownloadFiles", "FilesDataUsage"),
-                    "own.web.auto_download_documents_smaller_th_f4d41cb7",
+                    "own.common.auto_download_documents_smaller_than_the_size_limit",
                     &mut files,
                     |ui| {
                         if auto_matrix(ui, settings, AutoKind::File) {
@@ -375,7 +375,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
                 let g = ui.painter().layout_no_wrap(
-                    crate::i18n::tr_owned("own.web.auto_download_is_off_tap_the_downl_e2f7f172"),
+                    crate::i18n::tr_owned("own.common.auto_download_is_off_tap_the_download_button_to_fetch_media_manu"),
                     FontId::proportional(12.0),
                     theme::text_faint(),
                 );
@@ -393,9 +393,9 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(28.0);
             kit::divider(ui);
             ui.add_space(16.0);
-            kit::section_header(ui, "own.web.manage_local_storage_04b0c9de");
+            kit::section_header(ui, "own.common.manage_local_storage");
 
-            kit::section_header(ui, "own.web.data_location_f4e65b94");
+            kit::section_header(ui, "own.common.data_location");
             let current_dir = crate::tdlib::default_data_dir();
             let portable_dir = crate::paths::portable_data_dir();
             // 安卓上没有目录选择器（SAF 未接）：用编译期常量决定是否画「自定义目录」控件。
@@ -487,8 +487,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 actions = ui
                     .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        let apply = kit::button(ui, "own.settings-misc.pply_custom_folder_fa8ab7d5", true);
-                        let reset = kit::small_button(ui, "own.settings-misc.estore_default_portable_folder_c6c709a4", false);
+                        let apply = kit::button(ui, "own.settings-misc.apply_custom_folder", true);
+                        let reset = kit::small_button(ui, "own.settings-misc.restore_default_portable_folder", false);
                         (apply, reset)
                     })
                     .inner;
@@ -498,7 +498,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     Ok(dir) => {
                         settings.storage_extra.data_custom_path = dir.display().to_string();
                         settings.storage_extra.data_custom_error = None;
-                        note = Some(crate::i18n::tr_owned("own.legacy.restored_the_default_portable_fold_2f0df06d"));
+                        note = Some(crate::i18n::tr_owned("own.legacy.restored_the_default_portable_folder_takes_effect_after_restart"));
                     }
                     Err(e) => settings.storage_extra.data_custom_error = Some(e),
                 }
@@ -507,7 +507,7 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let path = settings.storage_extra.data_custom_path.trim().to_owned();
                 if path.is_empty() {
                     settings.storage_extra.data_custom_error =
-                        Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_ef2cc15b"));
+                        Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory"));
                 } else {
                     match crate::paths::set_custom_data_dir(Some(std::path::Path::new(&path))) {
                         Ok(dir) => {
@@ -524,12 +524,12 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
             if can_choose_dir {
                 ui.add_space(12.0);
-                amber_hint(ui, "own.settings-misc.hanging_the_data_folder_requires_r_3fe33bf6");
+                amber_hint(ui, "own.settings-misc.changing_the_data_folder_requires_restarting_the_app_old_data_is");
             }
 
             ui.add_space(24.0);
-            kit::section_header(ui, "own.web.disk_usage_overview_1f17c66c");
-            if kit::small_button(ui, &crate::i18n::tr("Refresh", "own.web.refresh_38108eaa"), false) {
+            kit::section_header(ui, "own.common.disk_usage_overview");
+            if kit::small_button(ui, &crate::i18n::tr("Refresh", "own.common.refresh"), false) {
                 refresh_storage = true;
             }
             let cache_mb = settings.storage_extra.storage_total_mb();
@@ -541,8 +541,8 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let open_detail = kit::card(ui, |ui| {
                 overview_card(
                     ui,
-                    &[("own.web.file_cache_4d81443a", cache_text.as_str())],
-                    "own.web.click_to_see_the_details_5dfd0731",
+                    &[("own.common.file_cache", cache_text.as_str())],
+                    "own.common.click_to_see_the_details",
                     cache_text.as_str(),
                 )
             });
@@ -555,17 +555,17 @@ pub fn download_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             kit::card(ui, |ui| {
                 stat_row(
                     ui,
-                    "own.web.current_data_directory_5f071141",
+                    "own.common.current_data_directory",
                     &crate::tdlib::default_data_dir().display().to_string(),
                 );
                 kit::divider(ui);
-                stat_row(ui, "own.web.file_cache_4d81443a", cache_text.as_str());
+                stat_row(ui, "own.common.file_cache", cache_text.as_str());
             });
             ui.add_space(16.0);
             if can_choose_dir {
                 storage_note(
                     ui,
-                    "own.settings-misc.hanging_the_data_folder_only_write_f4d1c916",
+                    "own.settings-misc.changing_the_data_folder_only_writes_a_bootstrap_file_next_to_th",
                     11.0,
                     theme::text_faint(),
                 );

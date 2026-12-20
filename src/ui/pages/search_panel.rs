@@ -273,7 +273,7 @@ fn results(ui: &mut Ui, view: &View, settings: &Settings, action: &mut Action) -
         && !has_results
         && !view.loading
     {
-        return empty_state(ui, "输入关键词", "own.message.earch_messages_files_and_links_059492b5");
+        return empty_state(ui, "输入关键词", "own.message.search_messages_files_and_links");
     }
 
     // 加载中（还没有任何结果）：5 行骨架屏。
@@ -546,7 +546,7 @@ fn posts_state(ui: &mut Ui, view: &View, action: &mut Action) -> Rect {
             skeleton(ui);
         }
         PostsState::Empty => {
-            empty_state(ui, "SearchPostsNotFound", "own.message.ry_another_keyword_d586af03");
+            empty_state(ui, "SearchPostsNotFound", "own.message.try_another_keyword");
         }
         PostsState::PremiumRequired => {
             let center = Pos2::new(area.center().x, area.top() + area.height() * 0.36);

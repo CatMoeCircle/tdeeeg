@@ -39,14 +39,14 @@ pub fn grid(ui: &mut Ui, data: &ProfileData, state: &mut ProfileUiState, out: &m
         } else if data.gift_collection_id != 0 {
             centered_hint(
                 ui,
-                &crate::i18n::tr_owned("own.web.lng_gift_collection_empty_title_7c9950e3"),
+                &crate::i18n::tr_owned("own.common.no_gifts_yet"),
                 14.0,
                 theme::text_primary(),
                 24.0,
             );
             centered_hint(
                 ui,
-                &crate::i18n::tr_owned("own.web.lng_gift_collection_empty_text_7287ad6c"),
+                &crate::i18n::tr_owned("own.common.there_are_no_gifts_in_this_collection_yet"),
                 12.0,
                 theme::text_faint(),
                 4.0,
@@ -101,7 +101,7 @@ pub fn grid(ui: &mut Ui, data: &ProfileData, state: &mut ProfileUiState, out: &m
 fn collection_tabs(ui: &mut Ui, data: &ProfileData, out: &mut ProfileOutcome) {
     let mut items: Vec<(i32, String, Option<StickerItem>)> = vec![(
         0,
-        crate::i18n::tr_owned("own.web.lng_gift_collection_all_4d18e1bb"),
+        crate::i18n::tr_owned("own.common.all_gifts"),
         None,
     )];
     for collection in &data.gift_collections {

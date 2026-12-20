@@ -388,7 +388,7 @@ fn mutual_badge(ui: &mut Ui, row: Rect, contact: &ContactItem) -> Option<egui::R
         )
         .show(|ui| {
             ui.label(
-                egui::RichText::new(crate::i18n::tr_owned("互为联系人"))
+                egui::RichText::new(crate::i18n::tr_owned("own.ui.mutual_contacts"))
                     .size(12.0)
                     .color(theme::text_primary()),
             );

@@ -109,14 +109,14 @@ pub(super) fn report_chat_dialog(
     // key：标题 Report2、主按钮 Report2Send。
     let title = crate::i18n::tr("Report2", "Report2");
     let submit_label = if state.pending {
-        crate::i18n::tr_owned("own.web.submitting_17e519c5")
+        crate::i18n::tr_owned("own.common.submitting")
     } else {
         crate::i18n::tr("Report2Send", "Report2Send")
     };
     let cancel_label = crate::i18n::tr("Cancel", "Cancel");
     let can_submit = state.can_submit();
     let heading = if state.title.is_empty() {
-        crate::i18n::tr_owned("own.web.please_choose_a_report_reason_a895029a")
+        crate::i18n::tr_owned("own.common.please_choose_a_report_reason")
     } else {
         state.title.clone()
     };

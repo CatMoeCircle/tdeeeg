@@ -464,14 +464,14 @@ pub fn scroll_switch_popup(
         crate::i18n::tr_owned("StarsSubscriptionStatusCancelled")
     } else if progress >= 0.999 {
         if visual.touch && !visual.release_pending {
-            crate::i18n::tr_owned("own.legacy.release_to_switch_045b6cbf")
+            crate::i18n::tr_owned("own.legacy.release_to_switch")
         } else {
-            crate::i18n::tr_owned("own.legacy.switching_e3551cfd")
+            crate::i18n::tr_owned("own.legacy.switching")
         }
     } else if visual.dir > 0 {
-        crate::i18n::tr_owned("own.legacy.keep_scrolling_up_e99d4062")
+        crate::i18n::tr_owned("own.legacy.keep_scrolling_up")
     } else {
-        crate::i18n::tr_owned("own.legacy.keep_scrolling_down_ef7b3565")
+        crate::i18n::tr_owned("own.legacy.keep_scrolling_down")
     };
     paint_text(
         &overlay,
@@ -482,9 +482,9 @@ pub fn scroll_switch_popup(
         width - 58.0,
     );
     let target_line = if visual.cancelled {
-        crate::i18n::tr_owned("own.legacy.folder_unchanged_35257975")
+        crate::i18n::tr_owned("own.legacy.folder_unchanged")
     } else {
-        crate::i18n::tr_owned("own.legacy.switch_to_target_name_e5fd50eb").replace("{target_name}", target_name)
+        crate::i18n::tr_owned("own.legacy.switch_to_target_name").replace("{target_name}", target_name)
     };
     paint_text(
         &overlay,

@@ -169,7 +169,7 @@ impl PollMediaMenuAction {
     pub fn label(self) -> String {
         use crate::i18n;
         match self {
-            PollMediaMenuAction::Gallery => i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+            PollMediaMenuAction::Gallery => i18n::tr_owned("own.common.photos_and_videos"),
             PollMediaMenuAction::Audio => i18n::tr("AttachMusic", "AttachMusic"),
             PollMediaMenuAction::Sticker => i18n::tr("AttachSticker", "AttachSticker"),
             PollMediaMenuAction::Location => i18n::tr("AttachLocation", "ChatLocation"),
@@ -202,7 +202,7 @@ pub fn check_target(target: PollMediaTarget, media: &PollMedia) -> Result<(), St
                 Ok(())
             } else {
                 Err(crate::i18n::tr_owned(
-                    "own.legacy.this_media_type_isn_t_supported_in_6750a2c2",
+                    "own.legacy.this_media_type_isn_t_supported_in_the_description",
                 ))
             }
         }
@@ -211,7 +211,7 @@ pub fn check_target(target: PollMediaTarget, media: &PollMedia) -> Result<(), St
                 Ok(())
             } else {
                 Err(crate::i18n::tr_owned(
-                    "own.legacy.this_media_type_isn_t_supported_in_8dfd6c6a",
+                    "own.legacy.this_media_type_isn_t_supported_in_poll_options",
                 ))
             }
         }

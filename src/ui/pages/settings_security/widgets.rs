@@ -496,11 +496,11 @@ pub(super) fn choice_row(ui: &mut Ui, label: &str, selected: bool) -> bool {
 
 pub(super) fn ttl_duration(days: u32) -> String {
     match days {
-        30 => crate::i18n::tr_owned("own.web.1_month_1788026c"),
-        90 => crate::i18n::tr_owned("own.web.3_months_6b6de0b2"),
-        180 => crate::i18n::tr_owned("own.web.6_months_d96c41e6"),
-        365 => crate::i18n::tr_owned("own.legacy.1_year_e99c87f9"),
-        730 => crate::i18n::tr_owned("own.legacy.2_years_2db434d7"),
-        other => crate::i18n::tr_owned("own.legacy.other_days_b5c463e6").replacen("{other}", &other.to_string(), 1),
+        30 => crate::i18n::tr_owned("own.common.1_month"),
+        90 => crate::i18n::tr_owned("own.common.3_months"),
+        180 => crate::i18n::tr_owned("own.common.6_months"),
+        365 => crate::i18n::tr_owned("own.legacy.1_year"),
+        730 => crate::i18n::tr_owned("own.legacy.2_years"),
+        other => crate::i18n::tr_owned("own.legacy.other_days").replacen("{other}", &other.to_string(), 1),
     }
 }

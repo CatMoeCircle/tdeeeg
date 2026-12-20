@@ -1075,7 +1075,7 @@ pub fn finish_activity_from_back() {
 pub(crate) fn write_android_clipboard(commands: &[eframe::egui::OutputCommand]) {
     for error in write_copy_text_commands(commands, android_bar::write_clipboard_text) {
         eprintln!("[android] 写入系统剪贴板失败：{error}");
-        crate::ui::components::toast::error("own.web.copy_failed_f2c6b516");
+        crate::ui::components::toast::error("own.common.copy_failed");
     }
 }
 

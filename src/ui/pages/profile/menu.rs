@@ -300,9 +300,9 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
     if dev_copy_json {
         let first = rows.len();
         for (label, kind) in [
-            ("own.web.copy_chat_json_23573726", ProfileCopyJsonKind::Chat),
-            ("own.web.copy_user_json_f1939de7", ProfileCopyJsonKind::User),
-            ("own.web.copy_userfullinfo_json_acae8a3f", ProfileCopyJsonKind::UserFull),
+            ("own.common.copy_chat_json", ProfileCopyJsonKind::Chat),
+            ("own.common.copy_user_json", ProfileCopyJsonKind::User),
+            ("own.common.copy_userfullinfo_json", ProfileCopyJsonKind::UserFull),
         ] {
             let divider_before = rows.len() == first && first > 0;
             rows.push(MoreMenuRow {

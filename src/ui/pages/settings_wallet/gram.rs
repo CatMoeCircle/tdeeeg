@@ -47,7 +47,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if header_refresh {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::Stars));
-        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_stars_c2c56486"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_stars"));
     }
 
     let balance = settings.wallet.stars_balance;
@@ -109,7 +109,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui,
             cx,
             y,
-            "own.web.used_for_gifts_reactions_and_subsc_db32a8de",
+            "own.common.used_for_gifts_reactions_and_subscriptions",
             13.0,
             theme::text_faint(),
         );
@@ -191,15 +191,15 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             &star_txs,
             filter,
             TxUnit::Stars,
-            "own.web.no_transactions_yet_fe493ec3",
-            "own.web.no_matching_transactions_2c981982",
+            "own.common.no_transactions_yet_2",
+            "own.common.no_matching_transactions",
         ) {
             settings.wallet_extra.stars_detail_id = id;
         }
         ui.add_space(12.0);
         if settings.wallet.stars_has_more {
             ui.vertical_centered(|ui| {
-                if kit::button(ui, &crate::i18n::tr("ShowMore", "own.web.load_more_3a0fab49"), false) {
+                if kit::button(ui, &crate::i18n::tr("ShowMore", "own.common.load_more"), false) {
                     out.commands.push(SettingsCommand::LoadMoreStars);
                 }
             });
@@ -227,7 +227,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .show(&ctx, |ui| {
                 ui.set_width(512.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                modal_title(ui, "own.web.buy_stars_ecd9f0e8");
+                modal_title(ui, "own.common.buy_stars");
                 let visible: Vec<&crate::settings::wallet::StarPlan> = plans
                     .iter()
                     .filter(|plan| show_all || !plan.additional)
@@ -246,7 +246,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     widgets::text(
                         ui,
                         Pos2::new(rect.center().x - 14.0, rect.center().y - 8.0),
-                        "own.settings-misc.oading_top_up_options_02d577ae",
+                        "own.settings-misc.loading_top_up_options",
                         12.0,
                         theme::text_faint(),
                     );
@@ -257,7 +257,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         ui,
                         rect.center().x,
                         rect.center().y - 7.0,
-                        "own.web.no_payment_options_are_available_i_326c735a",
+                        "own.common.no_payment_options_are_available_in_this_region",
                         12.0,
                         theme::text_faint(),
                     );
@@ -269,9 +269,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     toggle = text_link(
                         ui,
                         if show_all {
-                            "own.web.show_fewer_options_096ab22c"
+                            "own.common.show_fewer_options"
                         } else {
-                            "own.web.show_all_options_f5387386"
+                            "own.common.show_all_options"
                         },
                         theme::brand(),
                     );
@@ -279,11 +279,11 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 paragraph(
                     ui,
-                    "own.settings-misc.hoose_a_top_up_option_and_tap_buy_5b4c30a7",
+                    "own.settings-misc.choose_a_top_up_option_and_tap_buy_payment_is_handled_by_telegra",
                     11.0,
                     theme::text_faint(),
                 );
-                let (buy, close) = modal_footer(ui, Some("own.settings-misc.uy_7cf40bbd"), Some("Close"));
+                let (buy, close) = modal_footer(ui, Some("own.settings-misc.buy"), Some("Close"));
                 purchase = buy;
                 close
             });
@@ -304,10 +304,10 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         stars: i64::from(plan.stars),
                     });
                     settings.wallet_extra.stars_topup_open = false;
-                    note = Some(crate::i18n::tr_owned("own.legacy.creating_the_telegram_payment_feab7717"));
+                    note = Some(crate::i18n::tr_owned("own.legacy.creating_the_telegram_payment"));
                 }
             } else {
-                note = Some(crate::i18n::tr_owned("own.legacy.choose_a_top_up_amount_8f8352d5"));
+                note = Some(crate::i18n::tr_owned("own.legacy.choose_a_top_up_amount"));
             }
         }
         if toggle {
@@ -380,7 +380,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(4.0);
                 paragraph(
                     ui,
-                    "own.web.the_withdrawal_page_opens_in_your_115de5e0",
+                    "own.common.the_withdrawal_page_opens_in_your_system_browser",
                     11.0,
                     theme::text_faint(),
                 );
@@ -410,7 +410,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let min = settings.wallet_extra.stars_withdraw_min as i64;
             let max = settings.wallet_extra.stars_withdraw_max as i64;
             if stars <= 0 || stars > i64::from(balance) {
-                note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_withdrawal_amount_wi_9b2b3f2a"));
+                note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_withdrawal_amount_within_your_balance"));
             } else if min > 0 && stars < min {
                 note = Some(format!("单次至少提现 {min} 个 Stars"));
             } else if max > 0 && stars > max {
@@ -420,7 +420,7 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 out.commands
                     .push(SettingsCommand::RequestStarWithdrawal { stars, password });
                 settings.wallet_extra.stars_withdraw_open = false;
-                note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_withdrawal_link_7a20e375"));
+                note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_withdrawal_link"));
             }
         }
     }
@@ -479,7 +479,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if header_refresh {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::GramRevenue));
-        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings_8d4f2f17"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings"));
     }
 
     let balance_raw = settings.wallet.gram_revenue.clone();
@@ -531,21 +531,21 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let withdraw_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(half, 48.0));
             let refresh_rect =
                 Rect::from_min_size(Pos2::new(left + half + 8.0, y), Vec2::new(half, 48.0));
-            open_withdraw = kit::action_button_at(ui, withdraw_rect, "gram_withdraw", "own.web.withdraw_a471daf0", true);
+            open_withdraw = kit::action_button_at(ui, withdraw_rect, "gram_withdraw", "own.common.withdraw", true);
             refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.web.refresh_38108eaa", false);
+                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.common.refresh", false);
         } else {
             let refresh_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(inner_w, 48.0));
             refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.web.refresh_38108eaa", false);
+                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.common.refresh", false);
         }
         y += 48.0 + 12.0;
         // withdrawal_enabled 状态行（mt-3：6px 圆点 + 13px 文案）
         let state_color = if enabled { GREEN } else { theme::text_muted() };
         let state_text = if enabled {
-            crate::i18n::tr_owned("own.web.withdrawals_are_available_d13f38a2")
+            crate::i18n::tr_owned("own.common.withdrawals_are_available")
         } else {
-            crate::i18n::tr_owned("own.web.withdrawals_are_not_available_yet_a78c6339")
+            crate::i18n::tr_owned("own.common.withdrawals_are_not_available_yet")
         };
         let state_galley = ui.painter().layout_no_wrap(
             state_text.to_owned(),
@@ -581,8 +581,8 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             &revenue_txs,
             filter,
             TxUnit::Gram,
-            "own.web.no_transactions_yet_b547ceb5",
-            "own.web.no_transactions_yet_b547ceb5",
+            "own.common.no_transactions_yet",
+            "own.common.no_transactions_yet",
         );
     });
 
@@ -592,7 +592,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if refresh_clicked {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::GramRevenue));
-        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings_8d4f2f17"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_gram_earnings"));
     }
 
     // ── 提现说明弹窗（withdrawOpen：TDLib 无 Gram 提现接口，只展示 Fragment 说明）──
@@ -603,7 +603,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .show(&ctx, |ui| {
                 ui.set_width(512.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                modal_title(ui, "own.web.withdraw_gram_d8886aa6");
+                modal_title(ui, "own.common.withdraw_gram");
                 let (icon_row, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::hover());
                 let diamond_rect =
@@ -618,7 +618,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.add_space(8.0);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new("own.web.gram_earnings_are_withdrawn_throug_26969917")
+                            egui::RichText::new(crate::i18n::tr_owned("own.common.gram_earnings_are_withdrawn_through_fragment"))
                                 .size(14.0)
                                 .color(theme::text_primary()),
                         )
@@ -627,7 +627,7 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.add_space(8.0);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new("own.web.this_page_only_shows_revenue_stati_ff5080a5")
+                            egui::RichText::new(crate::i18n::tr_owned("own.common.this_page_only_shows_revenue_statistics_the_actual_withdrawal_is"))
                                 .size(13.0)
                                 .color(theme::text_faint()),
                         )

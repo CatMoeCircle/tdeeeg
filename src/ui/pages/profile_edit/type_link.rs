@@ -37,16 +37,16 @@ pub(super) fn type_page(
     let (public, public_about, private, private_about) = if channel {
         (
             crate::i18n::tr("ChannelPublic", "SavedOpenChannel"),
-            crate::i18n::tr_owned("own.profile.nyone_can_find_the_channel_by_link_8c16a95d"),
+            crate::i18n::tr_owned("own.profile.anyone_can_find_the_channel_by_link_or_search"),
             crate::i18n::tr("ChannelPrivate", "ChannelPrivate"),
-            crate::i18n::tr_owned("own.profile.nly_people_with_an_invite_link_can_6ef13418"),
+            crate::i18n::tr_owned("own.profile.only_people_with_an_invite_link_can_join_the_channel"),
         )
     } else {
         (
             crate::i18n::tr_owned("MegaPublic"),
-            crate::i18n::tr_owned("own.profile.nyone_can_join_the_group_by_link_o_20adf42d"),
+            crate::i18n::tr_owned("own.profile.anyone_can_join_the_group_by_link_or_search"),
             crate::i18n::tr_owned("MegaPrivate"),
-            crate::i18n::tr_owned("own.profile.nly_people_with_an_invite_link_can_9bd54125"),
+            crate::i18n::tr_owned("own.profile.only_people_with_an_invite_link_can_join_the_group"),
         )
     };
     app_card(ui, |ui| {
@@ -142,7 +142,7 @@ pub(super) fn type_page(
         ui.add_space(4.0);
         page_hint(
             ui,
-            &crate::i18n::tr_owned("own.web.groupedit_invitelinkhelp_f2ab84f1"),
+            &crate::i18n::tr_owned("own.common.groupedit_invitelinkhelp"),
         );
     });
     ui.add_space(12.0);
@@ -152,7 +152,7 @@ pub(super) fn type_page(
             Icon::Link2,
             &crate::i18n::tr("InviteLinks", "InviteLink"),
             Some(&crate::i18n::tr_owned(
-                "own.profile.reate_invite_links_and_manage_exis_845e247a",
+                "own.profile.create_invite_links_and_manage_existing_ones",
             )),
             None,
             true,
@@ -209,9 +209,9 @@ pub(super) fn type_page(
     );
     app_card(ui, |ui| {
         let about = if channel {
-            crate::i18n::tr_owned("own.profile.hen_on_members_can_t_forward_or_sa_8268bfe0")
+            crate::i18n::tr_owned("own.profile.when_on_members_can_t_forward_or_save_channel_content")
         } else {
-            crate::i18n::tr_owned("own.profile.hen_on_members_can_t_forward_or_sa_d1f1334a")
+            crate::i18n::tr_owned("own.profile.when_on_members_can_t_forward_or_save_group_content")
         };
         let mut value = state.protected_content;
         if switch_text_row(

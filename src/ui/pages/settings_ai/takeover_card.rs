@@ -17,9 +17,9 @@ use eframe::egui::{
 
 fn mode_label(mode: usize) -> String {
     if mode == 0 {
-        crate::i18n::tr_owned("own.web.imitate_me_42a6e768")
+        crate::i18n::tr_owned("own.common.imitate_me")
     } else {
-        crate::i18n::tr_owned("own.web.ai_takeover_2a467e29")
+        crate::i18n::tr_owned("own.common.ai_takeover")
     }
 }
 
@@ -27,12 +27,12 @@ fn mode_label(mode: usize) -> String {
 fn takeover_meta(c: &AiTakeoverChat, global_on: bool) -> String {
     let mut parts = vec![mode_label(c.mode)];
     if c.mode == 0 && !c.style.is_empty() {
-        parts.push("own.web.style_ready_83ed1d16".to_owned());
+        parts.push("own.common.style_ready".to_owned());
     }
     if !c.enabled || !global_on {
-        parts.push("own.web.paused_fcbae46b".to_owned());
+        parts.push("own.common.paused".to_owned());
     } else if c.status.is_empty() {
-        parts.push("own.web.no_reply_yet_62876aa5".to_owned());
+        parts.push("own.common.no_reply_yet".to_owned());
     } else {
         parts.push(c.status.clone());
     }
@@ -183,10 +183,10 @@ pub(super) fn takeover_chat_card(
                 let gap = 8.0;
                 let col_w = ((ui.available_width() - gap) / 2.0).max(80.0);
                 let start = ui.cursor().min;
-                let imitate_label = crate::i18n::tr_owned("own.web.imitate_me_42a6e768");
-                let imitate_desc = crate::i18n::tr_owned("own.web.learn_how_you_talk_in_this_chat_an_b5cfde85");
-                let assistant_label = crate::i18n::tr_owned("own.web.ai_takeover_2a467e29");
-                let assistant_desc = crate::i18n::tr_owned("own.web.chat_as_an_ai_assistant_without_pr_d1a05c7f");
+                let imitate_label = crate::i18n::tr_owned("own.common.imitate_me");
+                let imitate_desc = crate::i18n::tr_owned("own.common.learn_how_you_talk_in_this_chat_and_reply_as_you");
+                let assistant_label = crate::i18n::tr_owned("own.common.ai_takeover");
+                let assistant_desc = crate::i18n::tr_owned("own.common.chat_as_an_ai_assistant_without_pretending_to_be_you");
                 let modes: [(&str, &str, Icon); 2] = [
                     (imitate_label.as_str(), imitate_desc.as_str(), Icon::UserRound),
                     (assistant_label.as_str(), assistant_desc.as_str(), Icon::Bot),
@@ -270,14 +270,14 @@ pub(super) fn takeover_chat_card(
                         widgets::text(
                             ui,
                             ui.cursor().min,
-                            "风格画像（模仿我）",
+                            "own.ai_settings.style_profile_imitate_me",
                             12.0,
                             theme::text_primary(),
                         );
                         ui.add_space(18.0);
                         wrapped(
                             ui,
-                            "先选要分析的消息条数（最多 500 条），再点「总结」：模型提炼你在这段对话里的说话风格，同一批消息里你常发的贴纸和自定义表情也一起记下来，之后的回复优先照它。",
+                            "own.ai_settings.first_choose_how_many_messages_to_analyze_up_to_500_then_click_s",
                             11.0,
                             theme::text_muted(),
                             0.0,
@@ -288,7 +288,7 @@ pub(super) fn takeover_chat_card(
                             Sense::hover(),
                         );
                         let labels: Vec<String> =
-                            STYLE_LIMITS.iter().map(|n| format!("最近 {n} 条")).collect();
+                            STYLE_LIMITS.iter().map(|n| crate::i18n::tr_named("own.ai_settings.last_n", &[("n", &n.to_string())])).collect();
                         let label_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
                         let limit = c.style_limit.min(STYLE_LIMITS.len() - 1);
                         let sel_rect = Rect::from_min_size(row.min, Vec2::new(144.0, 30.0));
@@ -310,9 +310,9 @@ pub(super) fn takeover_chat_card(
                             *changed = true;
                         }
                         let summ_label = if c.style.is_empty() {
-                            crate::i18n::tr_owned("own.web.summarize_2029839d")
+                            crate::i18n::tr_owned("own.common.summarize")
                         } else {
-                            crate::i18n::tr_owned("own.web.re_summarize_3d0c4b09")
+                            crate::i18n::tr_owned("own.common.re_summarize")
                         };
                         let mut bx = sel_rect.right() + 8.0;
                         let sum_w = chip_width(ui, &summ_label);
@@ -329,18 +329,15 @@ pub(super) fn takeover_chat_card(
                             #[cfg(feature = "demo")]
                             {
                                 c.style =
-                                    "说话简短、爱用「哈哈」收尾；习惯先反问一句再给结论。".to_owned();
-                                *_note = Some(format!(
-                                    "已按最近 {} 条对话总结（demo）",
-                                    STYLE_LIMITS[c.style_limit]
-                                ));
+                                    crate::i18n::tr_owned("own.ai_settings.keeps_replies_short_and_often_ends_them_with_haha_usually_asks_a").to_owned();
+                                *_note = Some(crate::i18n::tr_fmt("own.ai_settings.summarized_from_the_last_messages_demo", &[STYLE_LIMITS[c.style_limit].to_string()]));
                                 *changed = true;
                             }
                                 commands.push(SettingsCommand::AiSummarizeStyle(c.title.clone()));
                         }
                         bx += sum_w + 8.0;
                         if !c.style.is_empty() {
-                            let clear_w = chip_width(ui, "own.web.clear_profile_ae7622a7");
+                            let clear_w = chip_width(ui, "own.common.clear_profile");
                             let clear_rect = Rect::from_min_size(
                                 Pos2::new(bx, row.top()),
                                 Vec2::new(clear_w, 30.0),
@@ -348,7 +345,7 @@ pub(super) fn takeover_chat_card(
                             if chip_button(
                                 ui,
                                 clear_rect,
-                                "own.web.clear_profile_ae7622a7",
+                                "own.common.clear_profile",
                                 0,
                                 true,
                                 ui.scope_id().with(("takeover_clear_style", idx)),
@@ -361,7 +358,7 @@ pub(super) fn takeover_chat_card(
                         if c.style.is_empty() {
                             wrapped(
                                 ui,
-                                "own.web.not_summarized_yet_hit_summarize_s_68cffc9c",
+                                "own.common.not_summarized_yet_hit_summarize_so_the_model_learns_how_you_tal",
                                 11.0,
                                 theme::text_faint(),
                                 0.0,
@@ -371,10 +368,7 @@ pub(super) fn takeover_chat_card(
                             wrapped(ui, &style, 11.5, theme::text_muted(), 20.0);
                             wrapped(
                                 ui,
-                                &format!(
-                                    "取材最近 {} 条",
-                                    STYLE_LIMITS[c.style_limit.min(STYLE_LIMITS.len() - 1)]
-                                ),
+                                &crate::i18n::tr_fmt("own.ai_settings.based_on_the_last_messages", &[STYLE_LIMITS[c.style_limit.min(STYLE_LIMITS.len() - 1)].to_string()]),
                                 11.0,
                                 theme::text_faint(),
                                 0.0,
@@ -386,12 +380,12 @@ pub(super) fn takeover_chat_card(
                         ui.add_space(6.0);
                         wrapped(
                             ui,
-                            "own.web.comes_from_the_same_summarize_run_b273b5a3",
+                            "own.common.comes_from_the_same_summarize_run_as_your_style_profile_the_mode",
                             11.0,
                             theme::text_muted(),
                             0.0,
                         );
-                        wrapped(ui, "own.web.recorded_together_when_you_hit_sum_c996dffd", 11.0, theme::text_faint(), 0.0);
+                        wrapped(ui, "own.common.recorded_together_when_you_hit_summarize", 11.0, theme::text_faint(), 0.0);
                     });
                 }
 
@@ -402,7 +396,7 @@ pub(super) fn takeover_chat_card(
                 widgets::text(
                     ui,
                     Pos2::new(row.left(), row.top() + 11.0),
-                    "own.web.reply_delay_bd52c3bb",
+                    "own.common.reply_delay",
                     12.0,
                     theme::text_muted(),
                 );
@@ -421,7 +415,7 @@ pub(super) fn takeover_chat_card(
                 widgets::text(
                     ui,
                     Pos2::new(field.right() + 8.0, row.top() + 11.0),
-                    "own.web.seconds_bursts_from_the_other_side_1fed400f",
+                    "own.common.seconds_bursts_from_the_other_side_become_one_reply",
                     11.0,
                     theme::text_faint(),
                 );
@@ -431,7 +425,7 @@ pub(super) fn takeover_chat_card(
                 widgets::text(
                     ui,
                     Pos2::new(lr.left(), lr.top()),
-                    "own.web.extra_instructions_b623ef99",
+                    "own.common.extra_instructions",
                     12.0,
                     theme::text_muted(),
                 );
@@ -451,7 +445,7 @@ pub(super) fn takeover_chat_card(
                         egui::TextEdit::multiline(&mut c.instructions)
                             .frame(egui::Frame::NONE)
                             .margin(egui::Margin::same(0))
-                            .hint_text("own.web.e_g_never_agree_to_meet_keep_it_sh_63103e79")
+                            .hint_text(crate::i18n::tr_owned("own.common.e_g_never_agree_to_meet_keep_it_short_no_emoji_call_me_sis"))
                             .font(FontId::proportional(13.5))
                             .desired_width(tr.width() - 20.0)
                             .desired_rows(2),
@@ -465,8 +459,8 @@ pub(super) fn takeover_chat_card(
                 ui.add_space(12.0);
                 inset_panel(ui, field_bg(), |ui| {
                     let w = ui.available_width();
-                    let comp_w = chip_width(ui, "own.web.compress_now_6f6ed709");
-                    let clear_w = chip_width(ui, "own.web.clear_summary_339dcc8e");
+                    let comp_w = chip_width(ui, "own.common.compress_now");
+                    let clear_w = chip_width(ui, "own.common.clear_summary");
                     let btns_w = comp_w + 8.0 + clear_w;
                     let (row, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
                     let left_w = (w - btns_w - 12.0).max(60.0);
@@ -474,20 +468,20 @@ pub(super) fn takeover_chat_card(
                         ui,
                         Pos2::new(row.left(), row.top() + 4.0),
                         left_w,
-                        "own.settings-misc.akeover_reuses_the_same_conversati_1a46d368",
+                        "own.settings-misc.takeover_reuses_the_same_conversation_the_last_24_messages_are_k",
                         FontId::proportional(11.0),
                         theme::text_muted(),
                     );
                     let summary = if c.summary.is_empty() {
-                        crate::i18n::tr_owned("own.web.no_summary_yet_75f5cebe")
+                        crate::i18n::tr_owned("own.common.no_summary_yet")
                     } else {
-                        format!("摘要 {} 字", c.summary.chars().count())
+                        crate::i18n::tr_fmt("own.ai_settings.summary_characters", &[c.summary.chars().count().to_string()])
                     };
                     clipped_text(
                         ui,
                         Pos2::new(row.left(), row.top() + 21.0),
                         left_w,
-                        &format!("会话 {} 条 · {}", c.session_len, summary),
+                        &crate::i18n::tr_fmt("own.ai_settings.messages_in_session", &[c.session_len.to_string(), summary.clone()]),
                         FontId::proportional(11.0),
                         theme::text_faint(),
                     );
@@ -498,7 +492,7 @@ pub(super) fn takeover_chat_card(
                     if chip_button(
                         ui,
                         comp_rect,
-                        "own.web.compress_now_6f6ed709",
+                        "own.common.compress_now",
                         0,
                         true,
                         ui.scope_id().with(("takeover_compress", idx)),
@@ -506,8 +500,8 @@ pub(super) fn takeover_chat_card(
                         #[cfg(feature = "demo")]
                         {
                             c.summary =
-                                "（本地演示摘要）对方在问周末球局，已约周六下午。".to_owned();
-                            *_note = Some("已把较早记录压进摘要（demo）".to_owned());
+                                crate::i18n::tr_owned("own.ai_settings.local_demo_summary_they_re_asking_about_a_weekend_game_they_ve_a").to_owned();
+                            *_note = Some(crate::i18n::tr_owned("own.ai_settings.compressed_earlier_messages_into_the_summary_demo").to_owned());
                             *changed = true;
                         }
                             commands.push(SettingsCommand::AiCompressTakeover(c.title.clone()));
@@ -519,7 +513,7 @@ pub(super) fn takeover_chat_card(
                     if chip_button(
                         ui,
                         clear_rect,
-                        "own.web.clear_summary_339dcc8e",
+                        "own.common.clear_summary",
                         0,
                         !c.summary.is_empty(),
                         ui.scope_id().with(("takeover_clear_summary", idx)),

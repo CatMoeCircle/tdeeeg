@@ -138,7 +138,7 @@ fn draw_impl(ui: &mut Ui, msg: &MessageView, selectable: bool) -> bool {
     } else if preview.is_none() {
         // 数据缺失（TDLib / mock 的 text 为空）时给可见占位，不留一行空白。
         ui.label(
-            RichText::new(crate::i18n::tr_owned("own.message.empty_message_87cf374f"))
+            RichText::new(crate::i18n::tr_owned("own.message.empty_message"))
                 .size(super::text_body_size(ui))
                 .color(theme::text_faint()),
         );

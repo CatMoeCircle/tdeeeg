@@ -140,7 +140,7 @@ pub(super) fn hero_card(
         multiline_field(
             &mut child,
             about_field,
-            &crate::i18n::tr_owned("own.web.groupedit_aboutplaceholder_b838e92b"),
+            &crate::i18n::tr_owned("own.common.add_a_description"),
             &mut state.about,
             data.can_change_info,
         );

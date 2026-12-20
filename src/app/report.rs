@@ -70,8 +70,8 @@ impl App {
         if !queued {
             // 队列繁忙：立刻回滚 pending，否则弹窗永远停在「举报中」（V3）。
             self.profile_ui.report_chat.pending = false;
-            self.profile_ui.report_chat.error = Some("own.appdata.he_request_queue_is_busy_please_tr_799faf35".to_owned());
-            crate::ui::components::toast::warning("own.appdata.he_request_queue_is_busy_please_tr_799faf35");
+            self.profile_ui.report_chat.error = Some("own.appdata.the_request_queue_is_busy_please_try_again_later".to_owned());
+            crate::ui::components::toast::warning("own.appdata.the_request_queue_is_busy_please_try_again_later");
         }
     }
 
@@ -150,7 +150,7 @@ impl App {
             return;
         }
         let text = if message.trim().is_empty() {
-            "own.web.report_failed_782a63ce".to_owned()
+            "own.common.report_failed".to_owned()
         } else {
             format!("举报失败：{message}")
         };

@@ -249,7 +249,7 @@ pub fn note_no_text(message_id: i64) {
     insert_notice(
         message_id,
         DialogNotice {
-            text: crate::i18n::tr_owned("own.message.his_message_has_no_text_to_transla_0de89113"),
+            text: crate::i18n::tr_owned("own.message.this_message_has_no_text_to_translate"),
             error: false,
         },
     );
@@ -376,7 +376,7 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
     // 目标语言下拉：0 跟随语言包 + 12 种（与设置页同一份顺序）。
     let mut options: Vec<String> = Vec::with_capacity(crate::translate::TARGET_OPTIONS);
     options.push(crate::i18n::tr_owned(
-        "own.web.follow_language_pack_ccbab9ba",
+        "own.common.follow_language_pack",
     ));
     for (label, code) in crate::translate::TARGET_LANGS {
         options.push(format!("{label} ({code})"));
@@ -582,7 +582,7 @@ pub fn scan_progress(_ctx: &egui::Context) -> f32 {
 
 /// 「已翻译」小徽标（原位替换时放在时间行前面）。
 pub fn paint_translated_badge(ui: &Ui, pos: egui::Pos2) -> Rect {
-    let text = crate::i18n::tr_owned("已翻译");
+    let text = crate::i18n::tr_owned("own.ui.translated");
     let font = FontId::proportional(10.0);
     let galley = ui.painter().layout_no_wrap(text, font, theme::brand());
     let rect = Rect::from_min_size(pos, galley.size());

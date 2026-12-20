@@ -679,9 +679,9 @@ pub fn show(
                     Color32::from_white_alpha(128),
                 );
                 let label = if current.kind == StoryKind::Live {
-                    crate::i18n::tr_owned("直播暂未支持")
+                    crate::i18n::tr_owned("own.overlays.live_streams_aren_t_supported_yet")
                 } else {
-                    crate::i18n::tr_owned("own.overlays.his_type_of_story_isn_t_supported_22ac7392")
+                    crate::i18n::tr_owned("own.overlays.this_type_of_story_isn_t_supported_yet")
                 };
                 ui.painter().text(
                     center + Vec2::new(0.0, 18.0),
@@ -816,7 +816,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
     let outcome = crate::ui::components::settings_kit::modal_dialog(
         ctx,
         "story-viewers",
-        &crate::i18n::tr_owned("观看者"),
+        &crate::i18n::tr_owned("own.overlays.viewers"),
         360.0,
         |ui| {
             if total > 0 {
@@ -824,7 +824,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
                     egui::RichText::new(format!(
                         "{} {}",
                         story_store::story_count_text(total as i64),
-                        crate::i18n::tr_owned("own.overlays.iews_250d86d5")
+                        crate::i18n::tr_owned("own.overlays.views")
                     ))
                     .size(12.0)
                     .color(theme::text_faint()),
@@ -833,7 +833,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
             if limited {
                 // 免费用户看过期故事：只有反应数、没有名单。
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_owned("只能看到反应数，看不到名单"))
+                    egui::RichText::new(crate::i18n::tr_owned("own.overlays.only_the_reaction_count_is_visible_not_the_list_of_users"))
                         .size(12.0)
                         .color(theme::text_faint()),
                 );
@@ -892,7 +892,7 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
                     } else if has_more {
                         if crate::ui::components::settings_kit::small_button(
                             ui,
-                            &crate::i18n::tr_owned("own.web.load_more_3a0fab49"),
+                            &crate::i18n::tr_owned("own.common.load_more"),
                             false,
                         ) {
                             action = Some(Action::ViewersMore {
@@ -982,7 +982,7 @@ fn paint_share_dialog(ctx: &egui::Context, state: &mut ShareState) -> Option<Act
                     }
                     if shown == 0 {
                         ui.label(
-                            egui::RichText::new(crate::i18n::tr_owned("没有可用会话"))
+                            egui::RichText::new(crate::i18n::tr_owned("own.appdata.no_chats_available"))
                                 .size(13.0)
                                 .color(theme::text_faint()),
                         );
@@ -1544,7 +1544,7 @@ fn paint_bottom_bar(
                 format!(
                     "{} {}",
                     story_store::story_count_text(current.view_count as i64),
-                    crate::i18n::tr_owned("own.overlays.iews_250d86d5")
+                    crate::i18n::tr_owned("own.overlays.views")
                 )
             } else {
                 crate::i18n::tr_owned("NobodyViews")
@@ -1689,9 +1689,9 @@ fn paint_bottom_bar(
                 &mut session.reply_text
             };
             let placeholder = if is_live {
-                crate::i18n::tr_owned("发送直播消息")
+                crate::i18n::tr_owned("own.overlays.send_a_live_message")
             } else {
-                crate::i18n::tr_owned("own.overlays.eply_to_story_9cc6af67")
+                crate::i18n::tr_owned("own.overlays.reply_to_story")
             };
             let edit_rect = input.shrink2(Vec2::new(12.0, 6.0));
             let mut child = ui.new_child(
@@ -1834,7 +1834,7 @@ fn more_menu_items(
     poster: &StoryPoster,
 ) -> Vec<(&'static str, String, bool)> {
     let mut items: Vec<(&'static str, String, bool)> = Vec::with_capacity(6);
-    items.push(("copy-caption", crate::i18n::tr_owned("own.overlays.opy_caption_7de05c0a"), true));
+    items.push(("copy-caption", crate::i18n::tr_owned("own.overlays.copy_caption"), true));
     if poster
         .username
         .as_deref()
@@ -1844,7 +1844,7 @@ fn more_menu_items(
     }
     // 观看者名单：只有自己发的故事能看名单（别人的故事拿不到 interactions）。
     if poster.is_self && current.kind != StoryKind::Live {
-        items.push(("viewers", crate::i18n::tr_owned("观看者"), true));
+        items.push(("viewers", crate::i18n::tr_owned("own.overlays.viewers"), true));
     }
     items.push((
         "mute",

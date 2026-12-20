@@ -323,7 +323,7 @@ impl App {
         }
         if gif_added {
             toast::info(crate::i18n::tr_owned(
-                "own.web.attachment_gifasanimation_995f84b0",
+                "own.common.gif_will_be_sent_as_an_animation",
             ));
         }
         eprintln!(
@@ -384,13 +384,13 @@ impl App {
     pub(crate) fn composer_pick_files(&mut self, picker: AttachmentPicker) {
         let title = match picker {
             AttachmentPicker::Photo => {
-                crate::i18n::tr_owned("own.web.chat_choosephotoorvideo_46952cd0")
+                crate::i18n::tr_owned("own.common.choose_a_new_photo_or_video")
             }
             AttachmentPicker::File => {
-                crate::i18n::tr_owned("own.web.attachment_choosefile_93d960f4")
+                crate::i18n::tr_owned("own.common.choose_file")
             }
             AttachmentPicker::Music => {
-                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d")
+                crate::i18n::tr_owned("own.common.choose_music")
             }
         };
         let purpose = match picker {
@@ -401,11 +401,11 @@ impl App {
         let mut dialog = crate::filedlg::FileDialog::new(purpose).set_title(title);
         dialog = match picker {
             AttachmentPicker::Photo => dialog.add_filter(
-                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+                crate::i18n::tr_owned("own.common.photos_and_videos"),
                 PHOTO_EXTS,
             ),
             AttachmentPicker::Music => dialog.add_filter(
-                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
+                crate::i18n::tr_owned("own.common.choose_music"),
                 MUSIC_EXTS,
             ),
             // 「文件」不设过滤（File 入口同样任意文件）。
@@ -434,13 +434,13 @@ impl App {
 
         let (title, filter, exts) = match kind {
             PollMediaPick::Gallery => (
-                crate::i18n::tr_owned("own.web.chat_choosephotoorvideo_46952cd0"),
-                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+                crate::i18n::tr_owned("own.common.choose_a_new_photo_or_video"),
+                crate::i18n::tr_owned("own.common.photos_and_videos"),
                 PHOTO_EXTS,
             ),
             PollMediaPick::Audio => (
-                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
-                crate::i18n::tr_owned("own.web.attachment_choosemusic_8f9e530d"),
+                crate::i18n::tr_owned("own.common.choose_music"),
+                crate::i18n::tr_owned("own.common.choose_music"),
                 MUSIC_EXTS,
             ),
         };
@@ -582,7 +582,7 @@ impl App {
                 eprintln!("[attach] 没有打开会话，P0 发送弹窗不打开");
                 toast::warning(crate::i18n::tr(
                     "SelectChat",
-                    "own.message.elect_a_chat_first_059c9424",
+                    "own.message.select_a_chat_first",
                 ));
                 None
             }
@@ -621,7 +621,7 @@ impl App {
                 }
             }
             AttachMenuAction::PremiumRequired => toast::warning(crate::i18n::tr_owned(
-                "own.web.attachment_todoneedspremium_4f1ee47b",
+                "own.common.attachment_todoneedspremium",
             )),
         }
     }
@@ -682,10 +682,10 @@ impl App {
         }
         let dialog = crate::filedlg::FileDialog::new(PickPurpose::AttachmentCover { index })
             .set_title(crate::i18n::tr_owned(
-                "own.web.attachment_choosecover_8e747dff",
+                "own.common.choose_cover_image",
             ))
             .add_filter(
-                crate::i18n::tr_owned("own.web.chat_photosandvideos_94da8493"),
+                crate::i18n::tr_owned("own.common.photos_and_videos"),
                 PHOTO_EXTS,
             );
         match dialog.pick_file() {
@@ -721,7 +721,7 @@ impl App {
                 Err(error) => {
                     eprintln!("[attach] 封面处理失败（{}）：{error}", file_label(&path));
                     toast::error(crate::i18n::tr_owned(
-                        "own.web.cover_processing_failed_4c1a9e27",
+                        "own.common.couldn_t_process_the_cover",
                     ));
                     return;
                 }

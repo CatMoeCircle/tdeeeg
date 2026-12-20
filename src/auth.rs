@@ -64,12 +64,12 @@ impl CodeKind {
     /// 验证码页说明文案。
     pub fn description(self) -> &'static str {
         match self {
-            Self::TelegramMessage => "own.web.the_code_was_sent_to_your_telegram_91dac059",
-            Self::Sms => "own.web.the_code_was_sent_via_sms_8a90c301",
-            Self::Fragment => "own.web.the_code_was_sent_via_fragment_sms_d6e4c7a2",
-            Self::Call => "own.web.you_will_receive_a_phone_call_with_6866d17e",
-            Self::FlashCall => "own.appdata.ou_ll_get_a_flash_call_with_the_ve_0c192357",
-            Self::MissedCall | Self::Unknown => "own.web.we_have_sent_a_code_to_your_other_0fb0b18a",
+            Self::TelegramMessage => "own.common.the_code_was_sent_to_your_telegram_app",
+            Self::Sms => "own.common.the_code_was_sent_via_sms",
+            Self::Fragment => "own.common.the_code_was_sent_via_fragment_sms",
+            Self::Call => "own.common.you_will_receive_a_phone_call_with_the_code",
+            Self::FlashCall => "own.appdata.you_ll_get_a_flash_call_with_the_verification_code",
+            Self::MissedCall | Self::Unknown => "own.common.we_have_sent_a_code_to_your_other_devices",
         }
     }
 }
@@ -310,20 +310,20 @@ impl Country {
 /// 顺序按 常用置顶：CN/HK/MO/TW/US/JP/SG。
 pub fn fallback_countries() -> Vec<Country> {
     const ROWS: &[(&str, &str, &str, &str, &[&str])] = &[
-        ("CN", "own.message.hina_101806f5", "China", "🇨🇳", &["86"]),
-        ("HK", "own.message.ong_kong_8ee05be6", "Hong Kong", "🇭🇰", &["852"]),
-        ("MO", "own.message.acau_4abd415c", "Macau", "🇲🇴", &["853"]),
-        ("TW", "own.message.aiwan_20f30ffb", "Taiwan", "🇹🇼", &["886"]),
-        ("US", "own.message.nited_states_2d109355", "United States", "🇺🇸", &["1"]),
-        ("JP", "own.message.apan_44da6bbc", "Japan", "🇯🇵", &["81"]),
-        ("SG", "own.message.ingapore_feada698", "Singapore", "🇸🇬", &["65"]),
-        ("GB", "own.message.nited_kingdom_ec90e84c", "United Kingdom", "🇬🇧", &["44"]),
-        ("RU", "own.message.ussia_5bdcf826", "Russia", "🇷🇺", &["7"]),
-        ("KR", "own.message.outh_korea_56ca73c9", "South Korea", "🇰🇷", &["82"]),
-        ("DE", "own.message.ermany_503a462f", "Germany", "🇩🇪", &["49"]),
-        ("FR", "own.message.rance_d4ac6048", "France", "🇫🇷", &["33"]),
-        ("IN", "own.message.ndia_4866e189", "India", "🇮🇳", &["91"]),
-        ("BR", "own.message.razil_d661381e", "Brazil", "🇧🇷", &["55"]),
+        ("CN", "own.message.china", "China", "🇨🇳", &["86"]),
+        ("HK", "own.message.hong_kong", "Hong Kong", "🇭🇰", &["852"]),
+        ("MO", "own.message.macau", "Macau", "🇲🇴", &["853"]),
+        ("TW", "own.message.taiwan", "Taiwan", "🇹🇼", &["886"]),
+        ("US", "own.message.united_states", "United States", "🇺🇸", &["1"]),
+        ("JP", "own.message.japan", "Japan", "🇯🇵", &["81"]),
+        ("SG", "own.message.singapore", "Singapore", "🇸🇬", &["65"]),
+        ("GB", "own.message.united_kingdom", "United Kingdom", "🇬🇧", &["44"]),
+        ("RU", "own.message.russia", "Russia", "🇷🇺", &["7"]),
+        ("KR", "own.message.south_korea", "South Korea", "🇰🇷", &["82"]),
+        ("DE", "own.message.germany", "Germany", "🇩🇪", &["49"]),
+        ("FR", "own.message.france", "France", "🇫🇷", &["33"]),
+        ("IN", "own.message.india", "India", "🇮🇳", &["91"]),
+        ("BR", "own.message.brazil", "Brazil", "🇧🇷", &["55"]),
     ];
     ROWS.iter()
         .map(|(code, name, english, flag, codes)| Country {
@@ -918,7 +918,7 @@ impl AuthSession {
 pub fn map_auth_error(message: &str) -> String {
     let upper = message.to_uppercase();
     if upper.contains("PHONE_NUMBER_INVALID") {
-        "own.web.invalid_phone_number_c66a3118".to_owned()
+        "own.common.invalid_phone_number".to_owned()
     } else if upper.contains("PHONE_NUMBER_FLOOD") || upper.contains("PHONE_FLOOD") {
         "FloodWait".to_owned()
     } else if upper.contains("PHONE_NUMBER_BANNED") {
@@ -933,9 +933,9 @@ pub fn map_auth_error(message: &str) -> String {
     {
         "InvalidCode".to_owned()
     } else if upper.contains("PHONE_CODE_EXPIRED") {
-        "own.web.code_expired_please_request_a_new_d5416c26".to_owned()
+        "own.common.code_expired_please_request_a_new_one".to_owned()
     } else if upper.contains("PASSWORD_HASH_INVALID") || upper.contains("PASSWORD_INVALID") {
-        "own.web.invalid_password_558103c0".to_owned()
+        "own.common.invalid_password".to_owned()
     } else if upper.contains("EMAIL_VERIFY_EXPIRED") {
         "邮箱验证码已过期".to_owned()
     } else if upper.contains("EMAIL_INVALID") || upper.contains("EMAIL_ADDRESS_INVALID") {
@@ -943,9 +943,9 @@ pub fn map_auth_error(message: &str) -> String {
     } else if upper.contains("EMAIL_NOT_ALLOWED") || upper.contains("EMAIL_ADDRESS_NOT_ALLOWED") {
         "此邮箱不允许用于登录".to_owned()
     } else if upper.contains("FIRSTNAME_INVALID") {
-        "own.web.invalid_first_name_a3e4baea".to_owned()
+        "own.common.invalid_first_name".to_owned()
     } else if upper.contains("LASTNAME_INVALID") {
-        "own.web.invalid_last_name_f1951883".to_owned()
+        "own.common.invalid_last_name".to_owned()
     } else if upper.contains("FLOOD_WAIT") || upper.contains("FLOOD") {
         "FloodWait".to_owned()
     } else if upper.contains("TOO MANY REQUESTS") || upper.contains("RETRY AFTER") {

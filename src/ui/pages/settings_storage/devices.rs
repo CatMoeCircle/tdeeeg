@@ -57,10 +57,10 @@ fn detail_pair(ui: &Ui, x: f32, y: f32, label: &str, value: &str) {
 
 fn ttl_summary(index: usize) -> String {
     match index.min(3) {
-        0 => crate::i18n::tr_owned("不活跃 1 个月后自动终止"),
-        1 => crate::i18n::tr_owned("own.settings-misc.erminate_after_3_months_of_inactiv_6bb6ec49"),
-        2 => crate::i18n::tr_owned("own.settings-misc.erminate_after_6_months_of_inactiv_42074bfa"),
-        _ => crate::i18n::tr_owned("own.settings-misc.erminate_after_12_months_of_inacti_dc751146"),
+        0 => crate::i18n::tr_owned("own.settings.terminate_after_1_month_of_inactivity"),
+        1 => crate::i18n::tr_owned("own.settings-misc.terminate_after_3_months_of_inactivity"),
+        2 => crate::i18n::tr_owned("own.settings-misc.terminate_after_6_months_of_inactivity"),
+        _ => crate::i18n::tr_owned("own.settings-misc.terminate_after_12_months_of_inactivity"),
     }
 }
 
@@ -163,7 +163,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         );
                         detail_pair(ui, x, rect.top() + 26.0, "Application", &device.platform);
                         detail_pair(ui, x, rect.top() + 46.0, "ChatLocation", &device.location);
-                        let badge = crate::i18n::tr_owned("own.web.current_25e74dce");
+                        let badge = crate::i18n::tr_owned("own.common.current");
                         let g =
                             ui.painter()
                                 .layout_no_wrap(badge, FontId::proportional(10.0), TEAL);
@@ -213,7 +213,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(rect.center().x - 14.0, rect.center().y - 8.0),
-                "own.settings-misc.etching_device_information_fcc4fb6b",
+                "own.settings-misc.fetching_device_information",
                 12.0,
                 theme::text_faint(),
             );
@@ -238,7 +238,7 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_owned("own.web.no_other_active_sessions_900e2f24"),
+                crate::i18n::tr_owned("own.common.no_other_active_sessions"),
                 FontId::proportional(14.0),
                 theme::text_faint(),
             );
@@ -406,10 +406,10 @@ pub fn devices_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if ttl_open {
             ui.add_space(12.0);
             for (i, label) in [
-                "own.web.1_month_1788026c",
-                "own.web.3_months_6b6de0b2",
-                "own.web.6_months_d96c41e6",
-                "own.web.12_months_f5b25c2c",
+                "own.common.1_month",
+                "own.common.3_months",
+                "own.common.6_months",
+                "own.common.12_months",
             ]
             .iter()
             .enumerate()

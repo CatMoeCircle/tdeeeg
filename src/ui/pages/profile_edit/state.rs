@@ -42,20 +42,20 @@ impl GroupConfirm {
         match self {
             Self::Delete => {
                 if kind.is_channel() {
-                    crate::i18n::tr_owned("own.profile.eleting_the_channel_will_also_dele_2414609d")
+                    crate::i18n::tr_owned("own.profile.deleting_the_channel_will_also_delete_all_its_messages_continue")
                 } else {
-                    crate::i18n::tr_owned("own.profile.eleting_the_group_will_also_delete_810e9253")
+                    crate::i18n::tr_owned("own.profile.deleting_the_group_will_also_delete_all_its_messages_continue")
                 }
             }
             Self::Leave => {
                 if kind.is_channel() {
-                    crate::i18n::tr_owned("own.profile.he_channel_will_be_removed_from_yo_3b75de83")
+                    crate::i18n::tr_owned("own.profile.the_channel_will_be_removed_from_your_chat_list")
                 } else {
-                    crate::i18n::tr_owned("own.profile.he_group_will_be_removed_from_your_802da210")
+                    crate::i18n::tr_owned("own.profile.the_group_will_be_removed_from_your_chat_list")
                 }
             }
             Self::RevokeInviteLink => {
-                crate::i18n::tr_owned("own.profile.he_link_will_stop_working_immediat_af5e48a9")
+                crate::i18n::tr_owned("own.profile.the_link_will_stop_working_immediately_continue")
             }
         }
     }
@@ -77,7 +77,7 @@ impl GroupConfirm {
                 }
             }
             Self::RevokeInviteLink => {
-                crate::i18n::tr("InviteLinksRevoke", "own.profile.evoke_9fcefd8d")
+                crate::i18n::tr("InviteLinksRevoke", "own.profile.revoke")
             }
         }
     }

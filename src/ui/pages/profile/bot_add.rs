@@ -272,9 +272,9 @@ fn rights_dialog(
     let forum = target.is_forum;
     let title = crate::i18n::tr("AddToGroupOrChannel", "添加到群组或频道");
     let cancel = crate::i18n::tr("Cancel", "Cancel");
-    let admin_label = crate::i18n::tr_owned("以管理员身份添加机器人");
-    let member_label = crate::i18n::tr_owned("以成员身份添加机器人");
-    let as_admin_label = crate::i18n::tr_owned("以管理员身份添加");
+    let admin_label = crate::i18n::tr_owned("own.profile.add_bot_as_admin");
+    let member_label = crate::i18n::tr_owned("own.profile.add_bot_as_a_member");
+    let as_admin_label = crate::i18n::tr_owned("own.profile.add_as_admin");
     let as_admin = std::cell::Cell::new(bot.as_admin);
     let mut rights = bot.rights;
     let result = settings_kit::modal_dialog(
@@ -406,7 +406,7 @@ fn rights_dialog(
                 // 语言包没有匿名管理位的独立 key，自有 key（与群编辑页一致）。
                 right_row(
                     ui,
-                    &crate::i18n::tr_owned("own.web.groupedit_rightanonymous_84b2b58e"),
+                    &crate::i18n::tr_owned("own.common.anonymous_management"),
                     &mut rights.is_anonymous,
                 );
             }
@@ -481,8 +481,8 @@ fn visible_sections<'a>(
         .collect();
     // 语言包没有「我管理的频道 / 我管理的群组」这种分组标题，用自有文案。
     vec![
-        (crate::i18n::tr_owned("我管理的频道"), channels),
-        (crate::i18n::tr_owned("我管理的群组"), managed),
+        (crate::i18n::tr_owned("own.profile.channels_i_manage"), channels),
+        (crate::i18n::tr_owned("own.profile.groups_i_manage"), managed),
         (crate::i18n::tr_owned("FilterGroups"), groups),
     ]
 }
@@ -493,10 +493,10 @@ fn empty_text(data: &BotAddData<'_>, query: &str) -> String {
     let bot = data.bot_name.trim();
     if bot.is_empty() {
         return match (data.can_join_groups, searching) {
-            (true, false) => crate::i18n::tr_owned("没有可添加的群组或频道"),
-            (true, true) => crate::i18n::tr_owned("没有匹配的群组或频道"),
-            (false, false) => crate::i18n::tr_owned("没有可添加的频道"),
-            (false, true) => crate::i18n::tr_owned("没有匹配的频道"),
+            (true, false) => crate::i18n::tr_owned("own.profile.no_groups_or_channels_available_to_add"),
+            (true, true) => crate::i18n::tr_owned("own.profile.no_matching_groups_or_channels"),
+            (false, false) => crate::i18n::tr_owned("own.profile.no_channels_to_add"),
+            (false, true) => crate::i18n::tr_owned("own.profile.no_matching_channels"),
         };
     }
     // 语言包没有这句，自有文案。

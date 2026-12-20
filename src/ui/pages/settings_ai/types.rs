@@ -138,10 +138,11 @@ pub(super) fn field_rect_resp(
             .max_rect(inner)
             .layout(Layout::left_to_right(Align::Center)),
     );
+    let hint = crate::i18n::tr_owned(hint);
     let mut edit = egui::TextEdit::singleline(value)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::same(0))
-        .hint_text(hint)
+        .hint_text(hint.as_str())
         .font(FontId::proportional(font))
         .desired_width(inner.width());
     if secret {
@@ -213,7 +214,8 @@ pub(super) fn wrap_job(text: &str, size: f32, color: Color32, width: f32) -> egu
 /// 按可用宽度换行的一段说明文字；返回占用高度。
 pub(super) fn wrapped(ui: &mut Ui, text: &str, size: f32, color: Color32, line_h: f32) -> f32 {
     let width = ui.available_width();
-    let mut job = wrap_job(text, size, color, width);
+    let text = crate::i18n::tr_owned(text);
+    let mut job = wrap_job(&text, size, color, width);
     if line_h > 0.0 {
         for section in &mut job.sections {
             section.format.line_height = Some(line_h);
@@ -251,7 +253,7 @@ pub(super) fn clipped_text(
 /// 文本宽度（给标签 / 按钮定位）。
 pub(super) fn text_w(ui: &Ui, text: &str, font: FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, Color32::WHITE)
+        .layout_no_wrap(crate::i18n::tr_owned(text), font, Color32::WHITE)
         .size()
         .x
 }
@@ -265,6 +267,7 @@ pub(super) fn chip_button(
     enabled: bool,
     id: egui::Id,
 ) -> bool {
+    let label = crate::i18n::tr_owned(label);
     let resp = ui.interact(rect, id, Sense::click());
     let hover = resp.hovered() && enabled;
     if hover {

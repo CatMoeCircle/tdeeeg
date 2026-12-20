@@ -43,7 +43,7 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     if rich.is_visually_empty() {
         // 空富消息：一行淡色占位，避免出现「没有内容的气泡」。
         ui.label(
-            egui::RichText::new(crate::i18n::tr_owned("own.legacy.rich_message_dc82fbdc"))
+            egui::RichText::new(crate::i18n::tr_owned("own.legacy.rich_message"))
                 .size(12.0)
                 .color(crate::theme::text_muted()),
         );

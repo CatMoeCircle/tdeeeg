@@ -43,7 +43,7 @@ pub fn label(platform: TxPlatform) -> String {
         TxPlatform::Api => "Telegram API",
         TxPlatform::Search => "StarsTransactionPostsSearch",
         TxPlatform::Gift => "Gift2Gift",
-        TxPlatform::Unsupported => "own.web.unknown_source_13f5a71b",
+        TxPlatform::Unsupported => "own.common.unknown_source",
     })
 }
 

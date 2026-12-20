@@ -469,9 +469,9 @@ pub(super) fn grid_pitch(width: f32) -> f32 {
 fn category_title(category: EmojiCategory) -> String {
     let (en, zh) = match category {
         EmojiCategory::Recent => ("RecentStickers", "RecentStickers"),
-        EmojiCategory::SmileysPeople => ("Emoji1", "own.legacy.smileys_people_d22c1e91"),
+        EmojiCategory::SmileysPeople => ("Emoji1", "own.legacy.smileys_people"),
         EmojiCategory::AnimalsNature => ("Emoji2", "Emoji2"),
-        EmojiCategory::FoodDrink => ("Emoji3", "own.legacy.food_drink_a52f3f32"),
+        EmojiCategory::FoodDrink => ("Emoji3", "own.legacy.food_drink"),
         EmojiCategory::Activities => ("Emoji4", "Emoji4"),
         EmojiCategory::TravelPlaces => ("Emoji5", "Emoji5"),
         EmojiCategory::Objects => ("Emoji6", "Emoji6"),
@@ -701,7 +701,7 @@ pub(super) fn build_rows(state: &PickerState) -> RowModel {
                 &mut y,
                 RowKind::Notice(crate::i18n::tr(
                     "emojiPanel.noRecent",
-                    "own.web.no_recent_emoji_yet_64a12214",
+                    "own.common.no_recent_emoji_yet",
                 )),
                 RECENT_EMPTY_HEIGHT,
             );

@@ -16,7 +16,7 @@ pub(super) fn skills_section(
     changed: &mut bool,
     commands: &mut Vec<SettingsCommand>,
 ) {
-    kit::section_header(ui, "own.settings-misc.kills_53da139b");
+    kit::section_header(ui, "own.settings-misc.skills");
     pad_card(ui, 16.0, |ui| {
         #[cfg(not(target_os = "android"))]
         {
@@ -38,14 +38,14 @@ pub(super) fn skills_section(
             ui.add_space(8.0);
         }
         ui.horizontal(|ui| {
-            if kit::small_button(ui, "own.settings-misc.hoose_skill_files_dd4fb48b", true) {
+            if kit::small_button(ui, "own.settings-misc.choose_skill_files", true) {
                 commands.push(SettingsCommand::AiPickSkillFiles);
             }
-            if kit::small_button(ui, "own.settings-misc.escan_7b3a48e2", false) {
+            if kit::small_button(ui, "own.settings-misc.rescan", false) {
                 commands.push(SettingsCommand::AiRefreshSkills);
             }
             #[cfg(not(target_os = "android"))]
-            if kit::small_button(ui, "own.settings-misc.pen_skills_folder_a44375e0", false) {
+            if kit::small_button(ui, "own.settings-misc.open_skills_folder", false) {
                 commands.push(SettingsCommand::AiOpenSkillsDir);
             }
         });
@@ -53,7 +53,7 @@ pub(super) fn skills_section(
     ui.add_space(12.0);
 
     if extra.skills.is_empty() {
-        let text = crate::i18n::tr_owned("own.settings-misc.o_skills_yet_6386d83f");
+        let text = crate::i18n::tr_owned("own.settings-misc.no_skills_yet");
         wrapped(ui, &text, 12.0, theme::text_faint(), 0.0);
         return;
     }

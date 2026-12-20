@@ -164,7 +164,7 @@ impl App {
                 .unwrap_or_default();
             self.ai_takeover_status(
                 &title,
-                "own.appdata.ast_failure_too_many_replies_withi_712c5f92",
+                "own.appdata.last_failure_too_many_replies_within_10_minutes_auto_reply_pause",
             );
             self.ai_takeover.pending.remove(&chat_id);
             return;
@@ -180,7 +180,7 @@ impl App {
         let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
             self.ai_takeover_status(
                 &chat_title,
-                "own.appdata.ast_failure_ai_provider_model_not_eed0e13d",
+                "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai",
             );
             self.ai_takeover.pending.remove(&chat_id);
             return;
@@ -259,7 +259,7 @@ impl App {
                     self.ai_takeover_status(
                         &chat_title,
                         &crate::i18n::tr_named(
-                            "own.appdata.ast_failure_error_d1862bdb",
+                            "own.appdata.last_failure_error",
                             &[("error", &error.to_string())],
                         ),
                     );
@@ -275,12 +275,12 @@ impl App {
                     .entry(chat_id)
                     .or_default()
                     .push(now);
-                self.ai_takeover_status(&chat_title, "own.appdata.uto_replied_just_now_4848ee1e");
+                self.ai_takeover_status(&chat_title, "own.appdata.auto_replied_just_now");
             }
             Err(error) => self.ai_takeover_status(
                 &chat_title,
                 &crate::i18n::tr_named(
-                    "own.appdata.ast_failure_error_d1862bdb",
+                    "own.appdata.last_failure_error",
                     &[("error", &error.to_string())],
                 ),
             ),
@@ -296,7 +296,7 @@ impl App {
             .find(|chat| chat.title == chat_title)
         {
             chat.status = status.to_string();
-            if status == "own.appdata.uto_replied_just_now_4848ee1e" {
+            if status == "own.appdata.auto_replied_just_now" {
                 chat.session_len = chat.session_len.saturating_add(1);
             }
         }

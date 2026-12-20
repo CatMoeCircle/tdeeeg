@@ -91,7 +91,7 @@ impl super::AiInputState {
                 scroll.show(ui, |ui| {
                     ui.set_width(input_width);
                     let hint = crate::i18n::tr_owned(&self.placeholder);
-                    let drag_hint = crate::i18n::tr_owned("own.message.elease_to_attach_e05d1b3b");
+                    let drag_hint = crate::i18n::tr_owned("own.message.release_to_attach");
                     let response = ui.add(
                         egui::TextEdit::multiline(&mut self.text)
                             .id(text_id)
@@ -188,7 +188,7 @@ impl super::AiInputState {
     }
 
     fn draw_quote_chip(&mut self, ui: &mut Ui, name: &str, actions: &mut Vec<AiInputAction>) {
-        let token = crate::i18n::tr_owned("own.overlays.reply_to_message_9fe855d2").replace("{'@'}", "@");
+        let token = crate::i18n::tr_owned("own.overlays.reply_to_message").replace("{'@'}", "@");
         let text = format!("{token} {name}");
         let text_w = measure_raw(ui, &text, 12.0).min(200.0);
         let width = 54.0 + text_w;
@@ -302,7 +302,7 @@ impl super::AiInputState {
         let maxed = self.effort_maxed();
         let groups_empty = self.groups.is_empty();
         let model_label = if groups_empty {
-            crate::i18n::tr_owned("own.web.not_configured_63595e95")
+            crate::i18n::tr_owned("own.common.not_configured")
         } else {
             self.current()
                 .map(|(_, model)| model.name.clone())

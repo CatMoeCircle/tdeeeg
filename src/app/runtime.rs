@@ -413,7 +413,7 @@ impl App {
                 Ok(outcome) => outcome,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    Err("own.appdata.he_background_startup_thread_exite_9ddc12ec".to_string())
+                    Err("own.appdata.the_background_startup_thread_exited_unexpectedly".to_string())
                 }
             };
             let Some(pending) = self.pending_client.take() else {
@@ -508,7 +508,7 @@ impl App {
                 } else {
                     // TdClient::start 在 core 二进制缺失时会静默回退同进程（05 §6）：
                     // 客户端可用，但提示口径要区分。
-                    crate::ui::components::toast::warning("own.appdata.he_core_process_is_unavailable_run_44ab1a19");
+                    crate::ui::components::toast::warning("own.appdata.the_core_process_is_unavailable_running_in_single_process_mode");
                 }
             }
             Err(error) => {
@@ -519,7 +519,7 @@ impl App {
                     self.recovery.fails
                 );
                 self.boot_error = Some(crate::i18n::tr_named(
-                    "own.appdata.ore_recovery_failed_error_2c2a3181",
+                    "own.appdata.core_recovery_failed_error",
                     &[("error", &error.to_string())],
                 ));
                 self.schedule_core_retry(Instant::now());
@@ -601,7 +601,7 @@ impl App {
         self.clock = now;
         for key in self.queue.expire(now) {
             if key.starts_with("settings:") {
-                self.handle_settings_error(&key, "own.appdata.equest_timed_out_please_try_again_195fa908", 408);
+                self.handle_settings_error(&key, "own.appdata.request_timed_out_please_try_again", 408);
             } else if key.starts_with("count:") || key.starts_with("profile_media:") {
                 // 资料页计数 / 共享媒体超时：收敛加载态，否则标签栏为空时
                 // 「加载中…」永远不消失，页面看起来像一直没加载完。
@@ -734,12 +734,12 @@ impl App {
         match &self.tdlib {
             Some(client) => client.send(&request).map_err(|error| {
                 crate::i18n::tr_named(
-                    "own.appdata.ailed_to_send_name_error_c8b4fae0",
+                    "own.appdata.failed_to_send_name_error",
                     &[("name", &name), ("error", &error.to_string())],
                 )
             }),
             None => Err(crate::i18n::tr_named(
-                "own.appdata.lient_not_ready_dropped_name_a1b76ab4",
+                "own.appdata.client_not_ready_dropped_name",
                 &[("name", &name)],
             )),
         }
@@ -1049,7 +1049,7 @@ impl App {
         self.reset_custom_emoji_runtime();
         let Some(dir) = self.accounts.account_dir(id) else {
             self.boot_error = Some(crate::i18n::tr_named(
-                "own.appdata.ccount_not_found_id_073c28c8",
+                "own.appdata.account_not_found_id",
                 &[("id", &id.to_string())],
             ));
             return;
@@ -1106,7 +1106,7 @@ impl App {
     pub(super) fn spawn_client_start(&mut self, id: &str, kind: ClientStartKind) {
         let Some(dir) = self.accounts.account_dir(id) else {
             self.boot_error = Some(crate::i18n::tr_named(
-                "own.appdata.ccount_not_found_id_073c28c8",
+                "own.appdata.account_not_found_id",
                 &[("id", &id.to_string())],
             ));
             return;
@@ -1131,7 +1131,7 @@ impl App {
             }
             Err(error) => {
                 let message = crate::i18n::tr_named(
-                    "启动 TDLib 线程失败: {error}",
+                    "own.appdata.failed_to_start_tdlib_thread_error",
                     &[("error", &error.to_string())],
                 );
                 eprintln!("[boot] {message}");

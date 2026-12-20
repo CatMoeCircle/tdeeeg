@@ -677,9 +677,9 @@ impl App {
             data.blocked = blocked;
         }
         crate::ui::components::toast::success(if blocked {
-            "own.appdata.ser_blocked_d447fbb1"
+            "own.appdata.user_blocked"
         } else {
-            "own.appdata.ser_unblocked_b8f52af5"
+            "own.appdata.user_unblocked"
         });
     }
 
@@ -711,7 +711,7 @@ impl App {
             }
             profile_store::rebuild_tabs(data);
         }
-        crate::ui::components::toast::success("own.profile.ontact_updated_f97f0bc9");
+        crate::ui::components::toast::success("own.profile.contact_updated");
     }
 
     /// 「更多」菜单：删除联系人。
@@ -724,7 +724,7 @@ impl App {
         if let Some(data) = self.profile_page.as_mut() {
             data.is_contact = false;
         }
-        crate::ui::components::toast::success("own.appdata.ontact_deleted_2578a893");
+        crate::ui::components::toast::success("own.appdata.contact_deleted");
     }
 
     /// 「更多」菜单：开发者「复制原始 JSON」（UI 只给种类，这里映射成 TDLib 对象）。
@@ -757,7 +757,7 @@ impl App {
             data.auto_delete_seconds = seconds;
         }
         self.profile_dialog = crate::store::profile::ProfileDialog::None;
-        crate::ui::components::toast::success("own.appdata.uto_delete_timer_updated_04c481e7");
+        crate::ui::components::toast::success("own.appdata.auto_delete_timer_updated");
     }
 
     /// 回复里的 chat_id 是否属于当前打开的资料页。
@@ -1566,7 +1566,7 @@ impl App {
             Priority::High,
             td::get_user_full_info(user_id),
         );
-        crate::ui::components::toast::info(crate::i18n::tr_owned("该成员的资料加载中，请稍后再试"));
+        crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.the_member_s_profile_is_still_loading_please_try_again_later"));
     }
 
     /// 请求体：TDLib 1.8.70 的 JSON 接口里 `sender_id` / `topic_id` 可省略，省略即
@@ -1685,7 +1685,7 @@ impl App {
         self.profile_ui.set_tab_error(
             tab,
             Some(crate::i18n::tr_owned(
-                "own.appdata.ailed_to_load_please_try_again_611b751f",
+                "own.appdata.failed_to_load_please_try_again",
             )),
         );
     }
@@ -1738,7 +1738,7 @@ impl App {
         self.profile_ui.set_tab_error(
             ProfileTabKey::Groups,
             Some(crate::i18n::tr_owned(
-                "own.appdata.ailed_to_load_please_try_again_611b751f",
+                "own.appdata.failed_to_load_please_try_again",
             )),
         );
         eprintln!("[tdlib] 共同群组请求失败 / 超时，已给出重试入口");

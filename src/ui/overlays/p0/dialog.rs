@@ -124,8 +124,8 @@ pub(super) fn render_pin(
             ui.add_space(12.0);
             let _ = settings_kit::switch_card(
                 &mut *ui,
-                "own.overlays.in_silently_1f216d83",
-                "own.overlays.on_t_notify_members_483d4f6a",
+                "own.overlays.pin_silently",
+                "own.overlays.don_t_notify_members",
                 &mut *disable_notification.borrow_mut(),
                 Vec2::new(40.0, 24.0),
             );
@@ -218,7 +218,7 @@ pub(super) fn render_report(
                 -1.0,
             );
             if submitted.get() && draft.reason.is_none() {
-                note(&mut *ui, "own.web.please_choose_a_report_reason_a895029a", theme::error());
+                note(&mut *ui, "own.common.please_choose_a_report_reason", theme::error());
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {

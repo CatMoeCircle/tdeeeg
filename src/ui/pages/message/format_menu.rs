@@ -102,7 +102,7 @@ fn build(data: &ComposerMenuData<'_>, slot: Rc<RefCell<Option<ComposerMenuAction
         let slot = Rc::clone(slot);
         move || *slot.borrow_mut() = Some(ComposerMenuAction::Edit(command))
     };
-    let undo = crate::i18n::tr("Undo", "own.profile.evoke_9fcefd8d");
+    let undo = crate::i18n::tr("Undo", "own.profile.revoke");
     let redo = crate::i18n::tr("Redo", "Redo");
     let cut = crate::i18n::tr("Cut", "Cut");
     let copy = crate::i18n::tr("Copy", "Copy");

@@ -71,7 +71,7 @@ pub fn show(ctx: &egui::Context) {
             painter.text(
                 toggle.center(),
                 Align2::CENTER_CENTER,
-                if collapsed { "展开" } else { "own.web.collapse_5d581564" },
+                if collapsed { "展开" } else { "own.common.collapse" },
                 FontId::proportional(11.5),
                 theme::text_muted(),
             );

@@ -495,9 +495,9 @@ fn error_card(
         wrap_w,
     );
     let hint_text = if error.contains("API") || error.contains("凭据") {
-        crate::i18n::tr_owned("own.legacy.set_a_custom_api_id_hash_in_the_lo_205d9e2c")
+        crate::i18n::tr_owned("own.legacy.set_a_custom_api_id_hash_in_the_login_settings_or_set_the_tg_api")
     } else {
-        crate::i18n::tr_owned("own.legacy.check_the_api_settings_in_the_logi_82274a7a")
+        crate::i18n::tr_owned("own.legacy.check_the_api_settings_in_the_login_form_or_tap_retry_to_reload")
     };
     let hint = ui.painter().layout(
         hint_text.to_owned(),
@@ -531,7 +531,7 @@ fn error_card(
         theme::error().gamma_multiply(alpha),
     );
     let title = ui.painter().layout_no_wrap(
-        crate::i18n::tr_owned("own.overlays.ouldn_t_start_tdlib_c45d495b").to_owned(),
+        crate::i18n::tr_owned("own.overlays.couldn_t_start_tdlib").to_owned(),
         FontId::proportional(16.0),
         theme::text_primary().gamma_multiply(alpha),
     );
@@ -569,7 +569,7 @@ fn error_card(
                 action = Some(AuthAction::RetryStartup);
             }
             ui.add_space(8.0);
-            if settings_kit::button(ui, "own.web.login_settings_56660d26", false) {
+            if settings_kit::button(ui, "own.common.login_settings", false) {
                 action = Some(AuthAction::ToggleLoginSettings);
             }
         },

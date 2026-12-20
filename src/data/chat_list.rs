@@ -80,7 +80,7 @@ pub fn default_tabs() -> Vec<FolderTab> {
     vec![
         main_tab(),
         FolderTab {
-            name: crate::i18n::tr_owned("官方频道"),
+            name: crate::i18n::tr_owned("own.ui.official_channel"),
             icon: Icon::Megaphone,
             source: FolderSource::Folder(DEMO_OFFICIAL_CHANNELS_FOLDER_ID),
         },

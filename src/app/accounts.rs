@@ -468,7 +468,7 @@ impl App {
         let dir = self
             .accounts
             .account_dir(id)
-            .ok_or_else(|| "own.appdata.ccount_not_found_e72c3716".to_owned())?;
+            .ok_or_else(|| "own.appdata.account_not_found".to_owned())?;
         let logged_in = self
             .accounts
             .record(id)

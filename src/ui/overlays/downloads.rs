@@ -524,10 +524,10 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
         let size = if item.size > 0 {
             format_size(item.size)
         } else {
-            crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
+            crate::i18n::tr_owned("own.legacy.unknown_size")
         };
         let progress = if item.status == DownloadStatus::Uploaded {
-            crate::i18n::tr_owned("own.legacy.uploaded_size_494b30d3").replace("{size}", &size)
+            crate::i18n::tr_owned("own.legacy.uploaded_size").replace("{size}", &size)
         } else if item.speed > 0.0 {
             format!(
                 "{uploaded} / {size} · {}/s",
@@ -548,7 +548,7 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             let size = if item.size > 0 {
                 format_size(item.size)
             } else {
-                crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
+                crate::i18n::tr_owned("own.legacy.unknown_size")
             };
             if item.speed > 0.0 {
                 format!(
@@ -560,7 +560,7 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             }
         }
         DownloadStatus::Pending if item.attempts > 0 && item.ready_at > now => {
-            crate::i18n::tr_owned("own.legacy.retrying_in_s_22c8a24c").replacen(
+            crate::i18n::tr_owned("own.legacy.retrying_in_s").replacen(
                 "{}",
                 &((item.ready_at - now).ceil() as i64).to_string(),
                 1,
@@ -568,13 +568,13 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
         }
         DownloadStatus::Pending => {
             if item.size > 0 {
-                crate::i18n::tr_owned("own.legacy.queued_df9dae92").replacen(
+                crate::i18n::tr_owned("own.legacy.queued_2").replacen(
                     "{}",
                     &format_size(item.size),
                     1,
                 )
             } else {
-                crate::i18n::tr_owned("own.legacy.queued_4dcbbcfa")
+                crate::i18n::tr_owned("own.legacy.queued")
             }
         }
         DownloadStatus::Paused => {
@@ -582,13 +582,13 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
             let size = if item.size > 0 {
                 format_size(item.size)
             } else {
-                crate::i18n::tr_owned("own.legacy.unknown_size_4f6367e8")
+                crate::i18n::tr_owned("own.legacy.unknown_size")
             };
-            crate::i18n::tr_owned("own.legacy.paused_downloaded_size_606714ff")
+            crate::i18n::tr_owned("own.legacy.paused_downloaded_size")
                 .replace("{downloaded}", &downloaded)
                 .replace("{size}", &size)
         }
-        DownloadStatus::Failed => crate::i18n::tr_owned("own.legacy.attempt_failed_44e6528e")
+        DownloadStatus::Failed => crate::i18n::tr_owned("own.legacy.attempt_failed")
             .replacen("{}", &item.attempts.max(1).to_string(), 1),
         // 文件是否还在由调用方按 [cached_file_exists] 的判定走上面的 missing 分支；
         // 这里只管大小，不再各自 stat 一次。
@@ -1100,12 +1100,12 @@ fn empty_state(ui: &mut Ui, height: f32, filtered: bool) {
     let title = if filtered {
         "没有符合条件的下载"
     } else {
-        "own.web.no_download_tasks_6c25c679"
+        "own.common.no_download_tasks"
     };
     let subtitle = if filtered {
-        "own.legacy.try_a_different_type_filter_be05765c"
+        "own.legacy.try_a_different_type_filter"
     } else {
-        "own.legacy.downloaded_files_will_appear_here_31569e95"
+        "own.legacy.downloaded_files_will_appear_here"
     };
     let title_galley = ui.painter().layout_no_wrap(
         crate::i18n::tr_owned(title),
@@ -1348,7 +1348,7 @@ impl DownloadMenu {
                 let target = pending.clone();
                 menu = menu.item(
                     MenuItem::new(
-                        crate::i18n::tr_owned("own.overlays.etry_download_14ecb8c9"),
+                        crate::i18n::tr_owned("own.overlays.retry_download"),
                         move || {
                             *target.borrow_mut() = Some(DownloadAction::Retry(file_id));
                         },
@@ -1362,7 +1362,7 @@ impl DownloadMenu {
                 DownloadStatus::Active => {
                     menu = menu.item(
                         MenuItem::new(
-                            crate::i18n::tr_owned("own.overlays.ause_download_a352332e"),
+                            crate::i18n::tr_owned("own.overlays.pause_download"),
                             move || {
                                 *target.borrow_mut() = Some(DownloadAction::Pause(file_id));
                             },
@@ -1373,7 +1373,7 @@ impl DownloadMenu {
                 DownloadStatus::Paused => {
                     menu = menu.item(
                         MenuItem::new(
-                            crate::i18n::tr_owned("own.overlays.esume_download_3f955050"),
+                            crate::i18n::tr_owned("own.overlays.resume_download"),
                             move || {
                                 *target.borrow_mut() = Some(DownloadAction::Resume(file_id));
                             },
@@ -1482,17 +1482,17 @@ pub fn panel(
                         .count();
                     // 标题行：有上传先报上传，否则报下载，最后才是空闲。
                     let subtitle = match (uploading, active) {
-                        (0, 0) => crate::i18n::tr_owned("空闲"),
+                        (0, 0) => crate::i18n::tr_owned("own.overlays.idle"),
                         (0, active) => {
-                            crate::i18n::tr_owned("own.legacy.active_downloading_46e267de")
+                            crate::i18n::tr_owned("own.legacy.active_downloading")
                                 .replace("{active}", &active.to_string())
                         }
                         (uploading, 0) => {
-                            crate::i18n::tr_owned("own.legacy.uploading_uploading_6a215c87")
+                            crate::i18n::tr_owned("own.legacy.uploading_uploading")
                                 .replace("{uploading}", &uploading.to_string())
                         }
                         (uploading, active) => crate::i18n::tr_owned(
-                            "own.legacy.uploading_uploading_active_downloa_295dcde8",
+                            "own.legacy.uploading_uploading_active_downloading",
                         )
                         .replace("{uploading}", &uploading.to_string())
                         .replace("{active}", &active.to_string()),
@@ -1640,7 +1640,7 @@ pub fn panel(
                                         }
                                         section_header(
                                             ui,
-                                            "own.web.uploaded_f31f8cf4",
+                                            "own.common.uploaded",
                                             Some(uploaded.len()),
                                         );
                                         section_gap = true;
@@ -1702,7 +1702,7 @@ pub fn panel(
                                         }
                                         section_header(
                                             ui,
-                                            "own.web.paused_fcbae46b",
+                                            "own.common.paused",
                                             Some(paused.len()),
                                         );
                                         section_gap = true;
@@ -1717,7 +1717,7 @@ pub fn panel(
                                         if section_gap {
                                             ui.add_space(4.0);
                                         }
-                                        section_header(ui, "own.overlays.ailed_e0dab22b", None);
+                                        section_header(ui, "own.overlays.failed", None);
                                         section_gap = true;
                                         for item in failed {
                                             if let Some(action) = download_row(ui, item, now, menu)
@@ -1732,7 +1732,7 @@ pub fn panel(
                                         }
                                         section_header(
                                             ui,
-                                            "own.web.completed_e99b48a2",
+                                            "own.common.completed",
                                             Some(completed.len()),
                                         );
                                         for item in completed {
@@ -1808,7 +1808,7 @@ pub fn panel(
                                 ui,
                                 menu_w,
                                 Icon::RefreshCw,
-                                "own.overlays.eset_filters_b63e2829",
+                                "own.overlays.reset_filters",
                                 false,
                                 true,
                             ) {
@@ -1829,7 +1829,7 @@ pub fn panel(
                                 ui,
                                 menu_w,
                                 Icon::Trash2,
-                                "own.web.clear_completed_de4ca162",
+                                "own.common.clear_completed",
                                 true,
                                 can_clear,
                             ) && can_clear
@@ -1842,7 +1842,7 @@ pub fn panel(
                                 ui,
                                 menu_w,
                                 Icon::Ban,
-                                "own.web.cancel_all_downloads_0326eee5",
+                                "own.common.cancel_all_downloads",
                                 true,
                                 active > 0,
                             ) && active > 0
@@ -1889,7 +1889,7 @@ pub(crate) fn folder_reveal_supported(android: bool) -> bool {
 pub fn reveal_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
         return Err(crate::i18n::tr_owned(
-            "own.overlays.he_local_file_no_longer_exists_64106b9b",
+            "own.overlays.the_local_file_no_longer_exists",
         ));
     }
     #[cfg(target_os = "windows")]
@@ -1907,7 +1907,7 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
         .arg(path.parent().unwrap_or(Path::new(".")))
         .spawn();
     spawned.map(|_| ()).map_err(|error| {
-        crate::i18n::tr_owned("own.legacy.could_not_open_the_file_manager_er_0e3ce31b")
+        crate::i18n::tr_owned("own.legacy.could_not_open_the_file_manager_error")
             .replace("{error}", &error.to_string())
     })
 }
@@ -1916,7 +1916,7 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
 pub fn open_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
         return Err(crate::i18n::tr_owned(
-            "own.overlays.he_local_file_no_longer_exists_64106b9b",
+            "own.overlays.the_local_file_no_longer_exists",
         ));
     }
     #[cfg(target_os = "windows")]

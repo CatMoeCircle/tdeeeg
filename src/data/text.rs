@@ -127,12 +127,12 @@ pub fn day_label(ts: i64) -> String {
             let (this_year, _, _) = civil_from_days(today);
             if year == this_year {
                 crate::i18n::tr_fmt(
-                    "own.appdata.text_fda787c1",
+                    "own.appdata.text_2",
                     &[month.to_string(), date.to_string()],
                 )
             } else {
                 crate::i18n::tr_fmt(
-                    "own.appdata.text_1d8b2c91",
+                    "own.appdata.text",
                     &[year.to_string(), month.to_string(), date.to_string()],
                 )
             }
@@ -143,13 +143,13 @@ pub fn day_label(ts: i64) -> String {
 /// 完整星期名：语言包没有独立星期条目（只有 formatterWeek 这类格式串），
 /// 因此按整词登记自有文案，避免「周」+「X」拼接后无法整句翻译。
 const WEEKDAYS: [&str; 7] = [
-    "own.legacy.sunday_c3405710",
-    "own.legacy.monday_792c34e7",
-    "own.legacy.tuesday_8f03441d",
-    "own.legacy.wednesday_25455673",
-    "own.legacy.thursday_18f1fd9e",
-    "own.legacy.friday_4344fc13",
-    "own.legacy.saturday_f0c6199a",
+    "own.legacy.sunday",
+    "own.legacy.monday",
+    "own.legacy.tuesday",
+    "own.legacy.wednesday",
+    "own.legacy.thursday",
+    "own.legacy.friday",
+    "own.legacy.saturday",
 ];
 
 /// 星期几的显示名：语言包没有独立的星期条目（只有 `formatterWeek` 这类格式串），
@@ -303,7 +303,7 @@ pub fn date_entity_text(unix_time: i64, formatting: DateFormatting, now: i64) ->
                     format!("{year:04}-{month:02}-{day:02}")
                 }
                 (DatePart::Long, Some((year, month, day))) => {
-                    crate::i18n::tr_owned("own.appdata.month_day_year_4c887784")
+                    crate::i18n::tr_owned("own.appdata.month_day_year")
                         .replace("{year}", &year.to_string())
                         .replace("{month}", &month.to_string())
                         .replace("{day}", &day.to_string())

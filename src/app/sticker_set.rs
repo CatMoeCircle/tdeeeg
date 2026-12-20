@@ -26,7 +26,7 @@ impl App {
     /// 点击消息贴纸：打开所属贴纸包详情。
     pub(crate) fn open_sticker_set(&mut self, set_id: i64) {
         if set_id <= 0 {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("贴纸没有所属贴纸包"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.this_sticker_is_not_part_of_a_sticker_set"));
             return;
         }
         if self.mock {
@@ -37,7 +37,7 @@ impl App {
             }
             #[cfg(not(feature = "demo"))]
             {
-                crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
                 return;
             }
         }
@@ -46,7 +46,7 @@ impl App {
             .queue
             .push(key, Priority::High, td::get_sticker_set(set_id))
         {
-            let message = crate::i18n::tr_owned("请求队列已满，请稍后重试");
+            let message = crate::i18n::tr_owned("own.appdata.the_request_queue_is_full_try_again_later");
             self.sticker_set.set_error(message.clone());
             crate::ui::components::toast::error(message);
         }
@@ -89,7 +89,7 @@ impl App {
             }
             #[cfg(not(feature = "demo"))]
             {
-                crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
                 return;
             }
         }
@@ -101,7 +101,7 @@ impl App {
             td::change_sticker_set(set_id, install, false),
         ) {
             self.sticker_set.set_busy(false);
-            crate::ui::components::toast::error(crate::i18n::tr_owned("请求队列已满，请稍后重试"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_request_queue_is_full_try_again_later"));
         }
     }
 
@@ -110,15 +110,15 @@ impl App {
             (data.id == set_id && !data.name.trim().is_empty())
                 .then(|| (data.name.trim().to_owned(), data.is_custom_emoji))
         }) else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("这个贴纸包没有可用链接"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.no_link_is_available_for_this_sticker_pack"));
             return;
         };
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
             return;
         }
         let Some(key) = self.sticker_set.begin_link(purpose.as_str()) else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("这个贴纸包没有可用链接"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.no_link_is_available_for_this_sticker_pack"));
             return;
         };
         let request = td::get_internal_link(
@@ -130,14 +130,14 @@ impl App {
         );
         if !self.queue.push(key, Priority::High, request) {
             self.sticker_set.finish_link();
-            crate::ui::components::toast::error(crate::i18n::tr_owned("请求队列已满，请稍后重试"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_request_queue_is_full_try_again_later"));
         }
     }
 
     /// 复用转发选择器后的发送：把同一条链接发给选中的会话。
     pub(crate) fn share_sticker_link(&mut self, chat_ids: &[i64], link: &str, comment: &str) {
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("示例数据不联网"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
             return;
         }
         let chat_ids = self.allowed_forward_targets(chat_ids);
@@ -164,7 +164,7 @@ impl App {
                 .push(key, Priority::High, td::send_message(chat_id, content))
             {
                 crate::ui::components::toast::error(crate::i18n::tr_owned(
-                    "请求队列已满，请稍后重试",
+                    "own.appdata.the_request_queue_is_full_try_again_later",
                 ));
             }
         }
@@ -261,13 +261,13 @@ impl App {
                 .map(str::to_owned);
             let Some(link) = link else {
                 eprintln!("[sticker-set] getInternalLink 回包没有链接：{extra}");
-                crate::ui::components::toast::error(crate::i18n::tr_owned("获取贴纸包链接失败"));
+                crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.couldn_t_get_the_sticker_pack_link"));
                 return true;
             };
             match purpose {
                 "copy" => {
                     self.clipboard_pending.push(link);
-                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.web.copied_e381a576"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.common.copied"));
                 }
                 // 复用转发选择器：拿到 TDLib 现算的链接后，打开同一个「发送给…」页。
                 "share" => self.p0_ui.open_share_link(link),
@@ -278,7 +278,7 @@ impl App {
 
         if extra.starts_with("sticker_dialog_share_link:") {
             if kind == "message" {
-                crate::ui::components::toast::success(crate::i18n::tr_owned("已分享"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.shared"));
             }
             return true;
         }
@@ -295,7 +295,7 @@ impl App {
             .push(key, Priority::High, td::get_sticker_set(set_id))
         {
             self.sticker_set.set_busy(false);
-            crate::ui::components::toast::error(crate::i18n::tr_owned("请求队列已满，请稍后重试"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_request_queue_is_full_try_again_later"));
         }
     }
 
@@ -308,16 +308,16 @@ impl App {
             let rev = parts.next().and_then(|value| value.parse::<u64>().ok());
             if let (Some(set_id), Some(rev)) = (set_id, rev) {
                 self.sticker_set
-                    .fail_set(set_id, rev, crate::i18n::tr_owned("加载贴纸包失败"));
+                    .fail_set(set_id, rev, crate::i18n::tr_owned("own.appdata.couldn_t_load_sticker_pack"));
             }
-            crate::ui::components::toast::error(crate::i18n::tr_owned("加载贴纸包失败"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.couldn_t_load_sticker_pack"));
             return;
         }
         if extra.starts_with("sticker_dialog_change:") {
             self.sticker_set.set_busy(false);
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_owned("设置贴纸包失败")
+                crate::i18n::tr_owned("own.appdata.failed_to_change_sticker_pack")
             ));
             return;
         }
@@ -325,14 +325,14 @@ impl App {
             self.sticker_set.finish_link();
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_owned("获取贴纸包链接失败")
+                crate::i18n::tr_owned("own.appdata.couldn_t_get_the_sticker_pack_link")
             ));
             return;
         }
         if extra.starts_with("sticker_dialog_share_link:") {
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_owned("分享失败")
+                crate::i18n::tr_owned("own.appdata.sharing_failed")
             ));
         }
     }

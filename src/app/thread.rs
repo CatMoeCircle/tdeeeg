@@ -222,7 +222,7 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("own.appdata.ouldn_t_load_comments_f93c1c90")
+                .unwrap_or("own.appdata.couldn_t_load_comments")
                 .to_owned();
             if let Some(thread) = self.thread.as_mut() {
                 thread.loading = false;
@@ -361,7 +361,7 @@ impl App {
         let thread_id = int_field(update, "message_thread_id").unwrap_or(0);
         if discussion_chat_id == 0 || thread_id == 0 {
             thread.loading = false;
-            thread.error = Some("own.appdata.his_post_has_no_comment_section_2b04f050".to_owned());
+            thread.error = Some("own.appdata.this_post_has_no_comment_section".to_owned());
             return;
         }
         thread.discussion_chat_id = discussion_chat_id;
@@ -536,7 +536,7 @@ impl App {
         let message = update
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or("own.appdata.ouldn_t_load_comments_f93c1c90")
+            .unwrap_or("own.appdata.couldn_t_load_comments")
             .to_string();
         let Some(thread) = self.thread.as_mut() else {
             return;
@@ -1009,7 +1009,7 @@ impl App {
             thread.comments.push(MessageView {
                 id,
                 outgoing: true,
-                sender: "own.web.me_34f201bc".to_owned(),
+                sender: "own.common.me".to_owned(),
                 text: text.clone(),
                 content: crate::store::message::MessageContent::Text(
                     crate::store::message::TextContent {

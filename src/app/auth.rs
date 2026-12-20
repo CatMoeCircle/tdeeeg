@@ -116,7 +116,7 @@ impl App {
                 if self.add_account {
                     self.add_account = false;
                     self.add_account_prev_id = None;
-                    crate::ui::components::toast::success("own.appdata.igned_in_successfully_77f2654e");
+                    crate::ui::components::toast::success("own.appdata.signed_in_successfully");
                 }
                 // 「添加账户」打开的登录页不抢回主界面：返回按钮会还原进入前的会话
                 if !self.add_account {
@@ -379,7 +379,7 @@ impl App {
                     self.egui_login_settings.open = false;
                     self.egui_login_settings.open = false;
                     self.restart_tdlib();
-                    crate::ui::components::toast::success("own.web.applied_reconnecting_29aed2f8");
+                    crate::ui::components::toast::success("own.common.applied_reconnecting");
                 }
                 AuthAction::SetDataLocation { path } => {
                     let target = path.as_deref().filter(|p| !p.trim().is_empty());
@@ -419,11 +419,11 @@ impl App {
                     let applied = self.apply_proxy_config(mode, kind, &host, port, &path, &secret);
                     match mode {
                         2 => crate::ui::components::toast::info("代理已关闭"),
-                        0 if applied => crate::ui::components::toast::success("own.appdata.sing_the_system_proxy_e5ad58f8"),
-                        0 => crate::ui::components::toast::info("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
-                        1 if applied => crate::ui::components::toast::success("own.appdata.sing_the_system_proxy_e5ad58f8"),
-                        1 => crate::ui::components::toast::warning("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
-                        _ => crate::ui::components::toast::success("own.appdata.roxy_enabled_91360865"),
+                        0 if applied => crate::ui::components::toast::success("own.appdata.using_the_system_proxy"),
+                        0 => crate::ui::components::toast::info("own.appdata.no_system_proxy_found_connected_directly"),
+                        1 if applied => crate::ui::components::toast::success("own.appdata.using_the_system_proxy"),
+                        1 => crate::ui::components::toast::warning("own.appdata.no_system_proxy_found_connected_directly"),
+                        _ => crate::ui::components::toast::success("own.appdata.proxy_enabled"),
                     }
                 }
                 AuthAction::RetryStartup => {

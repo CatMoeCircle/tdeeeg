@@ -647,7 +647,7 @@ fn draw_search(ui: &mut Ui, state: &mut PickerState, options: &PickerOptions<'_>
             .margin(egui::Margin::ZERO)
             .align(Align2::LEFT_CENTER)
             .desired_width(edit_rect.width())
-            .hint_text(crate::i18n::tr("emojiPanel.search", "own.web.search_emoji_f8f3beb5")),
+            .hint_text(crate::i18n::tr("emojiPanel.search", "own.common.search_emoji")),
     );
     if response.changed() {
         state.generation = state.generation.wrapping_add(1).max(1);

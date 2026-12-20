@@ -306,13 +306,13 @@ impl ClassifyRejection {
     pub fn text(self) -> String {
         match self {
             ClassifyRejection::TooLarge4Gb => {
-                crate::i18n::tr_owned("own.web.preview_filetoolarge4gb_22bf16b4")
+                crate::i18n::tr_owned("own.common.file_exceeds_the_4_gb_limit_and_cannot_be_sent")
             }
             ClassifyRejection::NeedsPremium2Gb => {
-                crate::i18n::tr_owned("own.web.preview_fileneedpremium2gb_1bb619fe")
+                crate::i18n::tr_owned("own.common.sending_files_over_2_gb_requires_telegram_premium")
             }
             ClassifyRejection::TooLargeToAlbum => {
-                crate::i18n::tr_owned("own.web.preview_filetoolargetoalbum_9c906846")
+                crate::i18n::tr_owned("own.common.file_is_too_large_to_add")
             }
         }
     }

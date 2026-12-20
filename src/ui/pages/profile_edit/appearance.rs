@@ -76,7 +76,7 @@ pub(super) fn appearance_page(
     ui.add_space(8.0); // mt-2
     page_hint(
         ui,
-        &crate::i18n::tr_owned("own.profile.he_name_color_appears_only_in_some_18069dbc"),
+        &crate::i18n::tr_owned("own.profile.the_name_color_appears_only_in_some_places_in_the_group_channel"),
     );
     ui.add_space(16.0); // mt-4
     color_swatch_grid(ui, 8, &mut state.name_color, false, "name");
@@ -90,7 +90,7 @@ pub(super) fn appearance_page(
     ui.add_space(8.0);
     page_hint(
         ui,
-        &crate::i18n::tr_owned("own.profile.he_cover_color_is_used_as_the_grad_a6690f2e"),
+        &crate::i18n::tr_owned("own.profile.the_cover_color_is_used_as_the_gradient_at_the_top_of_the_profil"),
     );
     ui.add_space(16.0);
     color_swatch_grid(ui, 7, &mut state.profile_color, true, "profile");
@@ -214,7 +214,7 @@ pub(super) fn direct_messages_page(
                 ui,
                 &crate::i18n::tr("lng_profile_direct_messages", "MonoforumMessages"),
                 Some(&crate::i18n::tr_owned(
-                    "own.profile.et_users_message_channel_administr_8815f9e4",
+                    "own.profile.let_users_message_channel_administrators_directly_and_charge_for",
                 )),
                 lock,
                 &mut state.dm_enabled,
@@ -289,7 +289,7 @@ pub(super) fn topics_page(
             let layouts = [
                 crate::i18n::tr("TopicsLayoutTabs", "标签页"),
                 crate::i18n::tr("TopicsSidebar", "TopicsSidebar"),
-                crate::i18n::tr("TopicsLayoutList", "own.settings-misc.hat_list_13d00fbc"),
+                crate::i18n::tr("TopicsLayoutList", "own.settings-misc.chat_list"),
             ];
             for (index, label) in layouts.iter().enumerate() {
                 if index > 0 {

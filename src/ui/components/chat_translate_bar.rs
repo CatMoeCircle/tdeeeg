@@ -222,7 +222,7 @@ pub fn chat_translate_menu(ui: &mut Ui, target: usize) -> Option<ChatTranslateMe
     ui.painter().text(
         Pos2::new(rect.left() + 12.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::tr_owned("own.web.lng_translate_menu_hide_5547ed0b"),
+        crate::i18n::tr_owned("own.common.hide_translation_bar"),
         FontId::proportional(13.0),
         theme::text_primary(),
     );

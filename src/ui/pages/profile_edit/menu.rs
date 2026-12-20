@@ -148,7 +148,7 @@ pub(super) fn invite_entries(link: &GroupInviteLinkRow) -> Vec<EditMenuEntry> {
             GroupEditAction::EditInviteLink(link.invite_link.clone()),
         ));
         entries.push(EditMenuEntry {
-            label: crate::i18n::tr("InviteLinksRevoke", "own.profile.evoke_9fcefd8d"),
+            label: crate::i18n::tr("InviteLinksRevoke", "own.profile.revoke"),
             icon: Icon::Ban,
             action: GroupEditAction::RevokeInviteLink(link.invite_link.clone()),
             danger: true,

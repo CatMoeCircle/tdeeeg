@@ -166,8 +166,8 @@ mod android {
 
     use super::{PickFile, PickFiles, PickPurpose, PickResult};
 
-    const BUSY_KEY: &str = "own.settings-misc.hoosing_files_f51900da";
-    const PICKER_FAILED_KEY: &str = "own.settings-misc.ouldn_t_open_the_file_picker_2df59f39";
+    const BUSY_KEY: &str = "own.settings-misc.choosing_files";
+    const PICKER_FAILED_KEY: &str = "own.settings-misc.couldn_t_open_the_file_picker";
 
     struct PickState {
         busy: bool,

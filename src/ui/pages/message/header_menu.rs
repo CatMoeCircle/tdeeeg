@@ -349,7 +349,7 @@ pub fn header_menu_entries(state: &ChatMenuState) -> Vec<HeaderMenuRow> {
         rows.push(
             HeaderMenuRow::new(
                 HeaderMenuEntry::CopyJson,
-                crate::i18n::tr_owned("own.shell.opy_chat_json_79935505"),
+                crate::i18n::tr_owned("own.shell.copy_chat_json"),
                 Icon::Copy,
             )
             .divider(),

@@ -24,7 +24,7 @@ impl super::AiInputState {
             attachments: Vec::new(),
             quote: None,
             quote_sync: None,
-            placeholder: crate::i18n::tr_owned("own.web.ask_anything_8b2dd2a9"),
+            placeholder: crate::i18n::tr_owned("own.common.ask_anything"),
             explicit_menu: None,
             dismissed_token: false,
             menu_opened: None,
@@ -175,7 +175,7 @@ impl super::AiInputState {
         match open {
             AiInputMenu::Sources => {
                 let name = crate::i18n::tr_owned("AttachPhoto");
-                let desc = crate::i18n::tr_owned("own.web.pick_from_this_device_and_send_to_528db4fb");
+                let desc = crate::i18n::tr_owned("own.common.pick_from_this_device_and_send_to_the_ai");
                 if !query.is_empty()
                     && !name.to_lowercase().contains(&query)
                     && !"files".contains(&query)
@@ -201,7 +201,7 @@ impl super::AiInputState {
                 vec![AiInputRow {
                     key: "c:summarize".to_owned(),
                     name: "/summarize".to_owned(),
-                    desc: crate::i18n::tr_owned("own.web.digest_the_thread_so_far_940cd44e"),
+                    desc: crate::i18n::tr_owned("own.common.digest_the_thread_so_far"),
                     header: false,
                     nested: false,
                     disabled: false,
@@ -222,7 +222,7 @@ impl super::AiInputState {
                         disabled: false,
                         attach: false,
                         icon: group.icon.map(AiInputRowIcon::Ai),
-                        tag: Some(crate::i18n::tr_owned("own.overlays.models_61f3238d").replacen(
+                        tag: Some(crate::i18n::tr_owned("own.overlays.models").replacen(
                             "{}",
                             &group.models.len().to_string(),
                             1,

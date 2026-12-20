@@ -899,11 +899,11 @@ fn preview_fallback(view: &crate::store::models::MessageView) -> String {
         MessageContent::Media(media) => match media.media {
             crate::store::message::MediaType::Photo => "AttachPhoto",
             crate::store::message::MediaType::Video => "AttachVideo",
-            crate::store::message::MediaType::Animation => "own.web.animations_de9dcfdf",
+            crate::store::message::MediaType::Animation => "own.common.animations",
             crate::store::message::MediaType::Story => "PremiumPreviewStories",
-            crate::store::message::MediaType::Paid => "own.legacy.paid_media_a7ef4ad9",
+            crate::store::message::MediaType::Paid => "own.legacy.paid_media",
         },
-        MessageContent::Rich(_) => "own.legacy.rich_text_8368f027",
+        MessageContent::Rich(_) => "own.legacy.rich_text_2",
         MessageContent::File(file) => {
             if file.audio {
                 "AccDescrIVAudio"
@@ -919,12 +919,12 @@ fn preview_fallback(view: &crate::store::models::MessageView) -> String {
             }
         }
         MessageContent::Sticker(_) => "AttachSticker",
-        MessageContent::Dice(_) => "own.legacy.dice_2e38ca4d",
+        MessageContent::Dice(_) => "own.legacy.dice",
         MessageContent::Location(_) => "ChatLocation",
         MessageContent::Contact(_) => "AutodownloadContacts",
         MessageContent::Poll(_) => "PublicPoll",
         MessageContent::Call(_) => "CallsDataUsage",
-        MessageContent::Service(_) => "own.legacy.service_message_ab6135fe",
+        MessageContent::Service(_) => "own.legacy.service_message",
         MessageContent::Text(_) => "",
         MessageContent::Raw(_) | MessageContent::Unsupported(_) => {
             "StarsTransactionFloodskipNumberName"

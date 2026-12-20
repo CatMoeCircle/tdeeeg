@@ -33,11 +33,11 @@ impl super::AiInputState {
                 label_at(
                     ui,
                     Pos2::new(header.left(), header.center().y),
-                    "own.web.effort_4713153f",
+                    "own.common.effort",
                     13.0,
                     theme::text_muted(),
                 );
-                let title_w = measure_label(ui, "own.web.effort_4713153f", 13.0);
+                let title_w = measure_label(ui, "own.common.effort", 13.0);
                 let capsule_w = measure_raw(ui, &level, 12.0) + 12.0;
                 let capsule = Rect::from_min_size(
                     Pos2::new(header.left() + title_w + 8.0, header.top()),
@@ -78,15 +78,15 @@ impl super::AiInputState {
                 label_at(
                     ui,
                     Pos2::new(hint.left(), hint.center().y),
-                    "own.web.faster_3563ce02",
+                    "own.common.faster",
                     12.0,
                     theme::text_muted(),
                 );
-                let faster_w = measure_label(ui, "own.web.faster_3563ce02", 12.0);
+                let faster_w = measure_label(ui, "own.common.faster", 12.0);
                 label_at(
                     ui,
                     Pos2::new(hint.right() - faster_w, hint.center().y),
-                    "own.web.smarter_cd30554b",
+                    "own.common.smarter",
                     12.0,
                     theme::text_muted(),
                 );

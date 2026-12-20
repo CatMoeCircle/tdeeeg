@@ -200,7 +200,7 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
     } else if settings.privacy.auto_delete == AutoDelete::Off {
         crate::i18n::tr("ShortMessageLifetimeForever", "Close")
     } else {
-        crate::i18n::tr_owned("own.legacy.all_messages_in_new_chats_will_be_acb6fdce").replacen(
+        crate::i18n::tr_owned("own.legacy.all_messages_in_new_chats_will_be_deleted_automatically_after").replacen(
             "{}",
             &crate::i18n::tr_owned(settings.privacy.auto_delete.label()),
             1,
@@ -210,7 +210,7 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
 
 fn account_ttl_subtitle(days: u32) -> String {
     // 模板串先翻译模板、再填参数，否则渲染后的整句查不到表项（AGENTS §7.1）。
-    crate::i18n::tr_owned("如果 {} 不登录，账号将被删除").replacen("{}", &ttl_duration(days), 1)
+    crate::i18n::tr_owned("own.settings.if_you_don_t_log_in_for_the_account_will_be_deleted").replacen("{}", &ttl_duration(days), 1)
 }
 
 fn align_exception_names(ids: &[i64], names: &mut Vec<String>) {
@@ -265,7 +265,7 @@ fn exceptions_editor(
         widgets::text(
             ui,
             Pos2::new(rect.left() + 4.0, rect.center().y - 7.0),
-            "own.settings-account.o_exceptions_yet_06201553",
+            "own.settings-account.no_exceptions_yet",
             12.0,
             theme::text_faint(),
         );
@@ -495,7 +495,7 @@ fn privacy_item_modal(
                     let _ = kit::switch_row(
                         ui,
                         &crate::i18n::tr("HideReadTime", "HideReadTime"),
-                        Some(crate::i18n::tr_owned("own.settings-account.eople_can_t_see_when_you_ve_read_t_ea357870").as_str()),
+                        Some(crate::i18n::tr_owned("own.settings-account.people_can_t_see_when_you_ve_read_their_messages").as_str()),
                         &mut hide_read,
                     );
                     ui.add_space(8.0);
@@ -555,7 +555,7 @@ fn privacy_item_modal(
                             ui,
                             "always",
                             &label,
-                            "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
+                            "own.settings-account.enter_a_username_or_group_name_to_add",
                             &mut ex.always_input,
                             &mut ex.always_ids,
                             &mut ex.always,
@@ -606,7 +606,7 @@ fn privacy_item_modal(
                         ui,
                         "always",
                         &always_label,
-                        "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
+                        "own.settings-account.enter_a_username_or_group_name_to_add",
                         &mut ex.always_input,
                         &mut ex.always_ids,
                         &mut ex.always,
@@ -624,7 +624,7 @@ fn privacy_item_modal(
                         ui,
                         "never",
                         &never_label,
-                        "own.settings-account.nter_a_username_or_group_name_to_a_0cd5d874",
+                        "own.settings-account.enter_a_username_or_group_name_to_add",
                         &mut ex.never_input,
                         &mut ex.never_ids,
                         &mut ex.never,
@@ -828,7 +828,7 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let available = settings.security_extra.sensitive_available;
             let available_desc =
                 crate::i18n::tr("ShowSensitiveContentInfo", "ShowSensitiveContentInfo");
-            let unavailable_desc = crate::i18n::tr_owned("own.web.this_account_cannot_change_this_se_04cebca7");
+            let unavailable_desc = crate::i18n::tr_owned("own.common.this_account_cannot_change_this_setting");
             let sensitive_desc: &str = if available {
                 &available_desc
             } else {
@@ -883,8 +883,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "own.web.confirm_non_contact_chats_3ee5e3fb",
-                    "own.web.ask_before_opening_a_private_chat_028edea5",
+                    "own.common.confirm_non_contact_chats",
+                    "own.common.ask_before_opening_a_private_chat_with_someone_outside_your_cont",
                     &mut settings.security_extra.lockdown_non_contacts,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -893,8 +893,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "own.web.confirm_non_contact_chats_3ee5e3fb",
-                    "own.web.ask_before_opening_a_private_chat_028edea5",
+                    "own.common.confirm_non_contact_chats",
+                    "own.common.ask_before_opening_a_private_chat_with_someone_outside_your_cont",
                     settings.security_extra.lockdown_non_contacts,
                     Vec2::new(36.0, 20.0),
                 );
@@ -903,8 +903,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "own.web.confirm_mini_apps_c5566750",
-                    "own.web.ask_every_time_before_launching_a_a7776c1c",
+                    "own.common.confirm_mini_apps",
+                    "own.common.ask_every_time_before_launching_a_mini_app",
                     &mut settings.security_extra.lockdown_mini_apps,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -913,8 +913,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "own.web.confirm_mini_apps_c5566750",
-                    "own.web.ask_every_time_before_launching_a_a7776c1c",
+                    "own.common.confirm_mini_apps",
+                    "own.common.ask_every_time_before_launching_a_mini_app",
                     settings.security_extra.lockdown_mini_apps,
                     Vec2::new(36.0, 20.0),
                 );
@@ -923,8 +923,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if lockdown_on {
                 if kit::switch_card(
                     ui,
-                    "own.web.warn_about_risky_files_c6dc4832",
-                    "own.web.warn_before_opening_risky_files_ex_bcae6b77",
+                    "own.common.warn_about_risky_files",
+                    "own.common.warn_before_opening_risky_files_executables_can_only_be_revealed",
                     &mut settings.security_extra.lockdown_warn_files,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -933,8 +933,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "own.web.warn_about_risky_files_c6dc4832",
-                    "own.web.warn_before_opening_risky_files_ex_bcae6b77",
+                    "own.common.warn_about_risky_files",
+                    "own.common.warn_before_opening_risky_files_executables_can_only_be_revealed",
                     settings.security_extra.lockdown_warn_files,
                     Vec2::new(36.0, 20.0),
                 );

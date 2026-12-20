@@ -308,7 +308,7 @@ pub fn right_pane_content(
                     ui,
                     Icon::Archive,
                     &i18n::tr("FilterArchived", "FilterArchived"),
-                    "own.overlays.elect_an_archived_chat_to_view_its_461bee57",
+                    "own.overlays.select_an_archived_chat_to_view_its_messages",
                 );
             }
             RightPaneContent::Contacts => {

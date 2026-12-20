@@ -18,9 +18,9 @@ impl RoleBadgeKind {
     /// 悬浮提示文案。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Developer => "own.web.developer_3e1274e4",
-            Self::Contributor => "own.web.contributor_336baab0",
-            Self::OfficialGroup => "own.web.tdeeeg_official_group_084423be",
+            Self::Developer => "own.common.developer",
+            Self::Contributor => "own.common.contributor",
+            Self::OfficialGroup => "own.common.tdeeeg_official_group",
         }
     }
 

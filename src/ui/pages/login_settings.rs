@@ -311,7 +311,7 @@ fn language_tab(
     }
     note(
         ui,
-        "own.settings-account.witches_immediately_after_selectio_2c0ab86f",
+        "own.settings-account.switches_immediately_after_selection_uncached_language_packs_are",
         11.0,
         theme::text_faint(),
     );
@@ -361,25 +361,25 @@ fn language_row(ui: &mut Ui, label: &str, selected: bool, installed: bool) -> eg
 fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
-        "own.web.changes_take_effect_after_rebuildi_0d4ab4de",
+        "own.common.changes_take_effect_after_rebuilding_the_tdlib_client_you_may_ne",
         12.0,
         theme::text_faint(),
     );
     ui.add_space(12.0);
-    info_bar(ui, "own.web.these_settings_only_affect_the_new_66ee914a");
+    info_bar(ui, "own.common.these_settings_only_affect_the_new_account_being_signed_in_exist");
     ui.add_space(12.0);
 
     kit::switch_card(
         ui,
-        "own.web.use_test_data_center_9307d83d",
-        "own.web.connect_to_telegram_test_servers_414ffce8",
+        "own.common.use_test_data_center",
+        "own.common.connect_to_telegram_test_servers",
         &mut state.test_dc,
         Vec2::new(38.0, 22.0),
     );
     if kit::switch_card(
         ui,
-        "own.web.custom_api_id_hash_a34c5be3",
-        "own.settings-account.onnect_to_telegram_with_custom_api_838a8c1d",
+        "own.common.custom_api_id_hash",
+        "own.settings-account.connect_to_telegram_with_custom_api_credentials",
         &mut state.custom_api,
         Vec2::new(38.0, 22.0),
     ) {
@@ -392,7 +392,7 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         input_field(ui, "12345", &mut state.api_id);
         ui.add_space(8.0);
         field_label(ui, "API Hash");
-        input_field(ui, "own.web.32_character_hex_string_286f87ea", &mut state.api_hash);
+        input_field(ui, "own.common.32_character_hex_string", &mut state.api_hash);
     }
 
     ui.add_space(8.0);
@@ -405,7 +405,7 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
 
     let clicked = ui
         .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            kit::button(ui, "own.web.apply_and_restart_af2ac28b", true)
+            kit::button(ui, "own.common.apply_and_restart", true)
         })
         .inner;
     if clicked {
@@ -413,11 +413,11 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         if state.custom_api {
             let id = state.api_id.trim();
             if !id.parse::<i64>().map(|v| v > 0).unwrap_or(false) {
-                invalid = Some(crate::i18n::tr_owned("own.legacy.api_id_must_be_a_positive_integer_e3a04f71"));
+                invalid = Some(crate::i18n::tr_owned("own.legacy.api_id_must_be_a_positive_integer"));
             } else {
                 let hash = state.api_hash.trim();
                 if hash.len() != 32 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-                    invalid = Some(crate::i18n::tr_owned("own.legacy.api_hash_must_be_a_32_character_he_35ee8f60"));
+                    invalid = Some(crate::i18n::tr_owned("own.legacy.api_hash_must_be_a_32_character_hexadecimal_string"));
                 }
             }
         }
@@ -455,15 +455,15 @@ fn proxy_tab(
     let system_text = state
         .system_proxy
         .clone()
-        .map(|p| crate::i18n::tr_owned("own.settings-account.urrent_system_proxy_c45abba0").replacen("{}", &p, 1))
-        .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_7f91b605"));
+        .map(|p| crate::i18n::tr_owned("own.settings-account.current_system_proxy").replacen("{}", &p, 1))
+        .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected"));
 
     proxy_mode_row(
         ui,
         state,
         0,
-        "own.settings-account.ollow_system_proxy_25d62636",
-        "own.web.use_system_proxy_when_enabled_dire_ff79f5ca",
+        "own.settings-account.follow_system_proxy",
+        "own.common.use_system_proxy_when_enabled_direct_when_disabled",
     );
     proxy_mode_row(
         ui,
@@ -477,19 +477,19 @@ fn proxy_tab(
         state,
         2,
         &crate::i18n::tr("DisableProxy", "DisableProxy"),
-        "own.settings-account.onnect_to_telegram_directly_withou_14ff2a41",
+        "own.settings-account.connect_to_telegram_directly_without_a_proxy",
     );
     proxy_mode_row(
         ui,
         state,
         3,
-        "own.web.custom_proxies_98cb41ab",
-        "own.settings-account.anually_enter_a_socks5_http_web_pr_d5229578",
+        "own.common.custom_proxies",
+        "own.settings-account.manually_enter_a_socks5_http_web_proxy",
     );
 
     if state.proxy_mode == 3 {
         ui.add_space(10.0);
-        note(ui, "own.web.type_e4e46c72", 12.0, theme::text_muted());
+        note(ui, "own.common.type", 12.0, theme::text_muted());
         ui.add_space(6.0);
         kit::segment_compact(
             ui,
@@ -502,7 +502,7 @@ fn proxy_tab(
         field_label(
             ui,
             if state.proxy_kind == 2 {
-                "own.settings-account.omain_282d6846"
+                "own.settings-account.domain"
             } else {
                 "UseProxyAddress"
             },
@@ -514,14 +514,14 @@ fn proxy_tab(
 
         if state.proxy_kind == 2 {
             ui.add_space(8.0);
-            field_label(ui, "own.settings-account.ath_optional_98213f7c");
+            field_label(ui, "own.settings-account.path_optional");
             input_field(ui, "/", &mut state.proxy_path);
             ui.add_space(8.0);
-            field_label(ui, "own.settings-account.ecret_optional_a1c6826a");
-            input_field(ui, "own.settings-account.roxy_secret_6db2d852", &mut state.proxy_secret);
+            field_label(ui, "own.settings-account.secret_optional");
+            input_field(ui, "own.settings-account.proxy_secret", &mut state.proxy_secret);
             note(
                 ui,
-                "own.settings-account.dlib_proxytypeweb_domain_port_443_39906ffe",
+                "own.settings-account.dlib_proxytypeweb_domain_port_443_the_path_and_secret_are_provid",
                 11.0,
                 theme::text_faint(),
             );
@@ -547,14 +547,14 @@ fn proxy_tab(
         let mut port = 0_u16;
         if mode == 3 {
             if host.is_empty() {
-                invalid = Some(crate::i18n::tr_owned("own.legacy.enter_the_proxy_host_58b55821"));
+                invalid = Some(crate::i18n::tr_owned("own.legacy.enter_the_proxy_host"));
             } else if kind == 2 {
                 // proxyTypeWeb 固定 443。
                 port = 443;
             } else {
                 match state.proxy_port.trim().parse::<u16>() {
                     Ok(p) if p > 0 => port = p,
-                    _ => invalid = Some(crate::i18n::tr_owned("own.legacy.port_must_be_a_number_between_1_an_2e0dc6b6")),
+                    _ => invalid = Some(crate::i18n::tr_owned("own.legacy.port_must_be_a_number_between_1_and_65535")),
                 }
             }
         }
@@ -641,7 +641,7 @@ fn proxy_mode_row(ui: &mut Ui, state: &mut LoginSettings, mode: usize, title: &s
 fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-misc.urrent_data_folder_8004574e").replacen("{}", &state.data_current, 1),
+        &crate::i18n::tr_owned("own.settings-misc.current_data_folder").replacen("{}", &state.data_current, 1),
         12.0,
         theme::text_muted(),
     );
@@ -649,7 +649,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     let (release_dir, dev_dir) = crate::paths::portable_dir_names();
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-account.efault_portable_directory_same_lev_03be2bd7")
+        &crate::i18n::tr_owned("own.settings-account.default_portable_directory_same_level_as_the_exe_dev_builds_use")
             .replacen(
                 "{}",
                 &crate::paths::portable_data_dir().display().to_string(),
@@ -662,7 +662,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     );
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-misc.ystem_fallback_folder_used_automat_22c4ea36").replacen(
+        &crate::i18n::tr_owned("own.settings-misc.system_fallback_folder_used_automatically_when_the_exe_folder_is").replacen(
             "{}",
             &crate::paths::system_data_dir().display().to_string(),
             1,
@@ -672,10 +672,10 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     );
     ui.add_space(12.0);
 
-    field_label(ui, "own.settings-account.ustom_data_directory_300f157f");
+    field_label(ui, "own.settings-account.custom_data_directory");
     input_field(ui, "D:\\tdeeeg-data", &mut state.data_path);
     ui.add_space(8.0);
-    if kit::small_button(ui, "own.settings-account.hoose_folder_f60a82ea", false) {
+    if kit::small_button(ui, "own.settings-account.choose_folder", false) {
         if let Some(dir) =
             crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::PickDataFolder)
                 .set_directory(&state.data_current)
@@ -694,7 +694,7 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
 
     note(
         ui,
-        "own.settings-account.akes_effect_after_restarting_the_a_d1ccba15",
+        "own.settings-account.takes_effect_after_restarting_the_app_existing_data_isn_t_migrat",
         11.0,
         theme::text_faint(),
     );
@@ -713,9 +713,9 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     if reset.0 {
         let path = state.data_path.trim().to_owned();
         if path.is_empty() {
-            state.data_error = Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_or_tap_rest_efd59052"));
+            state.data_error = Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_or_tap_restore_default"));
         } else if !std::path::Path::new(&path).is_absolute() {
-            state.data_error = Some(crate::i18n::tr_owned("own.legacy.the_data_directory_must_be_an_abso_c1528d1a"));
+            state.data_error = Some(crate::i18n::tr_owned("own.legacy.the_data_directory_must_be_an_absolute_path"));
         } else {
             state.data_error = None;
             actions.push(AuthAction::SetDataLocation { path: Some(path) });

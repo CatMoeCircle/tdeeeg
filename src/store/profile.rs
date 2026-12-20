@@ -1395,31 +1395,31 @@ fn apply_demo_cards(data: &mut ProfileData) {
         longitude: 120.130_0,
         hours: vec![
             (
-                "own.legacy.monday_792c34e7".to_owned(),
+                "own.legacy.monday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
             (
-                "own.legacy.tuesday_8f03441d".to_owned(),
+                "own.legacy.tuesday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
             (
-                "own.legacy.wednesday_25455673".to_owned(),
+                "own.legacy.wednesday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
             (
-                "own.legacy.thursday_18f1fd9e".to_owned(),
+                "own.legacy.thursday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
             (
-                "own.legacy.friday_4344fc13".to_owned(),
+                "own.legacy.friday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
             (
-                "own.legacy.saturday_f0c6199a".to_owned(),
+                "own.legacy.saturday".to_owned(),
                 "BusinessHoursDayClosed".to_owned(),
             ),
             (
-                "own.legacy.sunday_c3405710".to_owned(),
+                "own.legacy.sunday".to_owned(),
                 "BusinessHoursDayClosed".to_owned(),
             ),
         ],
@@ -1465,7 +1465,7 @@ fn user_profile(item: &ChatItem) -> ProfileData {
             None,
             if item.status_text.is_empty() {
                 // 语言包有 Online（在线），没有「离线」这条状态文案：走自有文案表。
-                crate::i18n::tr_owned("own.legacy.offline_211357d2").to_owned()
+                crate::i18n::tr_owned("own.legacy.offline").to_owned()
             } else {
                 item.status_text.clone()
             },
@@ -2764,13 +2764,13 @@ fn parse_business_info(info: &Value) -> Option<BusinessInfo> {
             ));
         }
         const DAYS: [&str; 7] = [
-            "own.legacy.monday_792c34e7",
-            "own.legacy.tuesday_8f03441d",
-            "own.legacy.wednesday_25455673",
-            "own.legacy.thursday_18f1fd9e",
-            "own.legacy.friday_4344fc13",
-            "own.legacy.saturday_f0c6199a",
-            "own.legacy.sunday_c3405710",
+            "own.legacy.monday",
+            "own.legacy.tuesday",
+            "own.legacy.wednesday",
+            "own.legacy.thursday",
+            "own.legacy.friday",
+            "own.legacy.saturday",
+            "own.legacy.sunday",
         ];
         for (index, day) in DAYS.iter().enumerate() {
             let text = if per_day[index].is_empty() {

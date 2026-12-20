@@ -207,7 +207,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             .with_key("Appearance"),
             MenuItem::nav(
                 "Filters",
-                &[Seg::Own("own.web.settingslist_myfolders_e7e74b1d")],
+                &[Seg::Own("own.common.my_folders")],
                 Icon::Folder,
                 AMBER,
                 SettingsPage::Folders,
@@ -216,8 +216,8 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             MenuItem::nav(
                 "NotificationsAndSounds",
                 &[
-                    Seg::Own("own.web.settingslist_desktopnotifications_2bdcc489"),
-                    Seg::Own("own.web.settingslist_notificationsettings_5a42a53c"),
+                    Seg::Own("own.common.settingslist_desktopnotifications"),
+                    Seg::Own("own.common.notification_settings"),
                 ],
                 Icon::Bell,
                 ROSE,
@@ -242,7 +242,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
                 "DataSettings",
                 &[
                     Seg::Uni("AutomaticMediaDownload", "AutoDownloadMedia"),
-                    Seg::Own("own.web.settingslist_managelocalstorage_c049c593"),
+                    Seg::Own("own.common.settingslist_managelocalstorage"),
                 ],
                 Icon::Database,
                 GREEN,
@@ -252,7 +252,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             MenuItem::nav(
                 "Devices",
                 &[
-                    Seg::Own("own.web.settingslist_showsessions_e46a22b2"),
+                    Seg::Own("own.common.show_sessions"),
                     Seg::Uni("TerminateSession", "TerminateSession"),
                 ],
                 Icon::Monitor,
@@ -275,29 +275,29 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             .with_key("ProxySettings"),
             MenuItem::nav(
                 "Language",
-                &[Seg::Lit("LanguageName")],
+                &[Seg::Lit("简体中文")],
                 Icon::Globe,
                 BLUE,
                 SettingsPage::Language,
             )
             .with_key("Language"),
             MenuItem::nav(
-                "own.settings-misc.i_assistant_5341ec29",
-                &[Seg::Own("own.web.aisettings_listsubtitle_c63ebe47")],
+                "own.settings-misc.i_assistant",
+                &[Seg::Own("own.common.aisettings_listsubtitle")],
                 Icon::Sparkles,
                 PURPLE,
                 SettingsPage::Ai,
             ),
             MenuItem::nav(
                 "TranslateMessages",
-                &[Seg::Own("own.web.translatesettings_listsubtitle_93e3ed69")],
+                &[Seg::Own("own.common.target_language_providers_message_translate")],
                 Icon::Languages,
                 VIOLET,
                 SettingsPage::Translate,
             ),
             MenuItem::nav(
                 "PrivacyAdvanced",
-                &[Seg::Own("own.web.settingslist_systemsubtitle_aa31f129")],
+                &[Seg::Own("own.common.test_dc_api_id_hash")],
                 Icon::Settings,
                 SLATE,
                 SettingsPage::Advanced,
@@ -323,7 +323,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             .with_key("GramEarnings"),
         ],
         vec![MenuItem::action(
-            "own.web.tdeeeg_official_group_084423be",
+            "own.common.tdeeeg_official_group",
             &[Seg::Lit("@tdeeeg")],
             Icon::MessagesSquare,
             AMBER,
@@ -335,7 +335,7 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
     let all = if include_developer {
         let mut all = all;
         all.push(vec![MenuItem::nav(
-            "own.web.developer_options_e3046cc9",
+            "own.common.developer_options",
             // 开发者选项文案硬编码，不接翻译键（H9）。
             &[Seg::Lit("发送 TDLib 方法, 更新日志, 开发者工具")],
             Icon::Code,
@@ -526,13 +526,13 @@ fn menu_subtitle(item: &MenuItem, settings: &Settings) -> String {
     match item.page {
         Some(SettingsPage::Language) => settings.language.label().to_string(),
         Some(SettingsPage::Proxy) if settings.proxy.enabled => {
-            crate::i18n::tr_owned("own.web.settingslist_proxyenabled_f2f0528f")
+            crate::i18n::tr_owned("own.common.proxy_enabled")
         }
         Some(SettingsPage::Ai) if !settings.ai.enabled => {
-            crate::i18n::tr_owned("own.web.settingslist_statedisabled_f005ad40")
+            crate::i18n::tr_owned("own.common.off")
         }
         Some(SettingsPage::Translate) if !settings.translate.enabled => {
-            crate::i18n::tr_owned("own.web.settingslist_statedisabled_f005ad40")
+            crate::i18n::tr_owned("own.common.off")
         }
         _ => item.subtitle.map(join_segments).unwrap_or_default(),
     }

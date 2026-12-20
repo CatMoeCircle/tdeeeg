@@ -240,9 +240,9 @@ impl super::AiInputState {
                     ui.set_width(size.x - MENU_PAD * 2.0);
                     if rows.is_empty() {
                         let text = if open == AiInputMenu::Models {
-                            crate::i18n::tr_owned("own.web.no_provider_has_models_yet_add_one_6af40a31")
+                            crate::i18n::tr_owned("own.common.no_provider_has_models_yet_add_one_below")
                         } else {
-                            crate::i18n::tr_owned("own.overlays.o_results_for_c7f2f628").replacen(
+                            crate::i18n::tr_owned("own.overlays.no_results_for").replacen(
                                 "{}",
                                 &self.query(),
                                 1,
@@ -381,7 +381,7 @@ impl super::AiInputState {
         );
         x += name_w + 10.0;
         let desc = if row.disabled {
-            crate::i18n::tr_owned("own.web.this_model_can_t_take_images_tick_487a1720")
+            crate::i18n::tr_owned("own.common.this_model_can_t_take_images_tick_image_in_its_modality_in_ai_se")
         } else {
             row.desc.clone()
         };

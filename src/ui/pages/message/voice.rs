@@ -302,7 +302,7 @@ fn draw_transcript_block(
             ui.horizontal(|ui| {
                 crate::ui::components::widgets::spinner(ui, 14.0);
                 ui.add(egui::Label::new(
-                    RichText::new(crate::i18n::tr_owned("识别中…"))
+                    RichText::new(crate::i18n::tr_owned("own.ui.transcribing"))
                         .size(TRANSCRIPT_SIZE)
                         .color(theme::text_muted()),
                 ));

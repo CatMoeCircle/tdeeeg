@@ -15,10 +15,10 @@ use super::{
 
 /// E. 加载指示器样式（区块标题 + PreviewCard 三列网格）。
 fn loader_style_section(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
-    section_header(ui, "own.web.loading_indicator_style_daeff000");
+    section_header(ui, "own.common.loading_indicator_style");
     ui.add_space(12.0);
     let subtitle = if settings.loading_style == LoadingStyle::Ring2 {
-        crate::i18n::tr_owned("own.web.ring_default_30ddacd4")
+        crate::i18n::tr_owned("own.common.ring_default")
     } else {
         crate::i18n::tr_owned(settings.loading_style.label())
     };
@@ -71,7 +71,7 @@ fn loader_style_section(ui: &mut Ui, settings: &mut Settings, changed: &mut bool
                 *style,
             );
             let label = if *style == LoadingStyle::Ring2 {
-                crate::i18n::tr_owned("own.web.ring_default_30ddacd4")
+                crate::i18n::tr_owned("own.common.ring_default")
             } else {
                 crate::i18n::tr_owned(style.label())
             };
@@ -109,9 +109,9 @@ fn avatar_position_section(
     section_header(ui, "导航栏头像位置");
     ui.add_space(12.0);
     let subtitle = if settings.avatar_in_titlebar {
-        crate::i18n::tr_owned("own.web.title_bar_mode_8bc584c8")
+        crate::i18n::tr_owned("own.common.title_bar_mode")
     } else {
-        crate::i18n::tr_owned("own.web.default_mode_c8b07e7b")
+        crate::i18n::tr_owned("own.common.default_mode")
     };
     // PreviewCard（class="mb-6"，正文 body-class="p-4" 不另铺底色——
     // 窗口本体是白底 + 边框 + shadow-sm，从卡片底上浮起来）。

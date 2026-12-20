@@ -42,13 +42,13 @@ const DANGER: Color32 = Color32::from_rgb(0xd5, 0x49, 0x41);
 /// 星期几的当前语言文案（语言包没有独立的星期 key，走自有文案表）。
 fn week_day(index: usize) -> String {
     match index {
-        0 => crate::i18n::tr_owned("own.legacy.monday_792c34e7"),
-        1 => crate::i18n::tr_owned("own.legacy.tuesday_8f03441d"),
-        2 => crate::i18n::tr_owned("own.legacy.wednesday_25455673"),
-        3 => crate::i18n::tr_owned("own.legacy.thursday_18f1fd9e"),
-        4 => crate::i18n::tr_owned("own.legacy.friday_4344fc13"),
-        5 => crate::i18n::tr_owned("own.legacy.saturday_f0c6199a"),
-        _ => crate::i18n::tr_owned("own.legacy.sunday_c3405710"),
+        0 => crate::i18n::tr_owned("own.legacy.monday"),
+        1 => crate::i18n::tr_owned("own.legacy.tuesday"),
+        2 => crate::i18n::tr_owned("own.legacy.wednesday"),
+        3 => crate::i18n::tr_owned("own.legacy.thursday"),
+        4 => crate::i18n::tr_owned("own.legacy.friday"),
+        5 => crate::i18n::tr_owned("own.legacy.saturday"),
+        _ => crate::i18n::tr_owned("own.legacy.sunday"),
     }
 }
 
@@ -230,7 +230,7 @@ fn nav_card_channel(
     subtitle: &str,
 ) -> bool {
     let title = if channel.title.trim().is_empty() {
-        crate::i18n::tr_owned("own.web.not_set_55a04b58")
+        crate::i18n::tr_owned("own.common.not_set")
     } else {
         channel.title.clone()
     };
@@ -372,7 +372,7 @@ fn full_name_of(draft: &ProfileDraft) -> String {
     let name = joined.trim().to_owned();
     if name.is_empty() {
         // fallback：t('editProfile.me')
-        crate::i18n::tr_owned("own.web.me_34f201bc")
+        crate::i18n::tr_owned("own.common.me")
     } else {
         name
     }
@@ -381,7 +381,7 @@ fn full_name_of(draft: &ProfileDraft) -> String {
 fn birthday_display(extra: &AccountExtra) -> String {
     let raw = extra.birthday.trim();
     if raw.is_empty() {
-        return crate::i18n::tr_owned("own.web.not_set_55a04b58");
+        return crate::i18n::tr_owned("own.common.not_set");
     }
     if extra.birthday_hide_year && raw.chars().count() > 5 {
         raw.chars().skip(5).collect()
@@ -393,7 +393,7 @@ fn birthday_display(extra: &AccountExtra) -> String {
 /// 营业时间预览。
 fn hours_preview(extra: &AccountExtra) -> String {
     if !extra.hours_enabled {
-        return crate::i18n::tr_owned("own.web.not_set_55a04b58");
+        return crate::i18n::tr_owned("own.common.not_set");
     }
     for (index, on) in extra.hours_days_enabled.iter().enumerate() {
         if *on {
@@ -402,7 +402,7 @@ fn hours_preview(extra: &AccountExtra) -> String {
             return format!("{} {} - {}", week_day(index), start, end);
         }
     }
-    crate::i18n::tr_owned("own.web.not_set_55a04b58")
+    crate::i18n::tr_owned("own.common.not_set")
 }
 
 /// 头像底色选择（8 个主题色圆点），返回是否切换。
@@ -605,20 +605,20 @@ fn business_hours_intervals(extra: &AccountExtra) -> Result<Vec<(i32, i32)>, Str
             parse_business_time(extra.hours_start.get(day).map(String::as_str).unwrap_or(""))
                 .ok_or_else(|| {
                     crate::i18n::tr_owned(
-                        "own.settings-account.pening_time_for_must_be_in_hh_mm_f_6863dc7d",
+                        "own.settings-account.opening_time_for_must_be_in_hh_mm_format",
                     )
                     .replacen("{}", &week_day(day), 1)
                 })?;
         let end = parse_business_time(extra.hours_end.get(day).map(String::as_str).unwrap_or(""))
             .ok_or_else(|| {
             crate::i18n::tr_owned(
-                "own.settings-account.losing_time_for_must_be_in_hh_mm_f_592dd1a4",
+                "own.settings-account.closing_time_for_must_be_in_hh_mm_format",
             )
             .replacen("{}", &week_day(day), 1)
         })?;
         if start == end {
             return Err(crate::i18n::tr_owned(
-                "own.settings-account.pening_and_closing_time_for_must_b_68161c61",
+                "own.settings-account.opening_and_closing_time_for_must_be_different",
             )
             .replacen("{}", &week_day(day), 1));
         }
@@ -719,7 +719,7 @@ fn personal_chat_picker(
     // `editProfile.personalChatPick` 无对应语言包文案；用 own.web.* 显式 key。
     paragraph(
         ui,
-        "own.web.choose_a_channel_to_show_at_the_to_1f854fc3",
+        "own.common.choose_a_channel_to_show_at_the_top_of_your_profile",
         13.0,
         theme::text_muted(),
     );
@@ -744,7 +744,7 @@ fn personal_chat_picker(
     if extra.personal_chats_loading {
         centered_paragraph(
             ui,
-            &crate::i18n::tr_owned("own.web.loading_channels_de0946f8"),
+            &crate::i18n::tr_owned("own.common.loading_channels"),
             13.0,
             theme::text_muted(),
         );
@@ -754,7 +754,7 @@ fn personal_chat_picker(
         // `:16-17` lng_settings_channel_no_yet（禁止复用 lng_* → 自有中文）。
         empty_state(
             ui,
-            "own.settings-account.ou_don_t_have_any_public_channels_208933d4",
+            "own.settings-account.you_don_t_have_any_public_channels_yet",
         );
         return;
     }
@@ -799,7 +799,7 @@ fn personal_chat_picker(
     if unresolved > 0 {
         centered_paragraph(
             ui,
-            &crate::i18n::tr_owned("own.web.loading_channels_de0946f8"),
+            &crate::i18n::tr_owned("own.common.loading_channels"),
             13.0,
             theme::text_muted(),
         );
@@ -839,7 +839,7 @@ fn premium_locked(premium: bool) -> bool {
 /// 这个专有名取 真实 key `TelegramPremium`（Resources.xml）。
 fn premium_required_toast() -> String {
     // 模板串必须先翻译模板、再替换占位符：渲染后的整句查不到表项。
-    crate::i18n::tr_owned("订阅 {} 才能使用此设置。").replacen(
+    crate::i18n::tr_owned("own.settings.this_setting_requires_a_subscription").replacen(
         "{}",
         &crate::i18n::tr("TelegramPremium", "Telegram Premium"),
         1,
@@ -922,7 +922,7 @@ pub fn edit_profile_page(
                 ui,
                 button,
                 "edit_profile_upload",
-                "own.web.upload_a977650d",
+                "own.common.upload",
                 true,
             ) {
                 settings.account_extra.avatar_editor_open = true;
@@ -1030,7 +1030,7 @@ pub fn edit_profile_page(
         );
         let phone = settings.profile.phone.trim().to_owned();
         let phone_title = if phone.is_empty() {
-            crate::i18n::tr_owned("own.web.not_set_55a04b58")
+            crate::i18n::tr_owned("own.common.not_set")
         } else {
             phone.clone()
         };
@@ -1040,16 +1040,16 @@ pub fn edit_profile_page(
         let anonymous = settings.account_extra.phone_is_anonymous;
         let formatted = settings.account_extra.phone_display.trim().to_string();
         let phone_title = if anonymous && has_phone {
-            crate::i18n::tr_owned("own.settings-account.nonymous_number_4f11fab8")
+            crate::i18n::tr_owned("own.settings-account.anonymous_number")
         } else if !formatted.is_empty() {
             formatted
         } else {
             phone_title.to_string()
         };
         let phone_note = if anonymous && has_phone {
-            crate::i18n::tr_owned("own.settings-account.his_is_an_anonymous_number_change_8fe3cbe8")
+            crate::i18n::tr_owned("own.settings-account.this_is_an_anonymous_number_change_your_number_in_the_official_a")
         } else {
-            crate::i18n::tr_owned("own.web.change_phone_number_in_the_officia_8d76767d")
+            crate::i18n::tr_owned("own.common.change_phone_number_in_the_official_app")
         };
         if nav_card(ui, Icon::Smartphone, &phone_title, &phone_note) {
             settings.account_extra.phone_open = true;
@@ -1070,7 +1070,7 @@ pub fn edit_profile_page(
         let mut summary = String::new();
         if active_count > 0 {
             summary.push_str(
-                &crate::i18n::tr_owned("own.settings-account.active_acd776b9").replacen(
+                &crate::i18n::tr_owned("own.settings-account.active").replacen(
                     "{}",
                     &active_count.to_string(),
                     1,
@@ -1082,7 +1082,7 @@ pub fn edit_profile_page(
                 summary.push('\u{ff0c}');
             }
             summary.push_str(
-                &crate::i18n::tr_owned("own.settings-account.disabled_06f3a7f4").replacen(
+                &crate::i18n::tr_owned("own.settings-account.disabled").replacen(
                     "{}",
                     &disabled_count.to_string(),
                     1,
@@ -1090,10 +1090,10 @@ pub fn edit_profile_page(
             );
         }
         if summary.is_empty() {
-            summary = crate::i18n::tr_owned("own.legacy.you_can_set_multiple_usernames_688d76bc");
+            summary = crate::i18n::tr_owned("own.legacy.you_can_set_multiple_usernames");
         }
         let username_title = if primary.is_empty() {
-            crate::i18n::tr_owned("own.legacy.add_a_username_6542be6f")
+            crate::i18n::tr_owned("own.legacy.add_a_username")
         } else {
             primary
         };
@@ -1134,7 +1134,7 @@ pub fn edit_profile_page(
                 },
             );
             let label = if settings.account_extra.birthday_panel_open {
-                crate::i18n::tr_owned("own.web.collapse_5d581564")
+                crate::i18n::tr_owned("own.common.collapse")
             } else {
                 crate::i18n::tr_owned("Edit")
             };
@@ -1291,13 +1291,13 @@ pub fn edit_profile_page(
             Some(channel) if !channel.title.trim().is_empty() => nav_card_channel(
                 ui,
                 channel,
-                "own.web.shown_at_the_top_of_your_profile_p_64aa7d73",
+                "own.common.shown_at_the_top_of_your_profile_page",
             ),
             _ => nav_card(
                 ui,
                 Icon::Megaphone,
-                "own.web.not_set_55a04b58",
-                "own.web.shown_at_the_top_of_your_profile_p_64aa7d73",
+                "own.common.not_set",
+                "own.common.shown_at_the_top_of_your_profile_page",
             ),
         };
         if clicked {
@@ -1324,7 +1324,7 @@ pub fn edit_profile_page(
         section_header(ui, "ChatLocation", true);
         let address = settings.account_extra.business_address.trim().to_owned();
         let location_title = if address.is_empty() {
-            crate::i18n::tr_owned("own.web.not_set_55a04b58")
+            crate::i18n::tr_owned("own.common.not_set")
         } else {
             address
         };
@@ -1347,7 +1347,7 @@ pub fn edit_profile_page(
             .trim_start_matches('@')
             .to_owned();
         let bot_title = if bot.is_empty() {
-            crate::i18n::tr_owned("own.web.not_set_55a04b58")
+            crate::i18n::tr_owned("own.common.not_set")
         } else {
             format!("@{}", bot)
         };
@@ -1390,7 +1390,7 @@ pub fn edit_profile_page(
                     ui.add_space(12.0);
                     let (label, _) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
-                    widgets::text(ui, label.min, "own.settings-account.vatar_color_7d457246", 12.0, theme::text_muted());
+                    widgets::text(ui, label.min, "own.settings-account.avatar_color", 12.0, theme::text_muted());
                     if accent_swatches(ui, &mut settings.account_extra.avatar_accent) {
                         // 用户显式选过颜色后，不再被 TDLib 强调色覆盖。
                         settings.account_extra.avatar_accent_customized = true;
@@ -1398,7 +1398,7 @@ pub fn edit_profile_page(
                     }
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
-                        if kit::button(ui, "own.web.upload_a977650d", true) {
+                        if kit::button(ui, "own.common.upload", true) {
                             if let crate::filedlg::PickFile::Picked(path) =
                                 crate::filedlg::FileDialog::new(
                                     crate::filedlg::PickPurpose::ProfilePhoto,
@@ -1417,10 +1417,10 @@ pub fn edit_profile_page(
                                         .push(SettingsCommand::DeleteProfilePhoto(current.id));
                                     settings.account_extra.avatar_editor_open = false;
                                 } else {
-                                    note = Some("own.settings-account.urrent_avatar_has_no_removable_pho_dd8fee6d".to_owned());
+                                    note = Some("own.settings-account.current_avatar_has_no_removable_photo_id".to_owned());
                                 }
                             } else {
-                                note = Some("own.settings-account.here_s_no_avatar_to_remove_75581b64".to_owned());
+                                note = Some("own.settings-account.there_s_no_avatar_to_remove".to_owned());
                             }
                         }
                     });
@@ -1440,7 +1440,7 @@ pub fn edit_profile_page(
             &crate::i18n::tr("PhoneNumber", "ActionBotDocumentPhone"),
             "assets/animations/ChangeNumber.tgs",
             Icon::Phone,
-            "own.settings-account.ou_can_only_change_your_phone_numb_568b04c3",
+            "own.settings-account.you_can_only_change_your_phone_number_in_the_mobile_telegram_app",
         );
         if closed {
             settings.account_extra.phone_open = false;
@@ -1579,7 +1579,7 @@ pub fn edit_profile_page(
             let address = settings.account_extra.business_address.trim().to_owned();
             if address.chars().count() > 96 {
                 note = Some(crate::i18n::tr_owned(
-                    "own.legacy.the_business_address_cannot_exceed_3786608f",
+                    "own.legacy.the_business_address_cannot_exceed_96_characters",
                 ));
                 settings.account_extra.location_panel_open = true;
             } else {
@@ -1603,7 +1603,7 @@ pub fn edit_profile_page(
             |ui| {
                 if kit::text_row(
                     ui,
-                    "own.settings-account.ot_username_ace97f67",
+                    "own.settings-account.bot_username",
                     crate::i18n::tr_owned("BusinessBotLink").as_str(),
                     &mut settings.account_extra.chatbot_username,
                 ) {
@@ -1646,7 +1646,7 @@ pub fn edit_profile_page(
             .unwrap_or_default();
         if name.is_empty() {
             note = Some(crate::i18n::tr_owned(
-                "own.web.first_name_cannot_be_empty_46f3776c",
+                "own.common.first_name_cannot_be_empty",
             ));
         } else if let Some(draft) = settings.account_extra.draft.clone() {
             settings.profile.first_name = draft.first_name.trim().to_owned();
@@ -1731,7 +1731,7 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &primary,
-            Some(crate::i18n::tr_owned("own.settings-account.rimary_username_57c5b321").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.primary_username").as_str()),
             false,
             false,
             0.0,
@@ -1754,7 +1754,7 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &name,
-            Some(crate::i18n::tr_owned("own.settings-account.ctive_usernames_57aace02").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.active_usernames").as_str()),
             false,
             false,
             176.0,
@@ -1805,7 +1805,7 @@ fn username_manager(
             Some(Icon::AtSign),
             None,
             &name,
-            Some(crate::i18n::tr_owned("own.settings-account.isabled_usernames_a57a9e8d").as_str()),
+            Some(crate::i18n::tr_owned("own.settings-account.disabled_usernames").as_str()),
             false,
             false,
             56.0,
@@ -1831,8 +1831,8 @@ fn username_manager(
     // 添加用户名。
     kit::text_row(
         ui,
-        "own.legacy.add_a_username_6542be6f",
-        crate::i18n::tr_owned("own.settings-account.nter_a_new_username_59a8b8b3").as_str(),
+        "own.legacy.add_a_username",
+        crate::i18n::tr_owned("own.settings-account.enter_a_new_username").as_str(),
         &mut extra.username_new,
     );
     ui.add_space(6.0);
@@ -1842,14 +1842,14 @@ fn username_manager(
             let new_name = extra.username_new.trim().trim_start_matches('@').to_owned();
             if new_name.is_empty() {
                 *note = Some(crate::i18n::tr_owned(
-                    "own.legacy.enter_a_username_first_31827c9b",
+                    "own.legacy.enter_a_username_first",
                 ));
             } else if new_name == primary
                 || extra.extra_usernames.iter().any(|u| *u == new_name)
                 || extra.disabled_usernames.iter().any(|u| *u == new_name)
             {
                 *note = Some(crate::i18n::tr_owned(
-                    "own.legacy.that_username_already_exists_82ede223",
+                    "own.legacy.that_username_already_exists",
                 ));
             } else {
                 commands.push(SettingsCommand::SetUsername(new_name.clone()));
@@ -1964,7 +1964,7 @@ fn language_row_dyn(
         ));
     } else if cached {
         subtitle.push_str(" · ");
-        subtitle.push_str(&crate::i18n::tr_owned("own.web.cached_d59b2c34"));
+        subtitle.push_str(&crate::i18n::tr_owned("own.common.cached"));
     }
     widgets::text(
         ui,
@@ -2022,12 +2022,12 @@ pub fn language_page(
     // 没有语言包时用自有文案。
     let title = i18n.tr("Language", "Language");
     out.back = kit::page_header(ui, title, |right| {
-        refresh = header_text_button(right, Some(Icon::RotateCcw), "own.web.refresh_38108eaa");
+        refresh = header_text_button(right, Some(Icon::RotateCcw), "own.common.refresh");
     });
 
     page_body(ui, "language", |ui| {
         // 说明文案直接用 key（language.desc），切换语言时跟着变。
-        let desc = crate::i18n::tr_owned("own.web.language_desc_03fe560d");
+        let desc = crate::i18n::tr_owned("own.common.official_telegram_tdlib_language_packs_selecting_a_pack_download");
         paragraph(ui, &desc, 12.0, theme::text_muted());
         ui.add_space(16.0);
         search_box(
@@ -2066,7 +2066,7 @@ pub fn language_page(
             }
         }
         if shown == 0 {
-            empty_state(ui, "own.web.no_language_packs_available_85118c3e");
+            empty_state(ui, "own.common.no_language_packs_available");
         }
 
         if let Some(pack) = apply {

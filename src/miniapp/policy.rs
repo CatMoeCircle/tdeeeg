@@ -113,17 +113,17 @@ impl UrlError {
     pub fn reason_zh(self) -> &'static str {
         match self {
             UrlError::Empty => "Mini App 地址为空",
-            UrlError::TooLong => "own.legacy.the_mini_app_url_is_too_long_d9fe8640",
-            UrlError::BadCharacters => "own.legacy.the_mini_app_url_contains_invalid_4f85fdf1",
-            UrlError::BadScheme => "own.legacy.mini_apps_must_use_an_https_url_4245002b",
-            UrlError::MissingHost => "own.legacy.the_mini_app_url_is_missing_a_host_e4beeb9a",
-            UrlError::UserInfo => "own.legacy.the_mini_app_url_must_not_contain_c87c5aee",
-            UrlError::NonAsciiHost => "own.legacy.the_mini_app_host_must_be_punycode_e68bdf1d",
-            UrlError::IpLiteral => "own.legacy.mini_apps_must_not_use_ip_addresse_3932ed67",
-            UrlError::PrivateHost => "own.legacy.mini_apps_must_not_access_local_or_788da8bf",
-            UrlError::TelegramHost => "own.legacy.telegram_internal_links_cannot_be_15a24f64",
-            UrlError::BadPort => "own.legacy.mini_apps_must_use_the_default_htt_f27fd279",
-            UrlError::BadHost => "own.legacy.the_mini_app_host_is_not_valid_4b4a9278",
+            UrlError::TooLong => "own.legacy.the_mini_app_url_is_too_long",
+            UrlError::BadCharacters => "own.legacy.the_mini_app_url_contains_invalid_characters",
+            UrlError::BadScheme => "own.legacy.mini_apps_must_use_an_https_url",
+            UrlError::MissingHost => "own.legacy.the_mini_app_url_is_missing_a_host",
+            UrlError::UserInfo => "own.legacy.the_mini_app_url_must_not_contain_credentials",
+            UrlError::NonAsciiHost => "own.legacy.the_mini_app_host_must_be_punycode_ascii_only",
+            UrlError::IpLiteral => "own.legacy.mini_apps_must_not_use_ip_addresses",
+            UrlError::PrivateHost => "own.legacy.mini_apps_must_not_access_local_or_private_network_addresses",
+            UrlError::TelegramHost => "own.legacy.telegram_internal_links_cannot_be_loaded_as_a_mini_app",
+            UrlError::BadPort => "own.legacy.mini_apps_must_use_the_default_https_port",
+            UrlError::BadHost => "own.legacy.the_mini_app_host_is_not_valid",
         }
     }
 }

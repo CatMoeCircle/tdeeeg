@@ -83,20 +83,20 @@ impl PollDraft {
 
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.question.trim().is_empty() || self.question.chars().count() > QUESTION_LIMIT {
-            return Some("own.message.nter_a_poll_question_836b79e8");
+            return Some("own.message.enter_a_poll_question");
         }
         if self.description.chars().count() > DESCRIPTION_LIMIT {
-            return Some("own.message.escription_is_too_long_5fe0d1b9");
+            return Some("own.message.description_is_too_long");
         }
         if self.options.len() < 2 || self.options.len() > MAX_OPTIONS {
-            return Some("own.message.poll_needs_2_to_10_options_1faf3baa");
+            return Some("own.message.poll_needs_2_to_10_options");
         }
         if self
             .options
             .iter()
             .any(|option| option.trim().is_empty() || option.chars().count() > OPTION_LIMIT)
         {
-            return Some("own.message.ill_in_every_poll_option_be3cbed8");
+            return Some("own.message.fill_in_every_poll_option");
         }
         let mut seen = HashSet::new();
         if self
@@ -104,23 +104,23 @@ impl PollDraft {
             .iter()
             .any(|option| !seen.insert(option.trim().to_string()))
         {
-            return Some("own.message.oll_options_can_t_be_duplicated_767bbe77");
+            return Some("own.message.poll_options_can_t_be_duplicated");
         }
         if self.duration < 0 {
-            return Some("own.message.oll_duration_can_t_be_negative_1bb46a78");
+            return Some("own.message.poll_duration_can_t_be_negative");
         }
         if self.country_codes.len() > MAX_COUNTRIES {
-            return Some("own.message.ou_can_select_up_to_50_countries_086f1580");
+            return Some("own.message.you_can_select_up_to_50_countries");
         }
         if self.quiz {
             if self
                 .correct_option
                 .is_none_or(|index| index >= self.options.len())
             {
-                return Some("own.message.elect_the_correct_answer_64702652");
+                return Some("own.message.select_the_correct_answer");
             }
             if self.solution.trim().is_empty() || self.solution.chars().count() > SOLUTION_LIMIT {
-                return Some("own.message.uiz_mode_requires_an_explanation_3052d090");
+                return Some("own.message.quiz_mode_requires_an_explanation");
             }
         }
         None
@@ -267,7 +267,7 @@ impl PollDraft {
             28800 => ("Hours", "{0} 小时", 8),
             86400 => ("Days", "{0} 天", 1),
             259200 => ("Days", "{0} 天", 3),
-            _ => return crate::i18n::tr_owned("own.message.ever_292eea58"),
+            _ => return crate::i18n::tr_owned("own.message.never"),
         };
         crate::i18n::tr_plural(key, fallback, i64::from(count))
     }
@@ -408,121 +408,121 @@ pub fn country_matches(query: &str, code: &str, name: &str) -> bool {
 /// 不外扩全局状态」的要求退化成本地常用国家列表，先完成「限制投票国家」的最小闭环。
 /// 要接全量数据时把它换成业务层传入的列表即可。
 pub const COUNTRY_PRESETS: &[(&str, &str)] = &[
-    ("AE", "own.message.nited_arab_emirates_90d79063"),
-    ("AF", "own.message.fghanistan_a3ee9166"),
-    ("AL", "own.message.lbania_7c3776de"),
-    ("AM", "own.message.rmenia_b4d00111"),
-    ("AO", "own.message.ngola_aa578589"),
-    ("AR", "own.message.rgentina_c3b039f0"),
-    ("AT", "own.message.ustria_3d183f71"),
-    ("AU", "own.message.ustralia_d07c1765"),
-    ("AZ", "own.message.zerbaijan_b8065368"),
-    ("BA", "own.message.osnia_and_herzegovina_b3abe584"),
-    ("BD", "own.message.angladesh_fde3280b"),
-    ("BE", "own.message.elgium_bd0de3fc"),
-    ("BG", "own.message.ulgaria_0110c5df"),
-    ("BH", "own.message.ahrain_a9101ff3"),
-    ("BO", "own.message.olivia_46ffaaff"),
-    ("BR", "own.message.razil_d661381e"),
-    ("BY", "own.message.elarus_7da38302"),
-    ("CA", "own.message.anada_d8a2b457"),
-    ("CH", "own.message.witzerland_757106f1"),
-    ("CI", "own.message.ote_d_ivoire_8bab2edc"),
-    ("CL", "own.message.hile_917c5fbd"),
-    ("CM", "own.message.ameroon_78359e9e"),
-    ("CN", "own.message.hina_101806f5"),
-    ("CO", "own.message.olombia_34d84443"),
-    ("CZ", "own.message.zech_republic_3c342080"),
-    ("DE", "own.message.ermany_503a462f"),
-    ("DK", "own.message.enmark_478d8934"),
-    ("DZ", "own.message.lgeria_79befff6"),
-    ("EC", "own.message.cuador_f4ced5b0"),
-    ("EE", "own.message.stonia_70b85acc"),
-    ("EG", "own.message.gypt_4a9524a5"),
-    ("ES", "own.message.pain_b332b9e3"),
-    ("ET", "own.message.thiopia_edefe3f5"),
-    ("FI", "own.message.inland_845e27b6"),
-    ("FR", "own.message.rance_d4ac6048"),
-    ("GB", "own.message.nited_kingdom_ec90e84c"),
-    ("GE", "own.message.eorgia_69991ebb"),
-    ("GH", "own.message.hana_c3830ab3"),
-    ("GR", "own.message.reece_a7284acc"),
-    ("HK", "own.message.ong_kong_8ee05be6"),
-    ("HR", "own.message.roatia_36c835eb"),
-    ("HU", "own.message.ungary_d08d254c"),
-    ("ID", "own.message.ndonesia_f8db3892"),
-    ("IE", "own.message.reland_0d651b0a"),
-    ("IL", "own.message.srael_8c9d1eac"),
-    ("IN", "own.message.ndia_4866e189"),
-    ("IQ", "own.message.raq_c28a6772"),
-    ("IR", "own.message.ran_a62d3d72"),
-    ("IS", "own.message.celand_933f735c"),
-    ("IT", "own.message.taly_bb2c6ade"),
-    ("JO", "own.message.ordan_b2f993d7"),
-    ("JP", "own.message.apan_44da6bbc"),
-    ("KE", "own.message.enya_bcfe4a16"),
-    ("KG", "own.message.yrgyzstan_f22fec2c"),
-    ("KH", "own.message.ambodia_835be395"),
-    ("KR", "own.message.outh_korea_56ca73c9"),
-    ("KW", "own.message.uwait_bc745a55"),
-    ("KZ", "own.message.azakhstan_a92429f5"),
-    ("LA", "own.message.aos_1e531759"),
-    ("LB", "own.message.ebanon_1f383add"),
-    ("LK", "own.message.ri_lanka_873b2a7d"),
-    ("LT", "own.message.ithuania_6be06f9b"),
-    ("LU", "own.message.uxembourg_2ee6ed97"),
-    ("LV", "own.message.atvia_92aae2a3"),
-    ("LY", "own.message.ibya_8b665d05"),
-    ("MA", "own.message.orocco_1b6c4d34"),
-    ("MD", "own.message.oldova_df279454"),
-    ("ME", "own.message.ontenegro_c81cb193"),
-    ("MK", "own.message.orth_macedonia_e72a937d"),
-    ("MM", "own.message.yanmar_e0e6d37a"),
-    ("MN", "own.message.ongolia_96f8b4b0"),
-    ("MO", "own.message.acau_4abd415c"),
-    ("MX", "own.message.exico_c48a80cc"),
-    ("MY", "own.message.alaysia_5a8479a1"),
-    ("MZ", "own.message.ozambique_43898f90"),
-    ("NG", "own.message.igeria_5378ff53"),
-    ("NL", "own.message.etherlands_9969b6e7"),
-    ("NO", "own.message.orway_c4ec67ec"),
-    ("NP", "own.message.epal_5ff58075"),
-    ("NZ", "own.message.ew_zealand_1e960cae"),
-    ("OM", "own.message.man_8c69b5bb"),
-    ("PE", "own.message.eru_e34f5a01"),
-    ("PH", "own.message.hilippines_4014d8b5"),
-    ("PK", "own.message.akistan_326207e6"),
-    ("PL", "own.message.oland_87fd853b"),
-    ("PT", "own.message.ortugal_40d0fd09"),
-    ("PY", "own.message.araguay_7838c4a1"),
-    ("QA", "own.message.atar_4ca6fea8"),
-    ("RO", "own.message.omania_23475f50"),
-    ("RS", "own.message.erbia_d75766f7"),
-    ("RU", "own.message.ussia_5bdcf826"),
-    ("SA", "own.message.audi_arabia_88359829"),
-    ("SD", "own.message.udan_96c499d7"),
-    ("SE", "own.message.weden_8e03384d"),
-    ("SG", "own.message.ingapore_feada698"),
-    ("SI", "own.message.lovenia_64a8ba69"),
-    ("SK", "own.message.lovakia_e68014fc"),
-    ("SN", "own.message.enegal_4d3ad39b"),
-    ("SY", "own.message.yria_6038c86d"),
-    ("TH", "own.message.hailand_ccc78906"),
-    ("TJ", "own.message.ajikistan_d3e276ed"),
-    ("TM", "own.message.urkmenistan_d6b5ae4f"),
-    ("TN", "own.message.unisia_ef81a2f5"),
-    ("TR", "own.message.urkey_0fa1d347"),
-    ("TW", "own.message.aiwan_20f30ffb"),
-    ("TZ", "own.message.anzania_9518972b"),
-    ("UA", "own.message.kraine_16e2eda5"),
-    ("UG", "own.message.ganda_9712a8cf"),
-    ("US", "own.message.nited_states_2d109355"),
-    ("UY", "own.message.ruguay_96000f38"),
-    ("UZ", "own.message.zbekistan_596b95e4"),
-    ("VE", "own.message.enezuela_e7e27c67"),
-    ("VN", "own.message.ietnam_13d4f703"),
-    ("ZA", "own.message.outh_africa_e890feb7"),
-    ("ZW", "own.message.imbabwe_0a259a53"),
+    ("AE", "own.message.united_arab_emirates"),
+    ("AF", "own.message.afghanistan"),
+    ("AL", "own.message.albania"),
+    ("AM", "own.message.armenia"),
+    ("AO", "own.message.angola"),
+    ("AR", "own.message.argentina"),
+    ("AT", "own.message.austria"),
+    ("AU", "own.message.australia"),
+    ("AZ", "own.message.azerbaijan"),
+    ("BA", "own.message.bosnia_and_herzegovina"),
+    ("BD", "own.message.bangladesh"),
+    ("BE", "own.message.belgium"),
+    ("BG", "own.message.bulgaria"),
+    ("BH", "own.message.bahrain"),
+    ("BO", "own.message.bolivia"),
+    ("BR", "own.message.brazil"),
+    ("BY", "own.message.belarus"),
+    ("CA", "own.message.canada"),
+    ("CH", "own.message.switzerland"),
+    ("CI", "own.message.c_te_d_ivoire"),
+    ("CL", "own.message.chile"),
+    ("CM", "own.message.cameroon"),
+    ("CN", "own.message.china"),
+    ("CO", "own.message.colombia"),
+    ("CZ", "own.message.czech_republic"),
+    ("DE", "own.message.germany"),
+    ("DK", "own.message.denmark"),
+    ("DZ", "own.message.algeria"),
+    ("EC", "own.message.ecuador"),
+    ("EE", "own.message.estonia"),
+    ("EG", "own.message.egypt"),
+    ("ES", "own.message.spain"),
+    ("ET", "own.message.ethiopia"),
+    ("FI", "own.message.finland"),
+    ("FR", "own.message.france"),
+    ("GB", "own.message.united_kingdom"),
+    ("GE", "own.message.georgia"),
+    ("GH", "own.message.ghana"),
+    ("GR", "own.message.greece"),
+    ("HK", "own.message.hong_kong"),
+    ("HR", "own.message.croatia"),
+    ("HU", "own.message.hungary"),
+    ("ID", "own.message.indonesia"),
+    ("IE", "own.message.ireland"),
+    ("IL", "own.message.israel"),
+    ("IN", "own.message.india"),
+    ("IQ", "own.message.iraq"),
+    ("IR", "own.message.iran"),
+    ("IS", "own.message.iceland"),
+    ("IT", "own.message.italy"),
+    ("JO", "own.message.jordan"),
+    ("JP", "own.message.japan"),
+    ("KE", "own.message.kenya"),
+    ("KG", "own.message.kyrgyzstan"),
+    ("KH", "own.message.cambodia"),
+    ("KR", "own.message.south_korea"),
+    ("KW", "own.message.kuwait"),
+    ("KZ", "own.message.kazakhstan"),
+    ("LA", "own.message.laos"),
+    ("LB", "own.message.lebanon"),
+    ("LK", "own.message.sri_lanka"),
+    ("LT", "own.message.lithuania"),
+    ("LU", "own.message.luxembourg"),
+    ("LV", "own.message.latvia"),
+    ("LY", "own.message.libya"),
+    ("MA", "own.message.morocco"),
+    ("MD", "own.message.moldova"),
+    ("ME", "own.message.montenegro"),
+    ("MK", "own.message.north_macedonia"),
+    ("MM", "own.message.myanmar"),
+    ("MN", "own.message.mongolia"),
+    ("MO", "own.message.macau"),
+    ("MX", "own.message.mexico"),
+    ("MY", "own.message.malaysia"),
+    ("MZ", "own.message.mozambique"),
+    ("NG", "own.message.nigeria"),
+    ("NL", "own.message.netherlands"),
+    ("NO", "own.message.norway"),
+    ("NP", "own.message.nepal"),
+    ("NZ", "own.message.new_zealand"),
+    ("OM", "own.message.oman"),
+    ("PE", "own.message.peru"),
+    ("PH", "own.message.philippines"),
+    ("PK", "own.message.pakistan"),
+    ("PL", "own.message.poland"),
+    ("PT", "own.message.portugal"),
+    ("PY", "own.message.paraguay"),
+    ("QA", "own.message.qatar"),
+    ("RO", "own.message.romania"),
+    ("RS", "own.message.serbia"),
+    ("RU", "own.message.russia"),
+    ("SA", "own.message.saudi_arabia"),
+    ("SD", "own.message.sudan"),
+    ("SE", "own.message.sweden"),
+    ("SG", "own.message.singapore"),
+    ("SI", "own.message.slovenia"),
+    ("SK", "own.message.slovakia"),
+    ("SN", "own.message.senegal"),
+    ("SY", "own.message.syria"),
+    ("TH", "own.message.thailand"),
+    ("TJ", "own.message.tajikistan"),
+    ("TM", "own.message.turkmenistan"),
+    ("TN", "own.message.tunisia"),
+    ("TR", "own.message.turkey"),
+    ("TW", "own.message.taiwan"),
+    ("TZ", "own.message.tanzania"),
+    ("UA", "own.message.ukraine"),
+    ("UG", "own.message.uganda"),
+    ("US", "own.message.united_states"),
+    ("UY", "own.message.uruguay"),
+    ("UZ", "own.message.uzbekistan"),
+    ("VE", "own.message.venezuela"),
+    ("VN", "own.message.vietnam"),
+    ("ZA", "own.message.south_africa"),
+    ("ZW", "own.message.zimbabwe"),
 ];
 
 /// 语言包 key（均已确认出现在
@@ -1162,7 +1162,7 @@ pub fn render(
                     draft.add_option();
                 }
             } else {
-                hint(&mut *ui, "own.message.aximum_10_options_505ab4a7", theme::text_faint());
+                hint(&mut *ui, "own.message.maximum_10_options", theme::text_faint());
             }
             if quiz {
                 hint(
@@ -1179,7 +1179,7 @@ pub fn render(
                 switch_line(
                     &mut *ui,
                     &tr("EditAdminSendAnonymously", "AnonymousPoll"),
-                    &crate::i18n::tr_owned("own.message.on_t_show_who_voted_5371c89c"),
+                    &crate::i18n::tr_owned("own.message.don_t_show_who_voted"),
                     &mut draft.anonymous,
                 );
             }
@@ -1258,7 +1258,7 @@ pub fn render(
                 let summary = if count == 0 {
                     tr("SearchCountriesSelect", "SearchCountriesSelect")
                 } else {
-                    crate::i18n::tr_owned("own.message.countries_8974865f").replacen("{}", &count.to_string(), 1)
+                    crate::i18n::tr_owned("own.message.countries").replacen("{}", &count.to_string(), 1)
                 };
                 ui.horizontal(|ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
@@ -1335,7 +1335,7 @@ pub fn render(
                     );
                 } else if chat_id == 0 {
                     ui.label(
-                        egui::RichText::new(crate::i18n::tr_owned("own.message.elect_a_chat_first_059c9424"))
+                        egui::RichText::new(crate::i18n::tr_owned("own.message.select_a_chat_first"))
                             .size(12.0)
                             .color(theme::error()),
                     );
@@ -1567,7 +1567,7 @@ fn media_menu(ctx: &egui::Context, target: PollMediaTarget, anchor: Rect) -> Med
         let slot: Rc<RefCell<Option<PollMediaMenuAction>>> = Rc::new(RefCell::new(None));
         let mut menu = Menu::new()
             .width(196.0)
-            .header(crate::i18n::tr_owned("own.message.ttach_media_f540c84c"));
+            .header(crate::i18n::tr_owned("own.message.attach_media"));
         for action in menu_actions(target) {
             let slot = Rc::clone(&slot);
             menu = menu.item(
@@ -1713,14 +1713,14 @@ fn country_dialog(ctx: &egui::Context, state: &mut PollDialogState, draft: &mut 
             let count = picked.borrow().len();
             let (note, color) = if count >= MAX_COUNTRIES {
                 (
-                    crate::i18n::tr_owned("own.message.ou_can_select_up_to_countries_sele_b45a007a")
+                    crate::i18n::tr_owned("own.message.you_can_select_up_to_countries_selected")
                         .replacen("{}", &MAX_COUNTRIES.to_string(), 1)
                         .replacen("{}", &count.to_string(), 1),
                     theme::error(),
                 )
             } else {
                 (
-                    crate::i18n::tr_owned("own.message.selected_1f68958b")
+                    crate::i18n::tr_owned("own.message.selected")
                         .replacen("{}", &count.to_string(), 1)
                         .replacen("{}", &MAX_COUNTRIES.to_string(), 1),
                     theme::text_faint(),

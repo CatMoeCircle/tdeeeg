@@ -85,7 +85,7 @@ impl App {
             // 没有「拒绝进入编辑页」的自有文案（它的做法是直接不渲染入口）
             // 所以这里保留自有中文兜底，不去猜 key（见 docs/changes）。
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "只有群组管理员可以编辑群信息",
+                "own.appdata.only_group_admins_can_edit_group_info",
             ));
             eprintln!("[group_edit] 拒绝打开编辑页 chat_id={chat_id}（无改信息权限）");
             return;
@@ -216,7 +216,7 @@ impl App {
                 self.group_edit.boost_link_copy_pending = false;
                 ctx.copy_text(self.group_edit.data.boost_link.clone());
                 crate::ui::components::toast::success(crate::i18n::tr_owned(
-                    "own.web.boostpage_linkcopied_46442b36",
+                    "own.common.boost_link_copied_to_clipboard",
                 ));
             } else if !self.group_edit.data.boost_link_loading {
                 // 请求已结束但没拿到链接：失败已在错误分支提示过，这里只清标记。
@@ -339,7 +339,7 @@ impl App {
                 // 先看 can_get_statistics，无权限显示 noAccess。
                 if self.group_edit.loaded_applied && !self.group_edit.data.can_get_statistics {
                     crate::ui::components::toast::info(crate::i18n::tr_owned(
-                        "own.profile.o_permission_to_view_statistics_dfb45758",
+                        "own.profile.no_permission_to_view_statistics",
                     ));
                 } else {
                     self.request_group_edit_stats(chat_id);
@@ -602,7 +602,7 @@ impl App {
                 // 「编辑邀请链接」由页面内弹窗完成，保存时走 SaveInviteLink。
                 GroupEditAction::EditInviteLink(_) => {
                     crate::ui::components::toast::info(crate::i18n::tr_owned(
-                        "own.profile.ill_in_the_link_name_and_member_li_19ff0c6d",
+                        "own.profile.fill_in_the_link_name_and_member_limit_in_the_dialog",
                     ));
                 }
                 // 助推页的「分享链接」/「加载更多」/「助推」是多步链路（含前置请求与
@@ -625,7 +625,7 @@ impl App {
         // 菜单只渲染允许的条目，但直达路由 / 其它入口也可能产出这些动作，执行端再判一次。
         if !self.group_edit_action_allowed(&action) {
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.groupedit_norights_f31b3b8a",
+                "own.common.does_not_have_permission_to_perform_this_action",
             ));
             eprintln!("[group_edit] 拒绝成员动作（权限判定未通过）：{action:?}");
             return;
@@ -657,7 +657,7 @@ impl App {
                 if self.group_edit.data.kind.is_basic_group() && !*value {
                     // 基本群不能关历史：同样不发请求但整次保存算成功，这里补上批次 toast。
                     self.note_group_edit_root_save_done(&crate::i18n::tr_owned(
-                        "own.web.groupedit_saved_e48ceae9",
+                        "own.common.groupedit_saved",
                     ));
                 }
             }
@@ -876,7 +876,7 @@ impl App {
     fn pick_group_edit_photo(&mut self) {
         if !self.group_edit.data.can_change_info {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.profile.o_permission_to_edit_b3c8e1a9",
+                "own.profile.no_permission_to_edit",
             ));
             return;
         }
@@ -893,7 +893,7 @@ impl App {
         let chat_id = self.group_edit.data.chat_id;
         if !self.group_edit.data.can_change_info {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.profile.o_permission_to_edit_b3c8e1a9",
+                "own.profile.no_permission_to_edit",
             ));
             return;
         }
@@ -920,7 +920,7 @@ impl App {
             }
             if username.is_empty() {
                 crate::ui::components::toast::error(crate::i18n::tr_owned(
-                    "own.profile.public_link_requires_a_username_f0cece8a",
+                    "own.profile.public_link_requires_a_username",
                 ));
                 return;
             }
@@ -934,7 +934,7 @@ impl App {
         let supergroup_id = self.group_edit.data.supergroup_id;
         if supergroup_id == 0 {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.profile.roup_info_is_still_loading_please_41f79bf4",
+                "own.profile.group_info_is_still_loading_please_try_again_later",
             ));
             return;
         }
@@ -945,7 +945,7 @@ impl App {
         }
         if username.is_empty() {
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.profile.public_link_requires_a_username_f0cece8a",
+                "own.profile.public_link_requires_a_username",
             ));
             return;
         }
@@ -962,7 +962,7 @@ impl App {
         let chat_id = self.group_edit.data.chat_id;
         if self.group_edit.data.kind.is_basic_group() {
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.profile.nly_channels_can_have_a_discussion_aed0bb67",
+                "own.profile.only_channels_can_have_a_discussion_group",
             ));
             return;
         }
@@ -999,7 +999,7 @@ impl App {
         if !self.group_edit.data.boost_link.is_empty() {
             ctx.copy_text(self.group_edit.data.boost_link.clone());
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.boostpage_linkcopied_46442b36",
+                "own.common.boost_link_copied_to_clipboard",
             ));
             return;
         }
@@ -1038,14 +1038,14 @@ impl App {
         let chat_id = self.group_edit.data.chat_id;
         if !self.group_edit.data.is_premium {
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.boostpage_premiumneeded_9ebe7499",
+                "own.common.only_telegram_premium_subscribers_can_boost_groups_channels",
             ));
             eprintln!("[group_edit] 拒绝助推 chat_id={chat_id}（非 Premium）");
             return;
         }
         if self.group_edit.data.boost_applied {
             crate::ui::components::toast::info(crate::i18n::tr_owned(
-                "own.web.boostpage_alreadyboosted_35a07f53",
+                "own.common.you_have_already_boosted_this_group_channel",
             ));
             return;
         }
@@ -1069,7 +1069,7 @@ impl App {
         if key.starts_with("group_edit:act:boost_link:") {
             self.group_edit.data.boost_link_loading = false;
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.boostpage_linkfailed_823cd942",
+                "own.common.failed_to_get_boost_link",
             ));
             return;
         }
@@ -1078,19 +1078,19 @@ impl App {
         {
             self.group_edit.data.boosters_loading = false;
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.groupedit_loadfailed_e3c64552",
+                "own.common.failed_to_load",
             ));
             return;
         }
         if key.starts_with("group_edit:act:boost_chat:") {
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.boostpage_nofreeslot_b61f85f5",
+                "own.common.no_available_boost_slots_your_premium_boost_slots_have_already_b",
             ));
             return;
         }
         // 其它动作请求超时与错误同口径：toast 原始超时文案。
         crate::ui::components::toast::error(crate::i18n::tr_owned(
-            "own.web.groupedit_savefailed_d9367298",
+            "own.common.save_failed",
         ));
         eprintln!("[tdlib] 编辑页动作超时 ({key})");
     }
@@ -1360,7 +1360,7 @@ impl App {
                     }
                     None => {
                         crate::ui::components::toast::error(crate::i18n::tr_owned(
-                            "own.web.boostpage_nofreeslot_b61f85f5",
+                            "own.common.no_available_boost_slots_your_premium_boost_slots_have_already_b",
                         ));
                         eprintln!("[group_edit] 无可用助推位 chat_id={chat_id}");
                     }
@@ -1792,10 +1792,10 @@ impl App {
         data.invite_links_count = data.invite_links.len() as u32;
         let toast = if is_edit {
             // 编辑成功 toast inviteLinkEdit.toastSaved
-            crate::i18n::tr_owned("own.web.invitelinkedit_toastsaved_d7e31781")
+            crate::i18n::tr_owned("own.common.invite_link_updated")
         } else {
             // 新建成功 toast inviteLinkEdit.toastCreated
-            crate::i18n::tr_owned("own.web.invitelinkedit_toastcreated_8c66b1e7")
+            crate::i18n::tr_owned("own.common.invite_link_created")
         };
         crate::ui::components::toast::success(toast);
     }
@@ -1863,18 +1863,18 @@ impl App {
         }
         let reason = match kind {
             "checkChatUsernameResultUsernameInvalid" => {
-                crate::i18n::tr_owned("own.profile.nvalid_username_format_b8623544")
+                crate::i18n::tr_owned("own.profile.invalid_username_format")
             }
             "checkChatUsernameResultUsernameOccupied" => {
-                crate::i18n::tr_owned("own.profile.sername_is_already_taken_fcce548c")
+                crate::i18n::tr_owned("own.profile.username_is_already_taken")
             }
             "checkChatUsernameResultPublicChatsTooMany" => {
-                crate::i18n::tr_owned("own.profile.ou_ve_reached_the_maximum_number_o_dc776321")
+                crate::i18n::tr_owned("own.profile.you_ve_reached_the_maximum_number_of_public_usernames")
             }
             "checkChatUsernameResultPublicGroupsUnavailable" => {
-                crate::i18n::tr_owned("own.profile.his_account_can_t_join_public_grou_d0dd4a2c")
+                crate::i18n::tr_owned("own.profile.this_account_can_t_join_public_groups")
             }
-            _ => crate::i18n::tr_owned("own.profile.ailed_to_check_the_username_4239a43a"),
+            _ => crate::i18n::tr_owned("own.profile.failed_to_check_the_username"),
         };
         crate::ui::components::toast::error(reason);
     }
@@ -1896,7 +1896,7 @@ impl App {
             if critical {
                 crate::ui::components::toast::error(format!(
                     "{}：{message}",
-                    crate::i18n::tr_owned("own.web.groupedit_loadfailed_e3c64552")
+                    crate::i18n::tr_owned("own.common.failed_to_load")
                 ));
             }
             return;
@@ -1916,7 +1916,7 @@ impl App {
             self.group_edit.data.boost_link_loading = false;
             crate::ui::components::toast::error(format!(
                 "{}：{message}",
-                crate::i18n::tr_owned("own.web.boostpage_linkfailed_823cd942")
+                crate::i18n::tr_owned("own.common.failed_to_get_boost_link")
             ));
             return;
         }
@@ -1942,7 +1942,7 @@ impl App {
         // 有 TDLib 原始错误就直接显示，不要自己加「操作失败：」前缀。
         if message.trim().is_empty() {
             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.web.groupedit_savefailed_d9367298",
+                "own.common.save_failed",
             ));
         } else {
             crate::ui::components::toast::error(message);
@@ -1951,7 +1951,7 @@ impl App {
 
     /// 成功回包（@type = ok）：按动作 key 更新本地只读数据并 toast。
     fn note_group_edit_action_ok(&mut self, extra: &str) {
-        let saved = crate::i18n::tr_owned("own.web.groupedit_saved_e48ceae9");
+        let saved = crate::i18n::tr_owned("own.common.groupedit_saved");
         if extra.starts_with("group_edit:act:title:") {
             self.group_edit.data.title = self.group_edit.state.title.trim().to_owned();
             self.note_group_edit_root_save_done(&saved);
@@ -1960,7 +1960,7 @@ impl App {
             self.note_group_edit_root_save_done(&saved);
         } else if extra.starts_with("group_edit:act:photo:") {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.profile_photo_updated_78876934",
+                "own.common.profile_photo_updated",
             ));
         } else if extra.starts_with("group_edit:act:history:") {
             self.group_edit.data.is_all_history_available = self.group_edit.state.history_visible;
@@ -2042,7 +2042,7 @@ impl App {
                 self.request_group_edit_linked_chat(new_chat_id);
             }
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.profile.iscussion_group_created_and_linked_c9d667d0",
+                "own.profile.discussion_group_created_and_linked",
             ));
         } else if extra.starts_with("group_edit:act:link:") {
             let target_chat_id = self.group_edit.link_target_chat_id;
@@ -2055,7 +2055,7 @@ impl App {
                 }
             }
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.groupedit_discussionlinked_84b973eb",
+                "own.common.discussion_group_linked",
             ));
         } else if extra.starts_with("group_edit:act:unlink:") {
             self.group_edit.data.linked_chat_id = 0;
@@ -2063,7 +2063,7 @@ impl App {
             self.group_edit.data.linked_chat_photo = None;
             self.group_edit.linked_supergroup_id = 0;
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.groupedit_discussionunlinked_2a41c645",
+                "own.common.discussion_group_unlinked",
             ));
         } else if extra.starts_with("group_edit:act:join_to_send:") {
             // 开关值来自动作，成功后 toast 一次。
@@ -2087,18 +2087,18 @@ impl App {
             self.group_edit.data.invite_links_count =
                 self.group_edit.data.invite_links.len() as u32;
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.profile.nvite_link_revoked_e58401a0",
+                "own.profile.invite_link_revoked",
             ));
         } else if extra.starts_with("group_edit:act:leave:") {
             let chat_id = self.group_edit.data.chat_id;
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.left_the_group_c12a6e5c",
+                "own.common.left_the_group",
             ));
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:delete:") {
             let chat_id = self.group_edit.data.chat_id;
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.deleted_fb5fe1e2",
+                "own.common.deleted",
             ));
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:admin:") {
@@ -2113,7 +2113,7 @@ impl App {
             ));
             self.request_group_edit_boost(self.group_edit.data.chat_id);
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.boostpage_boosted_a4fd09be",
+                "own.common.group_channel_has_already_been_boosted_once",
             ));
         } else if extra.starts_with("group_edit:act:demote:") {
             crate::ui::components::toast::success(crate::i18n::tr(
@@ -2123,7 +2123,7 @@ impl App {
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:kick:") {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.web.groupedit_removed_3253b4b8",
+                "own.common.member_removed",
             ));
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:addback:") {
@@ -2331,7 +2331,7 @@ impl App {
         data.can_invite_users = true;
         data.can_restrict_members = true;
         data.can_promote_members = true;
-        data.description = crate::i18n::tr_owned("own.web.groupedit_demodescription_ad34e02d");
+        data.description = crate::i18n::tr_owned("own.common.this_is_a_sample_group_for_interface_style_screenshots");
         data.member_count = 128;
         data.admin_count = 3;
         data.banned_count = 2;
@@ -2373,7 +2373,7 @@ impl App {
                 is_expired: false,
                 expiration_date: 0,
                 expiration_text: crate::i18n::tr_owned(
-                    "own.web.invitelinkedit_neverexpires_f132984c",
+                    "own.common.never_expires",
                 ),
                 creates_join_request: false,
                 pending_join_request_count: 0,
@@ -2386,7 +2386,7 @@ impl App {
                 is_expired: false,
                 expiration_date: 0,
                 expiration_text: crate::i18n::tr_owned(
-                    "own.web.invitelinkedit_neverexpires_f132984c",
+                    "own.common.never_expires",
                 ),
                 creates_join_request: true,
                 pending_join_request_count: 2,
@@ -2400,7 +2400,7 @@ impl App {
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::tr_owned("own.profile.hanged_the_group_name_39959fb2"),
+                action: crate::i18n::tr_owned("own.profile.changed_the_group_name"),
             },
             GroupEventRow {
                 id: 2,
@@ -2409,7 +2409,7 @@ impl App {
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::tr_owned("own.profile.reated_an_invite_link_0bd15e73"),
+                action: crate::i18n::tr_owned("own.profile.created_an_invite_link"),
             },
             GroupEventRow {
                 id: 3,
@@ -2418,7 +2418,7 @@ impl App {
                 sender_user_id: 0,
                 sender_chat_id: 0,
                 photo: None,
-                action: crate::i18n::tr_owned("own.profile.inned_a_message_f37f6844"),
+                action: crate::i18n::tr_owned("own.profile.pinned_a_message"),
             },
         ];
         data.can_get_statistics = true;
@@ -2464,14 +2464,14 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "joins".to_owned(),
-                title: crate::i18n::tr_owned("own.web.joined_and_left_6aaae394"),
+                title: crate::i18n::tr_owned("own.common.joined_and_left"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "GroupJoin".to_owned(),
                         points: join_points,
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
-                        name: "own.appdata.eave_feecb1e6".to_owned(),
+                        name: "own.appdata.leave".to_owned(),
                         points: leave_points,
                     },
                 ],
@@ -2481,7 +2481,7 @@ impl App {
             // demo 数据只给折线的话，stats.rs 里那几条分支永远走不到，截图看不出对错。
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "sources".to_owned(),
-                title: crate::i18n::tr_owned("own.web.statspage_graphjoinbysource_7caab07d"),
+                title: crate::i18n::tr_owned("own.common.join_sources"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "EventLogFilterNewMembers".to_owned(),
                     points: vec![(0.0, 42.0), (1.0, 28.0), (2.0, 17.0), (3.0, 9.0)],
@@ -2503,7 +2503,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "hours".to_owned(),
-                title: crate::i18n::tr_owned("own.web.statspage_graphtophours_456bdd09"),
+                title: crate::i18n::tr_owned("own.common.popular_time_slots"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "浏览".to_owned(),
                     points: (0..24)
@@ -2517,7 +2517,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "weekdays".to_owned(),
-                title: crate::i18n::tr_owned("own.web.statspage_graphtopdays_d55db76f"),
+                title: crate::i18n::tr_owned("own.common.popular_week"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "StarsTransactionFloodskipNumberName".to_owned(),
                     points: (0..7)
@@ -2531,7 +2531,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "actions".to_owned(),
-                title: crate::i18n::tr_owned("own.web.statspage_graphaction_5e392c6f"),
+                title: crate::i18n::tr_owned("own.common.administrator_actions"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "DeleteSingleMessagesTitle".to_owned(),
@@ -2548,7 +2548,7 @@ impl App {
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "messages".to_owned(),
-                title: crate::i18n::tr_owned("own.web.statspage_messageschart_ca497031"),
+                title: crate::i18n::tr_owned("own.common.message_type"),
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "PhotoEditorText".to_owned(),
@@ -3475,7 +3475,7 @@ pub(crate) fn group_edit_admin_rows(
                 deleted: users.get(&user_id).is_some_and(|user| user.deleted),
                 photo,
                 status: if is_owner {
-                    crate::i18n::tr_owned("own.profile.reator_40f51f5b")
+                    crate::i18n::tr_owned("own.profile.creator")
                 } else if !custom_title.is_empty() {
                     custom_title.to_owned()
                 } else {
@@ -3540,13 +3540,13 @@ pub(crate) fn group_edit_member_rows(
 
 fn group_edit_member_status_text(status: &Value) -> String {
     match json_str(status, "@type") {
-        Some("chatMemberStatusCreator") => crate::i18n::tr_owned("own.profile.reator_40f51f5b"),
+        Some("chatMemberStatusCreator") => crate::i18n::tr_owned("own.profile.creator"),
         Some("chatMemberStatusAdministrator") => {
             crate::i18n::tr_owned("ChannelAdministrators")
         }
-        Some("chatMemberStatusBanned") => crate::i18n::tr_owned("own.profile.emoved_4e5c4958"),
+        Some("chatMemberStatusBanned") => crate::i18n::tr_owned("own.profile.removed"),
         Some("chatMemberStatusRestricted") => {
-            crate::i18n::tr_owned("own.profile.estricted_93633305")
+            crate::i18n::tr_owned("own.profile.restricted")
         }
         _ => crate::i18n::tr_owned("ChannelMembers"),
     }
@@ -3610,15 +3610,15 @@ pub(crate) fn group_edit_invite_rows_from_reply(update: &Value) -> Vec<GroupInvi
 /// 邀请链接过期文案（expirationText 的等价物）。
 pub(crate) fn invite_expiration_text(expiration_date: i32) -> String {
     if expiration_date <= 0 {
-        return crate::i18n::tr_owned("own.web.invitelinkedit_neverexpires_f132984c");
+        return crate::i18n::tr_owned("own.common.never_expires");
     }
     let now = unix_now() as i64;
     let seconds = expiration_date as i64 - now;
     if seconds <= 0 {
-        return crate::i18n::tr_owned("own.web.invitelinkedit_expired_e0d7f59e");
+        return crate::i18n::tr_owned("own.common.expired");
     }
     let days = (seconds + 86_399) / 86_400;
-    crate::i18n::tr_fmt("own.profile.days_left_40e922e5", &[days.to_string()])
+    crate::i18n::tr_fmt("own.profile.days_left", &[days.to_string()])
 }
 
 /// chatEvents 回包 → 近期操作行（时间 / 操作者 / 动作文案）。
@@ -3733,57 +3733,57 @@ fn group_edit_event_action_text(action: &Value) -> String {
         .unwrap_or_default();
     match kind {
         "chatEventTitleChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_group_name_39959fb2")
+            crate::i18n::tr_owned("own.profile.changed_the_group_name")
         }
         "chatEventPhotoChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_group_photo_767c3971")
+            crate::i18n::tr_owned("own.profile.changed_the_group_photo")
         }
         "chatEventDescriptionChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_description_6e6ff004")
+            crate::i18n::tr_owned("own.profile.changed_the_description")
         }
         "chatEventUsernameChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_public_link_020eaf6f")
+            crate::i18n::tr_owned("own.profile.changed_the_public_link")
         }
-        "chatEventMessageDeleted" => crate::i18n::tr_owned("own.profile.eleted_a_message_835ea080"),
-        "chatEventMessageEdited" => crate::i18n::tr_owned("own.profile.dited_a_message_2cb00ed1"),
-        "chatEventMessagePinned" => crate::i18n::tr_owned("own.profile.inned_a_message_f37f6844"),
-        "chatEventMemberJoined" => crate::i18n::tr_owned("own.profile.oined_the_group_f2311a9f"),
-        "chatEventMemberLeft" => crate::i18n::tr_owned("own.profile.eft_the_group_81a461cc"),
+        "chatEventMessageDeleted" => crate::i18n::tr_owned("own.profile.deleted_a_message"),
+        "chatEventMessageEdited" => crate::i18n::tr_owned("own.profile.edited_a_message"),
+        "chatEventMessagePinned" => crate::i18n::tr_owned("own.profile.pinned_a_message"),
+        "chatEventMemberJoined" => crate::i18n::tr_owned("own.profile.joined_the_group"),
+        "chatEventMemberLeft" => crate::i18n::tr_owned("own.profile.left_the_group"),
         "chatEventMemberInvited" => {
-            crate::i18n::tr_owned("own.profile.nvited_new_members_4f0ff1f0")
+            crate::i18n::tr_owned("own.profile.invited_new_members")
         }
         "chatEventMemberPromoted" => {
-            crate::i18n::tr_owned("own.profile.hanged_administrators_b4882448")
+            crate::i18n::tr_owned("own.profile.changed_administrators")
         }
         "chatEventMemberRestricted" => {
-            crate::i18n::tr_owned("own.profile.estricted_members_900d691d")
+            crate::i18n::tr_owned("own.profile.restricted_members")
         }
         "chatEventInviteLinkCreated" => {
-            crate::i18n::tr_owned("own.profile.reated_an_invite_link_0bd15e73")
+            crate::i18n::tr_owned("own.profile.created_an_invite_link")
         }
         "chatEventInviteLinkEdited" => {
-            crate::i18n::tr_owned("own.profile.dited_an_invite_link_7e30f33c")
+            crate::i18n::tr_owned("own.profile.edited_an_invite_link")
         }
         "chatEventInviteLinkRevoked" => {
-            crate::i18n::tr_owned("own.profile.evoked_an_invite_link_df618c70")
+            crate::i18n::tr_owned("own.profile.revoked_an_invite_link")
         }
         "chatEventPermissionsChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_default_permissions_af6876dd")
+            crate::i18n::tr_owned("own.profile.changed_the_default_permissions")
         }
         "chatEventIsForumToggled" => {
-            crate::i18n::tr_owned("own.profile.urned_topics_on_or_off_3914cda6")
+            crate::i18n::tr_owned("own.profile.turned_topics_on_or_off")
         }
         "chatEventLinkedChatChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_linked_chat_e443a300")
+            crate::i18n::tr_owned("own.profile.changed_the_linked_chat")
         }
         "chatEventAccentColorChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_appearance_c935fb78")
+            crate::i18n::tr_owned("own.profile.changed_the_appearance")
         }
         "chatEventSlowModeDelayChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_slow_mode_aeb95913")
+            crate::i18n::tr_owned("own.profile.changed_the_slow_mode")
         }
         "chatEventHistoryHiddenChanged" => {
-            crate::i18n::tr_owned("own.profile.hanged_the_chat_history_visibility_d227cb3c")
+            crate::i18n::tr_owned("own.profile.changed_the_chat_history_visibility")
         }
         other => other.to_owned(),
     }
@@ -3868,39 +3868,39 @@ fn group_edit_stats_trends(
         &[
             (
                 "mean_message_view_count",
-                "own.web.statspage_meanmessageviews_e8e9e0ef",
+                "own.common.avg_message_views",
                 false,
             ),
             (
                 "mean_message_share_count",
-                "own.web.statspage_meanmessageshares_bd0ff716",
+                "own.common.avg_message_shares",
                 false,
             ),
             (
                 "mean_message_reaction_count",
-                "own.web.statspage_meanmessagereactions_555a75ba",
+                "own.common.avg_message_reactions",
                 false,
             ),
             (
                 "mean_story_view_count",
-                "own.web.statspage_meanstoryviews_795dfdd9",
+                "own.common.avg_story_views",
                 false,
             ),
             (
                 "mean_story_share_count",
-                "own.web.statspage_meanstoryshares_b998fbbf",
+                "own.common.avg_story_shares",
                 false,
             ),
             (
                 "mean_story_reaction_count",
-                "own.web.statspage_meanstoryreactions_74d4f6bf",
+                "own.common.avg_story_reactions",
                 false,
             ),
         ]
     } else {
         &[(
             "sender_count",
-            "own.web.statspage_sendercount_ca103898",
+            "own.common.senders",
             false,
         )]
     };
@@ -3924,7 +3924,7 @@ fn group_edit_stats_trends(
             .and_then(Value::as_f64)
         {
             out.push(GroupStatTrend {
-                title: crate::i18n::tr_owned("own.web.statspage_enablednotifications_d8d772f7"),
+                title: crate::i18n::tr_owned("own.common.notifications_enabled"),
                 value,
                 previous: 0.0,
                 percent: true,
@@ -3952,19 +3952,19 @@ const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
     },
     ChartSpec {
         key: "joins",
-        title: "own.web.statspage_graphjoin_c677a54e",
+        title: "own.common.statspage_graphjoin",
         field: "join_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "mute",
-        title: "own.web.statspage_graphmute_e373c539",
+        title: "own.common.muted_and_unmuted",
         field: "mute_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "view_by_hour",
-        title: "own.web.statspage_graphviewbyhour_75c84ec4",
+        title: "own.common.views_by_hour",
         field: "view_count_by_hour_graph",
         axis: StatAxis::Hour,
     },
@@ -3976,7 +3976,7 @@ const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
     },
     ChartSpec {
         key: "join_by_source",
-        title: "own.web.statspage_graphjoinbysource_7caab07d",
+        title: "own.common.join_sources",
         field: "join_by_source_graph",
         axis: StatAxis::Ordinal,
     },
@@ -3988,19 +3988,19 @@ const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
     },
     ChartSpec {
         key: "interactions",
-        title: "own.web.statspage_graphmessageinteraction_5eb63762",
+        title: "own.common.message_views_and_shares",
         field: "message_interaction_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "instant_view",
-        title: "own.web.statspage_graphinstantview_b3ac9725",
+        title: "own.common.instant_view_views",
         field: "instant_view_interaction_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "message_reaction",
-        title: "own.web.statspage_graphmessagereaction_a3e92716",
+        title: "own.common.message_reactions",
         field: "message_reaction_graph",
         axis: StatAxis::Ordinal,
     },
@@ -4028,13 +4028,13 @@ const SUPERGROUP_CHART_SPECS: &[ChartSpec] = &[
     },
     ChartSpec {
         key: "joins",
-        title: "own.web.statspage_graphjoin_c677a54e",
+        title: "own.common.statspage_graphjoin",
         field: "join_graph",
         axis: StatAxis::Date,
     },
     ChartSpec {
         key: "join_by_source",
-        title: "own.web.statspage_graphjoinbysource_7caab07d",
+        title: "own.common.join_sources",
         field: "join_by_source_graph",
         axis: StatAxis::Ordinal,
     },
@@ -4046,25 +4046,25 @@ const SUPERGROUP_CHART_SPECS: &[ChartSpec] = &[
     },
     ChartSpec {
         key: "messages",
-        title: "own.web.statspage_graphmessagecontent_49729a52",
+        title: "own.common.message_content",
         field: "message_content_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "action",
-        title: "own.web.statspage_graphaction_5e392c6f",
+        title: "own.common.administrator_actions",
         field: "action_graph",
         axis: StatAxis::Ordinal,
     },
     ChartSpec {
         key: "day",
-        title: "own.web.statspage_graphday_094f9c1c",
+        title: "own.common.activity_by_hour",
         field: "day_graph",
         axis: StatAxis::Hour,
     },
     ChartSpec {
         key: "week",
-        title: "own.web.statspage_graphweek_81deeadb",
+        title: "own.common.activity_by_weekday",
         field: "week_graph",
         axis: StatAxis::Weekday,
     },
@@ -4290,27 +4290,27 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
                 }
             };
             push(
-                "own.web.boostpage_perkstories_459429e4",
+                "own.common.count_stories_per_day",
                 "story_per_day_count",
             );
             push(
-                "own.web.boostpage_perkreactions_643f2a96",
+                "own.common.count_custom_emoji_responses",
                 "custom_emoji_reaction_count",
             );
             push(
-                "own.web.boostpage_perktitlecolors_7fcf66b1",
+                "own.common.count_title_colors",
                 "title_color_count",
             );
             push(
-                "own.web.boostpage_perkprofilecolors_c359fb38",
+                "own.common.count_profile_photo_colors",
                 "profile_accent_color_count",
             );
             push(
-                "own.web.boostpage_perkaccentcolors_df8b004b",
+                "own.common.count_background_colors",
                 "accent_color_count",
             );
             push(
-                "own.web.boostpage_perkthemebackgrounds_edd91feb",
+                "own.common.count_chat_theme_backgrounds",
                 "chat_theme_background_count",
             );
             let mut flag = |field: &str, title: &str| {
@@ -4320,11 +4320,11 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
             };
             flag(
                 "can_set_custom_background",
-                "own.web.boostpage_perkcustombackground_96d5784a",
+                "own.common.custom_wallpaper",
             );
             flag(
                 "can_set_custom_emoji_sticker_set",
-                "own.web.boostpage_perkemojistickers_3d1f599e",
+                "own.common.custom_emoji_sticker_set",
             );
             flag(
                 "can_enable_automatic_translation",
@@ -4333,7 +4333,7 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
             flag("can_recognize_speech", "PremiumPreviewVoiceToText");
             flag(
                 "can_disable_sponsored_messages",
-                "own.web.boostpage_perknosponsored_3e8f9082",
+                "own.common.no_sponsored_messages",
             );
             if !perks.is_empty() {
                 by_level.push((level, perks));
@@ -4375,7 +4375,7 @@ pub(crate) fn group_edit_apply_boosters(data: &mut GroupEditData, update: &Value
         let name = if user_id > 0 {
             format!("#{user_id}")
         } else {
-            crate::i18n::tr_owned("own.web.anonymous_user_138b121f")
+            crate::i18n::tr_owned("own.common.anonymous_user")
         };
         rows.push(GroupBoostRow {
             id,

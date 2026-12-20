@@ -78,7 +78,7 @@ pub fn message_sections(
 ) {
     let extra = &mut settings.appearance_extra;
 
-    kit::section_header(ui, "own.web.chat_page_fb5e6ee7");
+    kit::section_header(ui, "own.common.chat_page");
     ui.add_space(4.0);
 
     // 预览卡
@@ -87,7 +87,7 @@ pub fn message_sections(
     } else {
         Color32::from_rgb(0xf5, 0xf5, 0xf5)
     };
-    crate::ui::pages::settings_page::preview_card(ui, "own.web.message_bubbles_2898c3af", body_bg, |ui| {
+    crate::ui::pages::settings_page::preview_card(ui, "own.common.message_bubbles", body_bg, |ui| {
         bubble_preview(ui, &*extra, account);
     });
     ui.add_space(16.0);
@@ -156,7 +156,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
     if kit::slider_row_u8(
         ui,
         "媒体尺寸比例",
-        Some("own.settings-misc.ffects_media_only_not_text_fa5bd190"),
+        Some("own.settings-misc.affects_media_only_not_text"),
         &mut media,
         60..=120,
         "%",
@@ -178,7 +178,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
     if kit::switch_row(
         ui,
         "点击机器人命令添加到输入框",
-        Some("own.settings-misc.opies_the_command_when_off_3b6578bc"),
+        Some("own.settings-misc.copies_the_command_when_off"),
         &mut extra.bot_command_insert,
     ) {
         changed = true;
@@ -192,7 +192,7 @@ fn message_rows(ui: &mut Ui, extra: &mut AppearanceExtra) -> bool {
 fn self_name<'a>(account: &PreviewAccount<'a>) -> &'a str {
     let name = account.name.trim();
     if name.is_empty() {
-        "own.web.me_34f201bc"
+        "own.common.me"
     } else {
         name
     }
@@ -229,7 +229,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     };
 
     // ── 他人消息：36px 头像贴底 + 气泡（宽度贴合文案， max-w-70%）──
-    let in_text = crate::i18n::tr_owned("own.web.this_is_a_preview_of_a_message_fro_d3808be5");
+    let in_text = crate::i18n::tr_owned("own.common.this_is_a_preview_of_a_message_from_someone_else");
     let in_text_w = ui
         .painter()
         .layout_no_wrap(
@@ -280,7 +280,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     widgets::text(
         ui,
         Pos2::new(incoming.left() + 12.0, incoming.top() + 8.0),
-        "own.web.me_34f201bc",
+        "own.common.me",
         12.0,
         theme::brand(),
     );
@@ -294,7 +294,7 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     ui.add_space(12.0);
 
     // ── 自己消息：右对齐（预览底色 #e3fee0）──
-    let out_text = crate::i18n::tr_owned("own.web.this_is_a_preview_of_a_message_you_602e3a96");
+    let out_text = crate::i18n::tr_owned("own.common.this_is_a_preview_of_a_message_you_sent");
     let out_text_w = ui
         .painter()
         .layout_no_wrap(
@@ -401,8 +401,8 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
 
     let subtitle = match settings.folder_style {
         FolderStyle::Soft => "Telegram",
-        FolderStyle::Tabs => "own.web.tabs_style_81b21041",
-        FolderStyle::Pills => "own.web.pills_style_73d6480e",
+        FolderStyle::Tabs => "own.common.tabs_style",
+        FolderStyle::Pills => "own.common.pills_style",
         FolderStyle::Text => "AccDescrIVTextStyle",
     };
     let body_bg = if theme::is_dark() {
@@ -458,13 +458,13 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
             }
         }
         kit::divider(ui);
-        if kit::switch_row(ui, "own.web.show_folder_icons_f5bc22c0", None, &mut settings.show_folder_icons) {
+        if kit::switch_row(ui, "own.common.show_folder_icons", None, &mut settings.show_folder_icons) {
             local = true;
         }
         kit::divider(ui);
         if kit::switch_row(
             ui,
-            "own.web.scroll_to_edge_to_switch_folders_814c41f2",
+            "own.common.scroll_to_edge_to_switch_folders",
             None,
             &mut extra.scroll_switch_folder,
         ) {
@@ -480,7 +480,7 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
 fn style_selector(ui: &mut Ui, style: &mut FolderStyle) {
     // 统一走全局「品牌实心胶囊」分段控件（kit::segment_compact）。
     let tabs_label = crate::i18n::tr("TopicsLayoutTabs", "TopicsLayoutTabs");
-    let pills_label = crate::i18n::tr_owned("own.web.pills_3f566944");
+    let pills_label = crate::i18n::tr_owned("own.common.pills");
     let text_label = crate::i18n::tr("Text", "Text");
     let labels = [
         "Telegram",
@@ -518,7 +518,7 @@ fn folder_tabbar(
             icon: Icon::Chat,
         },
         FolderTabPreview {
-            name: crate::i18n::tr_owned("own.web.private_2d7c0c32"),
+            name: crate::i18n::tr_owned("own.common.private"),
             unread_chats: 2,
             unread_messages: 7,
             icon: Icon::UserRound,
@@ -718,14 +718,14 @@ pub fn chat_list_extra(
     let muted_only = settings.appearance_extra.badge_on_left_muted_only;
     let extra = &mut settings.appearance_extra;
 
-    kit::section_header(ui, "own.web.chat_list_ab196ff1");
+    kit::section_header(ui, "own.common.chat_list");
     ui.add_space(4.0);
     let body_bg = if theme::is_dark() {
         Color32::from_rgb(0x11, 0x18, 0x27)
     } else {
         Color32::WHITE
     };
-    crate::ui::pages::settings_page::preview_card(ui, "own.web.chat_list_ab196ff1", body_bg, |ui| {
+    crate::ui::pages::settings_page::preview_card(ui, "own.common.chat_list", body_bg, |ui| {
         chat_row_preview(
             ui,
             avatar_radius,
@@ -746,8 +746,8 @@ pub fn chat_list_extra(
         let mut avatar = settings.avatar_radius;
         if kit::slider_row_u8(
             ui,
-            "own.web.avatar_corner_radius_923254c7",
-            Some("own.settings-misc.square_100_circle_4c8cdddd"),
+            "own.common.avatar_corner_radius",
+            Some("own.settings-misc.square_100_circle"),
             &mut avatar,
             0..=100,
             "",
@@ -777,14 +777,14 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "own.web.show_unread_badge_on_the_left_27cdcd6f", None, &mut extra.badge_on_left)
+        if kit::switch_row(ui, "own.common.show_unread_badge_on_the_left", None, &mut extra.badge_on_left)
         {
             local = true;
         }
         if extra.badge_on_left
             && switch_row_sub(
                 ui,
-                "own.web.muted_chats_only_61fac77c",
+                "own.common.muted_chats_only",
                 None,
                 &mut extra.badge_on_left_muted_only,
             )
@@ -793,7 +793,7 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "own.web.99_unread_badge_ca1232a0", None, &mut settings.unread_99_plus) {
+        if kit::switch_row(ui, "own.common.99_unread_badge", None, &mut settings.unread_99_plus) {
             local = true;
         }
         kit::divider(ui);
@@ -805,7 +805,7 @@ pub fn chat_list_extra(
         widgets::text(
             ui,
             Pos2::new(label.left() + 16.0, label.top() + 1.0),
-            "own.web.archive_position_442d21cc",
+            "own.common.archive_position",
             14.0,
             theme::text_muted(),
         );
@@ -854,7 +854,7 @@ fn chat_row_preview(
     widgets::text(
         ui,
         Pos2::new(x, row.top() + 8.0),
-        "own.web.me_34f201bc",
+        "own.common.me",
         14.0,
         theme::text_primary(),
     );
@@ -899,7 +899,7 @@ fn chat_row_preview(
             Priority::Low,
         );
         tx += 20.0;
-        widgets::text(ui, Pos2::new(tx, y2), "own.settings-misc.e_f88a646b", 12.0, theme::text_faint());
+        widgets::text(ui, Pos2::new(tx, y2), "own.settings-misc.me", 12.0, theme::text_faint());
         tx += 24.0;
     }
     widgets::text(ui, Pos2::new(tx, y2), "BotShareMessagePreview", 12.0, theme::text_muted());
@@ -957,7 +957,7 @@ fn forum_avatar_row(ui: &mut Ui, value: &mut bool, radius_pct: u8) -> bool {
     widgets::text(
         ui,
         Pos2::new(av.right() + 12.0, rect.center().y - 9.0),
-        "own.web.forum_avatars_follow_radius_06cc15e4",
+        "own.common.forum_avatars_follow_radius",
         14.0,
         theme::text_primary(),
     );
@@ -996,7 +996,7 @@ fn forum_avatar_row(ui: &mut Ui, value: &mut bool, radius_pct: u8) -> bool {
 fn archive_position_buttons(ui: &mut Ui, value: &mut ArchivePosition, narrow: bool) -> bool {
     // 统一走全局「品牌实心胶囊」分段控件（kit::segment_compact）。
     let labels: &[&str] = if narrow {
-        &["own.settings-misc.hat_list_13d00fbc", "HideAd"]
+        &["own.settings-misc.chat_list", "HideAd"]
     } else {
         &["FilterAllChats", "TopicsSidebar", "HideAd"]
     };
@@ -1033,14 +1033,14 @@ fn switch_row_sub(ui: &mut Ui, label: &str, desc: Option<&str>, value: &mut bool
 /// E. 语义色（ThemeSettings 语义色区块：标题 + 卡片行 + 说明）。
 pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
     let extra = &mut settings.appearance_extra;
-    kit::section_header(ui, "own.web.semantic_colors_63266f54");
+    kit::section_header(ui, "own.common.semantic_colors");
     ui.add_space(4.0);
     let c = kit::card(ui, |ui| {
         let mut local = false;
         ui.add_space(4.0);
         local |= semantic_row(
             ui,
-            "own.web.success_1f8f4599",
+            "own.common.success",
             &mut extra.success_color,
             theme::SUCCESS_RGB,
             SemanticSlot::Success,
@@ -1049,7 +1049,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
         kit::divider(ui);
         local |= semantic_row(
             ui,
-            "own.web.warning_02887405",
+            "own.common.warning",
             &mut extra.warning_color,
             theme::WARNING_RGB,
             SemanticSlot::Warning,
@@ -1058,7 +1058,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
         kit::divider(ui);
         local |= semantic_row(
             ui,
-            "own.web.danger_4af09cf9",
+            "own.common.danger",
             &mut extra.error_color,
             theme::ERROR_RGB,
             SemanticSlot::Error,
@@ -1069,7 +1069,7 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
     });
     *changed |= c;
     ui.add_space(8.0);
-    crate::ui::pages::settings_page::hint(ui, "own.web.customize_success_warning_danger_l_fe7c652a");
+    crate::ui::pages::settings_page::hint(ui, "own.common.customize_success_warning_danger_leave_empty_to_use_defaults");
 }
 
 /// 语义色行：左侧 32px 圆色块 + 标题/状态 + 右侧色块按钮与恢复链接；点击展开行内调色板。
@@ -1103,9 +1103,9 @@ fn semantic_row(
         theme::text_primary(),
     );
     let hint_text = if value.is_some() {
-        "own.web.customized_14f3ad14"
+        "own.common.customized"
     } else {
-        "own.web.using_default_3825822c"
+        "own.common.using_default"
     };
     widgets::text(
         ui,
@@ -1237,11 +1237,11 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
             theme::text_faint(),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if kit::small_button(ui, "own.legacy.add_a_local_wallpaper_f2ce4e9b", true) {
+            if kit::small_button(ui, "own.legacy.add_a_local_wallpaper", true) {
                 if let crate::filedlg::PickFile::Picked(path) =
                     crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SavedWallpaper)
                         .set_title(crate::i18n::tr_owned(
-                            "own.legacy.add_a_local_wallpaper_f2ce4e9b",
+                            "own.legacy.add_a_local_wallpaper",
                         ))
                         .add_filter(
                             crate::i18n::tr("AttachPhoto", "AttachPhoto").as_str(),
@@ -1315,7 +1315,7 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
             }
         }
         let g = ui.painter().layout_no_wrap(
-            crate::i18n::tr_owned("暂无已保存壁纸"),
+            crate::i18n::tr_owned("own.settings.no_saved_wallpapers_yet"),
             FontId::proportional(14.0),
             theme::text_faint(),
         );
@@ -1411,8 +1411,8 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
         ui.add_space(4.0);
         let r = kit::switch_row(
             ui,
-            "own.web.use_dark_wallpaper_in_dark_mode_d5f086a4",
-            Some("own.web.reloads_the_matching_installed_wal_00b7530c"),
+            "own.common.use_dark_wallpaper_in_dark_mode",
+            Some("own.common.reloads_the_matching_installed_wallpaper_after_switching"),
             &mut extra.wallpaper_dark_mode,
         );
         ui.add_space(4.0);

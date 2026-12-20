@@ -268,10 +268,10 @@ impl ChecklistDraft {
     /// 这里是 UI 侧门禁（V1 第一层），那边是提交端第二层防御，文案保持一致。
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.title.trim().is_empty() {
-            return Some("own.overlays.nter_a_checklist_title_58b00dd6");
+            return Some("own.overlays.enter_a_checklist_title");
         }
         if self.normalized_tasks().is_empty() {
-            return Some("own.overlays.dd_at_least_one_task_7a6d3288");
+            return Some("own.overlays.add_at_least_one_task");
         }
         None
     }
@@ -363,7 +363,7 @@ pub fn checklist_premium_banner(is_premium: bool) -> Option<&'static str> {
     if is_premium {
         None
     } else {
-        Some("own.web.sending_checklists_requires_telegr_2341909d")
+        Some("own.common.sending_checklists_requires_telegram_premium")
     }
 }
 
@@ -404,7 +404,7 @@ impl ReportReason {
             Self::Violence => crate::i18n::tr("ReportChatViolence", "ReportChatViolence"),
             Self::Porn => crate::i18n::tr("ReportChatPornography", "色情内容"),
             Self::ChildAbuse => crate::i18n::tr("ReportChatChild", "儿童虐待"),
-            Self::Copyright => crate::i18n::tr_owned("own.overlays.opyright_006a03c7"),
+            Self::Copyright => crate::i18n::tr_owned("own.overlays.copyright"),
             Self::Other => crate::i18n::tr("LocalOther", "LocalOther"),
         }
     }

@@ -163,7 +163,7 @@ impl MusicPlayerState {
                 let chat_id = track.chat_id;
                 let message_id = track.message_id;
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_owned("own.settings-misc.o_to_message_c6cc4ab0"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("own.settings-misc.go_to_message"), move || {
                         *action.borrow_mut() = Some(MusicContextAction::JumpToMessage {
                             chat_id,
                             message_id,
@@ -207,7 +207,7 @@ impl MusicPlayerState {
                     let performer = track.performer.clone();
                     let duration = track.duration.as_secs().min(i32::MAX as u64) as i32;
                     menu = menu.item(
-                        MenuItem::new(crate::i18n::tr_owned("own.web.save_to_my_profile_4b369dd8"), move || {
+                        MenuItem::new(crate::i18n::tr_owned("own.common.save_to_my_profile"), move || {
                             *save_profile_action.borrow_mut() =
                                 Some(MusicContextAction::SaveToProfile {
                                     file_id,
@@ -224,7 +224,7 @@ impl MusicPlayerState {
                 let action = Rc::clone(&action);
                 let file_id = track.file_id;
                 menu = menu.item(
-                    MenuItem::new(crate::i18n::tr_owned("own.web.remove_from_my_profile_95192972"), move || {
+                    MenuItem::new(crate::i18n::tr_owned("own.common.remove_from_my_profile"), move || {
                         *action.borrow_mut() = Some(MusicContextAction::RemoveFromProfile { file_id });
                     })
                     .icon(icons::Icon::Trash2)
@@ -236,7 +236,7 @@ impl MusicPlayerState {
             }
             let action = Rc::clone(&action);
             menu = menu.item(
-                MenuItem::new(crate::i18n::tr_owned("own.settings-misc.emove_from_playlist_eea87845"), move || {
+                MenuItem::new(crate::i18n::tr_owned("own.settings-misc.remove_from_playlist"), move || {
                     *action.borrow_mut() = Some(MusicContextAction::RemoveFromPlaylist { index });
                 })
                 .icon(icons::Icon::Trash2)

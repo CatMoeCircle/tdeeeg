@@ -83,7 +83,7 @@ impl AccountEntry {
             .trim()
             .to_owned();
         if name.is_empty() {
-            "own.web.not_signed_in_4ef4a5e2".to_owned()
+            "own.common.not_signed_in".to_owned()
         } else {
             name
         }
@@ -104,7 +104,7 @@ impl AccountEntry {
         } else if self.logged_in {
             format!("ID: {}", self.id)
         } else {
-            "own.web.tap_to_sign_in_f1519207".to_owned()
+            "own.common.tap_to_sign_in".to_owned()
         }
     }
 }
@@ -252,7 +252,7 @@ impl AccountRegistry {
     pub fn set_active(&mut self, id: &str) -> Result<(), String> {
         if self.record(id).is_none() {
             return Err(crate::i18n::tr_named(
-                "own.appdata.ccount_not_found_id_073c28c8",
+                "own.appdata.account_not_found_id",
                 &[("id", &id.to_string())],
             ));
         }
@@ -276,12 +276,12 @@ impl AccountRegistry {
             let valid_hash = api_hash.as_deref().map(valid_api_hash).unwrap_or(false);
             if !valid_id || !valid_hash {
                 return Err(
-                    "own.appdata.ustom_api_id_and_hash_must_be_prov_14a0c774".to_owned(),
+                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu".to_owned(),
                 );
             }
         } else if self.count_builtin_accounts() >= BUILTIN_API_LIMIT {
             return Err(crate::i18n::tr_named(
-                "own.appdata.he_built_in_api_account_limit_buil_fb6a9f98",
+                "own.appdata.the_built_in_api_account_limit_builtin_api_limit_has_been_reache",
                 &[("BUILTIN_API_LIMIT", &BUILTIN_API_LIMIT.to_string())],
             ));
         }
@@ -330,7 +330,7 @@ impl AccountRegistry {
             let valid_hash = api_hash.as_deref().map(valid_api_hash).unwrap_or(false);
             if !valid_id || !valid_hash {
                 return Err(
-                    "own.appdata.ustom_api_id_and_hash_must_be_prov_14a0c774".to_owned(),
+                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu".to_owned(),
                 );
             }
         }
@@ -339,7 +339,7 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.ccount_not_found_id_073c28c8", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
         account.use_test_dc = Some(use_test_dc);
         account.custom_api = custom_api;
         account.api_id = api_id;
@@ -353,7 +353,7 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.ccount_not_found_id_073c28c8", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
         account.logged_in = true;
         if !phone.is_empty() {
             account.phone = phone.to_owned();
@@ -377,7 +377,7 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.ccount_not_found_id_073c28c8", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
         let username = username.trim_start_matches('@');
         let next_phone = if phone.is_empty() {
             account.phone.clone()
@@ -412,7 +412,7 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.ccount_not_found_id_073c28c8", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
         if account.avatar == avatar {
             return Ok(());
         }
@@ -428,7 +428,7 @@ impl AccountRegistry {
     pub fn store_avatar(&mut self, id: &str, source: &Path) -> Result<PathBuf, String> {
         let dir = self
             .account_dir(id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.ccount_not_found_id_073c28c8", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
         std::fs::create_dir_all(&dir).map_err(|error| format!("创建账户目录失败: {error}"))?;
         let dest = dir.join(AVATAR_FILE_NAME);
         if source != dest {
@@ -436,7 +436,7 @@ impl AccountRegistry {
             std::fs::copy(source, &temp).map_err(|error| format!("复制头像失败: {error}"))?;
             std::fs::rename(&temp, &dest).map_err(|error| {
                 let _ = std::fs::remove_file(&temp);
-                crate::i18n::tr_named("own.appdata.ailed_to_write_the_profile_photo_e_a4cc943c", &[("error", &error.to_string())])
+                crate::i18n::tr_named("own.appdata.failed_to_write_the_profile_photo_error", &[("error", &error.to_string())])
             })?;
         }
         self.set_avatar(id, Some(AVATAR_FILE_NAME.to_string()))?;
@@ -459,7 +459,7 @@ impl AccountRegistry {
         self.file.accounts.retain(|account| account.id != id);
         if self.file.accounts.len() == before {
             return Err(crate::i18n::tr_named(
-                "own.appdata.ccount_not_found_id_073c28c8",
+                "own.appdata.account_not_found_id",
                 &[("id", &id.to_string())],
             ));
         }

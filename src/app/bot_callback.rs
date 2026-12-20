@@ -61,7 +61,7 @@ impl App {
             td::get_callback_query_answer(chat_id, message_id, payload),
         ) {
             eprintln!("[bot-callback] 请求未能入队: chat={chat_id} message={message_id} key={key}");
-            toast::error("own.appdata.he_request_queue_is_busy_please_tr_799faf35");
+            toast::error("own.appdata.the_request_queue_is_busy_please_try_again_later");
         } else {
             self.bot_callback_titles.insert(key, chat_title);
         }
@@ -133,7 +133,7 @@ impl App {
         self.bot_callback_titles.remove(extra);
         eprintln!("[bot-callback] 回调失败 code={code} ({extra}): {message}");
         let detail = if message.trim().is_empty() {
-            crate::i18n::tr_owned("own.appdata.dlib_request_failed_1e43e1a1")
+            crate::i18n::tr_owned("own.appdata.dlib_request_failed")
         } else {
             message.to_string()
         };
@@ -144,7 +144,7 @@ impl App {
     pub(crate) fn on_bot_callback_timeout(&mut self, key: &str) {
         self.bot_callback_titles.remove(key);
         eprintln!("[bot-callback] 回调超时 ({key})");
-        toast::error("own.appdata.dlib_request_timed_out_cdccdfb6");
+        toast::error("own.appdata.dlib_request_timed_out");
     }
 
     /// 绘制队首 Alert 弹窗（V5：`settings_kit::modal_dialog`）；关闭后继续显示下一条。

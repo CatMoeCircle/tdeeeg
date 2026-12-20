@@ -92,6 +92,6 @@ pub fn show_detail(ui: &mut Ui, page: SettingsPage) -> bool {
         return false;
     }
     let title = crate::i18n::tr("Settings", "Settings");
-    widgets::placeholder(ui, Icon::Settings, &title, "own.settings-misc.elect_a_setting_on_the_left_cd48fff2");
+    widgets::placeholder(ui, Icon::Settings, &title, "own.settings-misc.select_a_setting_on_the_left");
     true
 }

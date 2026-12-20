@@ -282,7 +282,7 @@ pub(super) fn permissions_page(
             ui.add_space(8.0);
             page_hint(
                 ui,
-                &crate::i18n::tr_owned("own.profile.imits_how_often_members_can_send_m_34ffecdb"),
+                &crate::i18n::tr_owned("own.profile.limits_how_often_members_can_send_messages"),
             );
         });
         section_end(ui);
@@ -305,7 +305,7 @@ pub(super) fn permissions_page(
                     ui,
                     &crate::i18n::tr("BoostsNoRestrict", "助推者不受限制"),
                     Some(&crate::i18n::tr_owned(
-                        "own.profile.embers_who_boost_this_group_to_a_c_7c716a3f",
+                        "own.profile.members_who_boost_this_group_to_a_certain_level_are_exempt_from",
                     )),
                     lock,
                     &mut enabled,
@@ -401,7 +401,7 @@ pub(super) fn permissions_page(
         app_card(ui, |ui| {
             empty_hint(
                 ui,
-                &crate::i18n::tr_owned("own.profile.o_restricted_members_dff76699"),
+                &crate::i18n::tr_owned("own.profile.no_restricted_members"),
             );
         });
     }
@@ -422,7 +422,7 @@ pub(super) fn event_log_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupE
         ui.add_space(48.0);
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-        let title = crate::i18n::tr_owned("own.profile.o_recent_actions_93dde6d1");
+        let title = crate::i18n::tr_owned("own.profile.no_recent_actions");
         let g =
             ui.painter()
                 .layout_no_wrap(title, FontId::proportional(14.0), theme::text_primary());
@@ -432,7 +432,7 @@ pub(super) fn event_log_page(ui: &mut Ui, data: &GroupEditData, out: &mut GroupE
             theme::text_primary(),
         );
         ui.add_space(6.0);
-        let hint = crate::i18n::tr_owned("own.profile.ecent_group_management_actions_wil_2506909a");
+        let hint = crate::i18n::tr_owned("own.profile.recent_group_management_actions_will_appear_here");
         let hg = ui
             .painter()
             .layout_no_wrap(hint, FontId::proportional(12.0), theme::text_faint());

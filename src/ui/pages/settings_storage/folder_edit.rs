@@ -313,7 +313,7 @@ fn chat_rows(ui: &mut Ui, ids: &mut Vec<usize>, chats: &[MockChat], scope: &str)
         widgets::text(
             ui,
             Pos2::new(row.left() + 12.0, row.top() + 6.0),
-            &crate::i18n::tr_owned("还没有添加对话"),
+            &crate::i18n::tr_owned("own.settings.no_chats_added_yet"),
             12.0,
             theme::text_faint(),
         );
@@ -434,7 +434,7 @@ fn chat_picker_panel(
             let (row, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_owned("own.legacy.no_chats_available_to_add_2b230b79"),
+                crate::i18n::tr_owned("own.legacy.no_chats_available_to_add"),
                 FontId::proportional(14.0),
                 theme::text_faint(),
             );
@@ -617,7 +617,7 @@ fn tag_color_section(
                     changed = true;
                 } else {
                     // 会员功能：不给静默失败（V3），明确说清为什么点不动。
-                    *note = Some(crate::i18n::tr_owned("标签颜色是 Telegram Premium 功能"));
+                    *note = Some(crate::i18n::tr_owned("own.settings.tag_colors_are_a_telegram_premium_feature"));
                 }
             }
         }
@@ -890,7 +890,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
             kit::card(ui, |ui| {
                 if kit::switch_row(
                     ui,
-                    &crate::i18n::tr_owned("own.settings-misc.llow_sharing_the_folder_f9b5f9c8"),
+                    &crate::i18n::tr_owned("own.settings-misc.allow_sharing_the_folder"),
                     None,
                     &mut ex.folder_draft.is_shareable,
                 ) {
@@ -927,7 +927,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                     }
                     if kit::small_button(&mut child, &crate::i18n::tr("Copy", "Copy"), false) {
                         ui.ctx().copy_text(link.clone());
-                        note = Some(crate::i18n::tr_owned("own.legacy.invite_link_copied_eed0343a"));
+                        note = Some(crate::i18n::tr_owned("own.legacy.invite_link_copied"));
                     }
                 }
                 kit::divider(ui);
@@ -956,10 +956,10 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 || draft.include_groups
                 || draft.include_channels;
             if name_len == 0 || name_len > NAME_MAX {
-                note = Some(crate::i18n::tr_owned("own.legacy.save_failed_the_folder_name_must_b_a299d106"));
+                note = Some(crate::i18n::tr_owned("own.legacy.save_failed_the_folder_name_must_be_1_12_characters"));
             } else if !has_include {
                 note = Some(crate::i18n::tr_owned(
-                    "own.legacy.save_failed_select_at_least_one_ch_d8f5e31d",
+                    "own.legacy.save_failed_select_at_least_one_chat_or_chat_type",
                 ));
             } else {
                 let index = editing.filter(|index| *index < settings.folders.len());

@@ -339,7 +339,7 @@ fn weekday_short(label: &str) -> String {
 }
 
 fn weekday_header(ui: &mut Ui, cell: f32) {
-    const LABELS: [&str; 7] = ["own.legacy.monday_792c34e7", "own.legacy.tuesday_8f03441d", "own.legacy.wednesday_25455673", "own.legacy.thursday_18f1fd9e", "own.legacy.friday_4344fc13", "own.legacy.saturday_f0c6199a", "own.legacy.sunday_c3405710"];
+    const LABELS: [&str; 7] = ["own.legacy.monday", "own.legacy.tuesday", "own.legacy.wednesday", "own.legacy.thursday", "own.legacy.friday", "own.legacy.saturday", "own.legacy.sunday"];
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for label in LABELS {

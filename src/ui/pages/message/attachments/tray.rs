@@ -652,7 +652,7 @@ fn draw_caption(
         theme::composer_surface(),
     );
     let placeholder = crate::i18n::tr_named(
-        "own.web.attachment_captionph_a7f58a22",
+        "own.common.description_for_name",
         &[("name", item.name.as_str())],
     );
     let mut field_ui = ui.new_child(
@@ -735,9 +735,9 @@ fn draw_caption(
     let mut x = cover_rect.right() + GAP;
     let button_h = CAPTION_FIELD_H + 4.0;
     let label = if item.cover.is_some() {
-        crate::i18n::tr_owned("own.web.lng_context_edit_cover_0a0774f9")
+        crate::i18n::tr_owned("own.common.edit_cover")
     } else {
-        crate::i18n::tr_owned("own.web.attachment_addcover_6bf239a1")
+        crate::i18n::tr_owned("own.common.add_cover")
     };
     let width = button_width(ui, &label);
     let pick_rect = Rect::from_min_size(
@@ -749,7 +749,7 @@ fn draw_caption(
     }
     x += width + GAP;
     if item.cover.is_some() {
-        let clear = crate::i18n::tr_owned("own.web.lng_context_clear_cover_321bfa9a");
+        let clear = crate::i18n::tr_owned("own.common.clear_cover");
         let clear_width = button_width(ui, &clear);
         let clear_rect = Rect::from_min_size(
             egui::pos2(x, row_top + (COVER_ROW_H - button_h) * 0.5),

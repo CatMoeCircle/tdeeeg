@@ -53,7 +53,7 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
                         theme::text_faint(),
                     );
                     let title = crate::i18n::tr_owned(
-                        "own.profile.o_permission_to_view_statistics_dfb45758",
+                        "own.profile.no_permission_to_view_statistics",
                     );
                     let g = ui.painter().layout_no_wrap(
                         title.clone(),
@@ -69,7 +69,7 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
                     page_hint(
                         ui,
                         &crate::i18n::tr_owned(
-                            "own.profile.nly_administrators_can_view_statis_245c0999",
+                            "own.profile.only_administrators_can_view_statistics_for_this_group_channel",
                         ),
                     );
                 },
@@ -99,7 +99,7 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
         ),
         (
             Icon::ArrowUp,
-            "own.profile.day_growth_03007e53",
+            "own.profile.day_growth",
             if data.stats.growth_7d >= 0 {
                 format!("+{}", stat_number(data.stats.growth_7d as u64))
             } else {
@@ -222,7 +222,7 @@ pub(super) fn stats_page(ui: &mut Ui, data: &GroupEditData, _out: &mut GroupEdit
         ui.add_space(20.0);
         page_hint(
             ui,
-            &crate::i18n::tr_owned("own.web.statspage_chartempty_30a0f383"),
+            &crate::i18n::tr_owned("own.common.no_data"),
         );
     }
 }
@@ -276,7 +276,7 @@ pub(super) fn draw_stat_chart(ui: &Ui, rect: Rect, chart: &GroupStatChart) {
         truncate_text(
             ui,
             Pos2::new(rect.center().x - 24.0, rect.center().y - 8.0),
-            &crate::i18n::tr_owned("own.web.statspage_chartempty_30a0f383"),
+            &crate::i18n::tr_owned("own.common.no_data"),
             12.0,
             theme::text_faint(),
             120.0,
@@ -408,7 +408,7 @@ pub(super) fn draw_stat_chart(ui: &Ui, rect: Rect, chart: &GroupStatChart) {
     );
     let peak = format!(
         "{} {}",
-        crate::i18n::tr_owned("own.web.statspage_maxvalue_7d8fa679"),
+        crate::i18n::tr_owned("own.common.peak"),
         compact_count(max_y)
     );
     let peak_w = ui
@@ -465,13 +465,13 @@ pub(super) fn stat_axis_label(axis: StatAxis, x: f64) -> String {
         StatAxis::Weekday => {
             // week 图 0 = 周一。
             const DAYS: [&str; 7] = [
-                "own.legacy.monday_792c34e7",
-                "own.legacy.tuesday_8f03441d",
-                "own.legacy.wednesday_25455673",
-                "own.legacy.thursday_18f1fd9e",
-                "own.legacy.friday_4344fc13",
-                "own.legacy.saturday_f0c6199a",
-                "own.legacy.sunday_c3405710",
+                "own.legacy.monday",
+                "own.legacy.tuesday",
+                "own.legacy.wednesday",
+                "own.legacy.thursday",
+                "own.legacy.friday",
+                "own.legacy.saturday",
+                "own.legacy.sunday",
             ];
             let index = (x.round() as isize).clamp(0, 6) as usize;
             DAYS[index].to_owned()
@@ -525,17 +525,17 @@ pub(super) fn reactions_page(
             (
                 ReactionsMode::All,
                 crate::i18n::tr("ReactionsAll", "全部回应"),
-                crate::i18n::tr_owned("own.profile.llow_all_reactions_c24a37ee"),
+                crate::i18n::tr_owned("own.profile.allow_all_reactions"),
             ),
             (
                 ReactionsMode::Some,
                 crate::i18n::tr("ReactionsSome", "部分回应"),
-                crate::i18n::tr_owned("own.profile.llow_only_selected_reactions_eaa55534"),
+                crate::i18n::tr_owned("own.profile.allow_only_selected_reactions"),
             ),
             (
                 ReactionsMode::None,
                 crate::i18n::tr("ReactionsNone", "禁止回应"),
-                crate::i18n::tr_owned("own.profile.isable_reactions_643f4546"),
+                crate::i18n::tr_owned("own.profile.disable_reactions"),
             ),
         ];
         for (index, (mode, title, hint)) in modes.iter().enumerate() {

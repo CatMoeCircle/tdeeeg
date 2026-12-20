@@ -784,7 +784,7 @@ fn draw_bot_block(
             let label = panel
                 .menu_button_text
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr_owned("own.web.open_mini_app_9751a330"));
+                .unwrap_or_else(|| crate::i18n::tr_owned("own.common.open_mini_app_2"));
             paint_text(
                 ui,
                 Pos2::new(button.center().x - 26.0, button.center().y - 8.0),

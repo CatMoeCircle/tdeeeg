@@ -186,7 +186,7 @@ pub fn panel(ui: &mut Ui, data: &mut TopicsPanelData<'_>) -> TopicsPanelAction {
         } else {
             crate::ui::centered_hint(
                 &mut body,
-                crate::i18n::tr_owned("own.message.o_matching_topics_680c4e34"),
+                crate::i18n::tr_owned("own.message.no_matching_topics"),
             );
         }
         return action;
@@ -305,14 +305,14 @@ fn paint_header(
     );
     egui::Popup::menu(&more_resp).show(|ui| {
         if ui
-            .button(crate::i18n::tr_owned("own.message.efresh_topics_eb619e13"))
+            .button(crate::i18n::tr_owned("own.message.refresh_topics"))
             .clicked()
         {
             *action = TopicsPanelAction::Refresh;
         }
         if ui
             .button(crate::i18n::tr_owned(
-                "own.message.lose_topics_list_55c2ca30",
+                "own.message.close_topics_list",
             ))
             .clicked()
         {
@@ -443,7 +443,7 @@ fn paint_empty(ui: &mut Ui) {
     child.add_space(8.0);
     child.add(
         egui::Label::new(
-            RichText::new(crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"))
+            RichText::new(crate::i18n::tr_owned("own.common.no_topics_yet"))
                 .size(14.0)
                 .color(theme::text_muted()),
         )

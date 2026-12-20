@@ -256,7 +256,7 @@ pub(super) fn draw_immersive_controls(
                             .cloned()
                             .filter(|label| !label.is_empty())
                             .unwrap_or_else(|| {
-                                crate::i18n::tr_owned("own.overlays.udio_track_d580bf98").replacen(
+                                crate::i18n::tr_owned("own.overlays.audio_track").replacen(
                                     "{}",
                                     &(index + 1).to_string(),
                                     1,
@@ -288,7 +288,7 @@ pub(super) fn draw_immersive_controls(
             state.subtitle_menu = open;
         }
         if state.subtitle_menu {
-            let mut items: Vec<(i32, String)> = vec![(-1, crate::i18n::tr_owned("own.overlays.urn_off_subtitles_67842d71"))];
+            let mut items: Vec<(i32, String)> = vec![(-1, crate::i18n::tr_owned("own.overlays.turn_off_subtitles"))];
             items.extend((0..view.subtitle_tracks).map(|index| {
                 let label = view
                     .subtitle_labels
@@ -296,7 +296,7 @@ pub(super) fn draw_immersive_controls(
                     .cloned()
                     .filter(|label| !label.is_empty())
                     .unwrap_or_else(|| {
-                        crate::i18n::tr_owned("own.overlays.ubtitles_37a85f96").replacen("{}", &(index + 1).to_string(), 1)
+                        crate::i18n::tr_owned("own.overlays.subtitles").replacen("{}", &(index + 1).to_string(), 1)
                     });
                 (index as i32, label)
             }));

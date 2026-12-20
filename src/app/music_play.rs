@@ -313,7 +313,7 @@ impl App {
                     if let Err(error) = std::fs::copy(&path, &target) {
                         crate::ui::components::toast::error(format!("另存为失败：{error}"));
                     } else {
-                        crate::ui::components::toast::success("own.web.saved_as_4183ff40");
+                        crate::ui::components::toast::success("own.common.saved_as");
                     }
                 }
             }
@@ -363,16 +363,16 @@ impl App {
         while let Some(result) = crate::app_lifecycle::take_android_save_result() {
             if result.error.is_empty() {
                 crate::ui::components::toast::success(crate::i18n::tr_fmt(
-                    "own.overlays.aved_to_ef6802de",
+                    "own.overlays.saved_to",
                     &[result.path],
                 ));
             } else {
                 let message = match result.error.as_str() {
                     "permission_denied" => {
-                        crate::i18n::tr_owned("own.overlays.torage_permission_is_required_to_s_43d43e7a")
+                        crate::i18n::tr_owned("own.overlays.storage_permission_is_required_to_save_to_downloads")
                     }
-                    "source_missing" => crate::i18n::tr_owned("own.overlays.he_local_file_no_longer_exists_64106b9b"),
-                    "no_activity" => crate::i18n::tr_owned("own.settings-misc.o_window_is_available_right_now_2da9e613"),
+                    "source_missing" => crate::i18n::tr_owned("own.overlays.the_local_file_no_longer_exists"),
+                    "no_activity" => crate::i18n::tr_owned("own.settings-misc.no_window_is_available_right_now"),
                     other => format!("另存为失败：{other}"),
                 };
                 crate::ui::components::toast::error(message);

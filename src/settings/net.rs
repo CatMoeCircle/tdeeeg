@@ -182,7 +182,7 @@ impl NetExtra {
 
     pub fn target_langs() -> &'static [&'static str] {
         &[
-            "LanguageName",
+            "简体中文",
             "繁體中文",
             "English",
             "日本語",

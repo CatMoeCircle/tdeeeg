@@ -63,15 +63,15 @@ fn report_skill_import(imported: usize, skipped: usize) {
         return;
     }
     if imported == 0 {
-        toast::warning(crate::i18n::tr_owned("own.settings-misc.o_importable_md_skill_files_were_s_680882d8"));
+        toast::warning(crate::i18n::tr_owned("own.settings-misc.no_importable_md_skill_files_were_selected"));
     } else if skipped > 0 {
         toast::success(crate::i18n::tr_fmt(
-            "own.settings-misc.mported_skill_files_skipped_84702a15",
+            "own.settings-misc.imported_skill_files_skipped",
             &[imported.to_string(), skipped.to_string()],
         ));
     } else {
         toast::success(crate::i18n::tr_fmt(
-            "own.settings-misc.mported_skill_files_d371f7a5",
+            "own.settings-misc.imported_skill_files",
             &[imported.to_string()],
         ));
     }
@@ -297,18 +297,18 @@ impl App {
             .cloned()
             .ok_or_else(|| {
                 crate::i18n::tr_fmt(
-                    "own.appdata.odel_is_not_in_the_model_list_of_p_e6b4dce9",
+                    "own.appdata.model_is_not_in_the_model_list_of_provider",
                     &[payload.model.clone(), provider.name.clone()],
                 )
             })?;
         if provider.endpoint.trim().is_empty() {
-            return Err("own.appdata.ndpoint_is_empty_02bb6293".to_string());
+            return Err("own.appdata.endpoint_is_empty".to_string());
         }
         if model.id.trim().is_empty() {
-            return Err("own.appdata.odel_id_is_empty_b932392e".to_string());
+            return Err("own.appdata.model_id_is_empty".to_string());
         }
         if provider.api_key.trim().is_empty() {
-            return Err("own.appdata.o_api_key_saved_fill_it_in_under_s_35c6927e".to_string());
+            return Err("own.appdata.no_api_key_saved_fill_it_in_under_settings_ai_provider".to_string());
         }
         Ok((provider, model))
     }
@@ -625,7 +625,7 @@ impl App {
                     Ok(result) => Some(result),
                     Err(std::sync::mpsc::TryRecvError::Empty) => None,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        Some(Err("own.settings-misc.he_background_task_ended_unexpecte_f7afeab2".to_string()))
+                        Some(Err("own.settings-misc.the_background_task_ended_unexpectedly".to_string()))
                     }
                 });
         if let Some(Some(result)) = probe_outcome {
@@ -644,7 +644,7 @@ impl App {
                             provider.available_models = models;
                         }
                         toast::success(crate::i18n::tr_fmt(
-                            "own.settings-misc.models_fetched_bdd35c44",
+                            "own.settings-misc.models_fetched",
                             &[count.to_string()],
                         ));
                     }
@@ -659,7 +659,7 @@ impl App {
                             provider.test_state = 2;
                             provider.available_models.clear();
                         }
-                        toast::error(crate::i18n::tr_fmt("own.settings-misc.onnection_failed_74d7e29f", &[error]));
+                        toast::error(crate::i18n::tr_fmt("own.settings-misc.connection_failed", &[error]));
                     }
                 }
             }
@@ -792,7 +792,7 @@ impl App {
             let _ = self.ai.store.clear_turn(chat_id);
         }
         if error.is_none() && !stopped {
-            toast::success("own.appdata.i_finished_this_turn_981b8fa1");
+            toast::success("own.appdata.i_finished_this_turn");
         }
     }
 
@@ -1020,7 +1020,7 @@ impl App {
             self.ai.pending_reply(
                 id,
                 HostResult::Err {
-                    message: "own.appdata.dlib_request_timed_out_cdccdfb6".to_string(),
+                    message: "own.appdata.dlib_request_timed_out".to_string(),
                 },
             );
         }
@@ -1046,7 +1046,7 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("own.appdata.dlib_request_failed_1e43e1a1")
+                .unwrap_or("own.appdata.dlib_request_failed")
                 .to_string();
             let code = update.get("code").and_then(Value::as_i64).unwrap_or(0);
             self.ai.pending_reply(
@@ -1067,7 +1067,7 @@ impl App {
 
     fn ai_save_image(&self, bytes: &[u8]) -> Result<String, String> {
         if bytes.is_empty() {
-            return Err("own.appdata.mage_data_is_empty_c24a80ec".to_string());
+            return Err("own.appdata.image_data_is_empty".to_string());
         }
         let dir = self.data_dir.join("ai_images");
         std::fs::create_dir_all(&dir).map_err(|error| format!("创建图片目录失败: {error}"))?;
@@ -1723,13 +1723,13 @@ impl App {
         };
         let endpoint = provider.endpoint.trim().to_string();
         if endpoint.is_empty() {
-            toast::warning(crate::i18n::tr_owned("own.appdata.ndpoint_is_empty_02bb6293"));
+            toast::warning(crate::i18n::tr_owned("own.appdata.endpoint_is_empty"));
             return;
         }
         let custom_headers = match crate::ai::protocol::parse_custom_headers(&provider.headers) {
             Ok(headers) => headers,
             Err(error) => {
-                toast::error(crate::i18n::tr_fmt("own.settings-misc.nvalid_custom_request_headers_348c5417", &[error]));
+                toast::error(crate::i18n::tr_fmt("own.settings-misc.invalid_custom_request_headers", &[error]));
                 return;
             }
         };
@@ -1769,7 +1769,7 @@ impl App {
                     entry.test_state = 2;
                 }
                 toast::error(crate::i18n::tr_fmt(
-                    "own.settings-misc.ailed_to_start_connection_test_7b3ee125",
+                    "own.settings-misc.failed_to_start_connection_test",
                     &[error.to_string()],
                 ));
             }
@@ -1928,7 +1928,7 @@ impl App {
             }
         };
         let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
-            self.ai_takeover_status(&job.title, "own.appdata.ast_failure_ai_provider_model_not_eed0e13d");
+            self.ai_takeover_status(&job.title, "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai");
             return;
         };
         let title = job.title.clone();
@@ -2063,13 +2063,13 @@ impl App {
         for item in &mut self.settings.ai_extra.mcp_servers {
             if item.name == name {
                 item.probe_state = 1;
-                item.probe_text = crate::i18n::tr_owned("own.web.testing_49562bf1");
+                item.probe_text = crate::i18n::tr_owned("own.common.testing");
             }
         }
         if let Some(draft) = &mut self.settings.ai_extra.mcp_draft {
             if draft.name == name {
                 draft.probe_state = 1;
-                draft.probe_text = crate::i18n::tr_owned("own.web.testing_49562bf1");
+                draft.probe_text = crate::i18n::tr_owned("own.common.testing");
             }
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2096,11 +2096,11 @@ impl App {
         let (state, text) = match result {
             Ok(tools) => (
                 2u8,
-                crate::i18n::tr_fmt("own.settings-misc.onnected_tools_3ef58227", &[tools.len().to_string()]),
+                crate::i18n::tr_fmt("own.settings-misc.connected_tools", &[tools.len().to_string()]),
             ),
             Err(error) => {
                 eprintln!("[mcp] 测试连接 {name} 失败：{error}");
-                (3u8, crate::i18n::tr_fmt("own.settings-misc.onnection_failed_74d7e29f", &[error]))
+                (3u8, crate::i18n::tr_fmt("own.settings-misc.connection_failed", &[error]))
             }
         };
         for server in &mut self.settings.ai_extra.mcp_servers {
@@ -2126,9 +2126,9 @@ impl App {
                 Ok(()) => {}
                 Err(error) => {
                     let message = match error.as_str() {
-                        "busy" => crate::i18n::tr_owned("own.settings-misc.hoosing_files_f51900da"),
-                        "no_activity" => crate::i18n::tr_owned("own.settings-misc.o_window_is_available_right_now_2da9e613"),
-                        _ => crate::i18n::tr_fmt("own.settings-misc.ouldn_t_open_the_file_picker_696d741b", &[error]),
+                        "busy" => crate::i18n::tr_owned("own.settings-misc.choosing_files"),
+                        "no_activity" => crate::i18n::tr_owned("own.settings-misc.no_window_is_available_right_now"),
+                        _ => crate::i18n::tr_fmt("own.settings-misc.ouldn_t_open_the_file_picker", &[error]),
                     };
                     toast::warning(message);
                 }
@@ -2139,7 +2139,7 @@ impl App {
             if let crate::filedlg::PickFiles::Picked(paths) =
                 crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SkillFiles)
                     .set_title(crate::i18n::tr_owned(
-                        "own.settings-misc.hoose_skill_files_dd4fb48b",
+                        "own.settings-misc.choose_skill_files",
                     ))
                     .add_filter("Markdown", &["md"])
                     .pick_files()
@@ -2171,10 +2171,10 @@ impl App {
         if !result.error.is_empty() {
             let message = match result.error.as_str() {
                 "launch_failed" | "no_activity" | "read_failed" => {
-                    crate::i18n::tr_owned("own.settings-misc.ouldn_t_open_the_file_picker_2df59f39")
+                    crate::i18n::tr_owned("own.settings-misc.couldn_t_open_the_file_picker")
                 }
-                "mkdir_failed" => crate::i18n::tr_owned("own.settings-misc.ouldn_t_create_the_skills_folder_ee62c372"),
-                other => crate::i18n::tr_fmt("own.settings-misc.ile_selection_failed_bf170418", &[other.to_string()]),
+                "mkdir_failed" => crate::i18n::tr_owned("own.settings-misc.couldn_t_create_the_skills_folder"),
+                other => crate::i18n::tr_fmt("own.settings-misc.file_selection_failed", &[other.to_string()]),
             };
             toast::error(message);
             return;

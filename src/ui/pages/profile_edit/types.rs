@@ -54,9 +54,9 @@ impl GroupKind {
     /// 主编辑页标题。
     pub(super) fn edit_title(self) -> String {
         if self.is_channel() {
-            crate::i18n::tr_owned("own.profile.dit_channel_68412ae7")
+            crate::i18n::tr_owned("own.profile.edit_channel")
         } else {
-            crate::i18n::tr_owned("own.profile.dit_group_dcafe08c")
+            crate::i18n::tr_owned("own.profile.edit_group")
         }
     }
 }
@@ -672,8 +672,8 @@ pub const SLOW_MODE_OPTIONS: [(u32, &str); 8] = [
     (30, "30 秒"),
     (60, "1 分钟"),
     (300, "5 分钟"),
-    (900, "own.web.15_minutes_cfc1d0a5"),
-    (3600, "own.web.1_hour_c8fb1c7a"),
+    (900, "own.common.15_minutes"),
+    (3600, "own.common.1_hour"),
 ];
 
 /// 慢速模式选项文案：官方 Seconds / Minutes / Hours 复数条目，中文兜底沿用 SLOW_MODE_OPTIONS。

@@ -181,7 +181,7 @@ fn live_text(loc: &LocationMsg, msg: &MessageView) -> String {
     let remaining = (sent + loc.live_period as i64 - now).max(0);
     if remaining <= 0 {
         // 文文案 locationShare.liveEnded
-        return "own.web.live_location_ended_26fd6aa8".to_owned();
+        return "own.common.live_location_ended".to_owned();
     }
     let minutes = ((remaining + 59) / 60).max(1);
     if minutes >= 60 {

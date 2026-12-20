@@ -234,9 +234,9 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
 
     let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
     let content_top = toast.top() + 38.0;
-    let sample_contact = crate::i18n::tr_owned("own.web.sample_contact_c6b48149");
-    let sample_user = crate::i18n::tr_owned("own.web.sample_user_398bf7a9");
-    let sample_group = crate::i18n::tr_owned("own.web.sample_group_e380c15b");
+    let sample_contact = crate::i18n::tr_owned("own.common.sample_contact");
+    let sample_user = crate::i18n::tr_owned("own.common.sample_user");
+    let sample_group = crate::i18n::tr_owned("own.common.sample_group");
     let mut x = toast.left() + 12.0;
     if identity {
         widgets::avatar(
@@ -251,23 +251,23 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     }
     let my_name = settings.profile.first_name.as_str();
     let title = if !enabled {
-        crate::i18n::tr_owned("own.web.notifications_off_22430492")
+        crate::i18n::tr_owned("own.common.notifications_off")
     } else if !identity {
-        crate::i18n::tr_owned("own.web.new_message_64187323")
+        crate::i18n::tr_owned("own.common.new_message")
     } else if settings.security_extra.preview_mode == 0 {
         format!("{sample_contact} → {my_name}")
     } else {
         sample_group.clone()
     };
     let body_text = if !enabled {
-        crate::i18n::tr_owned("own.web.system_notifications_will_not_appe_b6f847d7")
+        crate::i18n::tr_owned("own.common.system_notifications_will_not_appear_while_disabled")
     } else if !identity {
         crate::i18n::tr_owned("YouHaveNewMessage")
     } else {
         let sample = if settings.security_extra.preview_mode == 0 {
-            crate::i18n::tr_owned("own.web.this_is_a_message_preview_29f65902")
+            crate::i18n::tr_owned("own.common.this_is_a_message_preview")
         } else {
-            crate::i18n::tr_owned("own.web.hello_everyone_this_is_a_group_mes_8aba472e")
+            crate::i18n::tr_owned("own.common.hello_everyone_this_is_a_group_message_preview")
         };
         if !settings.notifications.preview {
             crate::i18n::tr_owned("YouHaveNewMessage")
@@ -356,11 +356,11 @@ fn preview_card(ui: &mut Ui, settings: &mut Settings, commands: &mut Vec<Setting
     widgets::text(
         &fui,
         Pos2::new(inner.left(), inner.center().y - 7.5),
-        "own.web.show_content_102d692a",
+        "own.common.show_content",
         12.0,
         theme::text_faint(),
     );
-    fui.add_space(text_w(&fui, "own.web.show_content_102d692a", 12.0) + 4.0);
+    fui.add_space(text_w(&fui, "own.common.show_content", 12.0) + 4.0);
     if chip(
         &mut fui,
         &crate::i18n::tr("ShowSendersName", "ShowSendersName"),
@@ -405,10 +405,10 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             // 行/卡片的垂直节奏全部显式 add_space，对齐 space-y-*。
             ui.spacing_mut().item_spacing.y = 0.0;
             // ── A. 显示效果──
-            kit::section_header(ui, "own.web.preview_d2bd4e37");
+            kit::section_header(ui, "own.common.preview");
             section_desc(
                 ui,
-                "own.web.live_preview_of_the_system_notific_de422572",
+                "own.common.live_preview_of_the_system_notification_popup_the_switches_below",
             );
             ui.add_space(10.0);
             changed |= preview_card(ui, settings, &mut out.commands);
@@ -416,12 +416,12 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
             // ── B. 通知──
             kit::section_header(ui, "Notifications");
-            section_desc(ui, "own.web.control_when_system_notifications_9f74907e");
+            section_desc(ui, "own.common.control_when_system_notifications_appear_without_changing_popup");
             ui.add_space(10.0);
             if kit::switch_card(
                 ui,
-                "own.web.desktop_notifications_401c2312",
-                "own.web.show_a_system_notification_when_a_62b0e039",
+                "own.common.desktop_notifications",
+                "own.common.show_a_system_notification_when_a_new_message_arrives",
                 &mut settings.notifications.desktop,
                 Vec2::new(36.0, 20.0),
             ) {
@@ -432,8 +432,8 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             if enabled {
                 if kit::switch_card(
                     ui,
-                    "own.web.notify_when_app_is_focused_3654a542",
-                    "own.web.when_off_notifications_only_appear_66eda153",
+                    "own.common.notify_when_app_is_focused",
+                    "own.common.when_off_notifications_only_appear_if_the_window_is_unfocused_or",
                     &mut settings.security_extra.when_app_focused,
                     Vec2::new(36.0, 20.0),
                 ) {
@@ -442,8 +442,8 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             } else {
                 kit::switch_card_readonly(
                     ui,
-                    "own.web.notify_when_app_is_focused_3654a542",
-                    "own.web.when_off_notifications_only_appear_66eda153",
+                    "own.common.notify_when_app_is_focused",
+                    "own.common.when_off_notifications_only_appear_if_the_window_is_unfocused_or",
                     settings.security_extra.when_app_focused,
                     Vec2::new(36.0, 20.0),
                 );

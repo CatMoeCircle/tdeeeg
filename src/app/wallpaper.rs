@@ -466,11 +466,11 @@ impl super::App {
             // 队列繁忙：别把「正在加载」永远挂在那里，给出可见失败（V3）。
             crate::store::chat_background::with_installed_mut(|library| {
                 library.loading = false;
-                library.error = Some(crate::i18n::tr_owned("own.appdata.he_request_queue_is_busy_please_tr_799faf35"));
+                library.error = Some(crate::i18n::tr_owned("own.appdata.the_request_queue_is_busy_please_try_again_later"));
             });
             toast::error(crate::i18n::tr(
                 "RequestQueueBusy",
-                "own.appdata.he_request_queue_is_busy_please_tr_799faf35",
+                "own.appdata.the_request_queue_is_busy_please_try_again_later",
             ));
         }
     }
@@ -528,7 +528,7 @@ impl super::App {
         ) {
             toast::error(crate::i18n::tr(
                 "RequestQueueBusy",
-                "own.appdata.he_request_queue_is_busy_please_tr_799faf35",
+                "own.appdata.the_request_queue_is_busy_please_try_again_later",
             ));
         }
     }
@@ -600,7 +600,7 @@ impl super::App {
             let for_dark = extra.trim_start_matches("wallpaper_lib:") == "true";
             if failed {
                 eprintln!("[wallpaper] 已保存壁纸清单加载失败: {detail}");
-                let message = report(crate::i18n::tr_owned("壁纸加载失败"));
+                let message = report(crate::i18n::tr_owned("own.appdata.couldn_t_load_the_wallpaper"));
                 crate::store::chat_background::with_installed_mut(|library| {
                     library.loading = false;
                     library.loaded = false;
@@ -629,7 +629,7 @@ impl super::App {
         if extra.starts_with("wallpaper_apply:") {
             if failed {
                 eprintln!("[wallpaper] 应用壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("壁纸应用失败")));
+                toast::error(report(crate::i18n::tr_owned("own.appdata.failed_to_apply_wallpaper")));
                 return;
             }
             let mut parts = extra.trim_start_matches("wallpaper_apply:").split(':');
@@ -649,13 +649,13 @@ impl super::App {
                 // 应用后服务端顺序与选中态可能变化：下一次进页面重新拉一份。
                 library.loaded = false;
             });
-            toast::success(crate::i18n::tr("WallpaperUpdated", "own.legacy.wallpaper_updated_b7df3c8c"));
+            toast::success(crate::i18n::tr("WallpaperUpdated", "own.legacy.wallpaper_updated"));
             return;
         }
         if extra.starts_with("wallpaper_share:") {
             if failed {
                 eprintln!("[wallpaper] 取壁纸链接失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("取壁纸链接失败")));
+                toast::error(report(crate::i18n::tr_owned("own.appdata.couldn_t_get_wallpaper_link")));
                 return;
             }
             let url = result
@@ -680,7 +680,7 @@ impl super::App {
             let for_dark = rest == "true";
             if failed {
                 eprintln!("[wallpaper] 恢复默认壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.web.failed_to_restore_default_wallpape_cb21ab8c")));
+                toast::error(report(crate::i18n::tr_owned("own.common.failed_to_restore_default_wallpaper")));
                 crate::store::chat_background::with_installed_mut(|library| {
                     library.loaded = false;
                 });
@@ -691,13 +691,13 @@ impl super::App {
                 library.applied_id = 0;
                 library.loaded = false;
             });
-            toast::success(crate::i18n::tr("WallpaperResetDone", "own.web.default_wallpaper_restored_84509c6d"));
+            toast::success(crate::i18n::tr("WallpaperResetDone", "own.common.default_wallpaper_restored"));
             return;
         }
         if extra.starts_with("wallpaper_delete:") {
             if failed {
                 eprintln!("[wallpaper] 删除已保存壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.web.failed_to_delete_wallpaper_9efe7c99")));
+                toast::error(report(crate::i18n::tr_owned("own.common.failed_to_delete_wallpaper")));
                 return;
             }
             crate::store::chat_background::with_installed_mut(|library| {
@@ -705,7 +705,7 @@ impl super::App {
                 library.loaded = false;
                 library.error = None;
             });
-            toast::success(crate::i18n::tr("WallpaperDeleted", "own.web.wallpaper_deleted_a9b0074e"));
+            toast::success(crate::i18n::tr("WallpaperDeleted", "own.common.wallpaper_deleted"));
         }
     }
 }

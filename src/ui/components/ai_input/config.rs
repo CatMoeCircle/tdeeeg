@@ -33,7 +33,7 @@ impl Default for AiInputConfig {
     fn default() -> Self {
         Self {
             chat_id: 0,
-            placeholder: crate::i18n::tr_owned("own.web.ask_anything_8b2dd2a9"),
+            placeholder: crate::i18n::tr_owned("own.common.ask_anything"),
             busy: false,
             switch_button: false,
             quote: None,

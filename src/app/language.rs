@@ -63,7 +63,7 @@ impl App {
                 let legacy_cache = pack.plurals.is_empty();
                 self.i18n.set_pack(pack);
                 let text = crate::i18n::tr_named(
-                    "own.web.language_switched_5b69537a",
+                    "own.common.switched_to_name",
                     &[("name", &native_name)],
                 );
                 crate::ui::components::toast::success(text);
@@ -96,7 +96,7 @@ impl App {
         if self.tdlib.is_none() || self.mock {
             if !quiet {
                 crate::ui::components::toast::warning(crate::i18n::tr_named(
-                    "未连接 Telegram，暂时无法下载 {native_name} 语言包",
+                    "own.appdata.not_connected_to_telegram_the_native_name_language_pack_can_t_be",
                     &[("native_name", &native_name)],
                 ));
             }
@@ -189,7 +189,7 @@ impl App {
     fn apply_language_pack_strings(&mut self, pack_id: String, pack: crate::i18n::LanguagePack) {
         if pack.strings.is_empty() && pack.plurals.is_empty() {
             eprintln!("[i18n] {pack_id}: getLanguagePackStrings 返回空");
-            let text = crate::i18n::tr_owned("own.web.language_switchfailed_808dc2a1");
+            let text = crate::i18n::tr_owned("own.common.failed_to_switch_language");
             crate::ui::components::toast::warning(format!("{text} ({pack_id})"));
             return;
         }
@@ -207,7 +207,7 @@ impl App {
             self.i18n.set_pack_locale(&pack_id);
             self.relocalize_cached_texts();
             let text =
-                crate::i18n::tr_named("own.web.language_switched_5b69537a", &[("name", &name)]);
+                crate::i18n::tr_named("own.common.switched_to_name", &[("name", &name)]);
             crate::ui::components::toast::success(text);
         }
     }

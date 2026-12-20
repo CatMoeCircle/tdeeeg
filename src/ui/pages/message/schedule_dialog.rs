@@ -230,9 +230,9 @@ fn render_form(
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 14.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                preset(&mut *ui, "own.message.n_30_minutes_962f6cf1", now.saturating_add(1800), &mut draft);
-                preset(&mut *ui, "own.message.n_1_hour_9471dde7", now.saturating_add(3600), &mut draft);
-                preset(&mut *ui, "own.message.n_1_day_c2ab7e13", now.saturating_add(86_400), &mut draft);
+                preset(&mut *ui, "own.message.in_30_minutes", now.saturating_add(1800), &mut draft);
+                preset(&mut *ui, "own.message.in_1_hour", now.saturating_add(3600), &mut draft);
+                preset(&mut *ui, "own.message.in_1_day", now.saturating_add(86_400), &mut draft);
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -258,18 +258,18 @@ fn render_form(
             let preview = if draft.send_when_online {
                 crate::i18n::tr_owned("SendWhenOnline")
             } else if draft.unix_time > 0 {
-                crate::i18n::tr_owned("own.legacy.scheduled_8ad1a21e")
+                crate::i18n::tr_owned("own.legacy.scheduled_2")
                     .replacen("{}", &draft.date, 1)
                     .replacen("{}", &draft.time, 1)
             } else {
-                crate::i18n::tr_owned("own.legacy.scheduled_0c5cac0b")
+                crate::i18n::tr_owned("own.legacy.scheduled")
             };
             widgets::text(ui, ui.cursor().min, &preview, 12.0, theme::text_muted());
             ui.add_space(18.0);
             if !valid {
                 ui.label(
                     egui::RichText::new(crate::i18n::tr_owned(
-                        "own.message.ime_must_be_at_least_30_seconds_fr_d7827c4e",
+                        "own.message.time_must_be_at_least_30_seconds_from_now_and_within_367_days",
                     ))
                     .size(12.0)
                     .color(theme::error()),
@@ -277,7 +277,7 @@ fn render_form(
             }
             if chat_id.is_none() && !matches!(mode, FormMode::Share) {
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_owned("own.message.elect_a_chat_first_059c9424"))
+                    egui::RichText::new(crate::i18n::tr_owned("own.message.select_a_chat_first"))
                         .size(12.0)
                         .color(theme::error()),
                 );
@@ -285,7 +285,7 @@ fn render_form(
             let _ = settings_kit::switch_card(
                 &mut *ui,
                 "AccDescrChanSilentOn",
-                "own.message.end_without_sound_409d04db",
+                "own.message.send_without_sound",
                 &mut draft.silent,
                 Vec2::new(40.0, 24.0),
             );
@@ -452,7 +452,7 @@ pub fn render_manager(
                 let text = if loading {
                     "Loading"
                 } else {
-                    "own.legacy.no_scheduled_messages_667ff9ab"
+                    "own.legacy.no_scheduled_messages"
                 };
                 ui.label(
                     egui::RichText::new(crate::i18n::tr_owned(text))
@@ -474,12 +474,12 @@ pub fn render_manager(
                             } else if let Some(at) = message.send_at {
                                 format!("{} {}", date_value(at), time_value(at))
                             } else {
-                                crate::i18n::tr_owned("own.legacy.time_unknown_6478dde4")
+                                crate::i18n::tr_owned("own.legacy.time_unknown")
                             };
                             widgets::text(ui, ui.cursor().min, &when, 11.0, theme::brand());
                             ui.add_space(20.0);
                             let preview = if message.preview.trim().is_empty() {
-                                "own.message.message_75861e54"
+                                "own.message.message"
                             } else {
                                 message.preview.as_str()
                             };
@@ -500,7 +500,7 @@ pub fn render_manager(
                                         message_id: message.id,
                                     });
                                 }
-                                if settings_kit::small_button(&mut *ui, "own.message.eschedule_c463bd5e", false) {
+                                if settings_kit::small_button(&mut *ui, "own.message.reschedule", false) {
                                     *event_out.borrow_mut() =
                                         Some(ScheduledManagerEvent::Reschedule(message.clone()));
                                 }

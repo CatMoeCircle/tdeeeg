@@ -25,9 +25,9 @@ impl App {
             );
             let message = match result.error.as_str() {
                 "no_activity" | "launch_failed" => {
-                    crate::i18n::tr_owned("own.settings-misc.ouldn_t_open_the_file_picker_2df59f39")
+                    crate::i18n::tr_owned("own.settings-misc.couldn_t_open_the_file_picker")
                 }
-                _ => crate::i18n::tr_owned("own.settings-misc.read_selected_files_failed_8c3a1f2d"),
+                _ => crate::i18n::tr_owned("own.settings-misc.couldn_t_read_the_selected_files"),
             };
             toast::error(message);
             return;
@@ -142,7 +142,7 @@ impl App {
         let is_video = crate::ui::layout::backdrop::is_video_path(&path);
         if !is_video && !is_image {
             toast::warning(crate::i18n::tr_owned(
-                "own.legacy.unsupported_wallpaper_format_png_j_07b4bbfd",
+                "own.legacy.unsupported_wallpaper_format_png_jpg_webp_bmp_mp4_mov_mkv_webm",
             ));
             return;
         }
@@ -155,7 +155,7 @@ impl App {
         }
         self.apply_settings(ctx);
         toast::info(crate::i18n::tr_owned(
-            "own.legacy.wallpaper_updated_b7df3c8c",
+            "own.legacy.wallpaper_updated",
         ));
     }
 }

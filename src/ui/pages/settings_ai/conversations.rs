@@ -28,7 +28,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
 
     // 固定页头（与其它二级页一致，不随内容滚动）：返回圆钮 + 标题 + 右侧搜索框。
     let mut search_changed = false;
-    let back = kit::page_header(ui, "own.web.all_ai_sessions_edf0c0a1", |right| {
+    let back = kit::page_header(ui, "own.common.all_ai_sessions", |right| {
         let (rect, _) = right.allocate_exact_size(Vec2::new(224.0, 30.0), Sense::hover());
         if conv_search_box(right, rect, &mut extra.conv_query) {
             search_changed = true;
@@ -70,7 +70,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                     ui.add_space(24.0);
                     // 空态提示按可用宽度自动换行并居中（窄屏不溢出）。
                     let message = crate::i18n::tr_owned(
-                        "还没有 AI 会话：在聊天输入框发送第一条消息会自动建一个。",
+                        "own.ai_settings.no_ai_sessions_yet_send_your_first_message_in_the_chat_input_to",
                     );
                     let max_w = (ui.available_width() - 24.0).max(80.0);
                     let galley = ui.painter().layout_job(wrap_job(
@@ -100,7 +100,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
 
                 for (chat, idxs) in &groups {
                     let requests: u32 = idxs.iter().map(|i| extra.conversations[*i].requests).sum();
-                    let meta = format!("{} 个会话 · {} 次请求", idxs.len(), requests);
+                    let meta = crate::i18n::tr_fmt("own.ai_settings.chats_requests", &[idxs.len().to_string(), requests.to_string()]);
                     if conv_group_header(ui, chat, &meta) {
                         let chat_id = extra
                             .conversations
@@ -184,7 +184,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                                 }
                             }
                             extra.conversations[i].current = true;
-                            note = Some(format!("已把「{title}」设为当前会话（demo）"));
+                            note = Some(crate::i18n::tr_named("own.ai_settings.set_title_as_the_current_chat_demo", &[("title", &title)]));
                             changed = true;
                         }
                         #[cfg(not(feature = "demo"))]
@@ -200,7 +200,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                         let title = extra.conv_edit_title.trim().to_owned();
                         if !title.is_empty() && title != extra.conversations[i].title {
                             extra.conversations[i].title = title;
-                            note = Some(crate::i18n::tr_owned("own.legacy.renamed_local_record_only_4c3444e0"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.renamed_local_record_only"));
                             changed = true;
                         }
                     }
@@ -226,10 +226,10 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                 .frame(ai_modal_frame())
                 .show(ui.ctx(), |ui| {
                     ui.set_width(340.0);
-                    ai_modal_title(ui, "own.settings-misc.elete_conversation_19cf29f8");
+                    ai_modal_title(ui, "own.settings-misc.delete_conversation");
                     wrapped(
                         ui,
-                        &format!("删除会话「{title}」？它的用量记录会一起删掉。"),
+                        &crate::i18n::tr_named("own.ai_settings.delete_conversation_title_its_usage_records_will_also_be_deleted", &[("title", &title)]),
                         14.0,
                         theme::text_muted(),
                         0.0,
@@ -254,7 +254,7 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                     });
                 }
                 extra.conversations.remove(i);
-                note = Some(format!("已删除会话「{title}」"));
+                note = Some(crate::i18n::tr_named("own.ai_settings.chat_title_deleted", &[("title", &title)]));
                 changed = true;
                 close = true;
             }
@@ -307,7 +307,7 @@ fn conv_search_box(ui: &mut Ui, rect: Rect, query: &mut String) -> bool {
             egui::TextEdit::singleline(query)
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::same(0))
-                .hint_text("own.web.search_sessions_6ede66f2")
+                .hint_text(crate::i18n::tr_owned("own.common.search_sessions"))
                 .font(FontId::proportional(12.0))
                 .desired_width(inner.width()),
         )
@@ -458,7 +458,7 @@ fn conversation_row(ui: &mut Ui, c: &AiConversationEntry, idx: usize) -> (bool, 
         kit::tag(
             ui,
             Pos2::new(x + name_w + 4.0, rect.top() + 10.0),
-            "own.web.current_25e74dce",
+            "own.common.current",
             theme::brand_softer(),
             theme::brand(),
         );
@@ -467,7 +467,7 @@ fn conversation_row(ui: &mut Ui, c: &AiConversationEntry, idx: usize) -> (bool, 
         ui,
         Pos2::new(x, rect.top() + 31.0),
         (rect.width() - 190.0).max(80.0),
-        &format!("{} 次请求 · {}", c.requests, c.updated),
+        &crate::i18n::tr_fmt("own.ai_settings.requests", &[c.requests.to_string(), c.updated.to_string()]),
         FontId::proportional(11.0),
         theme::text_faint(),
     );

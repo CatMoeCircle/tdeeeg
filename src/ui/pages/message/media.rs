@@ -756,7 +756,7 @@ fn paint_tile(ui: &Ui, tile: Tile<'_>) -> super::media_cache::Preview {
                     ui,
                     rect.left_top() + vec2(6.0, 6.0),
                     Align2::LEFT_TOP,
-                    &crate::i18n::tr("PaidMedia", "own.legacy.paid_media_a7ef4ad9"),
+                    &crate::i18n::tr("PaidMedia", "own.legacy.paid_media"),
                     compact,
                 );
             }

@@ -97,7 +97,7 @@ impl App {
                     .filter(|count| *count > 0);
                 match count {
                     Some(count) => crate::i18n::tr_named(
-                        "own.web.privacy_subscriberscount_dd5691ba",
+                        "own.common.count_subscribers",
                         &[(
                             "count",
                             &crate::settings::server::group_digits(count as u64),
@@ -116,7 +116,7 @@ impl App {
                 Some(user) => (user.display(), user.accent, user.photo.clone()),
                 None => (
                     crate::i18n::tr_named(
-                        "own.appdata.ser_user_id_c3b390df",
+                        "own.appdata.user_user_id",
                         &[("user_id", &user_id.to_string())],
                     ),
                     (user_id.rem_euclid(8)) as u8,
@@ -127,7 +127,7 @@ impl App {
                 Some(chat) => (chat.title.clone(), chat.accent, chat.photo.clone()),
                 None => (
                     crate::i18n::tr_named(
-                        "own.appdata.hat_chat_id_78711f46",
+                        "own.appdata.chat_chat_id",
                         &[("chat_id", &chat_id.to_string())],
                     ),
                     (chat_id.rem_euclid(8)) as u8,

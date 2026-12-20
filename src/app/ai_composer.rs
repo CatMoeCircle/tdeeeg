@@ -94,7 +94,7 @@ impl App {
 /// 本机图片选择器。
 fn ai_pick_images() -> crate::filedlg::PickFiles {
     crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::AiImages)
-        .set_title("own.web.choose_image_18104edf")
+        .set_title("own.common.choose_image")
         .add_filter(
             "AttachPhoto",
             &["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif"],

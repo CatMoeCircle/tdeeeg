@@ -99,7 +99,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     let pane = ui.available_rect_before_wrap();
     // 线程输入条只换占位文案，其余几何与普通输入条一致。
     let input_context = InputContext {
-        placeholder: Some(crate::i18n::tr_owned("own.web.chat_commentph_71edd037")),
+        placeholder: Some(crate::i18n::tr_owned("own.common.write_a_comment")),
         ..InputContext::default()
     };
     let composer_h = input::height_for_context(ui, state.draft, false, &input_context);

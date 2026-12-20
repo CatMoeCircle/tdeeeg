@@ -252,7 +252,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 theme::text_faint(),
             );
             let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr_owned("own.legacy.no_folders_yet_9d1e0c6c"),
+                crate::i18n::tr_owned("own.legacy.no_folders_yet"),
                 FontId::proportional(14.0),
                 theme::text_muted(),
             );

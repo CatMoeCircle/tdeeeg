@@ -25,11 +25,11 @@ pub fn ai_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut commands: Vec<SettingsCommand> = Vec::new();
     settings.ai_extra.ensure_defaults();
 
-    out.back = kit::page_scaffold(ui, "own.settings-misc.i_assistant_5341ec29", |ui| {
+    out.back = kit::page_scaffold(ui, "own.settings-misc.i_assistant", |ui| {
         ui.add_space(12.0);
 
         // ── 1. 聊天输入框（预览 + 二选一 + 互切按钮面板）──
-        kit::section_header(ui, "own.web.chat_input_350afca1");
+        kit::section_header(ui, "own.common.chat_input");
         preview_card(
             ui,
             settings.ai_extra.input_ai,
@@ -40,13 +40,13 @@ pub fn ai_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(8.0);
         ai_caption(
             ui,
-            "own.settings-misc.review_of_the_input_box_style_belo_3201e03c",
+            "own.settings-misc.preview_of_the_input_box_style_below_not_clickable",
         );
         ui.add_space(12.0);
         if kit::switch_card(
             ui,
-            "own.web.show_switch_button_bd47632c",
-            "own.settings-misc.how_a_chat_ai_button_in_the_regula_a6037551",
+            "own.common.show_switch_button",
+            "own.settings-misc.show_a_chat_ai_button_in_the_regular_input_box_for_one_click_swi",
             &mut settings.ai_extra.switch_button,
             Vec2::new(38.0, 22.0),
         ) {
@@ -55,34 +55,34 @@ pub fn ai_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(32.0);
 
         // ── 2. 会话总管理 ──
-        kit::section_header(ui, "own.web.sessions_35a427a6");
+        kit::section_header(ui, "own.common.sessions");
         if entry_card(
             ui,
             Icon::MessagesSquare,
             PURPLE,
-            "own.web.manage_all_sessions_69b429a0",
-            "own.web.every_group_s_ai_sessions_rename_o_5f3f8da9",
+            "own.common.manage_all_sessions",
+            "own.common.every_group_s_ai_sessions_rename_open_delete",
         ) {
             open = Some(SettingsPage::AiConversations);
         }
         ui.add_space(32.0);
 
         // ── 3. AI 工具 ──
-        kit::section_header(ui, "own.web.tools_a72ef18d");
+        kit::section_header(ui, "own.common.tools_2");
         if entry_card(
             ui,
             Icon::Code,
             EMERALD,
             "PremiumPreviewAIEditor",
-            "own.web.full_tool_list_toggles_approval_by_03519114",
+            "own.common.full_tool_list_toggles_approval_bypass_and_the_search_endpoint_a",
         ) {
             open = Some(SettingsPage::AiTools);
         }
         ui.add_space(12.0);
         if kit::switch_card(
             ui,
-            "own.web.collapse_tool_calls_when_a_turn_en_8f9356d6",
-            "own.web.while_the_ai_works_each_tool_call_c3e67969",
+            "own.common.collapse_tool_calls_when_a_turn_ends",
+            "own.common.while_the_ai_works_each_tool_call_appears_live_once_it_has_answe",
             &mut settings.ai_extra.collapse_tool_calls,
             Vec2::new(38.0, 22.0),
         ) {
@@ -91,21 +91,21 @@ pub fn ai_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(32.0);
 
         // ── 4. 私聊 AI 接管 ──
-        kit::section_header(ui, "own.web.private_chat_takeover_ca06adb6");
+        kit::section_header(ui, "own.common.private_chat_takeover");
         if entry_card(
             ui,
             Icon::Bot,
             ROSE,
-            "own.web.private_chat_ai_takeover_7948be02",
-            "own.web.pick_private_chats_one_by_one_imit_0fd03fca",
+            "own.common.private_chat_ai_takeover",
+            "own.common.pick_private_chats_one_by_one_imitate_you_or_chat_as_an_ai",
         ) {
             open = Some(SettingsPage::AiTakeover);
         }
         ui.add_space(32.0);
 
         // ── 5. 供应商与模型：胶囊 + 就地编辑 ──
-        kit::section_header(ui, "own.web.providers_and_models_05d97394");
-        ai_caption(ui, "own.web.add_ai_providers_and_their_model_l_d9be5b69");
+        kit::section_header(ui, "own.common.providers_and_models");
+        ai_caption(ui, "own.common.add_ai_providers_and_their_model_lists_used_for_ai_translation");
         ui.add_space(12.0);
         provider_pills(ui, &mut settings.ai_extra, &mut changed);
         ui.add_space(24.0);
@@ -232,14 +232,14 @@ fn preview_card(ui: &mut Ui, ai: bool, switch_button: bool) {
             widgets::text(
                 ui,
                 Pos2::new(header.left() + 16.0, header.center().y - 8.0),
-                &crate::i18n::tr_owned("own.web.appearance_preview_a582425d"),
+                &crate::i18n::tr_owned("own.common.appearance_preview"),
                 12.0,
                 theme::text_muted(),
             );
             let subtitle = if ai {
-                crate::i18n::tr_owned("own.web.aisettings_inputai_fa62ea76")
+                crate::i18n::tr_owned("own.common.aisettings_inputai")
             } else {
-                crate::i18n::tr_owned("own.web.aisettings_inputmessage_c6a0fc3d")
+                crate::i18n::tr_owned("own.common.aisettings_inputmessage")
             };
             right_text(
                 ui,
@@ -280,12 +280,12 @@ fn preview_card(ui: &mut Ui, ai: bool, switch_button: bool) {
 /// 预览用的模板数据：
 /// 示例供应商 + 示例模型 A/B/C，不读真实配置——没配供应商也能看到完整样子。
 fn template_groups() -> Vec<crate::ui::components::ai_input::PromptGroup> {
-    let provider = crate::i18n::tr_owned("own.web.aiinput_sampleprovider_4a6f332d");
+    let provider = crate::i18n::tr_owned("own.common.sample_provider");
     let models = ["A", "B", "C"]
         .into_iter()
         .map(|letter| crate::ui::components::ai_input::PromptModel {
             id: format!("template-{letter}"),
-            name: crate::i18n::tr_named("own.web.aiinput_samplemodel_15cb301a", &[("n", letter)]),
+            name: crate::i18n::tr_named("own.common.sample_model_n", &[("n", letter)]),
             thinks: true,
             image: true,
             levels: Vec::new(),
@@ -303,7 +303,7 @@ fn template_groups() -> Vec<crate::ui::components::ai_input::PromptGroup> {
 fn ai_input_preview(ui: &mut Ui, switch_button: bool) {
     let config = crate::ui::components::ai_input::AiInputConfig {
         chat_id: 0,
-        placeholder: crate::i18n::tr_owned("own.web.ask_anything_8b2dd2a9"),
+        placeholder: crate::i18n::tr_owned("own.common.ask_anything"),
         busy: false,
         switch_button,
         quote: None,
@@ -342,7 +342,7 @@ fn message_bar_preview(ui: &mut Ui, switch_button: bool) {
     widgets::text(
         ui,
         Pos2::new(bar.left() + 44.0, cy - 9.0),
-        &crate::i18n::tr_owned("消息…"),
+        &crate::i18n::tr_owned("own.ai_settings.messages"),
         14.0,
         theme::text_faint(),
     );
@@ -376,14 +376,14 @@ fn input_mode_cards(ui: &mut Ui, input_ai: &mut bool, changed: &mut bool) {
     let w = ((width - gap) * 0.5).max(120.0);
     let options: [(&str, &str, Icon, Color32); 2] = [
         (
-            "own.web.message_input_925d12fc",
-            "own.web.send_messages_attachments_emoji_fb2ad1da",
+            "own.common.message_input",
+            "own.common.send_messages_attachments_emoji",
             Icon::MessageSquare,
             BLUE,
         ),
         (
-            "own.web.ai_input_0b762ed1",
-            "own.legacy.ask_with_a_model_ai_can_read_the_c_a402c6c4",
+            "own.common.ai_input",
+            "own.legacy.ask_with_a_model_ai_can_read_the_chat_and_send_messages_for_you",
             Icon::Sparkles,
             PURPLE,
         ),

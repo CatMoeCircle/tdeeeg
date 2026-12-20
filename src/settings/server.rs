@@ -661,7 +661,7 @@ impl SessionInfo {
             } else {
                 parts.push(crate::i18n::tr(
                     "OtherSessions",
-                    "own.settings-misc.ther_chats_80fdd483",
+                    "own.settings-misc.other_chats",
                 ));
             }
         }
@@ -1856,7 +1856,7 @@ pub fn wallet_tx_to_view(tx: &WalletTransactionInfo) -> Transaction {
             if tx.amount >= 0 {
                 "收到 Gram"
             } else {
-                "own.web.sent_transfer_9acef729"
+                "own.common.sent_transfer"
             }
         }
         "tonWalletTransactionTypeNftTransfer" => "转移收藏品",

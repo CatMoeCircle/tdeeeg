@@ -440,14 +440,14 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                 };
                 let label =
                     match percent {
-                        Some(percent) if percent < 100 => crate::i18n::tr_owned("own.overlays.uffering_1fb4da54")
+                        Some(percent) if percent < 100 => crate::i18n::tr_owned("own.overlays.buffering")
                             .replacen("{}", &percent.clamp(0, 100).to_string(), 1),
                         // seek/卡顿的等待：下载百分比可能已经 100%（整体下完但目标
                         // 位置还没就绪），不要写成「正在解码」误导用户。
-                        _ if view.loading => crate::i18n::tr_owned("正在缓冲…").to_owned(),
+                        _ if view.loading => crate::i18n::tr_owned("own.overlays.buffering_2").to_owned(),
                         // 文件已下载完但首帧还没解出来：不要继续显示 100%，
                         // 否则看起来像「卡在 100%」。
-                        Some(_) => crate::i18n::tr_owned("正在解码…").to_owned(),
+                        Some(_) => crate::i18n::tr_owned("own.overlays.decoding").to_owned(),
                         None => crate::i18n::tr("Loading", "Loading").to_owned(),
                     };
                 ui.painter().text(

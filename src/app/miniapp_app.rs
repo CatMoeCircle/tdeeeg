@@ -458,15 +458,15 @@ impl App {
             return;
         };
         if data.kind != ProfileKind::Bot {
-            crate::ui::components::toast::warning("own.appdata.nly_a_bot_s_profile_has_a_mini_app_57ea8f88");
+            crate::ui::components::toast::warning("own.appdata.only_a_bot_s_profile_has_a_mini_app_entry_point");
             return;
         }
         let Some(bot) = data.bot.as_ref() else {
-            crate::ui::components::toast::warning("own.appdata.his_bot_has_no_mini_app_4d0fcb6c");
+            crate::ui::components::toast::warning("own.appdata.this_bot_has_no_mini_app");
             return;
         };
         if !bot.has_main_web_app {
-            crate::ui::components::toast::warning("own.appdata.his_bot_has_no_main_mini_app_025c5afb");
+            crate::ui::components::toast::warning("own.appdata.this_bot_has_no_main_mini_app");
             return;
         }
         let bot_user_id = data.id;
@@ -491,7 +491,7 @@ impl App {
             crate::tdlib::api::TdRequest::from(request),
         );
         if !queued {
-            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening_394bc825");
+            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening");
             return;
         }
         self.miniapp.pending.insert(
@@ -503,7 +503,7 @@ impl App {
                 chat_id,
             },
         );
-        crate::ui::components::toast::info("own.appdata.pening_mini_app_8d7a212d");
+        crate::ui::components::toast::info("own.appdata.opening_mini_app");
     }
 
     /// 按 @用户名 解析机器人再打开主 Mini App（t.me/<bot> 链接入口链路：
@@ -548,7 +548,7 @@ impl App {
             })),
         );
         if !queued {
-            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening_394bc825");
+            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening");
             return;
         }
         let entry = PendingLink {
@@ -588,11 +588,11 @@ impl App {
         }
         let url = url.trim();
         if url.is_empty() {
-            crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_the_butt_a66a0974");
+            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_button_has_no_url");
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_no_chat_f25edfab");
+            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_no_chat_is_open");
             return;
         };
         let Some(message) = self
@@ -600,13 +600,13 @@ impl App {
             .iter()
             .find(|message| message.id == message_id)
         else {
-            crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_the_mess_87fd50a5");
+            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_message_with_this_button_wasn_t_f");
             return;
         };
         let Some((bot_user_id, title, button_text)) =
             miniapp_web_app_button_target(message, &self.chats, chat_id, button_text)
         else {
-            crate::ui::components::toast::error("own.appdata.his_button_isn_t_associated_with_a_8e469ef4");
+            crate::ui::components::toast::error("own.appdata.this_button_isn_t_associated_with_a_bot_so_the_mini_app_can_t_be");
             return;
         };
         self.miniapp.open_seq = self.miniapp.open_seq.wrapping_add(1);
@@ -628,7 +628,7 @@ impl App {
             crate::tdlib::api::TdRequest::from(request),
         );
         if !queued {
-            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening_394bc825");
+            crate::ui::components::toast::warning("own.appdata.mini_app_is_already_opening");
             return;
         }
         self.miniapp.pending.insert(
@@ -640,7 +640,7 @@ impl App {
                 chat_id,
             },
         );
-        crate::ui::components::toast::info("own.appdata.pening_mini_app_8d7a212d");
+        crate::ui::components::toast::info("own.appdata.opening_mini_app");
     }
 
     /// 链接入口的会话上下文：TDLib 用它把 Web App 绑定到当前聊天；
@@ -677,7 +677,7 @@ impl App {
                     })),
                 );
                 if !queued {
-                    crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_the_web_8b65d52c");
+                    crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_web_app_couldn_t_be_found");
                     return;
                 }
                 link.extra = extra.clone();
@@ -714,12 +714,12 @@ impl App {
             crate::tdlib::api::TdRequest::from(request),
         );
         if !queued {
-            crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_tdlib_re_7677d514");
+            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_tdlib_request_queue_is_unavailable");
             return;
         }
         link.extra = extra.clone();
         self.miniapp.links.insert(extra, link);
-        crate::ui::components::toast::info("own.appdata.pening_mini_app_8d7a212d");
+        crate::ui::components::toast::info("own.appdata.opening_mini_app");
     }
 
     fn miniapp_debug_hook(&mut self) {
@@ -767,7 +767,7 @@ impl App {
             launch_id: 0,
             bot_user_id: 0,
             chat_id: 0,
-            title: "own.legacy.mini_app_debug_d84f8e53".to_owned(),
+            title: "own.legacy.mini_app_debug".to_owned(),
             button_text: String::new(),
         };
         self.miniapp_launch_request(request);
@@ -1711,10 +1711,10 @@ impl App {
     /// 支付确认框：商品名 + 说明 + 价格 +「支付 / 取消」。
     fn miniapp_invoice_modal(&mut self, ctx: &egui::Context, prompt: InvoicePrompt) {
         use crate::ui::components::settings_kit::{self, ModalChoice};
-        let pay_label = crate::i18n::tr_owned("支付");
+        let pay_label = crate::i18n::tr_owned("own.appdata.pay");
         let cancel_label = crate::i18n::tr_owned("Cancel");
         let price = if prompt.price.trim().is_empty() {
-            crate::i18n::tr_owned("金额未知")
+            crate::i18n::tr_owned("own.appdata.amount_unknown")
         } else {
             prompt.price.clone()
         };
@@ -1731,12 +1731,12 @@ impl App {
                 }
                 // 价格单独一行、加「价格：」前缀：说明与金额挤在同一段里，
                 // 用户会分不清哪个数字要付（这里走 kit 的说明行，不自己画控件）。
-                settings_kit::caption(ui, &crate::i18n::tr_fmt("价格：{}", &[price]));
+                settings_kit::caption(ui, &crate::i18n::tr_fmt("own.appdata.price", &[price]));
                 if needs_details {
                     settings_kit::caption(
                         ui,
                         &crate::i18n::tr_owned(
-                            "该表单需要收货 / 账单信息，桌面端尚未实现填写界面（未验证）",
+                            "own.appdata.this_form_needs_shipping_billing_details_the_desktop_app_doesn_t",
                         ),
                     );
                 }
@@ -1773,13 +1773,13 @@ impl App {
         let outcome = settings_kit::modal_dialog(
             ctx,
             "miniapp-scan",
-            &crate::i18n::tr_owned("扫码"),
+            &crate::i18n::tr_owned("own.appdata.scan_qr_code"),
             420.0,
             |ui: &mut egui::Ui| {
                 settings_kit::caption(
                     ui,
                     &crate::i18n::tr_owned(
-                        "摄像头扫码尚未实现（未验证）：请把二维码里的内容粘贴到下面。",
+                        "own.appdata.camera_qr_scanning_isn_t_implemented_yet_unverified_paste_the_qr",
                     ),
                 );
                 settings_kit::text_row(ui, "二维码内容", "粘贴或输入二维码里的文本", &mut text);
@@ -1847,12 +1847,12 @@ impl App {
         let outcome = settings_kit::modal_dialog(
             ctx,
             "miniapp-inline",
-            &crate::i18n::tr_owned("选择会话"),
+            &crate::i18n::tr_owned("own.appdata.choose_a_chat"),
             420.0,
             |ui: &mut egui::Ui| {
                 settings_kit::caption(
                     ui,
-                    &crate::i18n::tr_owned("内联查询要在哪个会话里发？选中后会切过去并预填查询。"),
+                    &crate::i18n::tr_owned("own.appdata.where_should_the_inline_query_be_sent_selecting_a_chat_switches"),
                 );
                 for (chat_id, title) in &chats {
                     if settings_kit::button(ui, title, false) {
@@ -1905,11 +1905,11 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("own.web.unknown_error_5f76edc5")
+                .unwrap_or("own.common.unknown_error")
                 .to_owned();
             eprintln!("[miniapp] 支付失败（{}）：{code} {message}", pending.slug);
             crate::ui::components::toast::error(crate::i18n::tr_fmt(
-                "Mini App 支付失败（{}）：{}",
+                "own.appdata.mini_app_payment_failed",
                 &[code.to_string(), message],
             ));
             self.miniapp_send_event(
@@ -2719,7 +2719,7 @@ impl App {
             }
             HostEvent::NavigationBlocked { launch_id: _, url } => {
                 crate::ui::components::toast::warning(crate::i18n::tr_fmt(
-                    "own.appdata.ini_app_navigation_was_blocked_by_6995c68e",
+                    "own.appdata.mini_app_navigation_was_blocked_by_the_security_policy",
                     &[miniapp_url_host(&url).to_string()],
                 ));
             }
@@ -2935,9 +2935,9 @@ impl App {
                     let message = update
                         .get("message")
                         .and_then(Value::as_str)
-                        .unwrap_or("own.web.unknown_error_5f76edc5");
+                        .unwrap_or("own.common.unknown_error");
                     crate::ui::components::toast::error(crate::i18n::tr_fmt(
-                        "own.appdata.ouldn_t_open_the_mini_app_bot_wasn_06f67680",
+                        "own.appdata.couldn_t_open_the_mini_app_bot_wasn_t_found_message",
                         &[link.username.clone(), message.to_owned()],
                     ));
                     return true;
@@ -2965,7 +2965,7 @@ impl App {
                             .to_owned();
                         if !is_bot {
                             crate::ui::components::toast::error(crate::i18n::tr_fmt(
-                                "own.appdata.ouldn_t_open_the_mini_app_isn_t_a_4810457e",
+                                "own.appdata.couldn_t_open_the_mini_app_isn_t_a_bot",
                                 &[link.username.clone()],
                             ));
                             return true;
@@ -3023,7 +3023,7 @@ impl App {
                             }),
                             other => {
                                 crate::ui::components::toast::error(crate::i18n::tr_named(
-                                    "own.appdata.ouldn_t_open_the_mini_app_tdlib_re_0117582e",
+                                    "own.appdata.couldn_t_open_the_mini_app_tdlib_returned_an_unexpected_response",
                                     &[("other", other)],
                                 ));
                                 return true;
@@ -3032,7 +3032,7 @@ impl App {
                         match request {
                             Some(request) => self.miniapp_launch_request(request),
                             None => crate::ui::components::toast::error(crate::i18n::tr_owned(
-                                "own.appdata.ouldn_t_open_the_mini_app_tdlib_di_fc28cf61",
+                                "own.appdata.couldn_t_open_the_mini_app_tdlib_didn_t_return_a_usable_url",
                             )),
                         }
                         return true;
@@ -3057,7 +3057,7 @@ impl App {
             let message = update
                 .get("message")
                 .and_then(Value::as_str)
-                .unwrap_or("own.web.unknown_error_5f76edc5")
+                .unwrap_or("own.common.unknown_error")
                 .to_owned();
             if self.miniapp.pending.remove(extra).is_some() {
                 crate::ui::components::toast::error(format!(
@@ -3094,7 +3094,7 @@ impl App {
                 ),
                 other => {
                     crate::ui::components::toast::error(crate::i18n::tr_named(
-                        "own.appdata.ouldn_t_open_the_mini_app_tdlib_re_0117582e",
+                        "own.appdata.couldn_t_open_the_mini_app_tdlib_returned_an_unexpected_response",
                         &[("other", other)],
                     ));
                     return true;
@@ -3103,7 +3103,7 @@ impl App {
             match request {
                 Some(request) => self.miniapp_launch_request(request),
                 None => {
-                    crate::ui::components::toast::error("own.appdata.ouldn_t_open_the_mini_app_tdlib_di_fc28cf61")
+                    crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_tdlib_didn_t_return_a_usable_url")
                 }
             }
             return true;
@@ -3162,7 +3162,7 @@ fn miniapp_payment_summary(update: &Value, type_kind: &str) -> (String, bool) {
             let days = if period > 0 { period / 86_400 } else { 0 };
             (
                 crate::i18n::tr_fmt(
-                    "{} / {} 天",
+                    "own.appdata.days",
                     &[miniapp_stars_text(stars), days.max(1).to_string()],
                 ),
                 false,
@@ -3236,7 +3236,7 @@ fn miniapp_stars_text(stars: i64) -> String {
     if stars <= 0 {
         return String::new();
     }
-    crate::i18n::tr_fmt("{} Stars", &[stars.to_string()])
+    crate::i18n::tr_fmt("own.appdata.stars", &[stars.to_string()])
 }
 
 /// 法币金额文案：amount 是最小单位（分），按 100 换算成两位小数。

@@ -269,7 +269,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
     widgets::text(
         ui,
         Pos2::new(lr.left(), lr.top()),
-        "own.settings-misc.rguments_749d7652",
+        "own.settings-misc.arguments",
         12.0,
         theme::text_muted(),
     );
@@ -284,7 +284,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
             rect.min,
             Vec2::new((width - remove_w - gap).max(60.0), 36.0),
         );
-        if field_rect(ui, field, "own.settings-misc.rgument_value_b9e8f6fc", arg, false, 12.5) {
+        if field_rect(ui, field, "own.settings-misc.argument_value", arg, false, 12.5) {
             changed = true;
         }
         let remove_rect = Rect::from_center_size(
@@ -308,7 +308,7 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
             changed = true;
         }
     }
-    if kit::small_button(ui, "own.settings-misc.dd_argument_4be7020c", false) {
+    if kit::small_button(ui, "own.settings-misc.add_argument", false) {
         args.push(String::new());
         changed = true;
     }
@@ -349,8 +349,8 @@ fn mark_dirty(draft: &mut AiMcpServer, dirty: &mut bool, edited: bool) {
 
 /// MCP 服务器列表（AI 工具页内小节）。
 pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bool) {
-    kit::section_header(ui, "own.settings-misc.cp_servers_ad57a8aa");
-    if action_button(ui, "own.settings-misc.dd_mcp_server_c9d220b5", true, true) {
+    kit::section_header(ui, "own.settings-misc.cp_servers");
+    if action_button(ui, "own.settings-misc.add_mcp_server", true, true) {
         extra.mcp_draft = Some(AiMcpServer::new_draft());
         extra.mcp_editing = false;
         extra.mcp_submitted = false;
@@ -360,7 +360,7 @@ pub(super) fn servers_section(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bo
     }
     ui.add_space(12.0);
     if extra.mcp_servers.is_empty() {
-        kit::empty_hint(ui, Icon::Server, "own.settings-misc.o_mcp_servers_1bffaca1");
+        kit::empty_hint(ui, Icon::Server, "own.settings-misc.no_mcp_servers");
         return;
     }
 
@@ -558,9 +558,9 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         .map(|server| server.name.clone())
         .collect();
     let title = if is_editing {
-        crate::i18n::tr_fmt("编辑 {}", &[draft.name.clone()])
+        crate::i18n::tr_fmt("own.ai_settings.edit", &[draft.name.clone()])
     } else {
-        crate::i18n::tr_owned("own.settings-misc.dd_mcp_server_c9d220b5")
+        crate::i18n::tr_owned("own.settings-misc.add_mcp_server")
     };
     let mut submitted = extra.mcp_submitted;
     let mut dirty = extra.mcp_dirty;
@@ -581,9 +581,9 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
     let back = kit::page_scaffold(ui, &title, |ui| {
         ui.add_space(8.0);
         if is_editing {
-            readonly_field(ui, "own.web.name_1be7ae4f", &draft.name);
+            readonly_field(ui, "own.common.name", &draft.name);
         } else {
-            let edited = label_field(ui, "own.web.name_1be7ae4f", "own.settings-misc.or_example_github_5b7d3c71", &mut draft.name, false);
+            let edited = label_field(ui, "own.common.name", "own.settings-misc.for_example_github", &mut draft.name, false);
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(8.0);
@@ -595,7 +595,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(lr.left(), lr.top()),
-                "own.settings-misc.onnection_999365fe",
+                "own.settings-misc.connection",
                 12.0,
                 theme::text_muted(),
             );
@@ -603,7 +603,7 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             if kit::segment_compact(
                 ui,
                 "mcp_transport",
-                &["own.settings-misc.ocal_command_53e2dbe2", "URL"],
+                &["own.settings-misc.local_command", "URL"],
                 &mut transport_index,
             ) {
                 draft.transport = if transport_index == 0 {
@@ -620,8 +620,8 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         if draft.is_stdio() {
             let edited = label_field(
                 ui,
-                "own.settings-misc.aunch_command_1ea645dd",
-                "own.settings-misc.ommand_or_executable_path_63d6aac0",
+                "own.settings-misc.launch_command",
+                "own.settings-misc.command_or_executable_path",
                 &mut draft.command,
                 false,
             );
@@ -630,13 +630,13 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             let edited = args_editor(ui, &mut draft.args);
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
-            let edited = rows_editor(ui, "own.settings-misc.nvironment_variables_8da07705", "own.settings-misc.dd_environment_variable_300aa1df", &mut draft.env, "own.web.name_1be7ae4f", "值");
+            let edited = rows_editor(ui, "own.settings-misc.environment_variables", "own.settings-misc.add_environment_variable", &mut draft.env, "own.common.name", "own.ai_settings.value");
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
             let edited = label_field(
                 ui,
-                "own.settings-misc.orking_directory_optional_a0d7822e",
-                "own.settings-misc.eave_empty_for_the_current_directo_d186dc29",
+                "own.settings-misc.working_directory_optional",
+                "own.settings-misc.leave_empty_for_the_current_directory",
                 &mut draft.cwd,
                 false,
             );
@@ -652,12 +652,12 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             widgets::text(
                 ui,
                 Pos2::new(lr.left(), lr.top()),
-                "own.settings-misc.uthentication_32c808cb",
+                "own.settings-misc.authentication",
                 12.0,
                 theme::text_muted(),
             );
             ui.add_space(4.0);
-            if kit::segment_compact(ui, "mcp_auth", &["ArticleNone", "own.settings-misc.earer_token_e00e33e8"], &mut auth_index) {
+            if kit::segment_compact(ui, "mcp_auth", &["ArticleNone", "own.settings-misc.bearer_token"], &mut auth_index) {
                 draft.auth = if auth_index == 1 {
                     "token".to_string()
                 } else {
@@ -668,18 +668,18 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             }
             ui.add_space(8.0);
             if draft.auth == "token" {
-                let edited = label_field(ui, "own.settings-misc.oken_3b811588", "Bearer Token", &mut draft.token, true);
+                let edited = label_field(ui, "own.settings-misc.token", "Bearer Token", &mut draft.token, true);
                 mark_dirty(&mut draft, &mut dirty, edited);
                 ui.add_space(8.0);
             }
-            let edited = rows_editor(ui, "own.settings-misc.eaders_7cabf2e2", "own.settings-misc.dd_header_c6aa505f", &mut draft.headers, "own.web.name_1be7ae4f", "值");
+            let edited = rows_editor(ui, "own.settings-misc.headers", "own.settings-misc.add_header", &mut draft.headers, "own.common.name", "own.ai_settings.value");
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(12.0);
         if kit::switch_row(
             ui,
-            "own.settings-misc.uto_approve_df71116d",
-            Some("own.settings-misc.ool_calls_run_without_confirmation_8bd3ee95"),
+            "own.settings-misc.auto_approve",
+            Some("own.settings-misc.tool_calls_run_without_confirmation"),
             &mut draft.auto_approve,
         ) {
             dirty = true;
@@ -735,9 +735,9 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
                 if is_editing {
                     let can_test = !dirty && draft.probe_state != 1;
                     let label = if draft.probe_state == 1 {
-                        "own.web.testing_49562bf1"
+                        "own.common.testing"
                     } else {
-                        "own.web.test_10b7d8ec"
+                        "own.common.test"
                     };
                     if action_button(ui, label, false, can_test) {
                         request_test = true;
@@ -815,27 +815,27 @@ pub(super) fn confirm_modals(
                 .unwrap_or_default(),
         };
         let body = if is_save {
-            format!("保存后会在本机以你的用户权限运行「{command}」。只添加你信任的命令。")
+            crate::i18n::tr_named("own.ai_settings.after_saving_command_will_run_locally_with_your_user_permissions", &[("command", &command)])
         } else {
-            format!("启用后会在本机以你的用户权限运行「{command}」。只启用你信任的命令。")
+            crate::i18n::tr_named("own.ai_settings.when_enabled_command_will_run_on_this_computer_with_your_user_pe", &[("command", &command)])
         };
         let confirm_label = if is_save {
-            "own.settings-misc.ave_and_run_3453cee8"
+            "own.settings-misc.save_and_run"
         } else {
-            "own.settings-misc.nable_and_run_5c88181a"
+            "own.settings-misc.enable_and_run"
         };
         let acknowledged = std::cell::Cell::new(extra.mcp_risk_ack);
         let outcome = kit::modal_dialog(
             ctx,
             "mcp_local_command_risk",
-            "own.settings-misc.un_a_local_command_30cbe759",
+            "own.settings-misc.run_a_local_command",
             448.0,
             |ui| {
                 let body = crate::i18n::tr_owned(&body);
                 wrapped(ui, &body, 14.0, theme::text_muted(), 0.0);
                 ui.add_space(12.0);
                 let mut ack = acknowledged.get();
-                if checkbox_line(ui, "own.settings-misc.understand_this_command_runs_with_64718acb", &mut ack) {
+                if checkbox_line(ui, "own.settings-misc.understand_this_command_runs_with_my_permissions", &mut ack) {
                     acknowledged.set(ack);
                 }
             },
@@ -882,14 +882,14 @@ pub(super) fn confirm_modals(
     }
 
     if let Some(name) = extra.mcp_delete.clone() {
-        let title = format!("删除 {name}？");
+        let title = crate::i18n::tr_named("own.ai_settings.delete_name", &[("name", &name)]);
         let outcome = kit::modal_dialog(
             ctx,
             "mcp_delete_confirm",
             &title,
             448.0,
             |ui| {
-                let body = crate::i18n::tr_owned("会从配置中移除该服务器和保存的密钥。");
+                let body = crate::i18n::tr_owned("own.ai_settings.this_will_remove_the_server_and_its_saved_key_from_the_configura");
                 wrapped(ui, &body, 14.0, theme::text_muted(), 0.0);
             },
             Some(|ui: &mut Ui| {

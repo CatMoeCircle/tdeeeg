@@ -12,7 +12,7 @@ use crate::ui::components::widgets;
 use crate::ui::pages::settings_page::SettingsCommand;
 use eframe::egui::{self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Ui, Vec2};
 
-const TOOL_KINDS: [&str; 3] = ["own.web.read_ffc1d065", "own.web.write_9e93bdcc", "own.web.local_e8666c37"];
+const TOOL_KINDS: [&str; 3] = ["own.common.read", "own.common.write", "own.common.local"];
 
 fn kind_colors(kind: usize) -> (Color32, Color32) {
     match kind {
@@ -98,9 +98,9 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(8.0);
 
         // ── 搜索工具：接口地址 / 模型 / Key 都可以单独配 ──
-        kit::section_header(ui, "own.web.search_tool_307c22c9");
+        kit::section_header(ui, "own.common.search_tool");
         pad_card(ui, 16.0, |ui| {
-            let desc = "own.web.search_the_public_web_leave_the_en_e4ee7ad5";
+            let desc = "own.common.search_the_public_web_leave_the_endpoint_empty_to_use_the_curren";
             let (_head, ctrl) = card_head(ui, "web_search", desc, true, 13.5);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -116,8 +116,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(12.0);
                 if stacked_field(
                     ui,
-                    "own.web.endpoint_29f5babe",
-                    "own.web.empty_current_ai_provider_s_endpoi_8a0bd95e",
+                    "own.common.endpoint",
+                    "own.common.empty_current_ai_provider_s_endpoint_and_key",
                     &mut extra.search_endpoint,
                     false,
                 ) {
@@ -126,8 +126,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(8.0);
                 if stacked_field(
                     ui,
-                    "own.web.search_model_df558627",
-                    "own.web.empty_the_model_used_in_this_conve_13ba3f59",
+                    "own.common.search_model",
+                    "own.common.empty_the_model_used_in_this_conversation",
                     &mut extra.search_model,
                     false,
                 ) {
@@ -149,9 +149,9 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
                 let save_w = chip_width(ui, "Save");
                 let key_hint = if extra.search_key_saved {
-                    crate::i18n::tr_owned("own.web.saved_save_empty_to_clear_3f2ebe61")
+                    crate::i18n::tr_owned("own.common.saved_save_empty_to_clear")
                 } else {
-                    crate::i18n::tr_owned("own.web.empty_current_ai_provider_s_key_338c162e")
+                    crate::i18n::tr_owned("own.common.empty_current_ai_provider_s_key")
                 };
                 let field =
                     Rect::from_min_size(row.min, Vec2::new(row.width() - save_w - 8.0, 36.0));
@@ -182,9 +182,9 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         extra.search_key_saved = !extra.search_key_draft.trim().is_empty();
                         extra.search_key_draft.clear();
                         note = Some(if extra.search_key_saved {
-                            "已保存搜索 API Key（demo）".to_owned()
+                            crate::i18n::tr_owned("own.ai_settings.search_api_key_saved_demo").to_owned()
                         } else {
-                            "已清除搜索 API Key（demo）".to_owned()
+                            crate::i18n::tr_owned("own.ai_settings.search_api_key_cleared_demo").to_owned()
                         });
                         changed = true;
                     }
@@ -200,7 +200,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(8.0);
                 wrapped(
                     ui,
-                    "接入后搜索默认走「接口地址/responses」的 web_search 工具；搜索 Key 保存在数据目录 ai/secrets.json（不进 settings.json、不随导出泄露）。",
+                    "own.ai_settings.once_connected_search_defaults_to_the_web_search_tool_at_endpoin",
                     12.0,
                     theme::text_faint(),
                     0.0,
@@ -218,10 +218,10 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(32.0);
 
         // ── 工具清单：开关；写类工具可以跳过审核（开启前先确认风险）──
-        kit::section_header(ui, "own.web.tools_81341e87");
+        kit::section_header(ui, "own.common.tools");
         wrapped(
             ui,
-            "own.web.disabled_tools_are_not_sent_to_the_eaa40d30",
+            "own.common.disabled_tools_are_not_sent_to_the_model_write_tools_ask_for_you",
             12.0,
             theme::text_faint(),
             0.0,
@@ -230,7 +230,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if extra.tools.is_empty() {
             wrapped(
                 ui,
-                "工具清单未初始化：打开一次 AI 设置页后会从运行时注册表填充。",
+                "own.ai_settings.the_tool_list_isn_t_initialized_open_the_ai_settings_page_once_t",
                 12.0,
                 theme::text_faint(),
                 0.0,
@@ -246,7 +246,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let (head, ctrl) = card_head(ui, &t.name, &t.desc, true, 13.5);
                 let (bg, fg) = kind_colors(t.kind);
                 let name_w = text_w(ui, &t.name, FontId::monospace(13.5));
-                let tag_label = TOOL_KINDS.get(t.kind).copied().unwrap_or("own.web.read_ffc1d065");
+                let tag_label = TOOL_KINDS.get(t.kind).copied().unwrap_or("own.common.read");
                 kit::tag(
                     ui,
                     Pos2::new(head.left() + name_w + 8.0, head.top() + 3.0),
@@ -270,8 +270,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         let mut skip = t.skip_approval;
                         if kit::switch_row(
                             ui,
-                            "own.web.skip_approval_53b5de93",
-                            Some("own.web.no_confirmation_card_the_ai_execut_80465337"),
+                            "own.common.skip_approval",
+                            Some("own.common.no_confirmation_card_the_ai_executes_directly"),
                             &mut skip,
                         ) {
                             if skip {
@@ -299,15 +299,15 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .frame(ai_modal_frame())
                 .show(ui.ctx(), |ui| {
                     ui.set_width(360.0);
-                    ai_modal_title(ui, "own.web.skip_approval_for_this_tool_76d390ce");
+                    ai_modal_title(ui, "own.common.skip_approval_for_this_tool");
                     wrapped(
                         ui,
-                        &format!("开启后「{name}」被调用时不再弹确认卡片，AI 会在没有你确认的情况下直接执行。只在完全信任当前模型和供应商时开启。"),
+                        &crate::i18n::tr_named("own.ai_settings.when_enabled_calling_name_will_no_longer_show_a_confirmation_pro", &[("name", &name)]),
                         14.0,
                         theme::text_muted(),
                         0.0,
                     );
-                    let (sec, pri) = ai_modal_actions(ui, "own.web.enable_anyway_1016fbf3", "Cancel");
+                    let (sec, pri) = ai_modal_actions(ui, "own.common.enable_anyway", "Cancel");
                     if sec {
                         close = true;
                     }
@@ -320,9 +320,7 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
             if confirm {
                 extra.tools[i].skip_approval = true;
-                note = Some(format!(
-                    "已保存「{name}」的跳过审核偏好：写操作将不再弹审核卡片"
-                ));
+                note = Some(crate::i18n::tr_named("own.ai_settings.saved_the_skip_approval_preference_for_name_write_actions_will_n", &[("name", &name)]));
                 changed = true;
                 close = true;
             }

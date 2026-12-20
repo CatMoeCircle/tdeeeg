@@ -246,9 +246,9 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
                 if failed {
                     "识别失败"
                 } else if should {
-                    "own.web.should_translate_a53a70b6"
+                    "own.common.should_translate"
                 } else {
-                    "own.web.skip_translation_f0d0b4e3"
+                    "own.common.skip_translation"
                 },
                 14.0,
                 head_fg,
@@ -288,7 +288,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
             widgets::raw_text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 12.0),
-                "own.web.detected_8385b75b",
+                "own.common.detected",
                 12.0,
                 theme::text_muted(),
             );
@@ -308,7 +308,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
             widgets::raw_text(
                 ui,
                 Pos2::new(rect.left() + 16.0, rect.top() + 35.0),
-                "own.web.confidence_b78c2dc2",
+                "own.common.confidence",
                 12.0,
                 theme::text_muted(),
             );
@@ -334,7 +334,7 @@ pub(super) fn lang_result_card(ui: &mut Ui, r: &DevLangResult) {
                 widgets::raw_text(
                     ui,
                     Pos2::new(crect.left() + 16.0, crect.top() + 6.0),
-                    "own.web.candidates_48cb30a1",
+                    "own.common.candidates",
                     11.0,
                     theme::text_faint(),
                 );

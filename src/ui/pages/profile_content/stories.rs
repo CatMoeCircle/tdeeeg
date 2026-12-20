@@ -218,7 +218,7 @@ pub(super) fn story_grid(
 /// 动态格右下角的「直播」角标（formatStoryDuration 的 storyContentLive 分支）。
 fn story_live_badge(ui: &Ui, cell: Rect) {
     let galley = ui.painter().layout_no_wrap(
-        crate::i18n::tr_owned("直播"),
+        crate::i18n::tr_owned("own.profile.live"),
         FontId::proportional(10.0),
         Color32::WHITE,
     );

@@ -101,11 +101,11 @@ fn service_text_json(
     // 第一人称整句，带 un1 的模板要替换成「您」而不是「你」。
     let self_join = is_self_join(kind, data, chat);
     let actor = if outgoing && !self_join {
-        i18n::tr("You", "own.web.you_5630b886")
+        i18n::tr("You", "own.common.you")
     } else if self_join {
         i18n::tr("ChatYourSelfName", "FromYou")
     } else if sender.trim().is_empty() {
-        i18n::tr_owned("own.appdata.omeone_5dd94c42")
+        i18n::tr_owned("own.appdata.someone")
     } else {
         sender.to_owned()
     };
@@ -114,7 +114,7 @@ fn service_text_json(
         .iter()
         .find(|name| !name.trim().is_empty())
         .cloned()
-        .unwrap_or_else(|| i18n::tr_owned("own.appdata.omeone_5dd94c42"));
+        .unwrap_or_else(|| i18n::tr_owned("own.appdata.someone"));
 
     let text = match kind {
         // ── 群组/频道创建 ──
@@ -172,7 +172,7 @@ fn service_text_json(
                 )
             } else {
                 let joined = single_user_names(member_names)
-                    .unwrap_or_else(|| i18n::tr_owned("own.appdata.omeone_5dd94c42"));
+                    .unwrap_or_else(|| i18n::tr_owned("own.appdata.someone"));
                 fill_names(
                     &i18n::tr("ActionAddUser", "{0} 把 {1} 加入群组"),
                     &actor,
@@ -340,9 +340,9 @@ fn service_text_json(
         }
         "messageChatHasProtectedContentToggled" => {
             let own = if bool_at(data, "has_protected_content") {
-                "own.legacy.0_turned_on_content_protection_2a60f7a2"
+                "own.legacy.0_turned_on_content_protection"
             } else {
-                "own.legacy.0_turned_off_content_protection_159e8ca2"
+                "own.legacy.0_turned_off_content_protection"
             };
             // 只有 SavingContentTitle（内容保护，名词），没有「开启/关闭内容保护」
             // 这句动作文案：走 tr_owned，模板串交给自有文案表（切英文不留中文）。
@@ -365,9 +365,9 @@ fn service_text_json(
                         "TodoAddedTaskUnknown"
                     };
                     let own = if outgoing {
-                        "own.legacy.you_added_a_new_task_0_to_the_chec_e47e1602"
+                        "own.legacy.you_added_a_new_task_0_to_the_checklist"
                     } else {
-                        "own.legacy.un1_added_a_new_task_0_to_the_chec_cae7e4e7"
+                        "own.legacy.un1_added_a_new_task_0_to_the_checklist"
                     };
                     // 语言包 key 在 zh-hans 里只有一条（另一种口径缺失）：先按 key 取，
                     // 落空时用 tr_owned 走自有文案表，避免切英文露出中文模板。
@@ -380,9 +380,9 @@ fn service_text_json(
                         "TodoAddedTasksUnknown"
                     };
                     let own = if outgoing {
-                        "own.legacy.you_added_0_tasks_to_the_checklist_7e68b3c1"
+                        "own.legacy.you_added_0_tasks_to_the_checklist"
                     } else {
-                        "own.legacy.un1_added_0_tasks_to_the_checklist_90e7a088"
+                        "own.legacy.un1_added_0_tasks_to_the_checklist"
                     };
                     // 官方 `Locale.Declension(key, count)`：`{0}` = 数量。
                     fill_mixed(
@@ -413,10 +413,10 @@ fn service_text_json(
                     (false, true) => "TodoTasksNotCompletedOut",
                 };
                 let own = match (marked_as_done, outgoing) {
-                    (true, false) => "own.legacy.un1_marked_0_tasks_as_done_9f0e8dc5",
-                    (true, true) => "own.legacy.you_marked_0_tasks_as_done_95ddcec9",
-                    (false, false) => "own.legacy.un1_marked_0_tasks_as_not_done_7fc641ee",
-                    (false, true) => "own.legacy.you_marked_0_tasks_as_not_done_8b9012e3",
+                    (true, false) => "own.legacy.un1_marked_0_tasks_as_done",
+                    (true, true) => "own.legacy.you_marked_0_tasks_as_done",
+                    (false, false) => "own.legacy.un1_marked_0_tasks_as_not_done",
+                    (false, true) => "own.legacy.you_marked_0_tasks_as_not_done",
                 };
                 fill_mixed(
                     &localized_plural_template(key, own, count as i64),
@@ -484,7 +484,7 @@ fn service_text_json(
         }
         "messageGameScore" => {
             let score = int_at(data, "score");
-            crate::i18n::tr_owned("own.appdata.actor_scored_score_in_the_game_fdea8626")
+            crate::i18n::tr_owned("own.appdata.actor_scored_score_in_the_game")
                 .replace("{actor}", &actor)
                 .replace("{score}", &score.to_string())
         }
@@ -525,7 +525,7 @@ fn finish_service_text(text: String, fallback_text: &str) -> String {
     if !fallback_text.trim().is_empty() {
         return fallback_text.to_owned();
     }
-    i18n::tr_owned("own.legacy.service_message_ab6135fe")
+    i18n::tr_owned("own.legacy.service_message")
 }
 
 /// 「发言者 + 目标」类模板：`un1`/`un2` 两套口径都兼容。

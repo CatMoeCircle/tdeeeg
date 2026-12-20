@@ -332,7 +332,7 @@ pub fn header(ui: &mut Ui, message_id: i64) -> bool {
     let pad_right = 8.0;
     let pad_y = 6.0;
     let text_width = (available - pad_left - pad_right).max(1.0);
-    let title = i18n::tr_owned("AI 摘要");
+    let title = i18n::tr_owned("own.ui.ai_summary");
     let hint = i18n::tr_owned("SummarySubtitle");
     let loading = i18n::tr_owned("Loading");
     let retry = i18n::tr_owned("TryAgain");

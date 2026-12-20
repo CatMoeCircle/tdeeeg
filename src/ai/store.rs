@@ -445,7 +445,7 @@ pub fn uuid() -> String {
 }
 
 fn tr_new_chat() -> String {
-    crate::i18n::tr_owned("新对话")
+    crate::i18n::tr_owned("own.ai.new_chat")
 }
 
 /// CJK 按 1 字符 1 token、其余按 4 字符 1 token 估算（向上取整）。

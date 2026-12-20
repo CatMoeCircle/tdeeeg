@@ -517,7 +517,7 @@ fn preformatted(ui: &mut Ui, text: &RichText, language: &str, ctx: &BlockCtx) {
     let code = text.plain();
     let code_color = theme::text_primary();
     let label = if language.trim().is_empty() {
-        crate::i18n::tr_owned("代码")
+        crate::i18n::tr_owned("own.ui.code")
     } else {
         language.trim().to_owned()
     };
@@ -1825,7 +1825,7 @@ fn author_date(ui: &mut Ui, author: &RichText, publish_date: i32) {
     let mut line = if author.trim().is_empty() {
         String::new()
     } else {
-        let template = crate::i18n::tr_owned("作者：{0}");
+        let template = crate::i18n::tr_owned("own.ui.author_0");
         if template.contains("{0}") {
             template.replace("{0}", author.trim())
         } else {
@@ -2013,7 +2013,7 @@ fn chat_link(
 fn embedded(ui: &mut Ui, url: &str, caption: &crate::store::rich::RichCaption, ctx: &BlockCtx) {
     let inner_width = (ctx.width - 20.0).max(40.0);
     let title = if url.trim().is_empty() {
-        crate::i18n::tr_owned("网页")
+        crate::i18n::tr_owned("own.ui.web_page")
     } else {
         url.trim().to_owned()
     };

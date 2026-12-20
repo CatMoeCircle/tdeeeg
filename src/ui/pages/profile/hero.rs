@@ -390,7 +390,7 @@ pub(super) fn identity_column(
         }
         // 纯会员无 emoji 状态时给 ⭐ 槽位加 lng_premium_summary_title 悬浮说明。
         let resp = if data.emoji_status.is_none() {
-            resp.on_hover_text(crate::i18n::tr_owned("会员"))
+            resp.on_hover_text(crate::i18n::tr_owned("own.profile.premium"))
         } else {
             resp
         };
@@ -653,7 +653,7 @@ pub(super) fn handle_action(
         ProfileAction::Call => {
             out.push(ProfileUiAction::Call(chat_id));
             // 通话（VoIP）未实现，提示必须说人话，不写「待 App 接线」这种开发者口吻。
-            out.note = Some(crate::i18n::tr_owned("通话功能暂未支持"));
+            out.note = Some(crate::i18n::tr_owned("own.profile.calls_aren_t_supported_yet"));
         }
         ProfileAction::ToggleMute => {
             state.muted_override = Some(!state.effective_muted(data));

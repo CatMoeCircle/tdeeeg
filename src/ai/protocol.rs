@@ -464,7 +464,7 @@ pub fn fetch_models(
 ) -> Result<Vec<RemoteModel>, String> {
     let base = endpoint.trim().trim_end_matches('/');
     if base.is_empty() {
-        return Err("own.appdata.ndpoint_is_empty_02bb6293".to_string());
+        return Err("own.appdata.endpoint_is_empty".to_string());
     }
     if api_key.bytes().any(|b| !(0x20..=0x7e).contains(&b)) {
         return Err("API Key 含非法字符".to_string());

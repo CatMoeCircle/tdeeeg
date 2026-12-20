@@ -165,7 +165,7 @@ impl App {
         let is_action = is_settings_action_key(key);
         if is_action {
             if !queued && !self.queue.contains(&queue_key) {
-                self.handle_settings_error(&queue_key, "own.appdata.he_request_queue_is_busy_please_tr_799faf35", 429);
+                self.handle_settings_error(&queue_key, "own.appdata.the_request_queue_is_busy_please_try_again_later", 429);
             }
             return;
         }
@@ -176,7 +176,7 @@ impl App {
             } else if self.server.loads.is_loading(page_key) {
                 self.server.loads.mark_failed(
                     page_key,
-                    "own.appdata.he_request_queue_is_busy_please_tr_799faf35".to_owned(),
+                    "own.appdata.the_request_queue_is_busy_please_try_again_later".to_owned(),
                     self.clock + 3.0,
                 );
             }
@@ -718,10 +718,10 @@ impl App {
                             }
                         }
                         self.apply_privacy_exception(index);
-                        crate::ui::components::toast::success("own.appdata.rivacy_exception_submitted_22f7253a");
+                        crate::ui::components::toast::success("own.appdata.privacy_exception_submitted");
                     }
                 } else {
-                    crate::ui::components::toast::warning("own.appdata.nly_users_can_be_added_as_privacy_43a33ba9");
+                    crate::ui::components::toast::warning("own.appdata.only_users_can_be_added_as_privacy_exceptions_right_now");
                 }
                 true
             }
@@ -776,7 +776,7 @@ impl App {
                 let chat = update.get("chat").unwrap_or(update);
                 match srv::chat_private_user_id(chat) {
                     Some(user_id) if user_id != 0 => self.set_business_bot_user(user_id),
-                    _ => crate::ui::components::toast::warning("own.appdata.hoose_a_valid_bot_username_ca5eba3a"),
+                    _ => crate::ui::components::toast::warning("own.appdata.choose_a_valid_bot_username"),
                 }
                 true
             }
@@ -785,16 +785,16 @@ impl App {
                 match srv::chat_private_user_id(chat) {
                     Some(user_id) if user_id != 0 => {
                         self.block_sender(user_id);
-                        crate::ui::components::toast::success("own.appdata.lock_request_sent_c0bd453e");
+                        crate::ui::components::toast::success("own.appdata.block_request_sent");
                     }
                     Some(_) => {
-                        crate::ui::components::toast::warning("own.web.user_not_found_11d76c8a");
+                        crate::ui::components::toast::warning("own.common.user_not_found");
                     }
                     None => {
                         let chat_id = srv::chat_id(chat).unwrap_or(0);
                         if chat_id != 0 {
                             self.block_chat(chat_id);
-                            crate::ui::components::toast::success("own.appdata.lock_request_sent_c0bd453e");
+                            crate::ui::components::toast::success("own.appdata.block_request_sent");
                         }
                     }
                 }
@@ -1075,7 +1075,7 @@ impl App {
                 true
             }
             "tonWalletTransferResult" if key == "wallet_send" => {
-                crate::ui::components::toast::success("own.appdata.ransfer_broadcast_waiting_for_conf_063f0777");
+                crate::ui::components::toast::success("own.appdata.transfer_broadcast_waiting_for_confirmation");
                 // 上一单的收款人解析结果必须清掉：下一单若还用用户名，必须重新解析。
                 self.reset_wallet_recipient();
                 self.refresh_settings_page(SettingsPage::Wallet);
@@ -1152,7 +1152,7 @@ impl App {
             "seconds" if key == "act:ping_proxy" => {
                 let seconds = srv::parse_seconds(update);
                 crate::ui::components::toast::success(crate::i18n::tr_fmt(
-                    "own.appdata.roxy_latency_ms_59d0ee35",
+                    "own.appdata.proxy_latency_ms",
                     &[seconds.max(0).to_string()],
                 ));
                 true
@@ -1178,7 +1178,7 @@ impl App {
                 if self.settings.account_extra.personal_chat_id != 0 {
                     crate::ui::components::toast::success(crate::i18n::tr(
                         "EditProfileChannelSet",
-                        "own.web.profile_channel_updated_16291407",
+                        "own.common.profile_channel_updated",
                     ));
                 }
                 true
@@ -1338,7 +1338,7 @@ impl App {
             key,
             "act:name" | "act:bio" | "act:username" | "act:username_toggle" | "act:personal_chat"
         ) {
-            crate::ui::components::toast::success("own.appdata.ettings_synced_7e83a6ba");
+            crate::ui::components::toast::success("own.appdata.settings_synced");
         }
     }
 
@@ -1414,9 +1414,9 @@ impl App {
             return;
         }
         let text = if is_action {
-            crate::i18n::tr_named("设置操作失败：{message}", &[("message", &message)])
+            crate::i18n::tr_named("own.settings.couldn_t_change_settings_message", &[("message", &message)])
         } else {
-            crate::i18n::tr_named("own.appdata.ailed_to_load_settings_message_01093f5d", &[("message", &message)])
+            crate::i18n::tr_named("own.appdata.failed_to_load_settings_message", &[("message", &message)])
         };
         crate::ui::components::toast::error(text);
     }
@@ -1850,9 +1850,9 @@ impl App {
                     is_chat: sender.is_chat,
                     name: if sender.name.is_empty() {
                         if sender.is_chat {
-                            crate::i18n::tr_named("频道 {id}", &[("id", &sender.id.to_string())])
+                            crate::i18n::tr_named("own.settings.channel_id", &[("id", &sender.id.to_string())])
                         } else {
-                            crate::i18n::tr_named("own.appdata.ser_id_19e4a453", &[("id", &sender.id.to_string())])
+                            crate::i18n::tr_named("own.appdata.user_id", &[("id", &sender.id.to_string())])
                         }
                     } else {
                         sender.name.clone()
@@ -2652,7 +2652,7 @@ fn storage_type_label(file_type: &str) -> &'static str {
     match file_type {
         "fileTypePhoto" => "AttachPhoto",
         "fileTypeVideo" => "AttachVideo",
-        "fileTypeAnimation" => "own.web.animations_de9dcfdf",
+        "fileTypeAnimation" => "own.common.animations",
         "fileTypeDocument" => "FilesDataUsage",
         "fileTypeAudio" => "AttachMusic",
         "fileTypeVoiceNote" => "SharedVoiceTab2",
@@ -3001,7 +3001,7 @@ impl App {
                 {
                     crate::ui::components::toast::info("TDLib 方法已发送");
                 } else {
-                    crate::ui::components::toast::error("own.appdata.he_request_queue_is_busy_please_tr_799faf35");
+                    crate::ui::components::toast::error("own.appdata.the_request_queue_is_busy_please_try_again_later");
                 }
             }
             SettingsCommand::LogOut => {
@@ -3805,8 +3805,8 @@ impl App {
         self.settings.proxy.enabled = applied;
         if !applied {
             match mode {
-                0 => crate::ui::components::toast::info("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
-                1 => crate::ui::components::toast::warning("own.appdata.o_system_proxy_found_connected_dir_61ad5ae3"),
+                0 => crate::ui::components::toast::info("own.appdata.no_system_proxy_found_connected_directly"),
+                1 => crate::ui::components::toast::warning("own.appdata.no_system_proxy_found_connected_directly"),
                 _ => {}
             }
         }
@@ -4018,7 +4018,7 @@ impl App {
     fn handle_wallet_failure(&mut self, message: &str) {
         // 解析阶段失败 = 还没开始转账，弹窗本来就开着，只清结果、留原因（可以改了再试）。
         if self.settings.wallet_extra.send_resolving {
-            let text = crate::i18n::tr_named("收款人解析失败：{message}", &[("message", message)]);
+            let text = crate::i18n::tr_named("own.settings.couldn_t_resolve_recipient_message", &[("message", message)]);
             self.settings.wallet_extra.send_resolving = false;
             self.settings.wallet_extra.send_resolved_user_id = 0;
             self.settings.wallet_extra.send_resolved_address.clear();
@@ -4027,7 +4027,7 @@ impl App {
             eprintln!("[wallet] 收款人解析失败：{message}");
             return;
         }
-        let text = crate::i18n::tr_named("转账失败：{message}", &[("message", message)]);
+        let text = crate::i18n::tr_named("own.settings.transfer_failed_message", &[("message", message)]);
         let retryable = ["COMMENT_UNAVAILABLE", "IN_PROGRESS", "ACCESS_DENIED"]
             .iter()
             .any(|code| message.contains(code));

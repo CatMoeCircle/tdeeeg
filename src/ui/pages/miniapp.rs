@@ -132,7 +132,7 @@ pub fn more_menu_items(settings_visible: bool) -> Vec<(MoreAction, String, Icon)
     ));
     items.push((
         MoreAction::OpenInBrowser,
-        crate::i18n::tr_owned("own.settings-misc.pen_in_browser_b1739b0e"),
+        crate::i18n::tr_owned("own.settings-misc.open_in_browser"),
         Icon::ExternalLink,
     ));
     items.push((
@@ -249,11 +249,11 @@ fn consent_prompt(ctx: &egui::Context, prompt: &ConsentPrompt) -> Option<MiniApp
     let mut cancel = false;
     let outcome = kit::modal_dialog_spec(
         ctx,
-        kit::ModalSpec::new("miniapp_consent", "own.web.open_mini_app_36a5ffe0", 360.0),
+        kit::ModalSpec::new("miniapp_consent", "own.common.open_mini_app", 360.0),
         |ui| {
             ui.label(format!(
                 "{}\n{}",
-                crate::i18n::tr_owned("own.settings-misc.afe_mode_is_on_you_need_to_confirm_1930898a"),
+                crate::i18n::tr_owned("own.settings-misc.safe_mode_is_on_you_need_to_confirm_every_time_a_mini_app_opens"),
                 prompt.title
             ));
             if !prompt.url.is_empty() {
@@ -300,7 +300,7 @@ fn external_prompt(ctx: &egui::Context, prompt: &ExternalPrompt) -> Option<MiniA
         kit::ModalSpec::new("miniapp_external", "在浏览器中打开链接？", 380.0),
         |ui| {
             ui.label(crate::i18n::tr_owned(
-                "own.settings-misc.his_mini_app_wants_to_open_an_exte_ee0ca80c",
+                "own.settings-misc.this_mini_app_wants_to_open_an_external_page_it_will_be_opened_i",
             ));
             ui.add_space(4.0);
             ui.label(
@@ -340,7 +340,7 @@ fn close_prompt(ctx: &egui::Context, prompt: &ClosePrompt) -> Option<MiniAppActi
         ctx,
         kit::ModalSpec::new("miniapp_close_confirm", "关闭 Mini App？", 340.0),
         |ui| {
-            ui.label(crate::i18n::tr_owned("own.settings-misc.his_mini_app_asks_for_confirmation_0451949e"));
+            ui.label(crate::i18n::tr_owned("own.settings-misc.this_mini_app_asks_for_confirmation_before_it_closes"));
         },
         Some(|ui: &mut Ui| -> kit::ModalChoice {
             if kit::button(ui, &crate::i18n::tr("Close", "Close"), true) {

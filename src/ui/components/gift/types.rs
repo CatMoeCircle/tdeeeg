@@ -120,7 +120,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
                 rows.push(DetailRow {
                     entities: Vec::new(),
                     label: Some(crate::i18n::tr_owned(
-                        "own.web.lng_gift_unique_availability_label_3a787d90",
+                        "own.common.circulation",
                     )),
                     kind: DetailKind::Text,
                     value: format!(
@@ -164,7 +164,7 @@ fn rarity_text(rarity: &GiftRarity) -> Option<String> {
     match rarity {
         GiftRarity::PerMille(_) => rarity.percent_text(),
         GiftRarity::Uncommon => Some(crate::i18n::tr_owned(
-            "own.web.lng_gift_uncommon_tag_8f14ae2b",
+            "own.common.rare",
         )),
         GiftRarity::Rare => Some(crate::i18n::tr_owned("GiftRarityRare")),
         GiftRarity::Epic => Some("epic".to_owned()),
@@ -197,5 +197,5 @@ pub(super) fn sender_title(gift: &GiftTile) -> String {
         .as_ref()
         .map(|sender| sender.name.clone())
         .unwrap_or_else(|| crate::i18n::tr_owned("StarsReactionAnonymous"));
-    crate::i18n::tr_owned("own.web.lng_action_gift_got_subtitle_3962e8b6").replace("{user}", &name)
+    crate::i18n::tr_owned("own.common.received_a_gift_from_user").replace("{user}", &name)
 }

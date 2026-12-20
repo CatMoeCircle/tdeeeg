@@ -174,7 +174,7 @@ fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option
         }
         LoadState::Failed => {
             meta.push_str(" · ");
-            meta.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"));
+            meta.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.failed"));
         }
         LoadState::Ready => {
             meta.push_str(" · ");
@@ -346,7 +346,7 @@ fn file_meta(item: &FileItem) -> String {
     let size = if item.size > 0 {
         file_size_text(item.size)
     } else {
-        crate::i18n::tr_owned("own.message.nknown_size_23165c3f").to_owned()
+        crate::i18n::tr_owned("own.message.unknown_size").to_owned()
     };
     match extension(&item.name) {
         Some(ext) => format!("{} · {}", ext.to_ascii_uppercase(), size),
@@ -442,7 +442,7 @@ fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f3
             }
             LoadState::Failed => {
                 status.push_str(" · ");
-                status.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.ailed_e0dab22b"));
+                status.push_str(&crate::i18n::tr("DownloadFailed", "own.overlays.failed"));
             }
             _ => {}
         }
@@ -837,7 +837,7 @@ fn audio_meta(item: &FileItem) -> String {
     let size = if item.size > 0 {
         file_size_text(item.size)
     } else {
-        crate::i18n::tr_owned("own.message.nknown_size_23165c3f").to_owned()
+        crate::i18n::tr_owned("own.message.unknown_size").to_owned()
     };
     if item.duration > 0 {
         format!("{} · {}", fmt_clock(item.duration as f32), size)

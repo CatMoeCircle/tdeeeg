@@ -190,7 +190,7 @@ pub(crate) fn apply_debug_env(app: &mut App) {
                 crate::ui::components::toast::set_duration_ms(v);
             }
         }
-        let content = "own.web.toast_preview_hover_to_pause_swipe_ef6f03a9";
+        let content = "own.common.toast_preview_hover_to_pause_swipe_down_to_dismiss";
         let count = std::env::var("TD_TOAST_COUNT")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())

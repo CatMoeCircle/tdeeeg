@@ -194,13 +194,13 @@ fn clear_recipient(extra: &mut crate::settings::wallet::WalletExtra) {
 fn amount_error_text(error: crate::settings::server::TonAmountError) -> String {
     use crate::settings::server::TonAmountError;
     match error {
-        TonAmountError::Empty => crate::i18n::tr_owned("请输入转账金额"),
+        TonAmountError::Empty => crate::i18n::tr_owned("own.settings.enter_the_transfer_amount"),
         // 金额是钱：不猜、不四舍五入，让用户自己改。
-        TonAmountError::NotANumber => crate::i18n::tr_owned("金额只能填数字，例如 1.5"),
+        TonAmountError::NotANumber => crate::i18n::tr_owned("own.settings.amount_must_be_a_number_e_g_1_5"),
         TonAmountError::TooManyDecimals => {
-            crate::i18n::tr_owned("金额最多 9 位小数（Gram 的最小单位是 10^-9）")
+            crate::i18n::tr_owned("own.settings.up_to_9_decimal_places_the_smallest_gram_unit_is_10_9")
         }
-        TonAmountError::Overflow => crate::i18n::tr_owned("金额过大，无法表示"),
+        TonAmountError::Overflow => crate::i18n::tr_owned("own.settings.the_amount_is_too_large_to_display"),
     }
 }
 
@@ -267,7 +267,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     if refresh_clicked {
         out.commands
             .push(SettingsCommand::RefreshPage(SettingsPage::Wallet));
-        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_wallet_c7c3ea88"));
+        note = Some(crate::i18n::tr_owned("own.legacy.refreshing_wallet"));
     }
     if more_clicked {
         settings.wallet_extra.more_open = !more_open;
@@ -391,7 +391,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             ui.cursor().min.x + col_w * 0.5,
                             ui.cursor().min.y + 20.0,
-                            "own.web.no_transactions_yet_fe493ec3",
+                            "own.common.no_transactions_yet_2",
                             12.0,
                             theme::text_faint(),
                         );
@@ -425,7 +425,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 StrokeKind::Inside,
                             );
                             let g = ui.painter().layout_no_wrap(
-                                crate::i18n::tr("ShowMore", "own.web.load_more_3a0fab49"),
+                                crate::i18n::tr("ShowMore", "own.common.load_more"),
                                 FontId::proportional(12.0),
                                 theme::brand(),
                             );
@@ -538,7 +538,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui.ctx().copy_text(address.clone());
                             extra.address_copied = true;
                             extra.more_open = false;
-                            note = Some(crate::i18n::tr_owned("own.legacy.receiving_address_copied_f2671919"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.receiving_address_copied"));
                         }
                         // 状态块（border-t px-4 py-2.5 两行小字）
                         let (status, _) =
@@ -561,9 +561,9 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             ui,
                             Pos2::new(status.left() + 68.0, status.top() + 10.0),
                             if backup_enabled {
-                                "own.web.enabled_d78cde07"
+                                "own.common.enabled"
                             } else {
-                                "own.web.not_enabled_b9004e6f"
+                                "own.common.not_enabled"
                             },
                             12.0,
                             theme::text_primary(),
@@ -614,7 +614,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .frame(modal_frame())
             .show(&ctx, |ui| {
                 ui.set_width(400.0);
-                modal_title(ui, "own.web.send_gram_7853bc16");
+                modal_title(ui, "own.common.send_gram");
                 let extra = &mut settings.wallet_extra;
                 let mut mode = extra.send_mode;
                 if kit::segment_bar(
@@ -633,7 +633,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ui.add_space(6.0);
                 if extra.send_mode == 0 {
                     // 改用户名同样作废旧解析结果（这里只能清状态，真正的解析在 App 侧发起）。
-                    if kit::text_row(ui, "WalletRecipient", "own.web.telegram_username_71faa6bf", &mut extra.send_username)
+                    if kit::text_row(ui, "WalletRecipient", "own.common.telegram_username", &mut extra.send_username)
                     {
                         clear_recipient(extra);
                         changed = true;
@@ -653,10 +653,10 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         );
                     }
                 } else {
-                    changed |= kit::text_row(ui, "own.web.ton_address_1352f363", "UQ…", &mut extra.send_address);
+                    changed |= kit::text_row(ui, "own.common.ton_address", "UQ…", &mut extra.send_address);
                 }
-                changed |= kit::text_row(ui, "own.web.amount_34943c40", "0.00", &mut extra.send_amount);
-                changed |= kit::text_row(ui, "ProfileNotes", "own.web.optional_comment_ef950bf4", &mut extra.send_comment);
+                changed |= kit::text_row(ui, "own.common.amount", "0.00", &mut extra.send_amount);
+                changed |= kit::text_row(ui, "ProfileNotes", "own.common.optional_comment", &mut extra.send_comment);
                 // 解析 / 转账失败的中文原因留在弹窗里（toast 会消失，这里要一直可见）。
                 if let Some(note_text) = extra.send_note.clone() {
                     paragraph(ui, &note_text, 11.5, AMBER);
@@ -668,7 +668,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     11.5,
                     theme::text_faint(),
                 );
-                paragraph(ui, "own.settings-misc.ransfers_on_the_ton_blockchain_can_b9c829d1", 11.5, AMBER);
+                paragraph(ui, "own.settings-misc.transfers_on_the_ton_blockchain_cannot_be_reversed", 11.5, AMBER);
                 // 用户名模式在解析成功前不给「发送」按钮：按钮永远做它说的事（V2），
                 // 不给一个点了只会提示「还没解析」的假按钮。
                 let ready = extra.send_mode == 1 || !extra.send_resolved_address.is_empty();
@@ -700,7 +700,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 out.commands.push(SettingsCommand::ResolveWalletRecipient(
                     settings.wallet_extra.send_username.trim().to_owned(),
                 ));
-                note = Some(crate::i18n::tr_owned("正在解析收款人…"));
+                note = Some(crate::i18n::tr_owned("own.settings.resolving_recipient"));
             }
             SubmitKind::Send => {
                 // 金额：字符串 → nanogram 整数（不经过 f64，见 parse_gram_nanograms）。
@@ -712,7 +712,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     }
                     Ok(nanograms) => {
                         if nanograms <= 0 {
-                            note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_transfer_amount_ee50a240"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_transfer_amount"));
                         } else {
                             let comment = settings.wallet_extra.send_comment.trim().to_owned();
                             let (user_id, address) = if settings.wallet_extra.send_mode == 0 {
@@ -731,13 +731,13 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                             });
                             settings.wallet_extra.send_open = false;
                             clear_recipient(&mut settings.wallet_extra);
-                            note = Some(crate::i18n::tr_owned("own.legacy.transfer_request_submitted_11f13279"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.transfer_request_submitted"));
                         }
                     }
                 }
             }
             SubmitKind::Pending => {
-                note = Some(crate::i18n::tr_owned("正在解析收款人，请稍候…"));
+                note = Some(crate::i18n::tr_owned("own.settings.resolving_recipient_please_wait"));
             }
             SubmitKind::None => {}
         }
@@ -753,20 +753,20 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 .frame(modal_frame())
                 .show(&ctx, |ui| {
                     ui.set_width(360.0);
-                    modal_title(ui, "own.web.transaction_details_0191faa5");
+                    modal_title(ui, "own.common.transaction_details");
                     let amount = format!("{} GRAM", tx.amount);
                     let fee = if tx.positive {
-                        crate::i18n::tr_owned("own.legacy.free_no_transfer_fee_1c8fb296")
+                        crate::i18n::tr_owned("own.legacy.free_no_transfer_fee")
                     } else {
                         "0.005 GRAM".to_string()
                     };
                     let state = if tx_failed(tx) {
                         crate::i18n::tr("StarsFailed", "WalletTransferStatusFailed")
                     } else {
-                        crate::i18n::tr_owned("own.web.completed_e99b48a2")
+                        crate::i18n::tr_owned("own.common.completed")
                     };
-                    let type_label = crate::i18n::tr_owned("own.web.type_e4e46c72");
-                    let amount_label = crate::i18n::tr_owned("own.web.amount_34943c40");
+                    let type_label = crate::i18n::tr_owned("own.common.type");
+                    let amount_label = crate::i18n::tr_owned("own.common.amount");
                     let desc_label = crate::i18n::tr("Caption", "Caption");
                     let fee_label = crate::i18n::tr_owned("WalletFee");
                     let state_label = crate::i18n::tr("Gift2Status", "Gift2Status");
@@ -799,7 +799,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 settings.wallet_extra.phrase_copy_deadline = None;
                 settings.wallet_extra.phrase_copied = false;
                 settings.wallet_extra.phrase_copy_confirm = false;
-                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_cleared_from_the_clipboar_c886f0c9"));
+                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_cleared_from_the_clipboard"));
             } else {
                 let remaining = deadline.saturating_duration_since(now);
                 clipboard_remaining = Some(remaining.as_secs() + 1);
@@ -812,17 +812,17 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             .frame(modal_frame())
             .show(&ctx, |ui| {
                 ui.set_width(420.0);
-                modal_title(ui, "own.settings-misc.ack_up_secret_phrase_1eacf0af");
+                modal_title(ui, "own.settings-misc.back_up_secret_phrase");
                 let extra = &mut settings.wallet_extra;
                 match step {
                     1 => {
                         warning_box(
                             ui,
-                            "own.web.the_recovery_phrase_gives_full_con_916bc22c",
+                            "own.common.the_recovery_phrase_gives_full_control_over_the_wallet_never_sha",
                         );
                         paragraph(
                             ui,
-                            "own.settings-misc.our_12_secret_words_will_be_shown_a7084d8d",
+                            "own.settings-misc.your_12_secret_words_will_be_shown_next_make_sure_nobody_can_see",
                             12.0,
                             theme::text_muted(),
                         );
@@ -839,12 +839,12 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     2 => {
                         paragraph(
                             ui,
-                            "own.web.enter_your_telegram_two_step_verif_1223b307",
+                            "own.common.enter_your_telegram_two_step_verification_password_to_export_the",
                             12.0,
                             theme::text_muted(),
                         );
                         changed |=
-                            kit::secret_row(ui, "UseProxyPassword", "own.web.two_step_verification_password_4e69e7dd", &mut extra.phrase_password);
+                            kit::secret_row(ui, "UseProxyPassword", "own.common.two_step_verification_password", &mut extra.phrase_password);
                         let (back, confirm) =
                             modal_footer(ui, Some(&crate::i18n::tr("OK", "OK")), Some("Back"));
                         (back, confirm)
@@ -853,25 +853,25 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         if extra.phrase_words.is_empty() {
                             paragraph(
                                 ui,
-                                "own.legacy.fetching_the_mnemonic_104881bb",
+                                "own.legacy.fetching_the_mnemonic",
                                 12.0,
                                 theme::text_muted(),
                             );
                             paragraph(
                                 ui,
-                                "own.settings-misc.f_it_does_not_appear_after_a_while_145773a1",
+                                "own.settings-misc.if_it_does_not_appear_after_a_while_close_this_and_try_again",
                                 11.0,
                                 theme::text_faint(),
                             );
                         } else {
                             paragraph(
                                 ui,
-                                "own.web.write_these_words_down_in_order_an_4fdfa1c1",
+                                "own.common.write_these_words_down_in_order_and_keep_them_offline",
                                 12.0,
                                 theme::text_muted(),
                             );
                             phrase_grid(ui, &extra.phrase_words);
-                            warning_box(ui, "own.settings-misc.he_secret_phrase_gives_full_contro_bbe082d6");
+                            warning_box(ui, "own.settings-misc.the_secret_phrase_gives_full_control_of_your_wallet_never_share");
                         }
                         if extra.phrase_copy_confirm {
                             warning_box(ui, &format!(
@@ -891,7 +891,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         let copy_label = crate::i18n::tr("Copy", "Copy");
                         let close_label = crate::i18n::tr("Close", "Close");
                         let back_label = crate::i18n::tr("Back", "Back");
-                        let confirm_copy = crate::i18n::tr_owned("own.legacy.confirm_copy_25654ca8");
+                        let confirm_copy = crate::i18n::tr_owned("own.legacy.confirm_copy");
                         let (primary, secondary) = if extra.phrase_words.is_empty() {
                             (None, close_label.as_str())
                         } else if extra.phrase_copy_confirm {
@@ -943,7 +943,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     extra.phrase_step = 3;
                     out.commands
                         .push(SettingsCommand::RequestWalletSecret(password));
-                    note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_mnemonic_104881bb"));
+                    note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_mnemonic"));
                 }
             }
             _ => {
@@ -953,7 +953,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     } else {
                         if extra.phrase_copied || extra.phrase_copy_deadline.is_some() {
                             ui.ctx().copy_text(String::new());
-                            note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_c_6ffbc26a"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_cleared"));
                         }
                         extra.phrase_step = 0;
                         extra.phrase_words.clear();
@@ -983,7 +983,7 @@ pub fn wallet_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if modal.should_close() {
             if extra.phrase_copied || extra.phrase_copy_deadline.is_some() {
                 ui.ctx().copy_text(String::new());
-                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_c_6ffbc26a"));
+                note = Some(crate::i18n::tr_owned("own.legacy.mnemonic_dialog_closed_clipboard_cleared"));
             }
             extra.phrase_step = 0;
             extra.phrase_words.clear();

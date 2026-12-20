@@ -31,11 +31,11 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut commands = Vec::new();
 
     // H9：整页不查翻译表——这里所有 kit 控件传的都是硬编码中文，原样显示即可。
-    out.back = kit::page_scaffold(ui, "own.web.developer_options_e3046cc9", |ui| {
+    out.back = kit::page_scaffold(ui, "own.common.developer_options", |ui| {
         #[cfg(debug_assertions)]
         crate::i18n::without_translation(|| {
             // ── 发送 TDLib 方法 ──
-            dev_heading(ui, "own.web.send_tdlib_method_9532ba72");
+            dev_heading(ui, "own.common.send_tdlib_method");
             paragraph(
             ui,
             "粘贴 JSON 请求（如 {\"_\":\"getMe\"}），或直接输入方法名（如 getMe），结果会打印到控制台。调试时请谨慎操作。",
@@ -137,7 +137,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_sep(ui);
 
             // ── 右键菜单 ──
-            dev_heading(ui, "own.web.context_menu_9b71d39a");
+            dev_heading(ui, "own.common.context_menu");
             if kit::switch_card(
             ui,
             "显示「复制 JSON」调试项",
@@ -150,11 +150,11 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_sep(ui);
 
             // ── 日志 ──
-            dev_heading(ui, "own.web.logs_4de50894");
+            dev_heading(ui, "own.common.logs");
             if kit::switch_card(
                 ui,
-                "own.web.print_updates_to_console_778b2f46",
-                "own.web.log_updates_to_the_console_and_sho_fee84a7c",
+                "own.common.print_updates_to_console",
+                "own.common.log_updates_to_the_console_and_show_recent_tdlib_update_entries",
                 &mut settings.net_extra.dev_log_updates,
                 Vec2::new(36.0, 20.0),
             ) {
@@ -190,7 +190,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         StrokeKind::Inside,
                     );
                     let g = ui.painter().layout_no_wrap(
-                        "own.web.waiting_for_update_events_they_app_4c41e154".to_owned(),
+                        "own.common.waiting_for_update_events_they_appear_after_interacting_with_tel".to_owned(),
                         FontId::proportional(12.0),
                         theme::text_faint(),
                     );
@@ -232,16 +232,16 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_sep(ui);
 
             // ── Toast（预览）──
-            dev_heading(ui, "own.web.toast_preview_1bafd9d5");
+            dev_heading(ui, "own.common.toast_preview");
             paragraph(
             ui,
-            "own.web.all_toast_success_error_warning_in_86155711",
+            "own.common.all_toast_success_error_warning_info_go_through_the_swipetoast_c",
             12.0,
             theme::text_muted(),
         );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                inline_label(ui, "own.web.position_76803dd7", 12.0, theme::text_muted());
+                inline_label(ui, "own.common.position", 12.0, theme::text_muted());
                 ui.add_space(6.0);
                 let opts: Vec<(&str, bool)> =
                     toast::PLACEMENTS.iter().map(|p| (*p, true)).collect();
@@ -250,7 +250,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     toast::set_placement(i);
                 }
                 ui.add_space(16.0);
-                inline_label(ui, "own.web.auto_close_949c237d", 12.0, theme::text_muted());
+                inline_label(ui, "own.common.auto_close", 12.0, theme::text_muted());
                 ui.add_space(6.0);
                 let mut ms = toast::duration_ms().min(u32::MAX as u64) as u32;
                 if kit::number_field(ui, &mut ms, 112.0, 500.0) {
@@ -260,7 +260,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 inline_label(ui, "ms（0 = 不自动关闭）", 12.0, theme::text_faint());
             });
             ui.add_space(12.0);
-            paragraph(ui, "own.web.fire_a_real_toast_6dd63e24", 12.0, theme::text_muted());
+            paragraph(ui, "own.common.fire_a_real_toast", 12.0, theme::text_muted());
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 for (label, color) in [
@@ -291,7 +291,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         Color32::WHITE,
                     );
                     if resp.clicked() {
-                        let sample = "own.web.toast_preview_hover_to_pause_swipe_ef6f03a9";
+                        let sample = "own.common.toast_preview_hover_to_pause_swipe_down_to_dismiss";
                         match label {
                             "success" => toast::success(sample),
                             "error" => toast::error(sample),
@@ -314,7 +314,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         );
             ui.add_space(12.0);
             if cfg!(feature = "demo") {
-                if kit::button(ui, "own.web.restore_all_3d96157b", false) {
+                if kit::button(ui, "own.common.restore_all", false) {
                     settings.ai_extra.initialized = false;
                     note = Some("已恢复 AI 演示预设".to_owned());
                 }
@@ -456,7 +456,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             section_sep(ui);
 
             // ── 翻译门控测试 ──
-            dev_heading(ui, "own.web.translate_gate_test_05206abf");
+            dev_heading(ui, "own.common.translate_gate_test");
             paragraph(
                 ui,
                 "输入文本，返回语言识别与「是否应翻译」检查结果（本地模型，不发起网络请求）。",
@@ -466,7 +466,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(12.0);
             if text_area(
                 ui,
-                "own.web.paste_or_type_text_to_check_98c8878e",
+                "own.common.paste_or_type_text_to_check",
                 &mut settings.net_extra.dev_lang_test,
                 3,
             ) {
@@ -492,7 +492,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             });
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if kit::button(ui, "own.web.check_40ffb348", true) {
+                if kit::button(ui, "own.common.check", true) {
                     let text = settings.net_extra.dev_lang_test.trim().to_owned();
                     if text.is_empty() {
                         note = Some("请输入待检测文本".to_owned());
@@ -547,10 +547,10 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
             // ── Option 状态（下面接多进程 IPC 区块，两段之间用分隔线隔开）──
             ui.horizontal(|ui| {
-                inline_label(ui, "own.web.option_status_b83c7710", 14.0, theme::text_primary());
+                inline_label(ui, "own.common.option_status", 14.0, theme::text_primary());
                 ui.add_space(8.0);
                 let g = ui.painter().layout_no_wrap(
-                    "own.web.live_bd1ab15a".to_owned(),
+                    "own.common.live".to_owned(),
                     FontId::proportional(10.0),
                     SUCCESS,
                 );
@@ -577,7 +577,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.add_space(4.0);
             paragraph(
             ui,
-            "own.web.options_from_the_tdlib_cache_updat_877657a3",
+            "own.common.options_from_the_tdlib_cache_updateoption_pushes_merge_into_this",
             12.0,
             theme::text_muted(),
         );
@@ -588,7 +588,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 theme::text_faint(),
             );
             ui.add_space(12.0);
-            if kit::button(ui, "own.web.reload_from_cache_c782980b", false) {
+            if kit::button(ui, "own.common.reload_from_cache", false) {
                 commands.push(kit::SettingsCommand::RefreshPage(SettingsPage::Developer));
                 note = Some("正在刷新 TDLib Options…".to_owned());
             }
@@ -603,7 +603,7 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     StrokeKind::Inside,
                 );
                 let g = ui.painter().layout_no_wrap(
-                    "own.web.no_cached_options_yet_they_appear_229c182e".to_owned(),
+                    "own.common.no_cached_options_yet_they_appear_as_you_interact_with_telegram".to_owned(),
                     FontId::proportional(12.0),
                     theme::text_faint(),
                 );

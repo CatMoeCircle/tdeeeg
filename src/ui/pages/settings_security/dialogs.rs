@@ -506,7 +506,7 @@ pub(super) fn two_step_modal(
                     ui.add_space(6.0);
                     step_about(
                         ui,
-                        &crate::i18n::tr_owned("own.settings-account.our_account_is_protected_with_two_b7a5e864"),
+                        &crate::i18n::tr_owned("own.settings-account.your_account_is_protected_with_two_step_verification_please_ente"),
                     );
                     ui.add_space(20.0);
                     underline_field(
@@ -760,7 +760,7 @@ pub(super) fn two_step_modal(
             TWO_STEP_AUTH => {
                 if current.trim().is_empty() {
                     // 这里要「错误文案」，不能复用 EnterPassword（那是输入框 label，包里是「输入密码」）。
-                    error = crate::i18n::tr_owned("own.settings-account.lease_enter_your_current_password_4b0b00e0");
+                    error = crate::i18n::tr_owned("own.settings-account.please_enter_your_current_password");
                 } else {
                     // 认证门禁：App 用 getRecoveryEmailAddress(password) 校验（一请求）。
                     error.clear();
@@ -772,7 +772,7 @@ pub(super) fn two_step_modal(
             TWO_STEP_SETUP | TWO_STEP_PASSWORD => {
                 let changing = step == TWO_STEP_PASSWORD;
                 if changing && current.is_empty() {
-                    error = crate::i18n::tr("EnterPassword", "own.settings-account.lease_enter_your_current_password_4b0b00e0");
+                    error = crate::i18n::tr("EnterPassword", "own.settings-account.please_enter_your_current_password");
                 } else if password.is_empty() {
                     error = crate::i18n::tr("PleaseEnterFirstPassword", "PleaseEnterFirstPassword");
                 } else if confirm.is_empty() {
@@ -935,9 +935,9 @@ fn auto_delete_banner(ui: &mut Ui) {
 fn ttl_phrase(seconds: i32) -> String {
     match seconds {
         // 语言包保留六种复数形态，按当前语言规则取 count=1 的形态。
-        86_400 => crate::i18n::tr_plural("Days", "own.web.1_day_11f478b6", 1),
-        604_800 => crate::i18n::tr_plural("Weeks", "own.legacy.1_week_03f32022", 1),
-        2_592_000 => crate::i18n::tr_plural("Months", "own.web.1_month_1788026c", 1),
+        86_400 => crate::i18n::tr_plural("Days", "own.common.1_day", 1),
+        604_800 => crate::i18n::tr_plural("Weeks", "own.legacy.1_week", 1),
+        2_592_000 => crate::i18n::tr_plural("Months", "own.common.1_month", 1),
         _ => ttl_duration((seconds / 86_400).max(1) as u32),
     }
 }
@@ -1022,7 +1022,7 @@ pub(super) fn auto_delete_modal(
                         let (row, _) =
                             ui.allocate_exact_size(Vec2::new(total_w, 58.0), Sense::hover());
                         // 复数条目的基键值带数量占位符（`{0} 天`）；这里只要单位标签。
-                        let units = [("Days", "SecretChatTimerDays"), ("Hours", "SecretChatTimerHours"), ("Minutes", "own.web.minutes_28bf227b")].map(
+                        let units = [("Days", "SecretChatTimerDays"), ("Hours", "SecretChatTimerHours"), ("Minutes", "own.common.minutes")].map(
                             |(key, own)| {
                                 crate::i18n::tr(key, own)
                                     .replace("{0}", "")
@@ -1057,7 +1057,7 @@ pub(super) fn auto_delete_modal(
                         ui.add_space(12.0);
                         let seconds = days * 86_400 + hours * 3600 + minutes * 60;
                         if seconds == 0 {
-                            error = crate::i18n::tr("AutoDeleteConfirmMessage", "own.web.time_must_be_greater_than_0_41a561af");
+                            error = crate::i18n::tr("AutoDeleteConfirmMessage", "own.common.time_must_be_greater_than_0");
                         } else if seconds > 365 * 86_400 {
                             error = crate::i18n::tr("SetCustomTime", "SetCustomTime");
                         }

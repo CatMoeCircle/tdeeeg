@@ -14,14 +14,14 @@ use eframe::egui::{
 // ── 模型列表 ─────────────────────────────────────────────────
 
 const CONTEXT_OPTIONS: [(&str, u32); 4] = [
-    ("own.web.not_set_55a04b58", 0),
+    ("own.common.not_set", 0),
     ("256K", 256_000),
     ("512K", 512_000),
     ("1M", 1_000_000),
 ];
 
 const OUTPUT_OPTIONS: [(&str, u32); 4] = [
-    ("own.web.not_set_55a04b58", 0),
+    ("own.common.not_set", 0),
     ("32K", 32_000),
     ("64K", 64_000),
     ("128K", 128_000),
@@ -139,14 +139,14 @@ fn remote_model_meta(model: &RemoteModel) -> String {
     if model.context_length > 0 {
         let value = format_token_count(model.context_length);
         parts.push(crate::i18n::tr_named(
-            "own.web.aisettings_metacontext_6a112323",
+            "own.common.context_n",
             &[("n", value.as_str())],
         ));
     }
     if model.max_output > 0 {
         let value = format_token_count(model.max_output);
         parts.push(crate::i18n::tr_named(
-            "own.web.aisettings_metaoutput_569c3bfc",
+            "own.common.output_n",
             &[("n", value.as_str())],
         ));
     }
@@ -244,7 +244,7 @@ fn custom_model_row(ui: &mut Ui, width: f32, query: &str) -> bool {
         ),
         theme::text_muted(),
     );
-    let text = crate::i18n::tr_fmt("添加模型「{}」", &[query.trim().to_string()]);
+    let text = crate::i18n::tr_fmt("own.ai_settings.add_model", &[query.trim().to_string()]);
     widgets::paint_truncated(
         ui,
         Pos2::new(rect.left() + 30.0, rect.center().y - 8.0),
@@ -331,7 +331,7 @@ pub(super) fn models_panel(
                 ui,
                 row.left() + 16.0,
                 row.center().y,
-                "模型列表",
+                "own.ai_settings.model_list",
                 14.0,
                 theme::text_primary(),
             );
@@ -392,7 +392,7 @@ pub(super) fn models_panel(
             let resp = field_rect_resp(
                 ui,
                 search_rect,
-                "own.web.search_models_cab3d98b",
+                "own.common.search_models",
                 query,
                 false,
                 12.0,
@@ -532,7 +532,7 @@ fn models_panel_contents(
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(w_id, 32.0), Sense::hover());
                     let before = p.models[mi].id.clone();
-                    field_rect(ui, r, "例如 gpt-4o", &mut p.models[mi].id, false, 13.0);
+                    field_rect(ui, r, "own.ai_settings.e_g_gpt_4o", &mut p.models[mi].id, false, 13.0);
                     if p.models[mi].id != before {
                         changed = true;
                         if p.models[mi].id.trim().is_empty() {
@@ -544,7 +544,7 @@ fn models_panel_contents(
                     field_rect(
                         ui,
                         r,
-                        "own.web.e_g_gpt_4o_4cfce57b",
+                        "own.common.e_g_gpt_4o",
                         &mut p.models[mi].name,
                         false,
                         13.0,
@@ -596,7 +596,7 @@ fn models_panel_contents(
                         widgets::text(
                             ui,
                             Pos2::new(lr.left(), lr.top()),
-                            "own.web.context_length_f163cfa1",
+                            "own.common.context_length",
                             12.0,
                             theme::text_muted(),
                         );
@@ -618,7 +618,7 @@ fn models_panel_contents(
                         widgets::text(
                             ui,
                             Pos2::new(lr.left(), lr.top()),
-                            "own.web.max_output_880c2295",
+                            "own.common.max_output",
                             12.0,
                             theme::text_muted(),
                         );
@@ -638,7 +638,7 @@ fn models_panel_contents(
                 widgets::text(
                     ui,
                     Pos2::new(lr.left(), lr.top()),
-                    "own.web.modality_525b0a38",
+                    "own.common.modality",
                     12.0,
                     theme::text_muted(),
                 );
@@ -675,7 +675,7 @@ fn models_panel_contents(
                             widgets::text(
                                 ui,
                                 Pos2::new(lr.left(), lr.top() + 1.0),
-                                "own.web.reasoning_levels_650153f2",
+                                "own.common.reasoning_levels",
                                 12.0,
                                 theme::text_muted(),
                             );
@@ -710,7 +710,7 @@ fn models_panel_contents(
                                 widgets::text(
                                     ui,
                                     Pos2::new(r.left(), r.top()),
-                                    "own.web.level_2cfe7e40",
+                                    "own.common.level",
                                     11.0,
                                     theme::text_faint(),
                                 );
@@ -719,7 +719,7 @@ fn models_panel_contents(
                                 widgets::text(
                                     ui,
                                     Pos2::new(r.left(), r.top()),
-                                    "own.web.api_value_f950d8ef",
+                                    "own.common.api_value",
                                     11.0,
                                     theme::text_faint(),
                                 );
@@ -758,7 +758,7 @@ fn models_panel_contents(
                                     field_rect(
                                         ui,
                                         r,
-                                        "own.web.empty_thinking_off_00581819",
+                                        "own.common.empty_thinking_off",
                                         &mut m.thinking[li].value,
                                         false,
                                         12.5,
@@ -799,7 +799,7 @@ fn models_panel_contents(
                                     changed = true;
                                 }
                             }
-                            if kit::small_button(ui, "own.web.add_level_b168879a", false) {
+                            if kit::small_button(ui, "own.common.add_level", false) {
                                 let used: Vec<String> =
                                     m.thinking.iter().map(|l| l.level.clone()).collect();
                                 let mut next = format!("level{}", m.thinking.len() + 1);
@@ -825,7 +825,7 @@ fn models_panel_contents(
                             widgets::text(
                                 ui,
                                 Pos2::new(lr.left(), lr.top() + 2.0),
-                                "own.web.off_this_model_shows_no_reasoning_cfbb7283",
+                                "own.common.off_this_model_shows_no_reasoning_levels",
                                 11.0,
                                 theme::text_faint(),
                             );

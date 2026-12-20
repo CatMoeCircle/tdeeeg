@@ -69,7 +69,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
     let mut widths: Vec<(Option<usize>, f32)> = Vec::new();
     for (i, p) in providers.iter().enumerate() {
         let name = if p.name.trim().is_empty() {
-            crate::i18n::tr_owned("own.web.new_provider_88f4e100")
+            crate::i18n::tr_owned("own.common.new_provider")
         } else {
             truncate(p.name.trim(), 12)
         };
@@ -79,7 +79,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
         let dot = if p.has_key() { 0.0 } else { 8.0 + 6.0 };
         widths.push((Some(i), 6.0 + 24.0 + 8.0 + g.size().x + dot + 12.0));
     }
-    let add_label = "own.web.add_provider_3f55a222";
+    let add_label = "own.common.add_provider";
     let ag = ui.painter().layout_no_wrap(
         add_label.to_owned(),
         FontId::proportional(13.5),
@@ -122,7 +122,7 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
                     let p = &providers[i];
                     (
                         if p.name.trim().is_empty() {
-                            crate::i18n::tr_owned("own.web.new_provider_88f4e100")
+                            crate::i18n::tr_owned("own.common.new_provider")
                         } else {
                             truncate(p.name.trim(), 12)
                         },
@@ -251,7 +251,7 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
     widgets::text(
         ui,
         Pos2::new(lr.left(), lr.top()),
-        "自定义请求头",
+        "own.ai_settings.custom_request_headers",
         12.0,
         theme::text_muted(),
     );
@@ -264,7 +264,7 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
         StrokeKind::Inside,
     );
     let inner = fr.shrink2(Vec2::new(9.0, 8.0));
-    let hint = crate::i18n::tr_owned("每行一条：Key: Value，留空使用默认请求头");
+    let hint = crate::i18n::tr_owned("own.ai_settings.one_per_line_key_value_leave_blank_for_default_request_headers");
     let response = ui
         .scope_builder(
             egui::UiBuilder::new()
@@ -290,14 +290,11 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
     let (text, color) = match crate::ai::protocol::parse_custom_headers(value) {
         Err(err) => (err, RED),
         Ok(headers) if headers.is_empty() => (
-            crate::i18n::tr_owned("默认请求头已包含 APP 来源字段；同名自定义头会覆盖它。"),
+            crate::i18n::tr_owned("own.ai_settings.the_default_request_headers_already_include_an_app_source_field"),
             theme::text_faint(),
         ),
         Ok(headers) => (
-            format!(
-                "已填写 {} 条自定义请求头：同名覆盖默认头，其它默认头照常发送。",
-                headers.len()
-            ),
+            crate::i18n::tr_fmt("own.ai_settings.custom_request_headers_set_headers_with_the_same_name_override_t", &[headers.len().to_string()]),
             theme::text_faint(),
         ),
     };
@@ -317,23 +314,23 @@ fn connection_test_row(ui: &mut Ui, p: &AiProviderEntry, commands: &mut Vec<Sett
     widgets::text(
         ui,
         Pos2::new(row.left(), row.center().y - 9.0),
-        "own.web.connection_test_3f09fccf",
+        "own.common.connection_test",
         14.0,
         theme::text_primary(),
     );
     let model_count = p.models.len().to_string();
     let hint = match p.test_state {
-        3 => crate::i18n::tr_owned("own.web.aisettings_fetching_8c987da9"),
+        3 => crate::i18n::tr_owned("own.common.fetching"),
         1 => crate::i18n::tr_fmt(
-            "own.settings-misc.models_connected_6317272c",
+            "own.settings-misc.models_connected",
             &[model_count],
         ),
         2 => crate::i18n::tr_fmt(
-            "own.settings-misc.models_connection_failed_tap_to_re_6dbe1ac4",
+            "own.settings-misc.models_connection_failed_tap_to_retry",
             &[model_count],
         ),
         _ => crate::i18n::tr_fmt(
-            "own.settings-misc.models_tap_to_test_connection_98e0637a",
+            "own.settings-misc.models_tap_to_test_connection",
             &[model_count],
         ),
     };
@@ -428,7 +425,7 @@ fn custom_section(
                     widgets::text(
                         ui,
                         Pos2::new(preview.right() + 10.0, icon_row.center().y - 7.0),
-                        "own.web.icon_1f24c1e5",
+                        "own.common.icon",
                         12.0,
                         theme::text_muted(),
                     );
@@ -525,9 +522,9 @@ fn custom_section(
                             .max_rect(up)
                             .layout(Layout::left_to_right(Align::Center)),
                     );
-                    if kit::small_button(&mut child, "own.web.custom_14bc1405", false) {
+                    if kit::small_button(&mut child, "own.common.custom", false) {
                         *note = Some(crate::i18n::tr_owned(
-                            "own.legacy.icon_upload_isn_t_wired_up_yet_unv_738db7c7",
+                            "own.legacy.icon_upload_isn_t_wired_up_yet_unverified",
                         ));
                     }
                     ui.add_space(12.0);
@@ -536,7 +533,7 @@ fn custom_section(
                     widgets::text(
                         ui,
                         Pos2::new(lr.left(), lr.top()),
-                        "own.web.protocol_e56c552b",
+                        "own.common.protocol",
                         12.0,
                         theme::text_muted(),
                     );
@@ -609,7 +606,7 @@ pub(super) fn provider_editor(
         ..
     } = extra;
     if providers.is_empty() {
-        ai_caption(ui, "还没有供应商：点上方「添加供应商」新建一个。");
+        ai_caption(ui, "own.ai_settings.no_providers_yet_click_add_provider_above_to_create_one");
         return;
     }
     let idx = (*selected_provider).min(providers.len() - 1);
@@ -627,18 +624,18 @@ pub(super) fn provider_editor(
             let p = &mut providers[idx];
             *changed |= label_field(
                 ui,
-                "own.web.provider_name_cf44ec3f",
-                "own.web.e_g_openai_def0fac2",
+                "own.common.provider_name",
+                "own.common.e_g_openai",
                 &mut p.name,
                 false,
             );
             ui.add_space(20.0);
             let key_hint = if p.has_key() {
                 crate::i18n::tr_owned(
-                    "own.settings-misc.illed_in_only_valid_for_this_sessi_db1b1cff",
+                    "own.settings-misc.filled_in_only_valid_for_this_session",
                 )
             } else {
-                crate::i18n::tr_owned("own.legacy.enter_an_api_key_optional_52094fce")
+                crate::i18n::tr_owned("own.legacy.enter_an_api_key_optional")
             };
             *changed |= label_field(ui, "API Key", &key_hint, &mut p.api_key, true);
             ui.add_space(20.0);
@@ -659,7 +656,7 @@ pub(super) fn provider_editor(
             let (row, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
             let del_label = if p.pending {
-                crate::i18n::tr_owned("own.web.cancel_setup_ec90ea85")
+                crate::i18n::tr_owned("own.common.cancel_setup")
             } else {
                 crate::i18n::tr("PaintDelete", "Delete")
             };
@@ -684,12 +681,12 @@ pub(super) fn provider_editor(
             if kit::small_button(&mut child, "Save", true) {
                 if p.name.trim().is_empty() || p.endpoint.trim().is_empty() {
                     *note = Some(crate::i18n::tr_owned(
-                        "own.legacy.enter_the_provider_name_and_url_d89be6f0",
+                        "own.legacy.enter_the_provider_name_and_url",
                     ));
                 } else if let Err(err) = crate::ai::protocol::parse_custom_headers(&p.headers) {
                     // 非法请求头不允许「保存成功」：否则发请求时才报错（V3）。
                     *note = Some(crate::i18n::tr_fmt(
-                        "own.settings-misc.nvalid_custom_request_headers_348c5417",
+                        "own.settings-misc.invalid_custom_request_headers",
                         &[err],
                     ));
                 } else {
@@ -703,7 +700,7 @@ pub(super) fn provider_editor(
         providers.remove(idx);
         *selected_provider = 0;
         *note = Some(crate::i18n::tr_owned(
-            "own.legacy.provider_removed_from_local_settin_eda9ca95",
+            "own.legacy.provider_removed_from_local_settings",
         ));
         *changed = true;
     }

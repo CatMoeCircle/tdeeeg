@@ -2677,7 +2677,7 @@ impl App {
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::warning("own.appdata.elect_a_chat_first_e9c1cef3");
+            crate::ui::components::toast::warning("own.appdata.select_a_chat_first");
             return;
         };
         let key = send_sticker_key(chat_id, file_id, unix_now());
@@ -2722,7 +2722,7 @@ impl App {
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::warning("own.appdata.elect_a_chat_first_e9c1cef3");
+            crate::ui::components::toast::warning("own.appdata.select_a_chat_first");
             return;
         };
         let key = send_gif_key(chat_id, file_id, unix_now());
@@ -2739,7 +2739,7 @@ impl App {
     fn composer_insert_custom_emoji(&mut self, custom_emoji_id: i64) {
         let value = crate::data::emoji::EmojiRef::Custom(custom_emoji_id);
         let Some(text) = self.composer_emoji_text(&value) else {
-            crate::ui::components::toast::warning("own.appdata.ustom_emoji_are_still_loading_try_34aca6c4");
+            crate::ui::components::toast::warning("own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment");
             return;
         };
         let old = self.draft.clone();
@@ -2763,7 +2763,7 @@ impl App {
         self.messages.push(MessageView {
             id,
             outgoing: true,
-            sender: "own.web.me_34f201bc".to_owned(),
+            sender: "own.common.me".to_owned(),
             text: text.clone(),
             date: unix_now(),
             content: crate::store::message::MessageContent::Text(

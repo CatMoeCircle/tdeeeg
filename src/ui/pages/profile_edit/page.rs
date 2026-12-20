@@ -275,7 +275,7 @@ pub(super) fn root_page(
             // 标题为空时 toast.warning(groupEdit.titleRequired)，不是行内红字。
             state.title_error = true;
             crate::ui::components::toast::warning(crate::i18n::tr_owned(
-                "own.web.groupedit_titlerequired_faa680db",
+                "own.common.name_cannot_be_empty",
             ));
         }
     }
@@ -299,7 +299,7 @@ pub(super) fn root_page(
         }
         section_title(
             ui,
-            &crate::i18n::tr_owned("own.web.groupedit_management_6ef91d7a"),
+            &crate::i18n::tr_owned("own.common.management"),
         );
         management_section(ui, data, state, out);
         section_end(ui);

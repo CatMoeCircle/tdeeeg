@@ -252,7 +252,7 @@ impl App {
         match self.remove_pending_account(id) {
             Ok(()) => {
                 eprintln!("[accounts] 设置页删除未登录账户 {id}");
-                crate::ui::components::toast::success("own.settings-account.ccount_removed_09bc5ced");
+                crate::ui::components::toast::success("own.settings-account.account_removed");
             }
             Err(error) => {
                 eprintln!("[accounts] 删除未登录账户 {id} 失败: {error}");

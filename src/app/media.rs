@@ -1403,7 +1403,7 @@ impl App {
             if size <= 0 && local_path.is_none() {
                 self.queue
                     .request_download(file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_owned("正在下载视频，请稍候"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.downloading_video_please_wait"));
                 return;
             }
             self.start_media(
@@ -1443,7 +1443,7 @@ impl App {
             }
         }
         if entries.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("该媒体暂不可打开"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.this_media_can_t_be_opened_right_now"));
             return;
         }
         let index = entries
@@ -1464,17 +1464,17 @@ impl App {
     /// 文件句柄直接来自服务消息内嵌的 `chatPhoto`，不需要再向 TDLib 要聊天头像。
     pub(crate) fn open_service_photo(&mut self, message_id: i64) {
         let Some(message) = self.viewer_message(message_id) else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("头像消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_avatar_message_is_no_longer_available"));
             return;
         };
         let MessageContent::Service(service) = &message.content else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("头像消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_avatar_message_is_no_longer_available"));
             return;
         };
         let Some(view) =
             crate::store::service_photo::ServicePhotoView::from_message_content(&service.data)
         else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("头像文件缺失"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.avatar_file_is_missing"));
             return;
         };
 
@@ -1482,7 +1482,7 @@ impl App {
             if animation.size == 0 && animation.local_path.is_none() {
                 self.queue
                     .request_download(animation.file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_owned("正在下载头像，请稍候"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.downloading_avatar_please_wait"));
                 return;
             }
             let title = crate::i18n::tr_owned("AccDescrProfilePicture");
@@ -1503,7 +1503,7 @@ impl App {
             .iter()
             .any(|photo| photo.file_id > 0 || photo.local_path.is_some())
         {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("头像文件缺失"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.avatar_file_is_missing"));
             return;
         }
         self.stop_media();
@@ -1614,7 +1614,7 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("own.web.failed_to_load_image_d28be491");
+            .then_some("own.common.failed_to_load_image");
         let title = crate::i18n::tr_owned("AttachPhoto");
         let view = crate::ui::overlays::media_viewer::ImageView {
             title: &title,
@@ -1715,7 +1715,7 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("own.web.failed_to_load_image_d28be491");
+            .then_some("own.common.failed_to_load_image");
         let title = if media.file_name.trim().is_empty() {
             "AttachPhoto"
         } else {
@@ -1789,7 +1789,7 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
         let error = (state == crate::ui::pages::message::media_cache::LoadState::Failed)
-            .then_some("own.web.failed_to_load_image_d28be491");
+            .then_some("own.common.failed_to_load_image");
         let title = path
             .file_name()
             .and_then(|name| name.to_str())

@@ -1195,7 +1195,7 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         if !ctx.route_is_chats {
             crate::ui::centered_hint(
                 ui,
-                crate::i18n::tr_owned("{} 页面尚未迁移").replacen("{}", ctx.route_title, 1),
+                crate::i18n::tr_owned("own.ui.the_page_hasn_t_been_migrated_yet").replacen("{}", ctx.route_title, 1),
             );
             return;
         }
