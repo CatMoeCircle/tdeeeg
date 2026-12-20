@@ -102,7 +102,11 @@ fi
 # 依赖旧版 SDK 目录布局，NDK r28 上容易找不到工具链；编译器本身已经是
 # aarch64-linux-android<API>-clang，按 Linux 目标配置产物一致且更稳。
 step "configure"
-CC="$CC" CXX="$CXX" AR="$AR" NM="$NM" RANLIB="$RANLIB" STRIP="$STRIP" \
+# Git Bash 没有 cygpath 以外的路径转换：configure 的记录里如果用 /d/... 这种 MSYS
+# 路径，原生 Windows make 会把它当成当前盘根目录，include libs.mk 时直接找不到。
+# 先给实测工具传 Windows 路径，再把 configure 从 pwd 写入的源码路径改写掉。
+CC="$(win_path "$CC")" CXX="$(win_path "$CXX")" AR="$(win_path "$AR")" \
+NM="$(win_path "$NM")" RANLIB="$(win_path "$RANLIB")" STRIP="$(win_path "$STRIP")" \
 ./configure \
   --prefix="$(win_path "$PREFIX")" \
   --target=arm64-linux-gcc \
@@ -118,6 +122,18 @@ CC="$CC" CXX="$CXX" AR="$AR" NM="$NM" RANLIB="$RANLIB" STRIP="$STRIP" \
   --enable-pic \
   --disable-runtime-cpu-detect \
   --extra-cflags="-fPIC -O2"
+
+if command -v cygpath >/dev/null 2>&1; then
+  SRC_WIN="$(win_path "$SRC")"
+  for mk in "$SRC"/libs-*.mk; do
+    [ -f "$mk" ] || continue
+    sed -i \
+      -e "s#^SRC_PATH=\"$SRC\"#SRC_PATH=\"$SRC_WIN\"#" \
+      -e "s#^SRC_PATH_BARE=$SRC#SRC_PATH_BARE=$SRC_WIN#" \
+      -e "s#^ASM_CONVERSION=$SRC#ASM_CONVERSION=$SRC_WIN#" \
+      "$mk"
+  done
+fi
 
 step "make -j$JOBS"
 make -j"$JOBS"

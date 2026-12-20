@@ -77,7 +77,7 @@ packaging/package-android.sh --skip-build   # 复用 target/<triple>/release 的
 |---|---|
 | NDK / SDK / JDK / Kotlin | 按 `ANDROID_NDK_HOME` / `ANDROID_HOME` / `JAVA_HOME` / `KOTLIN_HOME` 或 `D:/AndroidToolchain/...` 探测，缺了就报错退出 |
 | FFmpeg 源码 | 缺失时下载 `https://ffmpeg.org/releases/ffmpeg-<版本>.tar.xz`（`FFMPEG_VERSION`，默认 9.1）到 `target/.cache/ffmpeg`，**sha256 固定校验**，解压到 `target/ffsrc/ffmpeg-<版本>` |
-| FFmpeg 编译 | `packaging/ffmpeg/build-android.sh`：先用 `build-libvpx-android.sh` 编 libvpx（VP9 透明贴纸必需），再 NDK 交叉编译 5 个 FFmpeg 静态库 + `libvpx.a` 到 `target/ffmpeg-android-arm64-<版本号>`；已经编过就跳过（`--force` 重编，旧产物缺 `libvpx.a` 会自动重编） |
+| FFmpeg 编译 | `packaging/ffmpeg/build-android.sh`：先用 `build-libvpx-android.sh` 编 libvpx（VP9 透明贴纸必需），再 NDK 交叉编译 5 个 FFmpeg 静态库 + `libvpx.a` 到 `target/ffmpeg-android-arm64-<版本号>`；已经编过就跳过（`--force` 重编，旧产物缺 `libvpx.a` 或 `libavcodec.a` 里没有 `libvpx-vp9` 解码器会自动重编；`--skip-ffmpeg` 遇到这种旧产物会直接报错） |
 | 依赖检查 | `packaging/bin/android-<abi>/` 里的 `libtdjson.so` / `libc++_shared.so` / `libcrypto.so` / `libssl.so`（TDLib，不随仓库分发），缺了在打包阶段报错 |
 | 出包 | 调 `package-android.sh`：`cargo ndk` → `aapt2` → `d8`（Kotlin 胶水）→ `zipalign` → `apksigner` |
 

@@ -33,6 +33,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+. "$ROOT/packaging/ffmpeg/android-libvpx.sh"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 VERSION="${VERSION:-0.1.0}"
@@ -190,6 +191,11 @@ if [ -n "$FFMPEG_DIR_ARG" ] && [ -f "$FFMPEG_DIR_ARG/lib/libavcodec.a" ]; then
     export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:---sysroot=$(win_path "$LLVM_PREBUILT/sysroot") --target=$TRIPLE$API}${BINDGEN_RESOURCE_ARGS}"
   fi
   echo "==> FFmpeg 静态库：$FFMPEG_DIR"
+  if ! ffmpeg_android_has_libvpx_vp9 "$FFMPEG_DIR"; then
+    echo "!! FFmpeg 静态库缺少 libvpx-vp9 解码器；直接打包会让 Android WebM 贴纸停在静态缩略图。" >&2
+    echo "   请用 packaging/build-android.sh（不要 --skip-ffmpeg）重建 FFmpeg，或对现有前缀运行 packaging/ffmpeg/build-android.sh --force。" >&2
+    exit 1
+  fi
 else
   echo "==> 没找到 FFmpeg 静态库，ffmpeg-sys-next 可能编译失败（先跑 packaging/build-android.sh）" >&2
 fi

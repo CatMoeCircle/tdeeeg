@@ -22,6 +22,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+. "$ROOT/packaging/ffmpeg/android-libvpx.sh"
 
 ABI="arm64-v8a"
 SKIP_FFMPEG=0
@@ -102,6 +103,14 @@ else
     NDK="$NDK_DIR" PREFIX="$FFMPEG_DIR" \
       bash packaging/ffmpeg/build-android.sh "${EXTRA[@]+"${EXTRA[@]}"}"
   fi
+fi
+
+# 复用已有库时也要确认 libvpx-vp9 真被编进了 libavcodec.a。旧缓存 / 只有
+# libvpx.a 的目录会让 WebM 贴纸一直停在静态缩略图；在此拦截，别等装到手机才发现。
+if [ -f "$FFMPEG_DIR/lib/libavcodec.a" ] && ! ffmpeg_android_has_libvpx_vp9 "$FFMPEG_DIR"; then
+  echo "!! $FFMPEG_DIR 的 FFmpeg 静态库缺少 libvpx-vp9 解码器，Android WebM 贴纸会停在静态缩略图。" >&2
+  echo "   请去掉 --skip-ffmpeg 重新构建（或运行 packaging/ffmpeg/build-android.sh --force）；只复制 libvpx.a 不够。" >&2
+  exit 1
 fi
 
 # ── 2.5 libass 运行时（安卓 ASS 字幕直接用 libass）────────────

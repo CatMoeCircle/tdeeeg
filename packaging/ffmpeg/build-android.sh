@@ -75,6 +75,7 @@ JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 # 下载器（fetch_archive / fetch_file）：FFmpeg 源码缺失时用。
 . "$ROOT/packaging/ffmpeg/fetch.sh"
 . "$ROOT/packaging/ffmpeg/minimal.sh"
+. "$ROOT/packaging/ffmpeg/android-libvpx.sh"
 
 # 目标固定 arm64-v8a：改 ABI 就把这三行一起换（并同步 PREFIX 默认值）。
 ABI="arm64-v8a"
@@ -171,7 +172,8 @@ if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER" ] \
    && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
    && [ -f "$PREFIX/lib/libavutil.a" ] && [ -f "$PREFIX/lib/libswscale.a" ] \
    && [ -f "$PREFIX/lib/libswresample.a" ] && [ -f "$PREFIX/lib/libvpx.a" ] \
-   && grep -qE '^CONFIG_LIBVPX(_VP9_DECODER)?=yes' "$SRC/ffbuild/config.mak" 2>/dev/null; then
+   && grep -qE '^CONFIG_LIBVPX(_VP9_DECODER)?=yes' "$SRC/ffbuild/config.mak" 2>/dev/null \
+   && ffmpeg_android_has_libvpx_vp9 "$PREFIX"; then
   echo "==> 已有精简 FFmpeg 静态库（minimal marker），跳过编译：$PREFIX/lib"
   echo "    （要重新编译：packaging/ffmpeg/build-android.sh --force）"
   ls -lh "$PREFIX/lib"/*.a
@@ -302,6 +304,10 @@ done
 mkdir -p "$PREFIX/lib" "$PREFIX/include/vpx"
 cp -f "$VPX_PREFIX/lib/libvpx.a" "$PREFIX/lib/libvpx.a"
 cp -a "$VPX_PREFIX/include/vpx/." "$PREFIX/include/vpx/"
+if ! ffmpeg_android_has_libvpx_vp9 "$PREFIX"; then
+  echo "!! FFmpeg 静态库里没有 libvpx-vp9 解码器（缺 ff_libvpx_vp9_decoder）；请检查 configure 的 libvpx 配置" >&2
+  exit 3
+fi
 : > "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER"
 
 step "6/6 校验产物" "$PREFIX/lib/*.a"
