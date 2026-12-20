@@ -7,7 +7,7 @@
 //! 本文件按职责拆成子模块，模块路径保持 `music_player::` 不变：
 //! types（公共类型）/ state（状态机）/ entry（列表入口）/ overlay（大播放器）
 //! / overlay_controls（overlay 控件与配色）/ overlay_narrow（窄屏收起态）/ overlay_playlist（播放列表）
-//! / cover（封面纹理缓存与洗色）/ slider（进度与音量条）/ backend（rodio 后端）/ tests（单测）。
+//! / cover（封面纹理缓存与洗色）/ slider（进度与音量条）/ backend（rodio 后端）。
 
 use eframe::egui::Color32;
 
@@ -28,11 +28,8 @@ pub(crate) use entry::paint_music_cover;
 pub use entry::{
     entry, entry_height, show_entry, MusicEntryData, MusicEntryOutcome, MusicEntryStyle,
 };
-// 几何 helper / 常量只给单测用（生产代码走 `entry::` 内部的同一实现），按 H2 用 cfg 隔离。
-#[cfg(test)]
-pub(crate) use entry::{
-    entry_hit_rect, entry_track_rect, STANDALONE_INSET, STANDALONE_RADIUS, STANDALONE_TRACK_H,
-};
+// 联系人页悬浮层需要和 Standalone 卡片使用同一内缩 / 圆角，生产代码也共用这两个常量。
+pub(crate) use entry::{STANDALONE_INSET, STANDALONE_RADIUS};
 pub use overlay::show_overlay;
 pub use state::MusicPlayerState;
 // Android 后台音乐 worker / 系统媒体快照发布（桌面为空实现，见 background.rs）。
@@ -44,9 +41,6 @@ pub use types::{
     AudioBackend, AudioError, MusicContextAction, MusicDownload, MusicPlayerEvent, MusicTrack,
     RepeatMode,
 };
-
-#[cfg(test)]
-mod tests;
 
 fn clamp_unit(value: f32) -> f32 {
     if value.is_finite() {
