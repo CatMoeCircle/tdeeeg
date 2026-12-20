@@ -10,7 +10,8 @@
 //!
 //! # 版式规则
 //!
-//! - 左右内边距：媒体 / 表格 / cover / map / chatLink 出血为 0，其余 10pt；
+//! - 左右内边距：媒体 / 表格 / cover / map / chatLink 出血为 0（轮播图自身左右各让 1pt），
+//!   其余 10pt；
 //! - 块间距：首块 0（音频 4）；段落接段落 0；按钮行接按钮行 4；分隔线上下 12/4；
 //!   其余 8；根层最后一块（非整幅媒体）额外 6。
 
@@ -242,7 +243,7 @@ fn spacing(previous: &RichBlock, next: &RichBlock, root: bool) -> f32 {
     8.0
 }
 
-/// 出血块：左右不留内边距。
+/// 出血块：左右不留内边距（轮播图例外：在 `media::slideshow` 里左右各让 1pt）。
 pub fn is_bleed(block: &RichBlock) -> bool {
     matches!(
         block,

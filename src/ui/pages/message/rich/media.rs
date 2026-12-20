@@ -69,6 +69,9 @@ const RADIUS: u8 = 12;
 const MEDIA_MAX_H: f32 = 420.0;
 /// 拼贴画布与幻灯片的整体高度上限（拼贴画布 432×432，高度上限 432）。
 const FRAME_MAX_H: f32 = 432.0;
+/// 轮播（Slideshow）与气泡左右缘的间隙：轮播图贴到边会顶在气泡圆角上，
+/// 两侧各让出 1pt，视觉上仍几乎铺满。
+const SLIDESHOW_INSET_X: f32 = 1.0;
 /// 拼贴格子间隙（2pt）。
 const GAP: f32 = 2.0;
 /// 没有宽高时的兜底比例（0×0 / file_id == 0 一律走这里，不 panic）。
@@ -362,9 +365,14 @@ fn slideshow(ui: &mut Ui, blocks: &[RichBlock], caption: &RichCaption, ctx: &Blo
     };
 
     let width = ctx.width.max(48.0);
-    let height = (width / tile.ratio()).min(FRAME_MAX_H).max(80.0);
+    let slide_width = (width - SLIDESHOW_INSET_X * 2.0).max(1.0);
+    let height = (slide_width / tile.ratio()).min(FRAME_MAX_H).max(80.0);
     let (slot, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let rect = Rect::from_min_size(slot.min, vec2(width, height));
+    // 只收左右：轮播图不贴气泡边缘，说明文字仍走 [super::draw_caption] 的内缩。
+    let rect = Rect::from_min_size(
+        slot.min + vec2(SLIDESHOW_INSET_X, 0.0),
+        vec2(slide_width, height),
+    );
     let area = media_response(ui, rect, ctx, "slideshow");
     let radii = CornerRadius::same(RADIUS);
 

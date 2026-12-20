@@ -2163,7 +2163,15 @@ fn content_column(
         // 回应条先画，时间随回应行落到右下角，避免贴在正文或链接末字后面。
         let mut reactions_row = None;
         if !msg.reactions.is_empty() {
-            reactions_row = reactions_bar(ui, msg);
+            if rich {
+                // 富文本气泡本身没有水平内边距（媒体块出血），回应条是普通内容行，
+                // 和块级文本一样内缩 [rich::PAD_X]，否则药丸会压在气泡圆角上。
+                indented(ui, rich::PAD_X, |ui| {
+                    reactions_row = reactions_bar(ui, msg);
+                });
+            } else {
+                reactions_row = reactions_bar(ui, msg);
+            }
         }
         // 内联键盘占掉了正文下面的行，状态行不能再回贴到正文末行。
         if sticker_chip_drawn {
@@ -2180,7 +2188,14 @@ fn content_column(
                 opts,
             );
         }
-        comments_bar(ui, msg, comments_allowed);
+        if rich {
+            // 评论条也是气泡里的普通内容行：富文本气泡没有水平内边距，同样内缩。
+            indented(ui, rich::PAD_X, |ui| {
+                comments_bar(ui, msg, comments_allowed)
+            });
+        } else {
+            comments_bar(ui, msg, comments_allowed);
+        }
         // 带内联键盘的消息气泡宽 `width: 100%`——键盘把消息列撑宽后，气泡
         // 跟着铺满同一宽度（否则气泡短、键盘长，键盘会悬在气泡外面显得错位）。
         // 探测阶段不能这么做：探针的 max_rect 就是列宽上限，撑满会让所有带键盘的

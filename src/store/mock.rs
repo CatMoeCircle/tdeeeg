@@ -766,6 +766,9 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 ..Default::default()
             });
             messages.push(post);
+            // 富文本轮播 + 回应条 + 评论条：验收「轮播左右各让 1pt」与
+            // 「回应 / 评论条按富文本正文带内缩」两处气泡边距。
+            messages.push(rich_slideshow_fixture(25, "Telegram 中文频道", base + 240));
             messages
         }
         1004 => vec![
@@ -1639,6 +1642,64 @@ fn rich_chess_buttons_msg(id: i64, outgoing: bool, sender: &str, date: i64) -> M
         is_full: true,
     });
     msg(id, outgoing, sender, content, date)
+}
+
+/// 富文本轮播 + 回应条 + 评论条：验收「轮播与气泡左右缘留 1pt」与
+/// 「回应 / 评论条按富文本正文带内缩」两处气泡边距。
+fn rich_slideshow_fixture(id: i64, sender: &str, date: i64) -> MessageView {
+    use crate::store::rich::{RichBlock, RichCaption, RichMessage, RichPhoto, RichText};
+    let photo = |width: i32, height: i32| {
+        let mut photo = RichPhoto {
+            width,
+            height,
+            ..Default::default()
+        };
+        if let Some(path) = demo_photo() {
+            photo.thumb = Some(crate::store::models::AvatarPhoto {
+                id: 0,
+                mini: None,
+                file_id: 0,
+                local_path: Some(path),
+            });
+        }
+        photo
+    };
+    let mut view = msg(
+        id,
+        false,
+        sender,
+        MessageContent::Rich(RichMessage {
+            blocks: vec![
+                RichBlock::Paragraph(RichText::Plain("说明🤠".to_owned())),
+                RichBlock::Slideshow {
+                    blocks: vec![
+                        RichBlock::Photo(photo(1280, 900)),
+                        RichBlock::Photo(photo(900, 1200)),
+                        RichBlock::Photo(photo(1200, 800)),
+                    ],
+                    caption: RichCaption {
+                        text: RichText::Plain("66".to_owned()),
+                        credit: RichText::default(),
+                    },
+                },
+            ],
+            is_rtl: false,
+            is_full: true,
+        }),
+        date,
+    );
+    view.reactions = vec![Reaction {
+        emoji: "\u{1F44D}".to_owned(),
+        count: 1,
+        chosen: true,
+        ..Default::default()
+    }];
+    view.channel_post = true;
+    view.reply_info = Some(crate::store::models::ReplyInfoView {
+        reply_count: 3,
+        ..Default::default()
+    });
+    view
 }
 
 /// demo 用的本地视频扩展名。
