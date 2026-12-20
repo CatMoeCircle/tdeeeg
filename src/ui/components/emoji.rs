@@ -642,6 +642,9 @@ struct CustomEmojiPaintCache {
     paths: HashMap<i64, PathBuf>,
     /// TDLib 生成的静态缩略图（列表 / 小图标优先用它，避免为每个 WEBM 开播放器）。
     thumbnails: HashMap<i64, PathBuf>,
+    /// `needs_repainting` 的 custom emoji：素材是白色蒙版，绘制时必须按文字颜色
+    /// （按钮文字色 / 正文色）着色，不能按素材原色直接贴图。
+    text_colored: std::collections::HashSet<i64>,
     renderer: crate::ui::components::sticker::MediaAssetRenderer,
     /// 本帧画到但还没缓存的 id（宿主每帧取走并请求下载）。
     missing: Vec<i64>,
@@ -677,12 +680,21 @@ thread_local! {
 }
 
 /// 内容校验通过的 custom emoji 落盘路径登记（重复 id 覆盖）。
-pub fn note_custom_emoji_cached(id: i64, path: std::path::PathBuf) {
+///
+/// `needs_repainting` 来自 `stickerFullTypeCustomEmoji`：为真时素材只提供 alpha 蒙版，
+/// 必须由 [`paint_cached_with_text_color`] 用所在文字的颜色重绘。
+pub fn note_custom_emoji_cached(id: i64, path: std::path::PathBuf, needs_repainting: bool) {
     if id <= 0 {
         return;
     }
     CUSTOM_EMOJI_PAINT.with(|cache| {
-        cache.borrow_mut().paths.insert(id, path);
+        let mut cache = cache.borrow_mut();
+        cache.paths.insert(id, path);
+        if needs_repainting {
+            cache.text_colored.insert(id);
+        } else {
+            cache.text_colored.remove(&id);
+        }
     });
 }
 
@@ -703,6 +715,7 @@ pub fn forget_custom_emoji(id: i64) {
         if let Some(path) = cache.paths.remove(&id) {
             cache.renderer.forget(&path);
         }
+        cache.text_colored.remove(&id);
         if let Some(path) = cache.thumbnails.remove(&id) {
             cache.renderer.forget(&path);
         }
@@ -715,6 +728,7 @@ pub fn clear_custom_emoji_cache() {
         let mut cache = cache.borrow_mut();
         cache.paths.clear();
         cache.thumbnails.clear();
+        cache.text_colored.clear();
         cache.missing.clear();
         cache.missing_seen.clear();
     });
@@ -736,6 +750,30 @@ pub fn paint_cached(ui: &Ui, id: i64, rect: Rect) -> bool {
             &path,
             rect.shrink(rect.width().min(rect.height()) * 0.06),
         )
+    })
+}
+
+/// 按所在文字的颜色画 custom emoji。
+///
+/// 只有 `needs_repainting` 的素材（白色蒙版）才会用 `text_color` 重绘；普通彩色
+/// custom emoji 不受影响。Telegram Web 的按钮、标签等场景都用所在文字的颜色创建
+/// custom emoji renderer，这里沿用同一规则。
+pub fn paint_cached_with_text_color(ui: &Ui, id: i64, rect: Rect, text_color: Color32) -> bool {
+    if id <= 0 {
+        return false;
+    }
+    CUSTOM_EMOJI_PAINT.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let Some(path) = cache.path(id) else {
+            return false;
+        };
+        let tint = if cache.text_colored.contains(&id) {
+            text_color
+        } else {
+            Color32::WHITE
+        };
+        let inset = rect.shrink(rect.width().min(rect.height()) * 0.06);
+        cache.renderer.paint_path_tinted(ui, &path, inset, tint)
     })
 }
 

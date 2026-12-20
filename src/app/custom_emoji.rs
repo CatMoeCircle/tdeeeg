@@ -45,6 +45,9 @@ struct CustomEmojiSticker {
     thumbnail_unique_id: String,
     emoji: String,
     format: CustomEmojiFormat,
+    /// `stickerFullTypeCustomEmoji.needs_repainting`：素材是单色蒙版，必须按所在
+    /// 位置的文字颜色重绘（按钮里就是按钮文字颜色），不能按原样画成白色。
+    needs_repainting: bool,
     playable: bool,
     generation: u64,
     revision: u64,
@@ -340,6 +343,10 @@ impl App {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
+                let needs_repainting = sticker
+                    .pointer("/full_type/needs_repainting")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let unique_id = remote_unique_id(file);
                 let thumbnail = sticker
                     .get("thumbnail")
@@ -362,6 +369,7 @@ impl App {
                         thumbnail_unique_id,
                         emoji,
                         format,
+                        needs_repainting,
                         playable: true,
                         generation,
                         revision,
@@ -592,6 +600,7 @@ impl App {
                 sticker.revision,
                 sticker.file_id,
                 sticker.unique_id,
+                sticker.needs_repainting,
             );
             self.custom_emojis.paths.insert(job.emoji_id, cached_path);
             self.custom_emojis.ready.insert(job.emoji_id);
@@ -663,6 +672,7 @@ impl App {
         id: i64,
         path: impl Into<PathBuf>,
         emoji: &str,
+        needs_repainting: bool,
     ) {
         let path = path.into();
         let revision = self.custom_emojis.next_revision;
@@ -676,6 +686,7 @@ impl App {
             thumbnail_unique_id: String::new(),
             emoji: emoji.to_owned(),
             format: CustomEmojiFormat::Tgs,
+            needs_repainting,
             playable: true,
             generation: self.custom_emojis.generation,
             revision,
@@ -751,11 +762,12 @@ fn note_custom_emoji_ui(
     revision: u64,
     file_id: i32,
     unique_id: String,
+    needs_repainting: bool,
 ) {
     // 校验通过：把路径交给 UI 线程的统一 custom emoji 纹理注册表
     // （消息气泡 / 资料页 / picker 的同一个 paint_cached）。
     let _ = (playable, generation, revision, file_id, unique_id);
-    crate::ui::components::emoji::note_custom_emoji_cached(id, path);
+    crate::ui::components::emoji::note_custom_emoji_cached(id, path, needs_repainting);
 }
 
 /// picker 的 CustomEmojiRenderer 适配器：已校验路径 -> 统一纹理缓存。

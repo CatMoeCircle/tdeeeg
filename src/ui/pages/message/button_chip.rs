@@ -7,6 +7,9 @@
 //! - 右侧 12pt 的类型图标（URL → 右上箭头、复制 → 复制图标、Web App →
 //!   窗口图标…），由 `InlineKeyboardButtonType` 决定。
 //!
+//! `needs_repainting` 的自定义 emoji（白色蒙版）按按钮前景色重绘，不能按原色贴图，
+//! 否则在浅色按钮上会变成看不清的白图标。
+//!
 //! 「配色 / 图标 / emoji 实体 / 省略号」都收在同一个实现里，调用方只负责几何
 //! （圆角、内边距、对齐）。
 //!
@@ -363,7 +366,8 @@ impl Label {
                     Pos2::new(x + piece.width * 0.5, center_y),
                     Vec2::splat(piece.width.min(piece.height)),
                 );
-                let painted = crate::ui::components::emoji::paint_cached(ui, id, rect);
+                let painted =
+                    crate::ui::components::emoji::paint_cached_with_text_color(ui, id, rect, color);
                 if !painted {
                     sticker::paint_placeholder(ui, rect, None);
                 }
@@ -436,7 +440,12 @@ impl Chip {
             let side = (self.leading_w - LEADING_GAP).max(8.0);
             let rect =
                 Rect::from_center_size(Pos2::new(x + side * 0.5, center_y), Vec2::splat(side));
-            let painted = crate::ui::components::emoji::paint_cached(ui, id, rect);
+            let painted = crate::ui::components::emoji::paint_cached_with_text_color(
+                ui,
+                id,
+                rect,
+                palette.text,
+            );
             if !painted {
                 sticker::paint_placeholder(ui, rect, None);
             }

@@ -937,6 +937,8 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 "上海：多云，21°C，东南风 3 级。",
                 base + 60,
             ),
+            // 富文本按钮行：needs_repainting 的白色蒙版图标要跟按钮文字色重绘。
+            rich_chess_buttons_msg(64, false, "天气小助手", base + 90),
         ],
         1008 => vec![
             message(71, false, "阿哲", "明晚 8 点老地方，阅后即焚。", base),
@@ -1598,6 +1600,45 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
         ],
     ];
     view
+}
+
+/// 富文本按钮行：验证 `needs_repainting` 的 custom emoji 图标跟按钮前景色。
+///
+/// 对齐问题图（Rich Text Chess）：默认样式（浅蓝底）按钮左侧的图标是白色蒙版，
+/// 必须按按钮文字色重绘，不能按原色画成白色。
+fn rich_chess_buttons_msg(id: i64, outgoing: bool, sender: &str, date: i64) -> MessageView {
+    use crate::store::models::{ButtonLabel, InlineKeyboardButton};
+    use crate::store::rich::{RichAlign, RichBlock, RichMessage, RichText};
+
+    const ICON: i64 = 900_009;
+    let button = |text: &str| InlineKeyboardButton {
+        text: text.to_owned(),
+        label: vec![
+            ButtonLabel::CustomEmoji {
+                id: ICON,
+                alt: String::new(),
+            },
+            ButtonLabel::Text(format!(" {text}")),
+        ],
+        kind: "inlineKeyboardButtonTypeCallback".to_owned(),
+        ..Default::default()
+    };
+    let content = MessageContent::Rich(RichMessage {
+        blocks: vec![
+            RichBlock::Paragraph(RichText::Plain("Your move as White – check!".to_owned())),
+            RichBlock::ButtonRow {
+                buttons: vec![button("Flip Board"), button("Undo")],
+                align: RichAlign::Stretch,
+            },
+            RichBlock::ButtonRow {
+                buttons: vec![button("Finish Game")],
+                align: RichAlign::Stretch,
+            },
+        ],
+        is_rtl: false,
+        is_full: true,
+    });
+    msg(id, outgoing, sender, content, date)
 }
 
 /// demo 用的本地视频扩展名。

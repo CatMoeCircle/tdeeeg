@@ -323,7 +323,7 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
                     Pos2::new(group_left + ICON * 0.5, center_y),
                     Vec2::splat(ICON),
                 );
-                if !emoji::paint_cached(ui, id, icon_rect) {
+                if !emoji::paint_cached_with_text_color(ui, id, icon_rect, cell.text) {
                     sticker::paint_placeholder(ui, icon_rect, None);
                 }
             }

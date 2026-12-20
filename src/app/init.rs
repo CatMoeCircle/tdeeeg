@@ -399,8 +399,16 @@ impl App {
                         id,
                         std::path::PathBuf::from("assets/animations").join(format!("{asset}.tgs")),
                         emoji,
+                        false,
                     );
                 }
+                // 问题图同款：needs_repainting 的白色蒙版 custom emoji（按钮前置图标）。
+                app.register_demo_custom_emoji(
+                    900_009,
+                    std::path::PathBuf::from("assets/animations/DemoButtonIcon.tgs"),
+                    "▶",
+                    true,
+                );
                 app.emoji_status_choices = emoji_fixtures.iter().map(|(id, _, _)| *id).collect();
                 app.emoji_recent_statuses =
                     app.emoji_status_choices.iter().take(4).copied().collect();
