@@ -110,6 +110,11 @@ impl App {
             use crate::ui::pages::message::file::AudioUiEvent;
             match event {
                 AudioUiEvent::Toggle { message_id } => self.toggle_audio_message(message_id),
+                AudioUiEvent::ToggleRichVoice {
+                    message_id,
+                    source_key,
+                    file_id,
+                } => self.toggle_rich_voice(message_id, source_key, file_id),
                 AudioUiEvent::Seek { message_id, ratio } => {
                     self.seek_audio_message(message_id, ratio)
                 }

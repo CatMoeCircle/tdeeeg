@@ -201,6 +201,9 @@ impl SessionKind {
 
 pub struct MediaSession {
     pub message_id: i64,
+    /// UI 侧唯一的播放来源标识（普通消息 = 消息 id；富文本块 = 该块的稳定 key）。
+    /// 一条富消息里可以同时有多条语音，不能只看 `message_id`。
+    pub source_key: u64,
     pub title: String,
     pub kind: SessionKind,
     /// TDLib 文件 id / 总大小（本地会话为 0）；流式加载进度用。
@@ -264,6 +267,7 @@ impl std::fmt::Debug for MediaSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MediaSession")
             .field("message_id", &self.message_id)
+            .field("source_key", &self.source_key)
             .field("title", &self.title)
             .field("kind", &self.kind)
             .field("error", &self.error)
@@ -308,6 +312,7 @@ impl MediaSession {
         log_runtime_capabilities(&player);
         let mut session = Self {
             message_id,
+            source_key: message_id.max(0) as u64,
             title,
             kind,
             file_id: 0,
@@ -393,6 +398,7 @@ impl MediaSession {
         log_runtime_capabilities(&player);
         let mut session = Self {
             message_id,
+            source_key: message_id.max(0) as u64,
             title,
             kind,
             file_id,

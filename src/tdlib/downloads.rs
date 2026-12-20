@@ -382,11 +382,6 @@ impl DownloadScheduler {
         )))
     }
 
-    /// 该文件当前是否处于暂停态。
-    pub fn is_paused(&self, file_id: i32) -> bool {
-        self.paused.contains(&file_id)
-    }
-
     /// `cancelDownloadFile`；没有跟踪该文件时返回 `None`。
     pub fn cancel_download(&mut self, file_id: i32) -> Option<Value> {
         let had_active = self.active.values().any(|active| active.file_id == file_id);
@@ -501,6 +496,17 @@ impl DownloadScheduler {
         out
     }
 
+    /// 正在失败退避、等待自动重试的文件 id（错误回复 / 卡死超时后）。
+    ///
+    /// 消息卡片据此把「下载中」切到「下载失败」，而不是只等本地 45 秒兜底超时。
+    pub fn failed_download_ids(&self) -> HashSet<i32> {
+        self.pending
+            .iter()
+            .filter(|pending| pending.attempts > 0 && pending.ready_at > self.now)
+            .map(|pending| pending.file_id)
+            .collect()
+    }
+
     pub fn completed_total(&self) -> u64 {
         self.completed_total
     }
@@ -605,18 +611,6 @@ impl DownloadScheduler {
         } else {
             false
         }
-    }
-
-    pub fn reset(&mut self) {
-        self.pending.clear();
-        self.active.clear();
-        self.paused.clear();
-        self.metadata.clear();
-        self.completed.clear();
-        self.seq = 0;
-        self.now = 0.0;
-        self.sent_total = 0;
-        self.completed_total = 0;
     }
 
     fn reap(&mut self, now: f64) {

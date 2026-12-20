@@ -78,8 +78,32 @@ const BUFFER_AHEAD: f32 = 0.22;
 /// 音频卡向 App 输出的交互事件。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AudioUiEvent {
-    Toggle { message_id: u64 },
-    Seek { message_id: u64, ratio: f32 },
+    Toggle {
+        message_id: u64,
+    },
+    Seek {
+        message_id: u64,
+        ratio: f32,
+    },
+    /// 富文本语音块：`source_key` 是该块的稳定 key，`file_id` 让 App 回到富消息数据里
+    /// 取文件大小 / 本地路径；一条消息里的多条语音不能共用同一个来源。
+    ToggleRichVoice {
+        message_id: u64,
+        source_key: u64,
+        file_id: i32,
+    },
+}
+
+/// 把一条音频交互事件放入本帧队列；App 在 UI 桥接处统一取走。
+pub fn emit_audio_event(ctx: &egui::Context, event: AudioUiEvent) {
+    ctx.data_mut(|data| {
+        let mut events = data
+            .get_temp::<Vec<AudioUiEvent>>(egui::Id::unique("tdeeeg-audio-events"))
+            .unwrap_or_default();
+        events.push(event);
+        data.insert_temp(egui::Id::unique("tdeeeg-audio-events"), events);
+    });
+    ctx.request_repaint();
 }
 
 pub fn take_events(ctx: &egui::Context) -> Vec<AudioUiEvent> {
@@ -717,7 +741,7 @@ struct AudioState {
 
 /// 读取 App/GStreamer 写入的真实播放快照；没有会话时保持静止。
 fn audio_state(ctx: &egui::Context, _now: f64, msg_id: u64, _duration: i32) -> AudioState {
-    if let Some(real) = super::playback::get(ctx).filter(|state| state.message_id == msg_id) {
+    if let Some(real) = super::playback::get(ctx).filter(|state| state.matches(msg_id, msg_id)) {
         return AudioState {
             playing: real.playing,
             current: true,

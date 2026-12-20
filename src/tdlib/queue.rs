@@ -216,6 +216,11 @@ impl RequestQueue {
         self.downloads.progress_snapshot()
     }
 
+    /// 处于失败退避、等待自动重试的文件 id。
+    pub fn failed_download_snapshot(&self) -> HashSet<i32> {
+        self.downloads.failed_download_ids()
+    }
+
     /// 消费下载相关的 `file` / `updateFile` / `error`。
     pub fn observe_download(&mut self, update: &Value) {
         self.downloads.observe_download(update);
@@ -236,11 +241,6 @@ impl RequestQueue {
         self.downloads.set_paused(file_id, paused)
     }
 
-    /// 该下载是否处于暂停态。
-    pub fn download_is_paused(&self, file_id: i32) -> bool {
-        self.downloads.is_paused(file_id)
-    }
-
     pub fn cancel_download(&mut self, file_id: i32) -> Option<Value> {
         self.downloads.cancel_download(file_id)
     }
@@ -258,14 +258,6 @@ impl RequestQueue {
     /// 清空下载管理器的「最近完成」列表。
     pub fn clear_completed_downloads(&mut self) -> usize {
         self.downloads.clear_completed()
-    }
-
-    pub fn download_pending_len(&self) -> usize {
-        self.downloads.download_pending_len()
-    }
-
-    pub fn download_active_len(&self) -> usize {
-        self.downloads.download_active_len()
     }
 
     /// 发送附件时登记：等对应的 `updateFile` 按本地路径认领。

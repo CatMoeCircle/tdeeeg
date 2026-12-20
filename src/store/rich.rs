@@ -522,6 +522,9 @@ pub struct RichVoice {
     pub waveform: Vec<u8>,
     pub file_id: i32,
     pub local_path: Option<PathBuf>,
+    /// 语音整份文件字节数（`voiceNote.voice.size` / `expected_size`）。
+    /// 流式播放必须有总大小，否则 `MediaSession::tdlib` 会直接报文件信息不完整。
+    pub file_size: i64,
     pub caption: RichCaption,
 }
 
@@ -895,7 +898,11 @@ impl RichBlock {
                 video.cover.is_none() && video.caption.is_empty()
             }
             Self::Audio(audio) => audio.caption.is_empty() && audio.title.is_empty(),
-            Self::VoiceNote(voice) => voice.caption.is_empty(),
+            // 语音的常见形态没有 caption：只要还有文件句柄或本地路径就必须占位，
+            // 否则整条语音会被版式过滤掉，播放按钮根本没机会出现。
+            Self::VoiceNote(voice) => {
+                voice.caption.is_empty() && voice.file_id <= 0 && voice.local_path.is_none()
+            }
             Self::Document(document) => {
                 document.caption.is_empty() && document.file_name.is_empty()
             }
@@ -1110,6 +1117,11 @@ fn parse_voice(value: &Value) -> RichVoice {
             .unwrap_or_default(),
         file_id: int_at(voice, "/voice/id").unwrap_or(0) as i32,
         local_path: local_path_from_file(voice.get("voice").unwrap_or(&Value::Null)),
+        file_size: int_at(voice, "/voice/size")
+            .filter(|size| *size > 0)
+            .or_else(|| int_at(voice, "/voice/expected_size"))
+            .unwrap_or(0)
+            .max(0),
         caption: RichCaption::from_json(value.get("caption")),
     }
 }

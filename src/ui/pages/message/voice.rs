@@ -109,7 +109,7 @@ fn state_id(key: &str, msg_id: u64) -> egui::Id {
 
 /// 语音 / 圆视频进度：只读 App/GStreamer 快照；没有会话时不伪造播放。
 fn advance(ctx: &egui::Context, msg_id: u64, _duration: f32) -> (bool, f32) {
-    if let Some(real) = super::playback::get(ctx).filter(|state| state.message_id == msg_id) {
+    if let Some(real) = super::playback::get(ctx).filter(|state| state.matches(msg_id, msg_id)) {
         if real.playing {
             ctx.request_repaint();
         }

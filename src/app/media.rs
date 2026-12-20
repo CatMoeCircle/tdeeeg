@@ -428,6 +428,10 @@ impl App {
                             crate::store::message::MessageContent::Voice(item) => {
                                 item.local_path.clone()
                             }
+                            crate::store::message::MessageContent::Rich(rich) => {
+                                crate::store::rich::find_local_file_path(&rich.blocks, file_id)
+                                    .map(std::path::Path::to_path_buf)
+                            }
                             _ => None,
                         })
                 });
@@ -442,6 +446,8 @@ impl App {
             | crate::ui::pages::message::media::MediaActionEvent::Retry { file_id, .. } => {
                 if file_id > 0 {
                     crate::ui::pages::message::media_cache::invalidate(file_id, None);
+                    // 退避中的自动重试也立刻放行，否则「重试」图标点了要等退避到期才发请求。
+                    self.queue.retry_download(file_id, self.clock);
                     self.queue
                         .request_download(file_id, Priority::High, self.clock);
                 }
@@ -630,7 +636,9 @@ impl App {
             return;
         }
         if self.media.as_ref().is_some_and(|session| {
-            session.message_id == message_id as i64 && session.kind == SessionKind::Audio
+            session.message_id == message_id as i64
+                && session.source_key == message_id
+                && session.kind == SessionKind::Audio
         }) {
             if let Some(session) = self.media.as_mut() {
                 if let Err(error) = session.toggle() {
@@ -645,6 +653,54 @@ impl App {
         self.play_audio_message(&message);
     }
 
+    /// 富文本语音条：同一来源在播就暂停 / 继续，换一条就按真实文件重开会话。
+    ///
+    /// `source_key` 由富文本块的稳定 key 传入；一条消息可以有多条语音，不能只看
+    /// `message_id`。启动失败 / 文件缺失走 toast，不给 UI 留下假的播放状态。
+    pub(crate) fn toggle_rich_voice(&mut self, message_id: u64, source_key: u64, file_id: i32) {
+        if let Some(session) = self.media.as_mut().filter(|session| {
+            session.kind == SessionKind::Audio
+                && session.message_id == message_id as i64
+                && session.source_key == source_key
+        }) {
+            if let Err(error) = session.toggle() {
+                crate::ui::components::toast::error(error);
+            }
+            return;
+        }
+        let Some(message) = self.viewer_message(message_id as i64) else {
+            crate::ui::components::toast::error("消息已不存在");
+            return;
+        };
+        let MessageContent::Rich(rich) = &message.content else {
+            crate::ui::components::toast::error("语音已不存在");
+            return;
+        };
+        let Some(voice) = crate::store::rich::find_voice(&rich.blocks, file_id) else {
+            crate::ui::components::toast::error("语音已不存在");
+            return;
+        };
+        if voice.file_id <= 0 && voice.local_path.is_none() {
+            crate::ui::components::toast::error("语音文件信息不完整");
+            return;
+        }
+        if let Some(player) = self.music_player.as_mut() {
+            player.stop();
+        }
+        self.start_media(
+            SessionKind::Audio,
+            &message,
+            "语音".to_string(),
+            voice.file_id,
+            voice.file_size.max(0) as u64,
+            voice.local_path.as_deref(),
+            false,
+        );
+        if let Some(session) = self.media.as_mut() {
+            session.source_key = source_key;
+        }
+    }
+
     pub(crate) fn seek_audio_message(&mut self, message_id: u64, ratio: f32) {
         if let Some(player) = self.music_player.as_mut() {
             if player.current().is_some_and(|track| {
@@ -656,11 +712,9 @@ impl App {
                 return;
             }
         }
-        if let Some(session) = self
-            .media
-            .as_mut()
-            .filter(|session| session.message_id == message_id as i64)
-        {
+        if let Some(session) = self.media.as_mut().filter(|session| {
+            session.message_id == message_id as i64 && session.source_key == message_id
+        }) {
             if let Err(error) = session.seek_ratio(ratio) {
                 crate::ui::components::toast::error(error);
             }
@@ -874,14 +928,25 @@ impl App {
         }
         // 本帧视频取帧结果先归零：没有视频会话 / 没拉到帧都不该把主循环拉到 16ms。
         VIDEO_TICK_STATE.store(0, Ordering::Relaxed);
+        let mut audio_finished = false;
         if let Some(session) = self.media.as_mut() {
             for event in session.poll() {
                 match event {
                     crate::tdlib::media::types::PlayerEvent::Error(message) => {
-                        crate::ui::components::toast::error(message)
+                        crate::ui::components::toast::error(message);
+                        // 音频出错后回到未播放态，避免保留一个永远按了没反应的暂停会话；
+                        // 再次点击会从磁盘 / 流重新建会话，失败仍由 toast 明示。
+                        if session.kind == SessionKind::Audio {
+                            audio_finished = true;
+                        }
                     }
                     crate::tdlib::media::types::PlayerEvent::Notice(message) => {
                         crate::ui::components::toast::info(message)
+                    }
+                    crate::tdlib::media::types::PlayerEvent::EndOfStream
+                        if session.kind == SessionKind::Audio =>
+                    {
+                        audio_finished = true;
                     }
                     _ => {}
                 }
@@ -1058,9 +1123,15 @@ impl App {
                 }
             }
         }
+        if audio_finished {
+            // 播完 / 出错都释放会话：同一帧的快照随之为 None，富文本语音条与普通语音
+            // 的播放键 / 波形进度复位，下一次点击重新开始。
+            self.media = None;
+        }
         let snapshot = if let Some(session) = self.media.as_ref() {
             Some(crate::ui::pages::message::playback::Snapshot {
                 message_id: session.message_id as u64,
+                source_key: session.source_key,
                 playing: session.is_playing(),
                 position_ms: session.position_ms(),
                 duration_ms: session.duration_ms(),
@@ -1073,6 +1144,7 @@ impl App {
                 }
                 Some(crate::ui::pages::message::playback::Snapshot {
                     message_id: track.message_id.max(0) as u64,
+                    source_key: track.message_id.max(0) as u64,
                     playing: player.playing,
                     position_ms: player.position.as_millis().max(0) as i64,
                     duration_ms: player.duration.as_millis().max(0) as i64,

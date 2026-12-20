@@ -333,6 +333,7 @@ impl App {
             ui.ctx(),
             crate::ui::pages::message::media::DownloadUiState {
                 progress: self.queue.download_progress_snapshot(),
+                failed: self.queue.failed_download_snapshot(),
                 style: self.settings.loading_style,
             },
         );

@@ -3,7 +3,7 @@
 //! 命中本模块负责的块时绘制并返回 true，否则返回 false（版式块交给 `blocks`）。
 //! 数据契约见 [`crate::store::rich`]，外壳 / 说明文字 / 块状态见 [`super`]。
 //!
-//! # 查看器接线（图片已接，其余仍待补）
+//! # 媒体交互接线
 //!
 //! `ui/message/media.rs` 的 `emit_open(ctx, message_id)` 只拿消息 id，查看器再从这条消息的
 //! `MessageContent` 里现算媒体列表。富文本块的媒体是 `RichBlock` 树上的节点
@@ -16,9 +16,13 @@
 //! 因此 `Photo`、拼贴里的图片格、幻灯片当前页（是图片时）点击都会打开查看器；
 //! spoiler 首次点击只揭遮罩，不打开。
 //!
+//! 语音条与文件块已接真实动作：语音发 `AudioUiEvent::ToggleRichVoice`，由 App 建 / 切
+//! `MediaSession`，本模块只读 `playback::Snapshot`；文件发 `MediaActionEvent::Download` /
+//! `Retry` / `OpenFile`，进度来自统一下载快照，完成态来自 `media_files` 登记表。
+//!
 //! 仍待补：
-//! - 视频 / 动图 / 音频 / 语音 / 文件没有查看器支持（App 目前只收集富文本图片），
-//!   点击保持纯视觉反馈（手型 + 高亮）；
+//! - 视频 / 动图 / 音频没有查看器支持（App 目前只收集富文本图片），点击保持纯视觉反馈
+//!   （手型 + 高亮）；
 //! - 若以后要做「按块路径取媒体」（
 //!   `PageBlockRenderer` → `DialogMessageDelegate.OpenPageBlockMedia(blocks, kind, target)`），
 //!   把事件扩成 `{ message_id, path: Vec<usize> }`，让拼贴 / 幻灯片按路径定位而不是按 file_id。
@@ -33,8 +37,9 @@
 //! - 地图底图同理：文字 / 描边 / 定位针走 `theme::*`，地块颜色是内容色（对齐
 //!   `ui/message/location.rs` 的处理：保留色相，深色主题下混回 `theme::card_bg()`）——
 //!   项目没有真实地图瓦片，这里画淡色底 + 抽象街区 + 主题色定位针。
-//! - 交互状态一律走 [`super::BlockCtx`] 的 `flag/set_flag` / `value/set_value`，
-//!   key 已按块路径隔离，同一条消息里的多个块互不影响。
+//! - 块内局部状态（折叠 / 幻灯片页码 / 剧透揭示）走 [`super::BlockCtx`] 的
+//!   `flag/set_flag` / `value/set_value`，key 已按块路径隔离，同一条消息里的多个块互不影响；
+//!   播放 / 下载这类会话状态由 App 下发，不在 UI 临时数据里另存一份。
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -51,6 +56,7 @@ use crate::store::rich::{
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::pages::message::media_cache::{self, LoadState, Preview};
+use crate::ui::pages::message::playback;
 use crate::ui::pages::message::{duration_text, file_size_text};
 
 use super::BlockCtx;
@@ -566,10 +572,10 @@ fn audio_block(ui: &mut Ui, audio: &RichAudio, ctx: &BlockCtx) -> bool {
 
 // ── 语音条 ───────────────────────────────────────────────────────────
 
-/// `pageBlockVoiceNote`：播放圆钮（**仅视觉，不接播放器**，见文件头 TODO）+ 波形 + 时长。
+/// `pageBlockVoiceNote`：播放圆钮 + 波形 + 时长。
 ///
-/// 点击圆钮只在 `voice-visual` 里翻转一个视觉状态（Play ⇄ Pause），不发事件、不播放、
-/// 不跑线程；接 GStreamer 会话时要换成真实事件（同 `ui/message/voice.rs` 的做法）。
+/// 点击发 [crate::ui::pages::message::file::AudioUiEvent::ToggleRichVoice]，由 App 建
+/// 真实音频会话；按钮 / 波形只读 [playback::Snapshot]，没有会话时不伪造播放态。
 fn voice_block(ui: &mut Ui, voice: &RichVoice, ctx: &BlockCtx) -> bool {
     let width = ctx.width.max(120.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, VOICE_H), Sense::click());
@@ -578,9 +584,24 @@ fn voice_block(ui: &mut Ui, voice: &RichVoice, ctx: &BlockCtx) -> bool {
     ui.painter().rect_filled(rect, radii, theme::brand_softer());
     paint_press_highlight(ui, &response, rect, radii);
 
-    let playing = ctx.flag(ui.ctx(), "voice-visual").unwrap_or(false);
+    let message_id = ctx.msg.id.max(0) as u64;
+    let state = playback::get(ui.ctx()).filter(|state| state.matches(message_id, ctx.key));
+    let (playing, progress) = state
+        .map(|state| (state.playing, state.ratio()))
+        .unwrap_or((false, 0.0));
+    if playing {
+        // 播放中录屏 / 动画跟随真实进度更新；暂停时不请求刷新。
+        ui.ctx().request_repaint();
+    }
     if response.clicked() {
-        ctx.set_flag(ui.ctx(), "voice-visual", !playing);
+        crate::ui::pages::message::file::emit_audio_event(
+            ui.ctx(),
+            crate::ui::pages::message::file::AudioUiEvent::ToggleRichVoice {
+                message_id,
+                source_key: ctx.key,
+                file_id: voice.file_id,
+            },
+        );
     }
 
     let button_center = pos2(
@@ -616,7 +637,7 @@ fn voice_block(ui: &mut Ui, voice: &RichVoice, ctx: &BlockCtx) -> bool {
         vec2(wave_width, 24.0),
     );
     let bars = wave_bars(voice, wave_width);
-    paint_wave(ui, wave_rect, &bars, playing);
+    paint_wave(ui, wave_rect, &bars, progress);
 
     super::draw_caption(ui, &voice.caption, ctx);
     true
@@ -651,7 +672,8 @@ fn wave_bars(voice: &RichVoice, width: f32) -> Vec<u8> {
 }
 
 /// 竖条波形：2pt 条 + 2pt 间距，高度按采样值线性映射（最低 2pt，避免空条消失）。
-fn paint_wave(ui: &Ui, rect: Rect, bars: &[u8], playing: bool) {
+/// 已播部分用品牌色，未播部分用混合弱色；`progress` 只来自真实播放快照。
+fn paint_wave(ui: &Ui, rect: Rect, bars: &[u8], progress: f32) {
     if bars.is_empty() || rect.width() < 8.0 {
         return;
     }
@@ -659,17 +681,19 @@ fn paint_wave(ui: &Ui, rect: Rect, bars: &[u8], playing: bool) {
     let gap = 2.0;
     let total = bars.len() as f32 * bar + bars.len().saturating_sub(1) as f32 * gap;
     let mut x = rect.center().x - total * 0.5;
-    let color = if playing {
-        theme::brand()
-    } else {
-        theme::blend(theme::brand(), theme::text_muted(), 0.35)
-    };
-    for sample in bars {
+    let count = bars.len().max(1) as f32;
+    let played_color = theme::brand();
+    let pending_color = theme::blend(theme::brand(), theme::text_muted(), 0.35);
+    for (index, sample) in bars.iter().enumerate() {
         let height = ((rect.height() - 4.0) * (*sample as f32 / 31.0)).max(2.0);
         let bar_rect =
             Rect::from_center_size(pos2(x + bar * 0.5, rect.center().y), vec2(bar, height));
-        ui.painter()
-            .rect_filled(bar_rect, CornerRadius::same(1), color);
+        let played = (index as f32 / count) < progress.clamp(0.0, 1.0);
+        ui.painter().rect_filled(
+            bar_rect,
+            CornerRadius::same(1),
+            if played { played_color } else { pending_color },
+        );
         x += bar + gap;
     }
 }
@@ -682,6 +706,22 @@ fn paint_wave(ui: &Ui, rect: Rect, bars: &[u8], playing: bool) {
 /// 就是图标 + 文字，没有背景）。
 fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool {
     let width = ctx.width.max(120.0);
+    let message_id = ctx.msg.id.max(0) as u64;
+    let download_ui = super::super::media::download_ui_state(ui.ctx());
+    let progress = download_ui
+        .as_ref()
+        .and_then(|state| state.progress.get(&document.file_id).copied());
+    let queue_failed = download_ui
+        .as_ref()
+        .is_some_and(|state| state.failed.contains(&document.file_id));
+    let state = effective_download_state(
+        media_cache::download_state(document.file_id, document.local_path.as_deref()),
+        queue_failed,
+    );
+    let loader_style = download_ui
+        .as_ref()
+        .map(|state| state.style)
+        .unwrap_or_default();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
     let _ = response.on_hover_cursor(CursorIcon::PointingHand);
 
@@ -708,9 +748,9 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         paint_icon_box(ui, icon_rect, icon, theme::brand_soft(), theme::brand());
     }
 
-    // 右侧下载钮：TODO(rich-media-download) 这里只画图标，不真下载 —— 富文本块的文件
-    // 下载要复用 avatars / media 队列（`media_cache::request`），并把进度接回卡片。
-    // 按钮盒 28、图标 16 居中：把「图标右缘」钉在 `right - ROW_PAD_X`，和左侧图标块对称。
+    // 右侧下载钮：未下载 → 入现有下载队列；失败 → 立即重试；下载中 → 通用 loader；
+    // 完成 → 打开文件。按钮盒 28、图标 16 居中：把「图标右缘」钉在
+    // `right - ROW_PAD_X`，和左侧图标块对称。
     let button_rect = Rect::from_center_size(
         pos2(rect.right() - ROW_PAD_X - 8.0, rect.center().y),
         Vec2::splat(28.0),
@@ -726,16 +766,82 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         ui.painter()
             .circle_filled(button_rect.center(), 14.0, theme::hover_bg());
     }
-    icons::paint(
-        ui,
-        Icon::Download,
-        Rect::from_center_size(button_rect.center(), Vec2::splat(16.0)),
-        if button.hovered() {
-            theme::brand()
-        } else {
-            theme::text_muted()
-        },
-    );
+    if button.clicked() {
+        match state {
+            LoadState::Ready => super::super::media::emit_action(
+                ui.ctx(),
+                super::super::media::MediaActionEvent::OpenFile {
+                    message_id,
+                    file_id: document.file_id,
+                },
+            ),
+            LoadState::Failed => {
+                let _ = media_cache::request(
+                    ui,
+                    button_rect,
+                    document.file_id,
+                    crate::tdlib::queue::Priority::Normal,
+                );
+                super::super::media::emit_action(
+                    ui.ctx(),
+                    super::super::media::MediaActionEvent::Retry {
+                        message_id,
+                        file_id: document.file_id,
+                    },
+                );
+            }
+            LoadState::Idle | LoadState::Unavailable if document.file_id > 0 => {
+                let _ = media_cache::request(
+                    ui,
+                    button_rect,
+                    document.file_id,
+                    crate::tdlib::queue::Priority::Normal,
+                );
+                super::super::media::emit_action(
+                    ui.ctx(),
+                    super::super::media::MediaActionEvent::Download {
+                        message_id,
+                        file_id: document.file_id,
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    let button_icon_rect = Rect::from_center_size(button_rect.center(), Vec2::splat(16.0));
+    let icon_color = if button.hovered() {
+        theme::brand()
+    } else {
+        theme::text_muted()
+    };
+    if state == LoadState::Pending {
+        let ratio = document_download_ratio(progress, document.file_size);
+        crate::ui::components::loaders::paint(
+            ui,
+            crate::ui::components::loaders::from_loading_style(loader_style),
+            button_icon_rect,
+            icon_color,
+            16.0,
+            ratio,
+        );
+        // `updateFile` 推动进度；没有 update 时也让不定态 loader 继续转动。
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    } else {
+        let icon = match state {
+            LoadState::Ready => Icon::Folder,
+            LoadState::Failed => Icon::RefreshCw,
+            _ => Icon::Download,
+        };
+        icons::paint(ui, icon, button_icon_rect, icon_color);
+    }
+    let hint = match state {
+        LoadState::Ready => crate::i18n::tr("OpenFile", "打开文件"),
+        LoadState::Failed => crate::i18n::tr("Retry", "重试"),
+        LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
+        _ => crate::i18n::tr("Download", "下载"),
+    };
+    let _ = button.on_hover_text(hint);
 
     let text_left = icon_rect.right() + 10.0;
     let text_width = (button_rect.left() - 10.0 - text_left).max(40.0);
@@ -753,7 +859,7 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         name_galley,
         theme::text_primary(),
     );
-    let meta = doc_meta(document);
+    let meta = append_document_status(doc_meta(document), state, progress, document.file_size);
     if !meta.is_empty() {
         let meta_galley = single_line(ui, &meta, 11.5, theme::text_muted(), text_width);
         ui.painter().galley(
@@ -800,6 +906,73 @@ fn doc_meta(document: &RichDocument) -> String {
         parts.push(file_size_text(document.file_size));
     }
     parts.join(" · ")
+}
+
+/// 下载队列刚报失败、正在退避时，`media_cache::download_state` 还可能停在 Pending
+/// （它只有本地 45 秒兜底）。队列的失败态优先级更高，先给用户一个可点的重试入口。
+fn effective_download_state(state: LoadState, queue_failed: bool) -> LoadState {
+    if state == LoadState::Pending && queue_failed {
+        LoadState::Failed
+    } else {
+        state
+    }
+}
+
+/// 已下载字节数 → 0..=100；总大小优先用 TDLib 回包，缺失时退回文件块自带大小。
+fn document_download_percent(progress: Option<(i64, i64)>, fallback_total: i64) -> Option<u32> {
+    let (downloaded, known_total) = progress?;
+    let total = if known_total > 0 {
+        known_total
+    } else {
+        fallback_total
+    };
+    if total <= 0 {
+        return None;
+    }
+    let downloaded = downloaded.max(0).min(total) as u128;
+    Some((downloaded * 100 / total.max(1) as u128).min(100) as u32)
+}
+
+/// 通用 loader 的确定性进度；0 与已经到 100% 但还没收到完成回包时用不定态，
+/// 避免一上来就画成满环或把已完成的文件留在转圈上。
+fn document_download_ratio(progress: Option<(i64, i64)>, fallback_total: i64) -> Option<f32> {
+    let (downloaded, known_total) = progress?;
+    let total = if known_total > 0 {
+        known_total
+    } else {
+        fallback_total
+    };
+    if total <= 0 || downloaded <= 0 {
+        return None;
+    }
+    let ratio = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
+    (ratio < 1.0).then_some(ratio)
+}
+
+/// 在「扩展名 · 大小」后补下载态；有真实进度时同时显示百分比。
+fn append_document_status(
+    mut meta: String,
+    state: LoadState,
+    progress: Option<(i64, i64)>,
+    fallback_total: i64,
+) -> String {
+    let status = match state {
+        LoadState::Pending => {
+            let downloading = crate::i18n::tr("Downloading", "下载中");
+            match document_download_percent(progress, fallback_total) {
+                Some(percent) => format!("{downloading} {percent}%"),
+                None => downloading,
+            }
+        }
+        LoadState::Ready => crate::i18n::tr("Downloaded", "已下载"),
+        LoadState::Failed => crate::i18n::tr("DownloadFailed", "下载失败"),
+        LoadState::Idle | LoadState::Unavailable => return meta,
+    };
+    if !meta.is_empty() {
+        meta.push_str(" · ");
+    }
+    meta.push_str(&status);
+    meta
 }
 
 // ── 地图 ─────────────────────────────────────────────────────────────

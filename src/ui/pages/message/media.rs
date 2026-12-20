@@ -20,7 +20,7 @@ use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::rounded_image;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     duration_text, file_size_text, BUBBLE_MAX, BUBBLE_MEDIA_INSET_X, BUBBLE_RADIUS,
@@ -42,6 +42,9 @@ const DOWNLOAD_STATE_KEY: &str = "tdeeeg-media-download-state";
 #[derive(Clone, Default)]
 pub struct DownloadUiState {
     pub progress: HashMap<i32, (i64, i64)>,
+    /// 失败后正在退避自动重试的文件；进度表暂时把它们留在 pending 里，
+    /// 单看 `progress` 会把失败误报成下载中。
+    pub failed: HashSet<i32>,
     pub style: crate::settings::LoadingStyle,
 }
 
@@ -50,14 +53,14 @@ pub struct DownloadUiState {
 /// 用 `Arc` 存：同一帧里每条视频消息都要读一次，不能按消息数克隆整张表（H11）。
 pub fn install_download_state(ctx: &egui::Context, state: DownloadUiState) {
     let id = egui::Id::unique(DOWNLOAD_STATE_KEY);
-    if state.progress.is_empty() {
+    if state.progress.is_empty() && state.failed.is_empty() {
         ctx.data_mut(|data| data.remove_temp::<std::sync::Arc<DownloadUiState>>(id));
     } else {
         ctx.data_mut(|data| data.insert_temp(id, std::sync::Arc::new(state)));
     }
 }
 
-fn download_ui_state(ctx: &egui::Context) -> Option<std::sync::Arc<DownloadUiState>> {
+pub(super) fn download_ui_state(ctx: &egui::Context) -> Option<std::sync::Arc<DownloadUiState>> {
     ctx.data(|data| {
         data.get_temp::<std::sync::Arc<DownloadUiState>>(egui::Id::unique(DOWNLOAD_STATE_KEY))
     })
@@ -197,8 +200,6 @@ const ALBUM_MIN_W: f32 = 90.0;
 const ALBUM_GAP: f32 = 2.0;
 /// 单条媒体圆角 12（任务约定 10~12）。
 const SINGLE_RADIUS: u8 = 12;
-/// 相册外缘圆角 8，圆角只落在整组外侧四角。
-const ALBUM_RADIUS: u8 = 8;
 /// 没有宽高时的兜底比例 4:3。
 const FALLBACK_RATIO: f32 = 4.0 / 3.0;
 /// 剧透点击后短暂揭开的时间（秒）。
@@ -264,13 +265,6 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     let caption = caption_text(&media.caption, &media.caption_entities);
     draw_caption(ui, msg, &caption, size.x, caption_inset(msg));
     true
-}
-
-/// 相册宫格：1 张按单条 / 2 张左右并排 / 3 张左一通高右两叠 / 4 张 2x2 / 5~6 张按
-/// 行数组合排布；多出来的媒体用 +N 盖在最后一格。
-pub fn draw_album(ui: &mut Ui, album: &[&MessageView]) -> bool {
-    let file_pad = super::file::album_pad(ui);
-    draw_album_impl(ui, album, 0.0, ALBUM_RADIUS, false, file_pad)
 }
 
 /// 气泡内相册：照片宫格仍贴气泡内缘（外框 2pt），caption / 状态行由调用方按
