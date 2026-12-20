@@ -13,6 +13,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
+use crate::store::message::TextEntity;
 use crate::store::models::InlineKeyboardButton;
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
@@ -20,8 +21,8 @@ use crate::ui::components::icons::{self, Icon};
 /// 折叠态行高：px-4 py-0.5（2+2）+ 两行 leading-tight 文本 32 = 36。
 /// 原 web 的 py-1.5 上下共 12 偏松，按使用反馈一路收紧到 py-0.5。
 const BAR_H: f32 = 36.0;
-/// px-4：折叠行左右内距。
-const BAR_PAD_X: f32 = 16.0;
+/// 折叠行左右内距（比 web 的 px-4 收紧一档，窄会话里给正文留出更多宽度）。
+const BAR_PAD_X: f32 = 12.0;
 /// 右侧动作区按钮 24，按钮间隔 4（gap-1）。
 const CONTROL_SIDE: f32 = 24.0;
 
@@ -31,6 +32,8 @@ pub struct PinnedBarData<'a> {
     pub loading: bool,
     pub current_index: Option<usize>,
     pub preview: &'a str,
+    /// 预览正文里的 custom emoji 实体（与 `preview` 的 UTF-16 offset 对应）。
+    pub preview_entities: &'a [TextEntity],
     /// 折叠态内联键盘胶囊：只有一个可显示按钮时才有值。
     pub button: Option<&'a InlineKeyboardButton>,
 }
@@ -56,6 +59,7 @@ pub fn pinned_bar(ui: &mut Ui, count: usize, text: &str) -> bool {
             loading: false,
             current_index: None,
             preview: text,
+            preview_entities: &[],
             button: None,
         },
     ) == PinnedAction::Cycle
@@ -126,7 +130,7 @@ pub fn pinned_bar_with_data(ui: &mut Ui, data: &PinnedBarData<'_>) -> PinnedActi
     } else {
         controls_left - 8.0
     };
-    let title = crate::i18n::tr("PinnedMessage", "置顶消息");
+    let title = crate::i18n::tr("PinnedMessage", "PinnedMessage");
     let title_color = theme::brand();
     let title_w = ui
         .painter()
@@ -153,7 +157,7 @@ pub fn pinned_bar_with_data(ui: &mut Ui, data: &PinnedBarData<'_>) -> PinnedActi
         );
     }
     let preview_text = if loading {
-        crate::i18n::tr("Loading", "加载中…")
+        crate::i18n::tr("Loading", "Loading")
     } else {
         data.preview.to_owned()
     };
@@ -167,10 +171,11 @@ pub fn pinned_bar_with_data(ui: &mut Ui, data: &PinnedBarData<'_>) -> PinnedActi
     } else {
         text_left
     };
-    truncated_text(
+    crate::ui::components::rich_text::paint_inline_preview(
         ui,
         Pos2::new(preview_left, bar.top() + 18.0),
         &preview_text,
+        data.preview_entities,
         12.0,
         theme::text_muted(),
         (text_right - text_left).max(1.0),
@@ -304,7 +309,7 @@ fn icon_button(ui: &mut Ui, rect: Rect, icon: Icon, id: &str) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     // 列表按钮打开独立置顶页：补一条 tooltip 说明去向（消费式链式调用，不 clone）。
     let response = if id == "chat_pinned_toggle" {
-        response.on_hover_text(crate::i18n::tr("PinnedMessages", "置顶消息"))
+        response.on_hover_text(crate::i18n::tr("PinnedMessages", "PinnedMessage"))
     } else {
         response
     };
@@ -324,29 +329,6 @@ fn icon_button(ui: &mut Ui, rect: Rect, icon: Icon, id: &str) -> bool {
         },
     );
     response.clicked()
-}
-
-/// 单行截断文字；返回实际绘制宽度（供同一行后续元素定位）。
-fn truncated_text(
-    ui: &mut Ui,
-    pos: Pos2,
-    text: &str,
-    size: f32,
-    color: Color32,
-    max_width: f32,
-) -> f32 {
-    let measured = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(size), color)
-        .size()
-        .x;
-    let width = measured.min(max_width);
-    let rect = Rect::from_min_size(pos, Vec2::new(width.max(1.0), size * 1.5));
-    let clip = ui.clip_rect();
-    ui.set_clip_rect(rect.intersect(clip));
-    crate::ui::components::widgets::text(ui, pos, text, size, color);
-    ui.set_clip_rect(clip);
-    width
 }
 
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {

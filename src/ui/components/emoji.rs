@@ -425,6 +425,14 @@ fn cluster_end(s: &str, start: usize) -> usize {
     end
 }
 
+/// 下一个 grapheme cluster 的字节结尾，供列表 / 顶部栏的单行预览按完整 emoji 截断。
+pub fn next_cluster_end(content: &str, start: usize) -> usize {
+    if start >= content.len() || !content.is_char_boundary(start) {
+        return content.len();
+    }
+    cluster_end(content, start)
+}
+
 /// 整串塑形后恰好得到一个彩色字形时返回该字形。
 ///
 /// apple.ttf 的 GSUB 里其实有国旗连字、ZWJ 家庭/职业序列、肤色组合和键帽连字；

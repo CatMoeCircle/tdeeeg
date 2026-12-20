@@ -48,6 +48,184 @@ pub struct PaintResult {
     pub clicked: Option<String>,
 }
 
+/// 单行预览片段：正文或一个自定义 emoji。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PreviewSegment {
+    Text(String),
+    CustomEmoji(i64),
+}
+
+/// 画一段单行富文本预览，超宽时按实际视觉宽度截断并补省略号。
+///
+/// 置顶栏 / 音乐入口等短条不能换行：普通文字继续走 Apple Color Emoji 混排，
+/// `textEntityTypeCustomEmoji` 以 1.4× 字号的独立贴图画在行内，不退化回替代字符。
+/// 截断发生在排版前，避免用 clip rect 把半个字或半个 emoji 硬切掉。
+pub fn paint_inline_preview(
+    ui: &Ui,
+    pos: Pos2,
+    text: &str,
+    entities: &[TextEntity],
+    size: f32,
+    color: Color32,
+    max_width: f32,
+) -> f32 {
+    let max_width = max_width.max(1.0);
+    if text.is_empty() || max_width <= 0.0 {
+        return 0.0;
+    }
+    let size = if size.is_finite() && size >= 6.0 {
+        size.min(64.0)
+    } else {
+        12.0
+    };
+    let normalized: String = text
+        .chars()
+        .map(|ch| match ch {
+            '\n' | '\r' => ' ',
+            _ => ch,
+        })
+        .collect();
+    let map = TextMap::new(&normalized);
+    let char_count = map.char_count();
+    let mut ranges: Vec<(usize, usize, i64)> = entities
+        .iter()
+        .filter(|entity| entity.kind == "textEntityTypeCustomEmoji")
+        .filter_map(|entity| {
+            let id = entity.custom_emoji_id.filter(|id| *id > 0)?;
+            let (start, end) = map.char_range(entity.offset, entity.length)?;
+            (start < end).then_some((start, end, id))
+        })
+        .collect();
+    ranges.sort_unstable_by_key(|(start, _, _)| *start);
+    let mut spans: Vec<(usize, usize, i64)> = Vec::new();
+    for range in ranges {
+        if spans.last().is_none_or(|last| range.0 >= last.1) {
+            spans.push(range);
+        }
+    }
+
+    let mut segments: Vec<PreviewSegment> = Vec::new();
+    let mut text_run = String::new();
+    let mut cursor = 0usize;
+    let mut span_index = 0usize;
+    while cursor < char_count {
+        if let Some(&(start, end, id)) = spans.get(span_index) {
+            if cursor >= start {
+                push_preview_text(&mut segments, std::mem::take(&mut text_run));
+                if cursor < end {
+                    segments.push(PreviewSegment::CustomEmoji(id));
+                    cursor = end;
+                }
+                span_index += 1;
+                continue;
+            }
+        }
+        let byte = map.byte(cursor);
+        if let Some(ch) = normalized.get(byte..).and_then(|rest| rest.chars().next()) {
+            text_run.push(ch);
+            cursor += 1;
+        } else {
+            break;
+        }
+    }
+    push_preview_text(&mut segments, text_run);
+
+    let emoji_side = size * 1.4;
+    let segment_width = |segment: &PreviewSegment| match segment {
+        PreviewSegment::Text(text) => crate::ui::components::emoji::measure_text(ui, text, size),
+        PreviewSegment::CustomEmoji(_) => emoji_side,
+    };
+    let total_width: f32 = segments.iter().map(segment_width).sum();
+    let ellipsis = "…";
+    let ellipsis_width = crate::ui::components::emoji::measure_text(ui, ellipsis, size);
+
+    let painted_segments = if total_width <= max_width {
+        segments
+    } else {
+        let mut kept: Vec<PreviewSegment> = Vec::new();
+        let mut budget = (max_width - ellipsis_width).max(0.0);
+        let mut stopped = false;
+        for segment in segments {
+            if stopped {
+                break;
+            }
+            match segment {
+                PreviewSegment::CustomEmoji(id) => {
+                    if emoji_side <= budget {
+                        kept.push(PreviewSegment::CustomEmoji(id));
+                        budget -= emoji_side;
+                    } else {
+                        stopped = true;
+                    }
+                }
+                PreviewSegment::Text(text) => {
+                    let mut prefix = String::new();
+                    let mut index = 0usize;
+                    while index < text.len() {
+                        let end = crate::ui::components::emoji::next_cluster_end(&text, index);
+                        let Some(cluster) = text.get(index..end) else {
+                            stopped = true;
+                            break;
+                        };
+                        let width = crate::ui::components::emoji::measure_text(ui, cluster, size);
+                        if width <= budget {
+                            prefix.push_str(cluster);
+                            budget -= width;
+                            index = end;
+                        } else {
+                            stopped = true;
+                            break;
+                        }
+                    }
+                    push_preview_text(&mut kept, prefix);
+                }
+            }
+        }
+        if ellipsis_width <= max_width {
+            push_preview_text(&mut kept, ellipsis.to_owned());
+        }
+        kept
+    };
+
+    let mut x = pos.x;
+    let center_y = pos.y + size * 0.65;
+    for segment in painted_segments {
+        match segment {
+            PreviewSegment::Text(text) => {
+                x += crate::ui::components::emoji::paint_text(
+                    ui,
+                    Pos2::new(x, pos.y),
+                    &text,
+                    size,
+                    color,
+                );
+            }
+            PreviewSegment::CustomEmoji(id) => {
+                let rect = egui::Rect::from_center_size(
+                    Pos2::new(x + emoji_side * 0.5, center_y),
+                    Vec2::splat(emoji_side),
+                );
+                if !crate::ui::components::emoji::paint_cached(ui, id, rect) {
+                    crate::ui::components::sticker::paint_placeholder(ui, rect, None);
+                }
+                x += emoji_side;
+            }
+        }
+    }
+    (x - pos.x).min(max_width)
+}
+
+fn push_preview_text(segments: &mut Vec<PreviewSegment>, text: String) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(PreviewSegment::Text(previous)) = segments.last_mut() {
+        previous.push_str(&text);
+    } else {
+        segments.push(PreviewSegment::Text(text));
+    }
+}
+
 /// 单个字符叠加后的样式（实体可嵌套，取并集）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Style {

@@ -266,17 +266,15 @@ pub(super) fn truncated_text(
     color: Color32,
     max_width: f32,
 ) {
-    let width = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(size), color)
-        .size()
-        .x
-        .min(max_width);
-    let rect = Rect::from_min_size(pos, Vec2::new(width.max(1.0), size * 1.5));
-    let clip = ui.clip_rect();
-    ui.set_clip_rect(rect.intersect(clip));
-    crate::ui::components::widgets::text(ui, pos, text, size, color);
-    ui.set_clip_rect(clip);
+    crate::ui::components::rich_text::paint_inline_preview(
+        ui,
+        pos,
+        text,
+        &[],
+        size,
+        color,
+        max_width,
+    );
 }
 
 pub(super) fn centered_truncated_text(
@@ -287,11 +285,7 @@ pub(super) fn centered_truncated_text(
     color: Color32,
     max_width: f32,
 ) {
-    let measured = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(size), color)
-        .size()
-        .x;
+    let measured = crate::ui::components::emoji::measure_text(ui, text, size);
     truncated_text(
         ui,
         Pos2::new(center.x - measured.min(max_width) * 0.5, center.y),
@@ -332,10 +326,10 @@ pub fn show_entry(
     let dense = style.dense();
     let compact = style.compact();
     let pad = if dense { 12.0 } else { 8.0 };
-    // bare 左侧还有 w-px h-5 mx-1 分隔线（1+4+4）与 gap-1.5（6）：
-    // 内容整体右移 15，分隔线落在 px-3(12) + mx-1(4) = 16。
+    // bare 的分隔线落在 px-3(12) + mx-1(4) = 16；封面紧接其后留 3pt，
+    // 不再沿用 web 的 15pt 组合偏移（1 + 左右 margin + gap），否则窄卡片左边空得过多。
     let bare_inset = if matches!(style, MusicEntryStyle::Bare) {
-        15.0
+        8.0
     } else {
         0.0
     };

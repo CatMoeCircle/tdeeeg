@@ -543,7 +543,7 @@ pub fn show(
                     EmptyHint::None => {}
                     EmptyHint::SecretIntro => secret_chat_intro(ui, scroll_height),
                     EmptyHint::NoMessages => {
-                        crate::ui::centered_hint(ui, crate::i18n::tr("NoMessages", "暂无消息…"))
+                        crate::ui::centered_hint(ui, crate::i18n::tr("NoMessages", "NoMessages"))
                     }
                 }
                 let highlight_painter = ui.painter().clone();
@@ -990,8 +990,8 @@ pub fn show(
             .shadow(theme::glass_shadow())
             .inner_margin(0)
             .outer_margin(egui::Margin {
-                left: if data.tag_left { 84 } else { 12 },
-                right: 12,
+                left: if data.tag_left { 84 } else { 8 },
+                right: 8,
                 top: 0,
                 bottom: 0,
             });
@@ -1030,16 +1030,12 @@ pub fn show(
                         egui::Stroke::new(1.0, soft_divider()),
                     );
                 }
-                // PinnedMessageBar：音乐入口外面还有一层 w-full px-3（12）
-                // 进度条与内容的左右内缩以这层为基准（12 + 轨道 left-3 12 = 24）。
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(12, 0))
-                    .show(ui, |ui| {
-                        if let Some(player) = state.music.as_deref_mut() {
-                            let out = music_player::entry(ui, player, &music_data);
-                            music_events.extend(out.events);
-                        }
-                    });
+                // 音乐入口直接贴在顶部卡里，不再叠一层 px-3；轨道与按钮和置顶行使用
+                // 同一组左右内距，避免音乐卡片两侧比置顶栏多缩进 12pt。
+                if let Some(player) = state.music.as_deref_mut() {
+                    let out = music_player::entry(ui, player, &music_data);
+                    music_events.extend(out.events);
+                }
             }
             if let Some(translate_data) = data.translate.as_ref() {
                 if data.pinned_count > 0 || data.music.is_some() {
@@ -1170,9 +1166,8 @@ pub fn show(
                     |ui| {
                         ui.add_space(32.0);
                         ui.label(
-                            egui::RichText::new(crate::i18n::web(
-                                "chat.selectDmTopic",
-                                "请选择一个话题",
+                            egui::RichText::new(crate::i18n::tr_owned(
+                                "own.web.chat_selectdmtopic_747896d4",
                             ))
                             .size(14.0)
                             .color(theme::text_muted()),
@@ -1314,7 +1309,7 @@ enum RailOutcome {
 /// 私密聊天与普通聊天的空会话含义不同：前者是「默认加密、还没有内容」，后者才是
 /// 「没有消息」。
 /// `EmptyChatRoot` 排除了 secret chat），所以这段介绍是自有界面要素，
-/// 但文案仍走 §7.1 的 tr / tr_own，不在绘制里裸写。
+/// 但文案仍走 §7.1 的 tr / tr_owned，不在绘制里裸写。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EmptyHint {
     /// 不画：消息还在加载，或者已经有消息。
@@ -1375,15 +1370,15 @@ fn secret_chat_intro(ui: &mut Ui, viewport_h: f32) {
         icons::paint(ui, Icon::Lock, lock, theme::ONLINE_GREEN);
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(crate::i18n::tr("SecretChat", "私密聊天"))
+            egui::RichText::new(crate::i18n::tr("SecretChat", "SecretChat"))
                 .size(15.0)
                 .color(theme::text_primary()),
         );
         ui.add_space(8.0);
         for (index, text) in [
-            "此对话已端到端加密，只有您和对方可以阅读。",
-            "消息仅保存在您和对方的设备上，不经过云端。",
-            "在资料页可以查看加密密钥，并设置阅后即焚计时器。",
+            "own.secret_chat.e2e",
+            "own.secret_chat.local",
+            "own.secret_chat.manage",
         ]
         .into_iter()
         .enumerate()
@@ -1398,14 +1393,14 @@ fn secret_chat_intro(ui: &mut Ui, viewport_h: f32) {
 
 /// 介绍块的一段正文：12.5pt、静音色、行距 1.4、按 420pt 上限居中换行。
 ///
-/// 文本必须先过 `i18n::tr_own`（自有 key），再交给排版；这里用 LayoutJob 而不是 Label
+/// 文本必须先过 `i18n::tr_owned`（自有 key），再交给排版；这里用 LayoutJob 而不是 Label
 /// 是为了同时拿到「行距」和「居中换行」——Label 的行高只能走全局文本样式。
 fn secret_intro_paragraph(ui: &mut Ui, text: &str) {
     let width = ui.available_width().min(SECRET_INTRO_TEXT_W);
     let size = 12.5;
     let color = theme::text_muted();
     let mut job = egui::text::LayoutJob::single_section(
-        crate::i18n::tr_own(text),
+        crate::i18n::tr_owned(text),
         egui::TextFormat {
             font_id: egui::FontId::proportional(size),
             color,
