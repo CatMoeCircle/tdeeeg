@@ -976,6 +976,9 @@ impl eframe::App for App {
             // 页面里的 `keep_focused_input_above_keyboard` 已请求把它滚回键盘上方，
             // 滚动生效、输入框重新可见后自动结束。
             crate::app_lifecycle::keep_ime_output(ctx, output);
+            // egui-winit 在 Android 上没有系统剪贴板后端，只写进程内回退字符串；
+            // 帧尾把本轮复制命令同步给系统 ClipboardManager（同时保留命令更新回退剪贴板）。
+            crate::app_lifecycle::write_android_clipboard(&output.platform_output.commands);
         }
         #[cfg(not(target_os = "android"))]
         let _ = (ctx, output);

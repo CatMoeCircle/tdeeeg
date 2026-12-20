@@ -1075,6 +1075,36 @@ pub fn finish_activity_from_back() {
     }
 }
 
+/// 把 egui 的复制命令交给 Android 系统剪贴板。
+///
+/// `egui-winit` 0.38 的 Clipboard 在 Android 上被排除在 arboard 之外，`CopyText`
+/// 只更新进程内回退字符串。保留命令让它继续更新回退剪贴板（应用内粘贴仍可用），
+/// 这里额外调用 Kotlin `ClipboardManager.setPrimaryClip` 写入系统剪贴板。
+#[cfg(target_os = "android")]
+pub(crate) fn write_android_clipboard(commands: &[eframe::egui::OutputCommand]) {
+    for error in write_copy_text_commands(commands, android_bar::write_clipboard_text) {
+        eprintln!("[android] 写入系统剪贴板失败：{error}");
+        crate::ui::components::toast::error("复制失败");
+    }
+}
+
+/// 依次把 `CopyText` 命令交给平台写入函数，返回失败信息；其它命令原样忽略。
+#[cfg(any(target_os = "android", test))]
+fn write_copy_text_commands(
+    commands: &[eframe::egui::OutputCommand],
+    mut write: impl FnMut(&str) -> Result<(), String>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for command in commands {
+        if let eframe::egui::OutputCommand::CopyText(text) = command {
+            if let Err(error) = write(text) {
+                failures.push(error);
+            }
+        }
+    }
+    failures
+}
+
 /// 调 Kotlin `TdeeegActivity.setDarkSystemBars(boolean)`：切换系统栏图标明暗。
 /// 与 smtc 的 evidence 一样走 JNI 静态方法（UI 线程已经 attached，FindClass 能拿到应用类）。
 #[cfg(target_os = "android")]
@@ -1187,6 +1217,21 @@ mod android_bar {
             &[JniArg::Str(source), JniArg::Str(display_name)],
             JniReturn::Bool,
         )
+    }
+
+    /// 经 Kotlin `ClipboardManager` 写入系统剪贴板；返回是否确认写入成功。
+    pub(super) fn write_clipboard_text(text: &str) -> Result<(), String> {
+        let written = call_static(
+            c"setClipboardText",
+            c"(Ljava/lang/String;)Z",
+            &[JniArg::Str(text)],
+            JniReturn::Bool,
+        )?;
+        if written {
+            Ok(())
+        } else {
+            Err("系统剪贴板不可用".to_string())
+        }
     }
 
     enum JniArg<'a> {
@@ -1850,5 +1895,44 @@ mod tests {
         let empty_path = parse_android_save_result(r#"{"path":"","error":"insert_failed"}"#);
         assert!(empty_path.path.is_empty());
         assert_eq!(empty_path.error, "insert_failed");
+    }
+
+    #[test]
+    fn copy_commands_reach_android_clipboard_writer_and_report_failures() {
+        use eframe::egui::{Context, OutputCommand, RawInput};
+
+        let ctx = Context::default();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            ui.ctx().copy_text("选中的中文 👋".to_owned());
+            ui.ctx().copy_text("第二条".to_owned());
+        });
+        output.textures_delta.clear();
+        output
+            .platform_output
+            .commands
+            .push(OutputCommand::TextSelectionSettled("忽略主选区命令".to_owned()));
+
+        let mut written = Vec::new();
+        let failures = write_copy_text_commands(&output.platform_output.commands, |text| {
+            written.push(text.to_owned());
+            if text == "第二条" {
+                Err("write failed".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+
+        assert_eq!(written, ["选中的中文 👋", "第二条"], "只转交 CopyText 命令");
+        assert_eq!(failures, ["write failed"], "写入失败要回传给调用方提示");
+        assert!(
+            output
+                .platform_output
+                .commands
+                .iter()
+                .filter(|command| matches!(command, OutputCommand::CopyText(_)))
+                .count()
+                == 2,
+            "原命令保留给 egui 的进程内回退剪贴板，应用内粘贴仍可用"
+        );
     }
 }

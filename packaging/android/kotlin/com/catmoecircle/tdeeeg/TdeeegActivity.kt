@@ -2,6 +2,8 @@ package com.catmoecircle.tdeeeg
 
 import android.Manifest
 import android.app.NativeActivity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -13,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.MediaStore
 import android.view.Gravity
@@ -35,6 +38,7 @@ import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 旧系统（API 26–28）等运行时存储权限期间暂存的另存为请求。 */
 private data class PendingSave(val sourcePath: String, val displayName: String)
@@ -952,6 +956,52 @@ class TdeeegActivity : NativeActivity() {
                 } catch (t: Throwable) {
                     android.util.Log.w("TdeeegActivity", "restore orientation failed", t)
                 }
+            }
+        }
+
+        /**
+         * 把文本写入系统剪贴板。egui-winit 的 Clipboard 在 Android 上没有系统后端，
+         * Rust 的 output_hook 在帧尾调用这里。返回是否真的写入成功（调用线程不是
+         * Android 主线程时切到主线程并等待结果，失败时 Rust 侧显示错误提示）。
+         */
+        @JvmStatic
+        fun setClipboardText(text: String): Boolean {
+            val activity = current?.get() ?: return false
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return writeClipboardText(activity, text)
+            }
+            val done = CountDownLatch(1)
+            val written = AtomicBoolean(false)
+            try {
+                activity.runOnUiThread {
+                    try {
+                        written.set(writeClipboardText(activity, text))
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "post clipboard write failed", t)
+                return false
+            }
+            return try {
+                done.await(1500, TimeUnit.MILLISECONDS) && written.get()
+            } catch (t: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        }
+
+        private fun writeClipboardText(activity: TdeeegActivity, text: String): Boolean {
+            return try {
+                if (activity.isFinishing || activity.isDestroyed) return false
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager ?: return false
+                clipboard.setPrimaryClip(ClipData.newPlainText("tdeeeg", text))
+                true
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "set clipboard text failed", t)
+                false
             }
         }
 

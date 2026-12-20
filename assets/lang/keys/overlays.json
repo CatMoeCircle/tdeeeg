@@ -29,6 +29,7 @@
   "@回复消息": "own:@Reply to message",
   "{} 个模型": "own:{} models",
   "暂无钱包地址": "own:No wallet address yet",
+  "复制失败": "own:Copy failed",
   "这个视频需要 FFmpeg 解码：把 ffmpeg 放到 bin/，或安装系统 FFmpeg 后重试": "own:This video needs FFmpeg. Put ffmpeg in bin/ or install system FFmpeg and try again.",
   "联系人详情页后续实现": "own:Contact details aren't available yet",
   "TDLib 启动失败": "own:Couldn't start TDLib",
