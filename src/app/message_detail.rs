@@ -49,7 +49,7 @@ impl App {
             // 资料页媒体行 / 链接可能拿不到来源会话（chat_id 缺省为 0）：
             // 定位不可能成立，必须给可见错误，不能静默 return（V3）。
             eprintln!("[jump] 目标会话 id 为 0，无法定位消息 {message_id}");
-            crate::ui::components::toast::error(crate::i18n::tr_own("无法定位该消息"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("无法定位该消息"));
             return;
         }
         // 跳消息一律离开资料页：资料页是右栏里的一页，不关掉的话用户看不到会话内容
@@ -199,12 +199,12 @@ impl App {
                 (
                     if is_user {
                         crate::i18n::tr_named(
-                            "用户 {sender_id}",
+                            "own.appdata.ser_sender_id_95788545",
                             &[("sender_id", &sender_id.to_string())],
                         )
                     } else {
                         crate::i18n::tr_named(
-                            "会话 {sender_id}",
+                            "own.appdata.hat_sender_id_89270b1e",
                             &[("sender_id", &sender_id.to_string())],
                         )
                     },
@@ -231,15 +231,15 @@ impl App {
             None
         };
         let profile_label = if is_user {
-            crate::i18n::web("lng_context_view_profile", "查看个人资料")
+            crate::i18n::tr_owned("own.web.lng_context_view_profile_6107fec1")
         } else if self
             .chats
             .get(sender_id)
             .is_some_and(|chat| chat.kind == crate::store::models::ChatKind::Channel)
         {
-            crate::i18n::web("lng_context_view_channel", "查看频道")
+            crate::i18n::tr_owned("OpenChannel")
         } else {
-            crate::i18n::web("lng_context_view_group", "查看群组")
+            crate::i18n::tr_owned("OpenGroup")
         };
         self.sender_card = Some(crate::ui::overlays::account_menu::SenderCardData {
             title,
@@ -278,16 +278,16 @@ impl App {
     /// 礼物详情弹窗（`components::gift::detail_dialog`）。弹窗本身只读，不发送请求。
     pub(crate) fn open_message_gift(&mut self, message_id: i64, ctx: &eframe::egui::Context) {
         let Some(message) = self.viewer_message(message_id) else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
             return;
         };
         let crate::store::message::MessageContent::Service(svc) = &message.content else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
             return;
         };
         let Some(mut gift) = crate::store::profile::gift_tile_from_message(&svc.data, message.date)
         else {
-            crate::ui::components::toast::error(crate::i18n::tr_own("礼物消息已不可用"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("礼物消息已不可用"));
             return;
         };
         if gift.received_gift_id.is_empty() {
@@ -444,14 +444,16 @@ impl App {
                     self.open_link(ctx, url);
                 } else if let Some(text) = button.copy_text.as_ref() {
                     self.pending_clipboard = Some((button.text.clone(), text.clone()));
-                } else if let Some(data) = button.callback_data.as_ref() {
-                    let payload =
-                        td::CallbackQueryPayload::callbackQueryPayloadData { data: data.clone() };
-                    let _ = self.queue.push(
-                        format!("callback_query:{chat_id}:{message_id}"),
-                        Priority::High,
-                        td::get_callback_query_answer(chat_id, message_id, payload),
-                    );
+                } else if button.callback_data.is_some()
+                    || matches!(
+                        button.kind.as_str(),
+                        "inlineKeyboardButtonTypeCallbackWithPassword"
+                            | "inlineKeyboardButtonTypeCallbackGame"
+                    )
+                {
+                    // 回调按钮的标准结果（Toast / Alert / URL / 错误）统一在
+                    // app/bot_callback.rs 收口，避免这里只发请求不回提示。
+                    self.request_bot_callback(chat_id, message_id, &button);
                 } else if button.user_id > 0 {
                     if let Some(contact) = self
                         .contacts

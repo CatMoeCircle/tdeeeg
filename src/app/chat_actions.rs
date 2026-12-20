@@ -1853,6 +1853,11 @@ impl App {
     }
 
     pub(crate) fn on_p0_response(&mut self, kind: &str, extra: &str, update: &Value) -> bool {
+        // Bot 内联按钮回调：Toast / Alert / URL 分发，详情见 app/bot_callback.rs。
+        if extra.starts_with("callback_query:") {
+            self.on_bot_callback_answer(extra, update);
+            return true;
+        }
         // 机器人「添加到群组或频道」：成功 toast + 关弹窗，error 同一条路径 toast + 日志。
         // key 语义见 src/app/bot_add.rs。
         if extra.starts_with("profile:act:add_bot:") {

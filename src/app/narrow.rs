@@ -95,6 +95,7 @@ enum AccountOverlay {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BackTarget {
     // ── 全窗浮层（前景层 / 全局弹窗）──
+    BotCallbackAlert,
     ConfirmGate,
     MediaViewerMenu,
     MediaViewer,
@@ -238,6 +239,9 @@ impl App {
     /// 当前最上层可返回的层级；`None` = 根页面，返回键交给 Activity 退出。
     fn back_target(&self, ctx: &egui::Context) -> Option<BackTarget> {
         // ── 全窗覆盖层（前景层 / 模态）──
+        if !self.bot_callback_alerts.is_empty() {
+            return Some(BackTarget::BotCallbackAlert);
+        }
         if self.pending_confirm.is_some() {
             return Some(BackTarget::ConfirmGate);
         }
@@ -631,6 +635,9 @@ impl App {
 
     fn apply_back_target(&mut self, ctx: &egui::Context, target: BackTarget) {
         match target {
+            BackTarget::BotCallbackAlert => {
+                self.bot_callback_alerts.pop_front();
+            }
             BackTarget::ConfirmGate => self.pending_confirm = None,
             BackTarget::MediaViewerMenu => {
                 // 与视频查看器的 Esc 一致：先收起速度 / 画质 / 音轨 / 字幕菜单，不关查看器。

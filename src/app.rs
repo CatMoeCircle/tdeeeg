@@ -1,7 +1,7 @@
 //! 应用状态与业务逻辑：TDLib、授权、设置、会话、消息与资料。
 //! egui 绘制层位于 `app/egui_ui`，本模块不依赖具体 UI 框架。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -46,6 +46,7 @@ mod ai_takeover;
 mod ai_translate_chat;
 mod auth;
 mod bot_add;
+mod bot_callback;
 mod chat_actions;
 mod chat_actions_ext;
 mod chat_attachments;
@@ -851,6 +852,14 @@ pub struct App {
     link_seq: u64,
     /// 异步回包里拿到的外链：下一帧由 UI 桥接交给系统浏览器。
     pending_open_url: Option<String>,
+    /// Bot 回调请求序号：同一条消息连续点多个按钮时各自保留，不被队列去重吞掉。
+    bot_callback_seq: u64,
+    /// Bot 回调请求 key → 点击时的会话标题：请求转入后台账户后仍能正确显示 Alert 标题。
+    bot_callback_titles: HashMap<String, String>,
+    /// `show_alert = true` 的机器人回调回包队列：队首用 V5 弹窗展示，关闭后继续。
+    bot_callback_alerts: VecDeque<ui::overlays::bot_callback::Alert>,
+    /// 回调回包里的 `url`：异步回包没有 egui Context，下一帧走统一 `open_link`。
+    pending_bot_callback_links: VecDeque<String>,
     /// 已排队过下载的资料页礼物贴纸 file id（避免每帧重复发 downloadFile）。
     requested_gift_files: HashSet<i32>,
     /// 已排队补拉的礼物发送者 / 所有者（users / chats 不在缓存时）。

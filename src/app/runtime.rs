@@ -413,7 +413,7 @@ impl App {
                 Ok(outcome) => outcome,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    Err("后台启动线程意外退出（没有汇报结果）".to_string())
+                    Err("own.appdata.he_background_startup_thread_exite_9ddc12ec".to_string())
                 }
             };
             let Some(pending) = self.pending_client.take() else {
@@ -508,7 +508,7 @@ impl App {
                 } else {
                     // TdClient::start 在 core 二进制缺失时会静默回退同进程（05 §6）：
                     // 客户端可用，但提示口径要区分。
-                    crate::ui::components::toast::warning("core 不可用，已回退为同进程模式");
+                    crate::ui::components::toast::warning("own.appdata.he_core_process_is_unavailable_run_44ab1a19");
                 }
             }
             Err(error) => {
@@ -519,7 +519,7 @@ impl App {
                     self.recovery.fails
                 );
                 self.boot_error = Some(crate::i18n::tr_named(
-                    "core 恢复失败: {error}",
+                    "own.appdata.ore_recovery_failed_error_2c2a3181",
                     &[("error", &error.to_string())],
                 ));
                 self.schedule_core_retry(Instant::now());
@@ -601,7 +601,7 @@ impl App {
         self.clock = now;
         for key in self.queue.expire(now) {
             if key.starts_with("settings:") {
-                self.handle_settings_error(&key, "请求超时，请重试", 408);
+                self.handle_settings_error(&key, "own.appdata.equest_timed_out_please_try_again_195fa908", 408);
             } else if key.starts_with("count:") || key.starts_with("profile_media:") {
                 // 资料页计数 / 共享媒体超时：收敛加载态，否则标签栏为空时
                 // 「加载中…」永远不消失，页面看起来像一直没加载完。
@@ -615,6 +615,8 @@ impl App {
             } else if key.starts_with("group_edit:") {
                 // 群组编辑页（统计 / 助推 / 列表）：超时后收敛加载态，否则页面永久停在加载中。
                 self.group_edit_request_timeout(&key);
+            } else if key.starts_with("callback_query:") {
+                self.on_bot_callback_timeout(&key);
             }
         }
         // 历史补页到点就再要一页：TDLib 的 getChatHistory 先只回本地缓存，其余异步补齐。
@@ -732,12 +734,12 @@ impl App {
         match &self.tdlib {
             Some(client) => client.send(&request).map_err(|error| {
                 crate::i18n::tr_named(
-                    "发送 {name} 失败: {error}",
+                    "own.appdata.ailed_to_send_name_error_c8b4fae0",
                     &[("name", &name), ("error", &error.to_string())],
                 )
             }),
             None => Err(crate::i18n::tr_named(
-                "客户端未就绪，丢弃 {name}",
+                "own.appdata.lient_not_ready_dropped_name_a1b76ab4",
                 &[("name", &name)],
             )),
         }
@@ -1047,7 +1049,7 @@ impl App {
         self.reset_custom_emoji_runtime();
         let Some(dir) = self.accounts.account_dir(id) else {
             self.boot_error = Some(crate::i18n::tr_named(
-                "账户不存在: {id}",
+                "own.appdata.ccount_not_found_id_073c28c8",
                 &[("id", &id.to_string())],
             ));
             return;
@@ -1104,7 +1106,7 @@ impl App {
     pub(super) fn spawn_client_start(&mut self, id: &str, kind: ClientStartKind) {
         let Some(dir) = self.accounts.account_dir(id) else {
             self.boot_error = Some(crate::i18n::tr_named(
-                "账户不存在: {id}",
+                "own.appdata.ccount_not_found_id_073c28c8",
                 &[("id", &id.to_string())],
             ));
             return;
@@ -1242,6 +1244,10 @@ impl App {
         let mut ready_ids = Vec::new();
         let mut profiles = Vec::new();
         let mut notifications = Vec::new();
+        // Bot 回调请求在切账号后随队列转入后台账户：回包也必须继续弹提示，
+        // 不能像普通后台 update 一样被忽略。
+        let mut callback_answers: Vec<(String, Value)> = Vec::new();
+        let mut callback_errors: Vec<(String, i64, String)> = Vec::new();
         // 账户头像：非活动常驻账户的 user / updateUser / file / updateFile 交给 App 侧落盘。
         let mut avatar_updates: Vec<(String, Value)> = Vec::new();
         let mut budget = 256usize;
@@ -1276,6 +1282,23 @@ impl App {
                     .unwrap_or_default();
                 if !extra.is_empty() {
                     runtime.queue.done(extra);
+                }
+                if extra.starts_with("callback_query:") {
+                    if kind == "error" {
+                        callback_errors.push((
+                            extra.to_string(),
+                            update.get("code").and_then(Value::as_i64).unwrap_or(0),
+                            update
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                        ));
+                    } else if kind == "callbackQueryAnswer" {
+                        // 后台回包频率极低，跨出 runtime 借用需要 owned JSON。
+                        callback_answers.push((extra.to_string(), update.clone()));
+                    }
+                    continue;
                 }
                 // 账户头像（见 app/accounts.rs::on_inactive_account_update）：只白名单收集，
                 // 不改变下面既有分支的处理顺序。
@@ -1369,6 +1392,12 @@ impl App {
             }
         }
         // 头像落盘放在 batch 循环之后：pump 里还借着 inactive_tdlib 的可变借用。
+        for (extra, update) in callback_answers {
+            self.on_bot_callback_answer(&extra, &update);
+        }
+        for (extra, code, message) in callback_errors {
+            self.on_bot_callback_error(&extra, code, &message);
+        }
         for (id, update) in avatar_updates {
             self.on_inactive_account_update(&id, &update);
         }
@@ -1412,7 +1441,7 @@ impl App {
                 let text = if preview {
                     message.text.as_deref().unwrap_or("收到新消息")
                 } else {
-                    "你有一条新消息"
+                    "YouHaveNewMessage"
                 };
                 let name = self
                     .accounts
@@ -1435,8 +1464,13 @@ impl App {
 
     /// 非活动账户的请求队列也持续推进，避免常驻 client 的 in-flight 永久占住。
     pub(super) fn pump_inactive_queues(&mut self, now: f64) {
+        let mut expired_callbacks = Vec::new();
         for runtime in self.inactive_tdlib.values_mut() {
-            let _ = runtime.queue.expire(now);
+            for key in runtime.queue.expire(now) {
+                if key.starts_with("callback_query:") {
+                    expired_callbacks.push(key);
+                }
+            }
             // 非活动账户的头像下载：和活动账户共用一个调度器，只是 client 不同。
             for value in runtime.queue.drain_downloads(now, 2) {
                 let request = crate::tdlib::api::TdRequest::from(value).into_value();
@@ -1450,6 +1484,9 @@ impl App {
                     eprintln!("[accounts] 非活动账户请求发送失败: {error}");
                 }
             }
+        }
+        for key in expired_callbacks {
+            self.on_bot_callback_timeout(&key);
         }
     }
 

@@ -2,6 +2,7 @@
 
 pub mod account_menu;
 pub mod ai_conversation_dialog;
+pub mod bot_callback;
 pub mod community_dialogs;
 pub mod downloads;
 pub mod emoji_picker;

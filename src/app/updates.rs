@@ -513,6 +513,10 @@ impl App {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            if extra.starts_with("callback_query:") {
+                self.on_bot_callback_error(&extra, code, &message);
+                return;
+            }
             // 摘要失败：错误落在消息的摘要头上（点一下重试），不弹全局 toast，
             // 也不能落到下面的通用 p0_ 分支被当成「操作失败」。
             if extra.starts_with("p0_summarize:") {
@@ -758,8 +762,8 @@ impl App {
                         eprintln!(
                             "[jump] slice jump failed kind={kind:?} chat={chat_id} code={code}: {message}"
                         );
-                        crate::ui::components::toast::error(crate::i18n::tr_own(
-                            "加载失败，请重试",
+                        crate::ui::components::toast::error(crate::i18n::tr_owned(
+                            "own.appdata.ailed_to_load_please_try_again_611b751f",
                         ));
                     }
                 }
@@ -777,7 +781,7 @@ impl App {
                             eprintln!(
                                 "[jump] reply slice failed target={target} code={code}: {message}"
                             );
-                            crate::ui::components::toast::error(crate::i18n::tr_own(
+                            crate::ui::components::toast::error(crate::i18n::tr_owned(
                                 "无法定位该消息，可能已被删除",
                             ));
                         }
@@ -869,7 +873,7 @@ impl App {
                 let another = message.to_uppercase().contains("ANOTHER_AUTHORIZATION");
                 eprintln!(
                     "[tdlib] auth_qr 失败（{}）: {message}",
-                    if another { "排队中" } else { "退避重试" }
+                    if another { "own.legacy.queued_4dcbbcfa" } else { "退避重试" }
                 );
                 self.auth.note_qr_error(&message);
                 return;
@@ -878,7 +882,7 @@ impl App {
                 // 登录流程请求失败：解锁按钮、按 规则映射文案并 toast
                 let mut text = self.auth.on_request_error(&message);
                 if message.contains("API_ID_INVALID") {
-                    text = "API 凭据无效：请在登录设置 → API 填写有效 ID/Hash".to_owned();
+                    text = "own.appdata.nvalid_api_credentials_enter_a_val_d1d8ee83".to_owned();
                 }
                 crate::ui::components::toast::error(text);
                 if extra == "auth_code" || extra == "auth_password" {
@@ -1071,7 +1075,7 @@ impl App {
                 } else if self.connection == ConnectionState::WaitingForNetwork
                     && next == ConnectionState::Ready
                 {
-                    crate::ui::components::toast::success("网络已恢复");
+                    crate::ui::components::toast::success("own.appdata.onnection_restored_bbcf5bd0");
                 }
                 self.connection = next;
             }
@@ -1768,7 +1772,7 @@ impl App {
                     return;
                 }
                 if extra.starts_with("profile_audio_add:") {
-                    crate::ui::components::toast::success("已保存到我的资料");
+                    crate::ui::components::toast::success("AudioSaveToMyProfileSaved");
                     // 列表在服务端变了：丢缓存，下次点卡片按最新资料音乐重新拉。
                     self.invalidate_profile_audios();
                     self.queue.push(
@@ -1788,7 +1792,7 @@ impl App {
                             }
                         }
                     }
-                    crate::ui::components::toast::success("已从我的资料移除");
+                    crate::ui::components::toast::success("AudioSaveToMyProfileUnsaved");
                     // 列表在服务端变了：丢缓存，下次点卡片按最新资料音乐重新拉。
                     self.invalidate_profile_audios();
                     self.queue.push(

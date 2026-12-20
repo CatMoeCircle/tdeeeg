@@ -69,8 +69,8 @@ impl App {
         }
         let mut i18n = crate::i18n::I18n::new();
         let startup_pack = settings.language.effective_pack_id();
-        if let Some(strings) = crate::i18n::load_pack(&data_dir, &startup_pack) {
-            i18n.set_pack_strings(strings);
+        if let Some(pack) = crate::i18n::load_pack(&data_dir, &startup_pack) {
+            i18n.set_pack(pack);
         }
         i18n.set_pack_locale(&startup_pack);
 
@@ -178,6 +178,10 @@ impl App {
             link_requests: HashMap::new(),
             link_seq: 0,
             pending_open_url: None,
+            bot_callback_seq: 0,
+            bot_callback_titles: HashMap::new(),
+            bot_callback_alerts: std::collections::VecDeque::new(),
+            pending_bot_callback_links: std::collections::VecDeque::new(),
             requested_gift_files: HashSet::new(),
             requested_gift_peers: HashSet::new(),
             // demo 构建没有 TDLib，也不会收到 updateConnectionState：直接按已连接处理，

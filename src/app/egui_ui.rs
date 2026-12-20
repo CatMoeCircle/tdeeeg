@@ -323,6 +323,11 @@ impl App {
             ui.ctx().copy_text(text);
             crate::ui::components::toast::success(format!("{caption} 已复制"));
         }
+        // Bot 回调回包里的 url：异步回包时拿不到 Context，拿到帧后在 UI 线程
+        // 走统一 open_link（t.me / tg:// 内部解析，外链交给系统浏览器）。
+        while let Some(url) = self.pending_bot_callback_links.pop_front() {
+            self.open_link(ui.ctx(), &url);
+        }
         // 消息媒体下载快照：视频 / 文件格子按它显示下载按钮、通用进度指示器、
         // 「已下载/总量」与暂停态。数据只在 UI 线程用，放 egui 临时数据，不进视图模型。
         crate::ui::pages::message::media::install_download_state(
@@ -636,6 +641,7 @@ impl App {
             self.draw_login_settings(ui);
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
+            self.show_bot_callback_alert(ui.ctx());
             crate::ui::components::toast::render(ui.ctx());
             return;
         }
@@ -650,6 +656,7 @@ impl App {
             self.draw_login_settings(ui);
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
+            self.show_bot_callback_alert(ui.ctx());
             crate::ui::components::toast::render(ui.ctx());
             return;
         }
@@ -1105,6 +1112,7 @@ impl App {
         // 全局 Toast 宿主（在所有面板之后绘制，浮在最上层）
         // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
         self.show_confirm_gate(ui.ctx());
+        self.show_bot_callback_alert(ui.ctx());
         crate::ui::components::toast::render(ui.ctx());
 
         if std::env::var_os("TD_PROFILE_DEBUG").is_some() {
