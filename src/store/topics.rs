@@ -212,6 +212,44 @@ pub fn direct_messages_topic_id(value: &Value) -> Option<i64> {
     int_field(value, "id").filter(|id| *id != 0)
 }
 
+/// 从 `message.topic_id` 解析会话页可筛选的话题 ID。
+///
+/// 只有论坛话题与频道私信话题属于会话页的话题视图；评论线程
+/// （`messageTopicThread`）与收藏夹话题（`messageTopicSavedMessages`）返回 None。
+pub fn message_topic_id(message: &Value) -> Option<TopicId> {
+    let topic = message.get("topic_id")?;
+    match topic.get("@type").and_then(Value::as_str)? {
+        "messageTopicForum" => int_field(topic, "forum_topic_id")
+            .map(|id| id.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+            .filter(|id| *id != 0)
+            .map(TopicId::Forum),
+        "messageTopicDirectMessages" => int_field(topic, "direct_messages_chat_topic_id")
+            .filter(|id| *id != 0)
+            .map(TopicId::DirectMessages),
+        _ => None,
+    }
+}
+
+/// 当前会话视图是否接纳一条实时消息。
+///
+/// - `selected_chat` 不是 `chat_id`：不接纳；
+/// - `current_topic == None`（全部消息视图）：接纳整个会话；
+/// - `current_topic == Some(topic)`（话题详情）：只接纳属于该会话、该话题的消息。
+pub fn message_visible_in_view(
+    current_topic: Option<TopicRef>,
+    selected_chat: Option<i64>,
+    chat_id: i64,
+    topic_id: Option<TopicId>,
+) -> bool {
+    if selected_chat != Some(chat_id) {
+        return false;
+    }
+    match current_topic {
+        Some(topic) => topic.chat_id == chat_id && topic_id == Some(topic.id),
+        None => true,
+    }
+}
+
 /// `forumTopicIcon.color`（0xRRGGBB；缺省用 Telegram 默认蓝）。
 pub fn forum_topic_color(value: &Value) -> i32 {
     int_at(value, "/info/icon/color")

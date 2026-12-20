@@ -3630,6 +3630,7 @@ fn message_from_json_legacy(
         edited: edit_date > 0,
         edit_date,
         album_id,
+        topic_id: super::topics::message_topic_id(message),
         reply_to: reply_preview_of(message),
         forward,
         reactions: reactions_of(message, users),

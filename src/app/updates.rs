@@ -763,7 +763,7 @@ impl App {
                             "[jump] slice jump failed kind={kind:?} chat={chat_id} code={code}: {message}"
                         );
                         crate::ui::components::toast::error(crate::i18n::tr_owned(
-                            "own.appdata.ailed_to_load_please_try_again_611b751f",
+                            "own.appdata.failed_to_load_please_try_again",
                         ));
                     }
                 }
@@ -782,7 +782,7 @@ impl App {
                                 "[jump] reply slice failed target={target} code={code}: {message}"
                             );
                             crate::ui::components::toast::error(crate::i18n::tr_owned(
-                                "无法定位该消息，可能已被删除",
+                                "own.appdata.message_not_found_it_may_have_been_deleted",
                             ));
                         }
                     }
@@ -873,7 +873,7 @@ impl App {
                 let another = message.to_uppercase().contains("ANOTHER_AUTHORIZATION");
                 eprintln!(
                     "[tdlib] auth_qr 失败（{}）: {message}",
-                    if another { "own.legacy.queued_4dcbbcfa" } else { "退避重试" }
+                    if another { "own.legacy.queued" } else { "退避重试" }
                 );
                 self.auth.note_qr_error(&message);
                 return;
@@ -882,7 +882,7 @@ impl App {
                 // 登录流程请求失败：解锁按钮、按 规则映射文案并 toast
                 let mut text = self.auth.on_request_error(&message);
                 if message.contains("API_ID_INVALID") {
-                    text = "own.appdata.nvalid_api_credentials_enter_a_val_d1d8ee83".to_owned();
+                    text = "own.appdata.invalid_api_credentials_enter_a_valid_id_hash_in_login_settings".to_owned();
                 }
                 crate::ui::components::toast::error(text);
                 if extra == "auth_code" || extra == "auth_password" {
@@ -1075,7 +1075,7 @@ impl App {
                 } else if self.connection == ConnectionState::WaitingForNetwork
                     && next == ConnectionState::Ready
                 {
-                    crate::ui::components::toast::success("own.appdata.onnection_restored_bbcf5bd0");
+                    crate::ui::components::toast::success("own.appdata.connection_restored");
                 }
                 self.connection = next;
             }
@@ -2354,18 +2354,20 @@ impl App {
                             );
                         }
                     }
-                    if chat_id == self.selected_chat {
+                    if chat_id == self.selected_chat && !self.history.has_more_newer {
                         // 引用跳转后当前窗口可能停在历史中间：此时把最新消息直接
                         // 塞进来会在中间留一段缺口（看起来就是消息消失）。只有
                         // 窗口已经贴到会话末尾时才追加；否则等滚到底部向新方向补页。
-                        if !self.history.has_more_newer {
-                            let title = chat_id
-                                .and_then(|id| self.chat_by_id(id))
-                                .map(|chat| chat.title.clone())
-                                .unwrap_or_default();
-                            let view =
-                                message_from_json_with_chat_title(message, &self.users, Some(title.as_str()));
-                            let mut view = view;
+                        let title = chat_id
+                            .and_then(|id| self.chat_by_id(id))
+                            .map(|chat| chat.title.clone())
+                            .unwrap_or_default();
+                        let mut view =
+                            message_from_json_with_chat_title(message, &self.users, Some(title.as_str()));
+                        // 话题详情只接纳当前话题的实时消息；同群其他话题只更新会话 / 话题预览。
+                        if chat_id
+                            .is_some_and(|id| self.message_matches_current_topic(id, view.topic_id))
+                        {
                             view.generated_content_unread = true;
                             let id = view.id;
                             self.push_message(view);
@@ -2479,11 +2481,10 @@ impl App {
                         *existing = view;
                         self.messages.sort_by_key(|item| item.id);
                     } else if view.id != 0
-                        && update
-                            .pointer("/message/chat_id")
-                            .and_then(crate::store::models::int_of)
-                            == self.selected_chat
                         && !self.history.has_more_newer
+                        && chat_id.is_some_and(|id| {
+                            self.message_matches_current_topic(id, view.topic_id)
+                        })
                     {
                         self.push_message(view);
                     }
@@ -2526,7 +2527,12 @@ impl App {
                     Self::keep_resolved_reply(existing, &mut view);
                     *existing = view;
                     self.messages.sort_by_key(|item| item.id);
-                } else if view.id != 0 && !self.history.has_more_newer {
+                } else if view.id != 0
+                    && !self.history.has_more_newer
+                    && failure.chat_id.is_some_and(|id| {
+                        self.message_matches_current_topic(id, view.topic_id)
+                    })
+                {
                     // 临时消息已不在当前窗口（例如期间重开过会话）：失败消息按新 id 补进
                     // 列表，不能丢；停在历史中间时不插，避免出现窗口外缺口。
                     self.push_message(view);

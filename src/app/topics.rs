@@ -365,6 +365,18 @@ impl App {
         }
     }
 
+    /// 当前打开的会话视图是否接纳这条消息。
+    ///
+    /// 全部消息视图（`topics.current == None`）接纳整个会话；话题详情只接纳
+    /// topic_id 与当前话题一致的消息。调用方负责先确认 chat_id 是当前会话。
+    pub(crate) fn message_matches_current_topic(
+        &self,
+        chat_id: i64,
+        topic_id: Option<TopicId>,
+    ) -> bool {
+        topics::message_visible_in_view(self.topics.current, self.selected_chat, chat_id, topic_id)
+    }
+
     /// 频道私信群：受管理且没有选中话题时不允许发送。
     pub(crate) fn dm_topic_send_blocked(&mut self) -> bool {
         let Some(chat_id) = self.selected_chat else {

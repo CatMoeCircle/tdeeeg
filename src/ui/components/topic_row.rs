@@ -335,7 +335,7 @@ pub fn row(ui: &mut Ui, item: &TopicItem, active: bool) -> egui::Response {
                 return;
             };
             let prefix = if preview.outgoing {
-                format!("{}: ", crate::i18n::tr("You", "own.web.you_5630b886"))
+                format!("{}: ", crate::i18n::tr("You", "own.common.you"))
             } else if !preview.sender_name.trim().is_empty() {
                 format!("{}: ", preview.sender_name)
             } else {
@@ -550,7 +550,7 @@ pub fn all_messages_row(
     response
 }
 
-/// 「全部话题」伪条目（tag 栏第一项）：对话页「消息视图」（不带 topic）。
+/// 竖向话题列表第一项「全部」伪条目：点击回「消息视图」（不带 topic）。
 pub fn all_topics_row(ui: &mut Ui, active: bool) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click());

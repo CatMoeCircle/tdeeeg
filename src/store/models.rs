@@ -1281,6 +1281,8 @@ pub struct MessageView {
     pub edit_date: i64,
     /// 相册 / 文件相册分组 id（0 = 单条）
     pub album_id: i64,
+    /// 消息所属话题（TDLib `message.topic_id`）；None = 无话题或评论线程 / 收藏夹话题。
+    pub topic_id: Option<super::topics::TopicId>,
     /// 引用预览；None = 被引用消息还没加载（App 拿到后按 [MessageView::reply_to_id] 补上）。
     pub reply_to: Option<ReplyPreview>,
     /// 被引用消息的 id（0 = 没有引用）：引用预览的正文/发送者要在已加载的消息里查，
@@ -1992,10 +1994,10 @@ fn content_text_legacy(content: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
-        "messagePhoto" => crate::i18n::tr_owned("own.web.image_4f622a63").to_owned(),
-        "messageVideo" => crate::i18n::tr_owned("own.legacy.video_37cd7df0").to_owned(),
-        "messageAnimation" => crate::i18n::tr_owned("own.legacy.gif_f30a1f6e").to_owned(),
-        "messageSticker" => crate::i18n::tr_owned("own.legacy.sticker_89167fc4").to_owned(),
+        "messagePhoto" => crate::i18n::tr_owned("own.common.image").to_owned(),
+        "messageVideo" => crate::i18n::tr_owned("own.legacy.video").to_owned(),
+        "messageAnimation" => crate::i18n::tr_owned("own.legacy.gif").to_owned(),
+        "messageSticker" => crate::i18n::tr_owned("own.legacy.sticker").to_owned(),
         // 骰子 / 飞镖 / 老虎机：列表预览按 Telegram 习惯只显示 emoji。
         "messageDice" => content
             .get("emoji")
@@ -2009,28 +2011,28 @@ fn content_text_legacy(content: &Value) -> String {
             .and_then(Value::as_str)
             .filter(|emoji| !emoji.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.sticker_89167fc4").to_owned()),
-        "messageVoiceNote" => crate::i18n::tr_owned("own.legacy.voice_message_de4af49d").to_owned(),
-        "messageAudio" => crate::i18n::tr_owned("own.legacy.audio_916fa14b").to_owned(),
-        "messageDocument" => crate::i18n::tr_owned("own.legacy.file_dab7e76a").to_owned(),
-        "messageLocation" => crate::i18n::tr_owned("own.legacy.location_cdf73222").to_owned(),
-        "messageContact" => crate::i18n::tr_owned("own.legacy.contact_400fc577").to_owned(),
-        "messagePoll" => crate::i18n::tr_owned("own.legacy.poll_d9c6a126").to_owned(),
-        "messageCall" => crate::i18n::tr_owned("own.legacy.call_11c34359").to_owned(),
-        "messageStory" => crate::i18n::tr_owned("own.legacy.story_a954cc4d").to_owned(),
-        "messagePaidMedia" => crate::i18n::tr_owned("own.appdata.media_ee62cf2d").to_owned(),
+            .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.sticker").to_owned()),
+        "messageVoiceNote" => crate::i18n::tr_owned("own.legacy.voice_message").to_owned(),
+        "messageAudio" => crate::i18n::tr_owned("own.legacy.audio").to_owned(),
+        "messageDocument" => crate::i18n::tr_owned("own.legacy.file").to_owned(),
+        "messageLocation" => crate::i18n::tr_owned("own.legacy.location").to_owned(),
+        "messageContact" => crate::i18n::tr_owned("own.legacy.contact").to_owned(),
+        "messagePoll" => crate::i18n::tr_owned("own.legacy.poll").to_owned(),
+        "messageCall" => crate::i18n::tr_owned("own.legacy.call").to_owned(),
+        "messageStory" => crate::i18n::tr_owned("own.legacy.story").to_owned(),
+        "messagePaidMedia" => crate::i18n::tr_owned("own.appdata.media").to_owned(),
         "messageRichMessage" => rich_message_text(content),
         "messageChecklist" => checklist_preview_text(content),
         // 勾选 / 新增任务是服务消息：列表与置顶条只显示类型占位，
         // 动作文案由 `store::service_text` 生成。
         "messageChecklistTasksAdded" | "messageChecklistTasksDone" => {
-            crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b").to_owned()
+            crate::i18n::tr_owned("own.legacy.checklist").to_owned()
         }
-        "messageTonWalletTransfer" => crate::i18n::tr_owned("own.legacy.transfer_83318553").to_owned(),
+        "messageTonWalletTransfer" => crate::i18n::tr_owned("own.legacy.transfer").to_owned(),
         "" => String::new(),
         // 服务消息在列表里要显示动作文案；具体文案由 ChatStore 用发送者信息补全，
         // 这里先给中性占位，绝不能把 `messageXxx` 原始类型名直接暴露给用户。
-        other if crate::store::message::is_service_type(other) => crate::i18n::tr_owned("own.legacy.service_message_ab6135fe"),
+        other if crate::store::message::is_service_type(other) => crate::i18n::tr_owned("own.legacy.service_message"),
         other => format!("[{other}]"),
     }
 }
@@ -2047,9 +2049,9 @@ fn checklist_preview_text(content: &Value) -> String {
         .map(|list| list.title.text.trim().to_owned())
         .unwrap_or_default();
     if title.is_empty() {
-        crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b").to_owned()
+        crate::i18n::tr_owned("own.legacy.checklist").to_owned()
     } else {
-        format!("{} {title}", crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b"))
+        format!("{} {title}", crate::i18n::tr_owned("own.legacy.checklist"))
     }
 }
 
@@ -2097,7 +2099,7 @@ fn normalize_rich_text(pieces: Vec<String>) -> String {
         text = text.chars().take(MAX_CHARS).collect();
     }
     if text.is_empty() {
-        crate::i18n::tr_owned("own.legacy.rich_text_4d5b3e7f").to_owned()
+        crate::i18n::tr_owned("own.legacy.rich_text").to_owned()
     } else {
         text
     }

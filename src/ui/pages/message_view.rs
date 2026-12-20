@@ -1167,7 +1167,7 @@ pub fn show(
                         ui.add_space(32.0);
                         ui.label(
                             egui::RichText::new(crate::i18n::tr_owned(
-                                "own.web.chat_selectdmtopic_747896d4",
+                                "own.common.select_a_direct_message_chat_to_reply",
                             ))
                             .size(14.0)
                             .color(theme::text_muted()),
@@ -1552,7 +1552,7 @@ fn topic_sidebar(
         loaded: data.topics_loaded,
         active: data.topic_active,
         is_direct_messages: data.topic_is_direct_messages,
-        show_all_topics: false,
+        show_all_topics: true,
     };
     let action = topic_bar::sidebar(&mut child, &bar_data);
     if matches!(action, TopicBarAction::None) {

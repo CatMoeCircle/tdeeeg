@@ -41,7 +41,7 @@ pub struct TopicBarData<'a> {
     /// 当前打开的话题（None = 「全部话题」视图）。
     pub active: Option<TopicId>,
     pub is_direct_messages: bool,
-    /// 是否显示第一项「全部话题」（论坛 tag 栏为 true）。
+    /// 是否显示第一项「全部」/「所有消息」（tag 栏与 sidebar 为 true）。
     pub show_all_topics: bool,
 }
 
@@ -104,7 +104,7 @@ pub fn horizontal(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
             center_text(
                 ui,
                 ui.max_rect(),
-                &crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"),
+                &crate::i18n::tr_owned("own.common.no_topics_yet"),
             );
         }
         return action;
@@ -135,9 +135,10 @@ pub fn horizontal(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
 
 /// 右侧话题侧边栏内容（宽度由调用方的 300pt 容器决定，面板底色 / 圆角也由调用方画）。
 ///
-/// 顶部一行 14pt「话题」小标题 + 1pt 分隔线，下面是话题行列表（[`topic_row::row`]，
-/// 当前话题高亮）。滚到接近底部时回报 [`TopicBarAction::LoadMore`]，要不要真的再拉
-/// 一页由 App 决定（本文件不发请求）。
+/// 顶部一行 14pt「话题」小标题 + 1pt 分隔线，下面是可选的「全部」入口
+/// （`show_all_topics`）与话题行列表（[`topic_row::row`]，当前话题高亮）。滚到接近
+/// 底部时回报 [`TopicBarAction::LoadMore`]，要不要真的再拉一页由 App 决定（本文件
+/// 不发请求）。
 pub fn sidebar(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
     let mut action = TopicBarAction::None;
     sidebar_header(ui);
@@ -149,6 +150,11 @@ pub fn sidebar(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(SIDE_PAD as i8, 4))
                 .show(ui, |ui| {
+                    if data.show_all_topics
+                        && topic_row::all_topics_row(ui, data.active.is_none()).clicked()
+                    {
+                        action = TopicBarAction::Select(None);
+                    }
                     if data.items.is_empty() {
                         if data.loaded {
                             empty_hint(ui);
@@ -274,7 +280,7 @@ fn empty_hint(ui: &mut Ui) {
     center_text(
         ui,
         rect,
-        &crate::i18n::tr_owned("own.web.topictag_notopics_e890f0b9"),
+        &crate::i18n::tr_owned("own.common.no_topics_yet"),
     );
 }
 
