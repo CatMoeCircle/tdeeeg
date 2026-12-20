@@ -1,4 +1,4 @@
-//! 手机单栏标题栏右上角「更多」浮层菜单：下载入口 + 夜间模式开关。
+//! 手机单栏标题栏右上角「更多」浮层菜单：下载入口 + 切换夜间模式。
 //!
 //! 只负责绘制与输出动作；开合状态存在 egui ctx 的临时数据里（不依赖 App 状态），
 //! 下载 / 主题的业务分发仍由 App 与对话列表宿主完成。
@@ -7,7 +7,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Ui, Vec2};
 
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
-use crate::ui::components::{settings_kit, widgets};
+use crate::ui::components::widgets;
 
 /// 菜单面板宽度。
 const PANEL_W: f32 = 208.0;
@@ -80,14 +80,9 @@ pub fn panel_rect(anchor: Rect, screen: Rect) -> Rect {
 
 /// 画「更多」浮层菜单（调用方已确认 [`is_open`]）。
 ///
-/// `downloads_open` 决定「下载」条目的打开态高亮；`dark` 决定「夜间模式」开关的
-/// 当前状态（深色主题 = 开）。返回本帧条目产生的动作，选中后菜单自行关闭。
-pub fn show(
-    ctx: &egui::Context,
-    anchor: Rect,
-    downloads_open: bool,
-    dark: bool,
-) -> Vec<MobileTitleMenuAction> {
+/// `downloads_open` 决定「下载」条目的打开态高亮。返回本帧条目产生的动作，
+/// 选中后菜单自行关闭。
+pub fn show(ctx: &egui::Context, anchor: Rect, downloads_open: bool) -> Vec<MobileTitleMenuAction> {
     let mut actions = Vec::new();
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         close(ctx);
@@ -127,7 +122,7 @@ pub fn show(
                     let row_w = PANEL_W - PAD * 2.0;
                     ui.set_width(row_w);
                     paint_downloads_row(ui, row_w, downloads_open, &mut actions, ctx);
-                    paint_night_mode_row(ui, row_w, dark, &mut actions, ctx);
+                    paint_night_mode_row(ui, row_w, &mut actions, ctx);
                 });
         });
     actions
@@ -173,8 +168,8 @@ fn paint_downloads_row(
         ),
         accent,
     );
-    // 文案交给 widgets 统一走 tr_own：语言包已有「下载」（DownloadsTabs），不另造 key。
-    widgets::text_left_vcenter(ui, row.left() + 38.0, row.center().y, "下载", 14.0, accent);
+    // 文案交给 widgets 统一走 tr_owned：语言包已有「下载」（DownloadsTabs），不另造 key。
+    widgets::text_left_vcenter(ui, row.left() + 38.0, row.center().y, "DownloadsTabs", 14.0, accent);
     if downloads_open {
         icons::paint(
             ui,
@@ -192,11 +187,11 @@ fn paint_downloads_row(
     }
 }
 
-/// 「夜间模式」行：月亮图标 + 文案 + 右侧开关；开关位置 / 轨道色表达当前明暗状态。
+/// 「夜间模式」行：月亮图标 + 文案，整行点击直接切换明暗主题。
+/// 不再画右侧开关（菜单条目本身就是动作，放开关会让人以为还要再点一次）。
 fn paint_night_mode_row(
     ui: &mut Ui,
     row_w: f32,
-    dark: bool,
     actions: &mut Vec<MobileTitleMenuAction>,
     ctx: &egui::Context,
 ) {
@@ -229,11 +224,6 @@ fn paint_night_mode_row(
         14.0,
         theme::text_primary(),
     );
-    let track = Rect::from_center_size(
-        Pos2::new(row.right() - 12.0 - 19.0, row.center().y),
-        Vec2::new(38.0, 22.0),
-    );
-    settings_kit::paint_switch(ui, track, dark, 1.0);
     if resp.clicked() {
         actions.push(MobileTitleMenuAction::ToggleTheme);
         close(ctx);

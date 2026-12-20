@@ -77,9 +77,9 @@ fn chosen_wallpaper_row(
         ui,
         Pos2::new(thumb.right() + 12.0, rect.top() + 16.0),
         if is_video {
-            "自定义视频"
+            "own.legacy.custom_video_2ec53ade"
         } else {
-            "自定义图片"
+            "own.legacy.custom_image_636f3cb4"
         },
         13.0,
         theme::text_primary(),
@@ -96,7 +96,7 @@ fn chosen_wallpaper_row(
         widgets::text(
             ui,
             Pos2::new(thumb.right() + 12.0, rect.top() + 58.0),
-            "点击使用",
+            "own.settings-misc.se_163cd255",
             11.5,
             theme::brand(),
         );
@@ -104,7 +104,7 @@ fn chosen_wallpaper_row(
 
     // 移除（红字）
     let rg = ui.painter().layout_no_wrap(
-        crate::i18n::tr("Remove", "移除"),
+        crate::i18n::tr("Remove", "RemoveWallpaperAction"),
         egui::FontId::proportional(12.0),
         theme::error(),
     );
@@ -261,139 +261,6 @@ fn dashed_button(ui: &mut Ui, label: &str, height: f32) -> bool {
     resp.clicked()
 }
 
-/// 默认壁纸的预览底：主题内容底色 + 轻微纵向渐变 + 细点阵（Telegram 默认壁纸的观感），
-/// 避免「跟随 Telegram 默认壁纸」时预览卡是一整块纯灰空白。
-fn paint_default_wallpaper(ui: &Ui, rect: Rect, corners: CornerRadius) {
-    if rect.width() <= 1.0 || rect.height() <= 1.0 {
-        return;
-    }
-    let dark = theme::is_dark();
-    let top = theme::blend(
-        theme::detail_bg(),
-        theme::window_bg(),
-        if dark { 0.45 } else { 0.55 },
-    );
-    let bottom = if dark {
-        theme::blend(theme::detail_bg(), Color32::BLACK, 0.12)
-    } else {
-        theme::blend(theme::detail_bg(), Color32::WHITE, 0.0)
-    };
-    // 壁纸页顶部那一屏就是它拖住的。现在两个带圆角的贴图矩形：纵向 ramp + 点阵图块。
-    paint_default_ramp(ui, rect, corners, top, bottom);
-    paint_default_dots(ui, rect, corners, dark);
-}
-
-/// 默认壁纸渐变贴图的采样行数（双线性插值对线性函数是精确的，64 行足够）。
-const DEFAULT_RAMP_STEPS: usize = 64;
-const DOT_TILE_POINTS: f32 = 22.0;
-const DOT_OFFSET_POINTS: f32 = 14.0;
-/// 点的半径（pt）。
-const DOT_RADIUS_POINTS: f32 = 1.4;
-
-/// 默认壁纸的纵向 ramp（1×N 贴图，按两端颜色缓存在 ctx 里）。
-fn default_ramp(ui: &Ui, top: Color32, bottom: Color32) -> egui::TextureHandle {
-    let ctx = ui.ctx();
-    let id = egui::Id::unique(("wallpaper_default_ramp", top.to_array(), bottom.to_array()));
-    if let Some(tex) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
-        return tex;
-    }
-    let mut rgba = Vec::with_capacity(DEFAULT_RAMP_STEPS * 4);
-    for index in 0..DEFAULT_RAMP_STEPS {
-        let t = index as f32 / (DEFAULT_RAMP_STEPS - 1) as f32;
-        let [r, g, b, a] = theme::blend(top, bottom, t).to_srgba_unmultiplied();
-        rgba.extend_from_slice(&[r, g, b, a]);
-    }
-    let tex = ctx.load_texture(
-        "wallpaper-default-ramp",
-        egui::ColorImage::from_rgba_unmultiplied([1, DEFAULT_RAMP_STEPS], &rgba),
-        egui::TextureOptions::LINEAR,
-    );
-    ctx.data_mut(|data| data.insert_temp(id, tex.clone()));
-    tex
-}
-
-/// 铺一层带圆角的纵向 ramp（圆角由 RectShape 负责，不用逐行内缩）。
-fn paint_default_ramp(ui: &Ui, rect: Rect, corners: CornerRadius, top: Color32, bottom: Color32) {
-    let tex = default_ramp(ui, top, bottom);
-    let mut shape = egui::epaint::RectShape::new(
-        rect,
-        corners,
-        Color32::WHITE,
-        Stroke::NONE,
-        StrokeKind::Inside,
-    );
-    shape.brush = Some(Arc::new(egui::epaint::Brush {
-        fill_texture_id: tex.id(),
-        uv: Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-    }));
-    ui.painter().add(shape);
-}
-
-/// 点阵图块（按设备像素比画好：点的大小不随 DPI 变，平铺边长恒为 [DOT_TILE_POINTS] pt）。
-fn dot_tile(ui: &Ui, dark: bool) -> egui::TextureHandle {
-    let ctx = ui.ctx();
-    let ppp = ctx.pixels_per_point().clamp(0.5, 4.0);
-    let side = ((DOT_TILE_POINTS * ppp).round() as usize).max(4);
-    let id = egui::Id::unique(("wallpaper_default_dots", dark, side));
-    if let Some(tex) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
-        return tex;
-    }
-    let color = if dark {
-        [255u8, 255, 255, 12]
-    } else {
-        [0x6b, 0x77, 0x84, 18]
-    };
-    let center = DOT_OFFSET_POINTS * ppp;
-    let radius = DOT_RADIUS_POINTS * ppp;
-    let mut rgba = vec![0u8; side * side * 4];
-    for y in 0..side {
-        for x in 0..side {
-            let dx = x as f32 + 0.5 - center;
-            let dy = y as f32 + 0.5 - center;
-            let coverage = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
-            if coverage <= 0.0 {
-                continue;
-            }
-            let index = (y * side + x) * 4;
-            rgba[index] = color[0];
-            rgba[index + 1] = color[1];
-            rgba[index + 2] = color[2];
-            rgba[index + 3] = (color[3] as f32 * coverage).round().clamp(0.0, 255.0) as u8;
-        }
-    }
-    let tex = ctx.load_texture(
-        "wallpaper-default-dots",
-        egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba),
-        egui::TextureOptions::LINEAR_REPEAT,
-    );
-    ctx.data_mut(|data| data.insert_temp(id, tex.clone()));
-    tex
-}
-
-/// 点阵层：一个平铺贴图矩形盖满整个预览底（圆角同样交给 RectShape）。
-fn paint_default_dots(ui: &Ui, rect: Rect, corners: CornerRadius, dark: bool) {
-    let tex = dot_tile(ui, dark);
-    let uv = Rect::from_min_max(
-        Pos2::ZERO,
-        Pos2::new(
-            rect.width() / DOT_TILE_POINTS,
-            rect.height() / DOT_TILE_POINTS,
-        ),
-    );
-    let mut shape = egui::epaint::RectShape::new(
-        rect,
-        corners,
-        Color32::WHITE,
-        Stroke::NONE,
-        StrokeKind::Inside,
-    );
-    shape.brush = Some(Arc::new(egui::epaint::Brush {
-        fill_texture_id: tex.id(),
-        uv,
-    }));
-    ui.painter().add(shape);
-}
-
 /// 默认壁纸预览卡（PreviewCard show-header=false：h-32 壁纸 + 两气泡 + footer 当前壁纸/恢复默认）。
 fn wallpaper_preview_card(
     ui: &mut Ui,
@@ -419,24 +286,16 @@ fn wallpaper_preview_card(
         sw: 0,
         se: 0,
     };
-    // 云端默认背景（图案 / 填充 / 图片，setDefaultBackground 后）必须画真实背景；
-    let has_cloud =
-        crate::store::chat_background::with_default_background(theme::is_dark(), |view| {
-            view.is_some()
-        });
-    if settings.wallpaper == Wallpaper::Default && !has_cloud {
-        // 默认壁纸不是「一块纯灰」：用主题内容底色 + 轻微纵向渐变 + 点阵铺出观感。
-        paint_default_wallpaper(ui, top, top_radius);
-    } else {
-        backdrop::paint(ui, top, top_radius, settings);
-    }
+    // 默认壁纸同样走真实绘制：云端默认背景优先，没有时是内置的 Telegram 默认壁纸
+    //（浅色 / 深色随主题；与聊天区共用 backdrop::paint 这一条路径）。
+    backdrop::paint(ui, top, top_radius, settings);
     // 在壁纸上再叠一层 bg-black/5
     ui.painter()
         .rect_filled(top, top_radius, Color32::from_black_alpha(16));
 
     // 两个气泡贴底：左下（白 90%）+ 右下（品牌色 90%）
     let in_g = ui.painter().layout_no_wrap(
-        crate::i18n::tr_text("对话壁纸预览"),
+        crate::i18n::tr_owned("对话壁纸预览"),
         egui::FontId::proportional(12.0),
         theme::text_primary(),
     );
@@ -468,7 +327,7 @@ fn wallpaper_preview_card(
         theme::text_primary(),
     );
     let out_g = ui.painter().layout_no_wrap(
-        "看起来不错".to_owned(),
+        "BackgroundColorSinglePreviewLine2".to_owned(),
         egui::FontId::proportional(12.0),
         Color32::WHITE,
     );
@@ -523,12 +382,12 @@ fn wallpaper_preview_card(
     let cloud_default = crate::store::chat_background::has_default_background(for_dark);
     let label = match settings.wallpaper {
         Wallpaper::Default => {
-            cloud_name.unwrap_or_else(|| crate::i18n::tr_text("跟随 Telegram 默认壁纸"))
+            cloud_name.unwrap_or_else(|| crate::i18n::tr_owned("own.web.follow_telegram_default_wallpaper_6b8dc173"))
         }
-        Wallpaper::Image => crate::i18n::tr_text("自定义图片"),
-        Wallpaper::Video => crate::i18n::tr_text("自定义视频"),
-        w if w.is_gradient() => crate::i18n::tr_text("渐变壁纸"),
-        _ => crate::i18n::tr_text("纯色壁纸"),
+        Wallpaper::Image => crate::i18n::tr_owned("own.legacy.custom_image_636f3cb4"),
+        Wallpaper::Video => crate::i18n::tr_owned("own.legacy.custom_video_2ec53ade"),
+        w if w.is_gradient() => crate::i18n::tr_owned("own.legacy.gradient_wallpaper_a85debfc"),
+        _ => crate::i18n::tr_owned("own.web.solid_color_6b6bc163"),
     };
     widgets::text(
         ui,
@@ -538,7 +397,7 @@ fn wallpaper_preview_card(
         theme::text_muted(),
     );
     let rg = ui.painter().layout_no_wrap(
-        crate::i18n::tr("Reset", "重置"),
+        crate::i18n::tr("Reset", "Reset"),
         egui::FontId::proportional(12.0),
         theme::error(),
     );
@@ -940,7 +799,7 @@ fn installed_wallpaper_menu(ui: &mut Ui, commands: &mut Vec<SettingsCommand>) {
     let rows = [
         (
             Icon::Copy,
-            crate::i18n::tr("WallpaperCopyLink", "复制链接"),
+            crate::i18n::tr("WallpaperCopyLink", "FragmentUsernameCopy"),
             false,
         ),
         (
@@ -1033,7 +892,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut commands: Vec<SettingsCommand> = Vec::new();
     let back = crate::ui::components::settings_kit::back_header(
         ui,
-        &crate::i18n::tr("ChatWallpaper", "聊天壁纸"),
+        &crate::i18n::tr("ChatWallpaper", "ChatBackground"),
     );
     crate::ui::components::settings_kit::page_body(ui, "settings_page_wallpaper", |ui| {
         egui::Frame::new()
@@ -1048,7 +907,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
                 // A. 默认壁纸：说明 + 预览卡 + 选项卡
                 section_header(ui, "默认壁纸");
-                hint(ui, "没有单独设置聊天背景时，新对话会使用这里的壁纸。");
+                hint(ui, "own.web.when_a_chat_has_no_custom_backgrou_67957ac2");
                 ui.add_space(20.0);
                 wallpaper_preview_card(ui, settings, &mut changed, &mut commands);
                 ui.add_space(16.0);
@@ -1066,8 +925,8 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.set_width(width);
                     if switch_row(
                         ui,
-                        "全屏显示壁纸",
-                        Some("壁纸铺满对话列表与聊天区；关闭后仅铺聊天区"),
+                        "own.web.full_screen_wallpaper_5fd21d53",
+                        Some("own.web.cover_the_chat_list_and_chat_area_b3b78b6b"),
                         &mut settings.wallpaper_fullscreen,
                     ) {
                         changed = true;
@@ -1075,8 +934,8 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui.add_space(24.0);
                     if kit::slider_row_u8(
                         ui,
-                        "遮罩",
-                        Some("降低壁纸对消息和界面的干扰"),
+                        "Spoiler",
+                        Some("own.web.reduces_wallpaper_interference_wit_61fd1861"),
                         &mut settings.wallpaper_overlay,
                         0..=100,
                         "%",
@@ -1106,25 +965,29 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 section_header(ui, "添加壁纸");
                 hint(
                     ui,
-                    "从本地选择图片（png/jpg/webp/bmp）或视频（mp4/mov/mkv/webm）作为壁纸",
+                    "own.settings-misc.hoose_an_image_png_jpg_webp_bmp_or_07209563",
                 );
                 ui.add_space(16.0);
                 if dashed_button(
                     ui,
-                    &crate::i18n::tr("ChoosePhotoOrVideo", "选择图片或视频"),
+                    &crate::i18n::tr("ChoosePhotoOrVideo", "ChoosePhotoOrVideo"),
                     44.0,
                 ) {
-                    if let Some(path) = crate::filedlg::FileDialog::new()
-                        .set_title(crate::i18n::tr_text("选择壁纸"))
-                        .add_filter(
-                            crate::i18n::tr("AttachPhoto", "图片").as_str(),
-                            &["png", "jpg", "jpeg", "webp", "bmp"],
-                        )
-                        .add_filter(
-                            crate::i18n::tr("AttachVideo", "视频").as_str(),
-                            &["mp4", "m4v", "mov", "webm", "mkv"],
-                        )
-                        .pick_file()
+                    if let crate::filedlg::PickFile::Picked(path) = crate::filedlg::FileDialog::new(
+                        crate::filedlg::PickPurpose::CurrentWallpaper,
+                    )
+                    .set_title(crate::i18n::tr_owned(
+                        "own.legacy.choose_wallpaper_554fed01",
+                    ))
+                    .add_filter(
+                        crate::i18n::tr("AttachPhoto", "AttachPhoto").as_str(),
+                        &["png", "jpg", "jpeg", "webp", "bmp"],
+                    )
+                    .add_filter(
+                        crate::i18n::tr("AttachVideo", "AttachVideo").as_str(),
+                        &["mp4", "m4v", "mov", "webm", "mkv"],
+                    )
+                    .pick_file()
                     {
                         // 只认白名单格式：gif 不做（解码器没开），其它未知后缀直接拒绝，
                         // 免得选完是一张空白壁纸
@@ -1137,8 +1000,8 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         let is_image =
                             matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
                         if !is_video && !is_image {
-                            note = Some(crate::i18n::tr_text(
-                                "不支持的壁纸格式（png/jpg/webp/bmp/mp4/mov/mkv/webm）",
+                            note = Some(crate::i18n::tr_owned(
+                                "own.legacy.unsupported_wallpaper_format_png_j_07b4bbfd",
                             ));
                         } else {
                             if is_video {
@@ -1149,7 +1012,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                                 settings.wallpaper = Wallpaper::Image;
                             }
                             changed = true;
-                            note = Some(crate::i18n::tr_text("壁纸已更新"));
+                            note = Some(crate::i18n::tr_owned("own.legacy.wallpaper_updated_b7df3c8c"));
                         }
                     }
                 }
@@ -1164,7 +1027,7 @@ pub fn wallpaper_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 section_end(ui);
 
                 // C. 纯色壁纸：6 色方块（无文字标签）
-                section_header(ui, "纯色壁纸");
+                section_header(ui, "own.web.solid_color_6b6bc163");
                 ui.add_space(20.0);
                 wallpaper_solid_grid(ui, settings, &mut changed);
                 section_end(ui);

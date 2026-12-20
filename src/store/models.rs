@@ -579,7 +579,7 @@ pub fn unix_now() -> i64 {
 impl UserInfo {
     pub fn display(&self) -> String {
         if self.deleted {
-            return crate::i18n::tr("HiddenName", "已注销账户");
+            return crate::i18n::tr("HiddenName", "HiddenName");
         }
         let name = format!("{} {}", self.first_name, self.last_name);
         let name = name.trim();
@@ -614,33 +614,31 @@ impl UserInfo {
     /// 「离线但在今天/昨天」用 `LastSeenFormatted` + 本地日期；这里还没有日期格式化
     /// 链路，先用 `LastSeenHours` 兜底（key 与英文值同样来自语言包）。
     pub fn status_text(&self, now: i64) -> String {
-        use crate::i18n::tr;
+        use crate::i18n::{tr, tr_plural};
         if self.online {
-            return tr("Online", "在线");
+            return tr("Online", "Online");
         }
         // bot 不展示在线 / 最后在线时间，按 `formatStatus` 的 `lng_status_bot` 显示。
         if self.is_bot {
-            return tr("Bot", "机器人");
+            return tr("Bot", "ChannelBots");
         }
         if let Some(ts) = self.last_seen {
             let delta = (now - ts).max(0);
             return match delta {
-                0..=59 => tr("LastSeenNow", "最近刚上线过"),
-                60..=3599 => tr("LastSeenMinutes", "最近 {0} 分钟前上线")
-                    .replace("{0}", &(delta / 60).to_string()),
-                3600..=86_399 => tr("LastSeenHours", "最近 {0} 小时前上线")
-                    .replace("{0}", &(delta / 3600).to_string()),
-                86_400..=604_799 => tr("WithinAWeek", "最近一周内曾上线"),
-                604_800..=2_591_999 => tr("WithinAMonth", "最近一个月内曾上线"),
-                _ => tr("ALongTimeAgo", "很久没上线"),
+                0..=59 => tr("LastSeenNow", "LastSeenNow"),
+                60..=3599 => tr_plural("LastSeenMinutes", "最近 {0} 分钟前上线", delta / 60),
+                3600..=86_399 => tr_plural("LastSeenHours", "最近 {0} 小时前上线", delta / 3600),
+                86_400..=604_799 => tr("WithinAWeek", "WithinAWeek"),
+                604_800..=2_591_999 => tr("WithinAMonth", "WithinAMonth"),
+                _ => tr("ALongTimeAgo", "ALongTimeAgo"),
             };
         }
         match self.presence {
-            Presence::Online => tr("Online", "在线"),
-            Presence::Recently => tr("Lately", "最近曾上线"),
-            Presence::LastWeek => tr("WithinAWeek", "最近一周内曾上线"),
-            Presence::LastMonth => tr("WithinAMonth", "最近一个月内曾上线"),
-            Presence::Offline | Presence::Empty => tr("ALongTimeAgo", "很久没上线"),
+            Presence::Online => tr("Online", "Online"),
+            Presence::Recently => tr("Lately", "Lately"),
+            Presence::LastWeek => tr("WithinAWeek", "WithinAWeek"),
+            Presence::LastMonth => tr("WithinAMonth", "WithinAMonth"),
+            Presence::Offline | Presence::Empty => tr("ALongTimeAgo", "ALongTimeAgo"),
         }
     }
 
@@ -1008,9 +1006,13 @@ pub struct ChatItem {
     /// 会话正在使用的背景 id（`chat.background.background.id`；没有背景 = 0）。
     ///
     /// 「为此聊天设置了新壁纸」服务消息卡片的按钮靠它判定「查看壁纸 / 移除」
-    /// （`store::chat_background::WallpaperButton::resolve`）。只留 id：
-    /// 完整的 `chatBackground` 由那条服务消息自己内嵌，会话侧不需要第二份。
+    /// （`store::chat_background::WallpaperButton::resolve`）。
     pub background_id: i64,
+    /// 会话自定义背景的完整 `chatBackground`（`chat.background`；None = 未设置）。
+    ///
+    /// 当前会话的聊天区据此绘制会话壁纸；未设置时回退全局壁纸。
+    /// `updateChatBackground` 与 chat 快照（updateNewChat / getChat）都写这里。
+    pub background: Option<crate::store::chat_background::ChatBackgroundView>,
     /// 头像照片：私聊取对方 `user.profile_photo`，群组/频道取 `chat.photo`。
     pub photo: Option<AvatarPhoto>,
     /// `chat.permissions.can_change_info`：普通成员的默认「可改群 / 频道资料」权限。
@@ -1043,7 +1045,7 @@ pub struct ChatItem {
 impl ChatItem {
     /// 会话正在使用的背景 id（没有背景 = 0）。
     ///
-    /// 目前只由「为此聊天设置了新壁纸」的卡片按钮语义使用；背景本身不在这里缓存。
+    /// 「为此聊天设置了新壁纸」的卡片按钮语义使用；背景本身见 [`Self::background`]。
     pub fn background_id(&self) -> i64 {
         self.background_id
     }
@@ -1391,7 +1393,7 @@ fn td_folder_from_json_legacy(value: &Value) -> Option<TdFolder> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        // 数据层保持中文原文；渲染处（会话列表 / 文件夹栏）按 tr_own 翻译。
+        // 数据层保持中文原文；渲染处（会话列表 / 文件夹栏）按 tr_owned 翻译。
         .unwrap_or("文件夹")
         .to_owned();
     let icon_name = value
@@ -1552,12 +1554,16 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
         // 补发送者资料时解析（与消息气泡共用一个函数）。
         last_service_member_names: Vec::new(),
         status_text: String::new(),
-        // `chat.background` 是 may-be-null 的 `chatBackground`；只留 id，
-        // 供「为此聊天设置了新壁纸」卡片的「查看壁纸 / 移除」判定使用。
+        // `chat.background` 是 may-be-null 的 `chatBackground`：保留完整背景供聊天区
+        // 绘制，同时留 id 给「查看壁纸 / 移除」按钮判定。
         background_id: chat
             .pointer("/background/background/id")
             .and_then(int_of)
             .unwrap_or(0),
+        background: chat
+            .get("background")
+            .filter(|background| !background.is_null())
+            .and_then(crate::store::chat_background::ChatBackgroundView::from_chat_background),
         photo: chat
             .get("photo")
             .filter(|photo| !photo.is_null())
@@ -1986,10 +1992,10 @@ fn content_text_legacy(content: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
-        "messagePhoto" => crate::i18n::tr_text("[图片]").to_owned(),
-        "messageVideo" => crate::i18n::tr_text("[视频]").to_owned(),
-        "messageAnimation" => crate::i18n::tr_text("[动图]").to_owned(),
-        "messageSticker" => crate::i18n::tr_text("[贴纸]").to_owned(),
+        "messagePhoto" => crate::i18n::tr_owned("own.web.image_4f622a63").to_owned(),
+        "messageVideo" => crate::i18n::tr_owned("own.legacy.video_37cd7df0").to_owned(),
+        "messageAnimation" => crate::i18n::tr_owned("own.legacy.gif_f30a1f6e").to_owned(),
+        "messageSticker" => crate::i18n::tr_owned("own.legacy.sticker_89167fc4").to_owned(),
         // 骰子 / 飞镖 / 老虎机：列表预览按 Telegram 习惯只显示 emoji。
         "messageDice" => content
             .get("emoji")
@@ -2003,28 +2009,28 @@ fn content_text_legacy(content: &Value) -> String {
             .and_then(Value::as_str)
             .filter(|emoji| !emoji.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| crate::i18n::tr_text("[贴纸]").to_owned()),
-        "messageVoiceNote" => crate::i18n::tr_text("[语音]").to_owned(),
-        "messageAudio" => crate::i18n::tr_text("[音频]").to_owned(),
-        "messageDocument" => crate::i18n::tr_text("[文件]").to_owned(),
-        "messageLocation" => crate::i18n::tr_text("[位置]").to_owned(),
-        "messageContact" => crate::i18n::tr_text("[联系人]").to_owned(),
-        "messagePoll" => crate::i18n::tr_text("[投票]").to_owned(),
-        "messageCall" => crate::i18n::tr_text("[通话]").to_owned(),
-        "messageStory" => crate::i18n::tr_text("[动态]").to_owned(),
-        "messagePaidMedia" => crate::i18n::tr_text("[媒体]").to_owned(),
+            .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.sticker_89167fc4").to_owned()),
+        "messageVoiceNote" => crate::i18n::tr_owned("own.legacy.voice_message_de4af49d").to_owned(),
+        "messageAudio" => crate::i18n::tr_owned("own.legacy.audio_916fa14b").to_owned(),
+        "messageDocument" => crate::i18n::tr_owned("own.legacy.file_dab7e76a").to_owned(),
+        "messageLocation" => crate::i18n::tr_owned("own.legacy.location_cdf73222").to_owned(),
+        "messageContact" => crate::i18n::tr_owned("own.legacy.contact_400fc577").to_owned(),
+        "messagePoll" => crate::i18n::tr_owned("own.legacy.poll_d9c6a126").to_owned(),
+        "messageCall" => crate::i18n::tr_owned("own.legacy.call_11c34359").to_owned(),
+        "messageStory" => crate::i18n::tr_owned("own.legacy.story_a954cc4d").to_owned(),
+        "messagePaidMedia" => crate::i18n::tr_owned("own.appdata.media_ee62cf2d").to_owned(),
         "messageRichMessage" => rich_message_text(content),
         "messageChecklist" => checklist_preview_text(content),
         // 勾选 / 新增任务是服务消息：列表与置顶条只显示类型占位，
         // 动作文案由 `store::service_text` 生成。
         "messageChecklistTasksAdded" | "messageChecklistTasksDone" => {
-            crate::i18n::tr_text("[清单]").to_owned()
+            crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b").to_owned()
         }
-        "messageTonWalletTransfer" => crate::i18n::tr_text("[转账]").to_owned(),
+        "messageTonWalletTransfer" => crate::i18n::tr_owned("own.legacy.transfer_83318553").to_owned(),
         "" => String::new(),
         // 服务消息在列表里要显示动作文案；具体文案由 ChatStore 用发送者信息补全，
         // 这里先给中性占位，绝不能把 `messageXxx` 原始类型名直接暴露给用户。
-        other if crate::store::message::is_service_type(other) => crate::i18n::tr_own("服务消息"),
+        other if crate::store::message::is_service_type(other) => crate::i18n::tr_owned("own.legacy.service_message_ab6135fe"),
         other => format!("[{other}]"),
     }
 }
@@ -2041,9 +2047,9 @@ fn checklist_preview_text(content: &Value) -> String {
         .map(|list| list.title.text.trim().to_owned())
         .unwrap_or_default();
     if title.is_empty() {
-        crate::i18n::tr_text("[清单]").to_owned()
+        crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b").to_owned()
     } else {
-        format!("{} {title}", crate::i18n::tr_text("[清单]"))
+        format!("{} {title}", crate::i18n::tr_owned("own.legacy.checklist_a1daeb7b"))
     }
 }
 
@@ -2091,7 +2097,7 @@ fn normalize_rich_text(pieces: Vec<String>) -> String {
         text = text.chars().take(MAX_CHARS).collect();
     }
     if text.is_empty() {
-        crate::i18n::tr_text("[富文本]").to_owned()
+        crate::i18n::tr_owned("own.legacy.rich_text_4d5b3e7f").to_owned()
     } else {
         text
     }

@@ -679,7 +679,7 @@ mod document {
         if let Some(tex) = touch(&key, pass) {
             return Some(tex);
         }
-        if !path.is_file() {
+        if !super::document_available(path) {
             return None;
         }
         if is_failed(&key) {
@@ -730,7 +730,7 @@ mod document {
     }
 
     fn decode(key: &DocKey, mime: &str) -> Decoded {
-        let Ok(bytes) = std::fs::read(&key.path) else {
+        let Some(bytes) = super::read_document_bytes(&key.path) else {
             return Decoded::Failed;
         };
         match key.kind {
@@ -1084,7 +1084,7 @@ mod composed {
             .name("chat-background-compose".to_string())
             .spawn(move || {
                 // 图案文件在合成线程里读 + 解码：UI 线程只负责上传合成结果。
-                if let Ok(bytes) = std::fs::read(&path) {
+                if let Some(bytes) = super::read_document_bytes(&path) {
                     if let Some(pattern) = document::decode_pattern(&bytes, &mime, scale) {
                         let image = compose(&fill, &pattern, &args);
                         let _ = tx.send(image);
@@ -1577,10 +1577,36 @@ fn thumbnail_texture(ui: &Ui, view: &ChatBackgroundView) -> Option<TextureHandle
 
 /// 原图本地路径：先看会话快照，再问全局 `media_files`（`updateFile` 落盘后写这里）。
 fn full_document_path(view: &ChatBackgroundView) -> Option<PathBuf> {
-    if let Some(path) = view.local_path.as_deref().filter(|path| path.is_file()) {
-        return Some(path.to_path_buf());
+    if let Some(path) = view.local_path.as_deref() {
+        if path.is_file() || is_bundled_document(path) {
+            return Some(path.to_path_buf());
+        }
     }
     crate::ui::pages::message::media_cache::resolve_local(view.file_id, None)
+}
+
+/// 内置默认壁纸的图案文档不是文件系统路径：用 `assets/…` 虚拟 key 标识。
+fn is_bundled_document(path: &std::path::Path) -> bool {
+    path == std::path::Path::new(crate::store::chat_background::BUNDLED_PATTERN_PATH)
+}
+
+/// 读背景文档：内置资源走 `assets::bytes`（桌面 / Android 同一入口），
+/// 其余仍是本地文件。
+fn read_document_bytes(path: &std::path::Path) -> Option<Vec<u8>> {
+    if is_bundled_document(path) {
+        let bytes = crate::assets::bytes(crate::store::chat_background::BUNDLED_PATTERN_PATH);
+        return (!bytes.is_empty()).then(|| bytes.to_vec());
+    }
+    std::fs::read(path).ok()
+}
+
+/// 文档是否可读：缓存未命中时才查（内置资源走 assets 缓存，不碰文件系统）。
+fn document_available(path: &std::path::Path) -> bool {
+    if is_bundled_document(path) {
+        return !crate::assets::bytes(crate::store::chat_background::BUNDLED_PATTERN_PATH)
+            .is_empty();
+    }
+    path.is_file()
 }
 
 /// 原图未就绪时的缩略图占位：按 cover **铺满整块**，并受容器圆角裁剪。
@@ -1589,6 +1615,9 @@ fn full_document_path(view: &ChatBackgroundView) -> Option<PathBuf> {
 /// 宽高比不变（不是把方图拉成宽屏），而是按 `object-fit: cover` 铺满。
 /// 列表格子 / 全屏预览在「原图还在下载」时看到的就是这张铺满的缩略图，
 /// 而不是居中一小块方图。
+///
+/// **不画加载转圈**：缩略图文件还没落盘时用 TDLib 内嵌 minithumbnail 的磨砂版
+/// 铺满（保持壁纸的模糊观感）；原图到位后调用方直接换成清晰贴图。
 fn paint_thumb_placeholder(ui: &Ui, rect: Rect, corners: CornerRadius, view: &ChatBackgroundView) {
     let Some(thumb) = view.thumb.as_ref() else {
         return;
@@ -1618,10 +1647,41 @@ fn paint_thumb_placeholder(ui: &Ui, rect: Rect, corners: CornerRadius, view: &Ch
             crate::tdlib::queue::Priority::High,
         );
     }
-    // 连缩略图文件都没有：画一个小 spinner，明确告诉用户「还在取」。
-    let side = (rect.width().min(rect.height()) * 0.18).min(96.0).max(32.0);
-    let target = Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
-    crate::ui::components::widgets::spinner_at(ui, target);
+    // 缩略图文件还没到：用 minithumbnail 的磨砂面铺满，不显示加载转圈。
+    if let Some(tex) = mini_placeholder_texture(ui, thumb) {
+        let uv = cover_uv(rect.size(), tex.resolution_vec2());
+        paint_texture_rounded(ui, rect, corners, &tex, uv, Color32::WHITE);
+    }
+}
+
+/// 缩略图文件未就绪时的模糊占位贴图：minithumbnail（几十像素 JPEG）→ 磨砂面。
+///
+/// minithumbnail 已在 chatBackground JSON 里内嵌（base64），解码 + 小图模糊开销可忽略，
+/// 只在本帧第一次需要时同步做一次，按内容哈希缓存在 egui ctx 临时数据里。
+fn mini_placeholder_texture(
+    ui: &Ui,
+    thumb: &crate::store::models::AvatarPhoto,
+) -> Option<TextureHandle> {
+    let bytes = thumb.mini.as_deref()?;
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let id = egui::Id::unique(("chat-background-mini", hash, bytes.len()));
+    if let Some(tex) = ui.ctx().data(|data| data.get_temp::<TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let (width, height, rgba) = crate::ui::components::mini_thumb::frosted_rgba(bytes)?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+    let tex = ui
+        .ctx()
+        .load_texture("chat-background-mini", image, egui::TextureOptions::LINEAR);
+    ui.ctx().data_mut(|data| data.insert_temp(id, tex.clone()));
+    Some(tex)
 }
 
 /// 背景原图还没落盘时，把它排进 TDLib 下载队列。

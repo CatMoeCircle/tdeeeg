@@ -344,7 +344,7 @@ impl ChatStore {
         let mut changed = false;
         for item in self.items.values_mut() {
             if item.kind == ChatKind::Saved {
-                let title = crate::i18n::tr("SavedMessages", "我的收藏");
+                let title = crate::i18n::tr("SavedMessages", "SavedMessages");
                 if item.title != title {
                     item.title = title;
                     changed = true;
@@ -901,7 +901,7 @@ impl ChatStore {
             return;
         }
         item.kind = ChatKind::Saved;
-        item.title = crate::i18n::tr("SavedMessages", "我的收藏");
+        item.title = crate::i18n::tr("SavedMessages", "SavedMessages");
     }
 
     /// 应用一条 TDLib 更新；返回是否改动了会话列表。
@@ -979,18 +979,27 @@ impl ChatStore {
                 true
             }
             // 会话背景变了（设置 / 移除 / 对方改了）：
-            // 「为此聊天设置了新壁纸」卡片按钮的「查看壁纸 / 移除」判定读的就是这个 id。
-            // 不处理的话，移除成功后按钮会一直停在「移除」——因为 UI 只认这个缓存。
-            // `background` 为 null = 恢复默认背景，id 归 0。
+            // 除了「查看壁纸 / 移除」按钮判定的 id，还要保存完整 chatBackground 供聊天区
+            // 立即重绘：设置 / 修改 / 恢复默认都要让当前会话的壁纸跟着变。
+            // `background` 为 null = 恢复默认背景，id 归 0，聊天区回退全局壁纸。
             "updateChatBackground" => {
                 let Some(id) = update.get("chat_id").and_then(Value::as_i64) else {
                     return false;
                 };
+                let background = update
+                    .get("background")
+                    .filter(|background| !background.is_null())
+                    .and_then(
+                        crate::store::chat_background::ChatBackgroundView::from_chat_background,
+                    );
                 let background_id = update
                     .pointer("/background/background/id")
                     .and_then(crate::store::models::int_of)
                     .unwrap_or(0);
-                self.with(id, |item| item.background_id = background_id);
+                self.with(id, |item| {
+                    item.background = background;
+                    item.background_id = background_id;
+                });
                 true
             }
             "updateChatTitle" => {
@@ -1004,7 +1013,7 @@ impl ChatStore {
                     // 收藏夹标题是客户端本地化结果，TDLib 推来的标题是自己的名字：
                     // 不能让它覆盖掉「收藏夹」。
                     if item.kind == ChatKind::Saved {
-                        item.title = crate::i18n::tr("SavedMessages", "我的收藏");
+                        item.title = crate::i18n::tr("SavedMessages", "SavedMessages");
                     } else {
                         item.title = title.to_owned();
                     }

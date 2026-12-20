@@ -269,10 +269,15 @@ impl App {
         let group_edit = self.group_edit_active();
         let profile_page = self.profile_page.is_some();
         let fullscreen_backdrop = crate::ui::layout::backdrop::fullscreen_active(&self.settings);
+        let chat_background = self
+            .selected_chat
+            .and_then(|id| self.chat_by_id(id))
+            .and_then(|item| item.background.as_ref());
         let data = RightPaneData {
             route: shell_route(route),
             standalone,
             settings: &self.settings,
+            chat_background,
             profile_page,
             group_edit,
             fullscreen_backdrop,

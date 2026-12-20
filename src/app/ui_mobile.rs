@@ -207,7 +207,7 @@ impl App {
         backdrop::set_content_card(ui.ctx(), self.content_card);
         match page {
             BottomNavRoute::Chats => {
-                self.chat_list_body_for(&mut child, true, "会话");
+                self.chat_list_body_for(&mut child, true, "FilterChats");
             }
             BottomNavRoute::Contacts => {
                 self.contacts_body(&mut child);
@@ -235,6 +235,7 @@ impl App {
                         route: shell::ShellRoute::Profile,
                         standalone: true,
                         settings: &self.settings,
+                        chat_background: None,
                         profile_page: true,
                         group_edit: false,
                         fullscreen_backdrop: backdrop::fullscreen_active(&self.settings),

@@ -10,14 +10,14 @@
 
 use crate::paint::Rgb;
 
-/// 枚举档位文案：有语言包 key 就按语言包取，没有就交 `tr_own`（语言包 / 自有文案表）。
+/// 枚举档位文案：有语言包 key 就按语言包取，没有就交 `tr_owned`（语言包 / 自有文案表）。
 ///
 /// 这些枚举的 `label()` 必须保持返回中文原文（非 UI 线程也读、要 `&'static str`），
 /// 渲染处改用 `label_text()`。
 fn localized(key: Option<&'static str>, own: &'static str) -> String {
     match key {
         Some(key) => crate::i18n::tr(key, own),
-        None => crate::i18n::tr_own(own),
+        None => crate::i18n::tr_owned(own),
     }
 }
 
@@ -49,16 +49,15 @@ pub enum ThemeMode {
 impl ThemeMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Light => "浅色",
-            Self::Dark => "深色",
-            Self::System => "跟随系统",
+            Self::Light => "own.web.light_80ec9e2b",
+            Self::Dark => "ThemeDark",
+            Self::System => "own.web.system_f4bbd91f",
         }
     }
 
-    /// 语言包 key（没有对应条目的档位返回 None，渲染处退回 `tr_own(label())`）。
+    /// 语言包 key（没有对应条目的档位返回 None，渲染处退回 `tr_owned(label())`）。
     ///
-    /// 只有「深色」在 `assets/locales` 里有同义条目（ThemeDark）；浅色 / 跟随系统
-    /// 的外观页没有这两个文案，只能走 `assets/locales` 层。
+    /// 只有「深色」在语言包里有同义条目（ThemeDark）；浅色 / 跟随系统走 own.json 自有文案。
     pub fn label_key(self) -> Option<&'static str> {
         match self {
             Self::Light => None,
@@ -220,13 +219,13 @@ impl FolderStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Soft => "柔和",
-            Self::Tabs => "标签",
-            Self::Pills => "胶囊",
-            Self::Text => "文字",
+            Self::Tabs => "TopicsLayoutTabs",
+            Self::Pills => "own.web.pills_3f566944",
+            Self::Text => "PhotoEditorText",
         }
     }
 
-    /// 语言包 key（Soft / Pills 在 `assets/locales` 里没有同义条目 → None）。
+    /// 语言包 key（Soft / Pills 没有同义语言包条目 → None）。
     pub fn label_key(self) -> Option<&'static str> {
         match self {
             Self::Soft | Self::Pills => None,
@@ -269,11 +268,11 @@ impl LoadingStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ring2 => "圆环",
-            Self::Squircle => "方圆",
-            Self::Square => "方框",
-            Self::Reuleaux => "三角圆",
-            Self::Infinity => "无限",
-            Self::Trefoil => "三叶",
+            Self::Squircle => "own.web.squircle_d9049f7a",
+            Self::Square => "CropSquare",
+            Self::Reuleaux => "own.web.reuleaux_9d683e2e",
+            Self::Infinity => "own.web.infinity_95739d7b",
+            Self::Trefoil => "own.web.trefoil_39ab91c6",
         }
     }
 
@@ -304,13 +303,13 @@ pub enum ArchivePosition {
 impl ArchivePosition {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Top => "全部对话",
-            Self::Sidebar => "侧边栏",
-            Self::Hidden => "隐藏",
+            Self::Top => "FilterAllChats",
+            Self::Sidebar => "TopicsSidebar",
+            Self::Hidden => "HideAd",
         }
     }
 
-    /// 语言包 key（Top 只有 `assets/locales` 文案 → None）。
+    /// 语言包 key（Top 没有同义语言包条目 → None）。
     pub fn label_key(self) -> Option<&'static str> {
         match self {
             Self::Top => None,
@@ -407,9 +406,10 @@ pub struct Settings {
     pub wallpaper_image: Option<std::path::PathBuf>,
     /// 自定义视频壁纸（MP4）的文件路径；`wallpaper == Wallpaper::Video` 时使用。
     pub wallpaper_video: Option<std::path::PathBuf>,
-    /// 壁纸铺满整个内容区（chatWallpaperFullScreen，默认 true）
+    /// 壁纸铺满整个内容区（chatWallpaperFullScreen，默认 false；关闭时只铺聊天区）
     pub wallpaper_fullscreen: bool,
     /// 壁纸遮罩不透明度 0..=100（chatWallpaperOverlayOpacity，默认 68）
+    /// 只在 `wallpaper_fullscreen` 开启后生效（见 `layout::backdrop::overlay_opacity`）。
     pub wallpaper_overlay: u8,
     pub folder_style: FolderStyle,
     /// 头像圆角百分比：0 = 方形，100 = 圆形（默认 100）
@@ -476,7 +476,7 @@ impl Default for Settings {
             wallpaper: Wallpaper::Default,
             wallpaper_image: None,
             wallpaper_video: None,
-            wallpaper_fullscreen: true,
+            wallpaper_fullscreen: false,
             wallpaper_overlay: 68,
             folder_style: FolderStyle::Soft,
             avatar_radius: 100,
@@ -532,9 +532,9 @@ pub enum Visibility {
 impl Visibility {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Everyone => "所有人",
-            Self::Contacts => "联系人",
-            Self::Nobody => "无人",
+            Self::Everyone => "LastSeenEverybody",
+            Self::Contacts => "AutodownloadContacts",
+            Self::Nobody => "LastSeenNobody",
         }
     }
     /// 语言包 key。
@@ -580,10 +580,10 @@ pub enum AutoDelete {
 impl AutoDelete {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Off => "关闭",
-            Self::Day => "1 天",
-            Self::Week => "1 周",
-            Self::Month => "1 个月",
+            Self::Off => "Close",
+            Self::Day => "own.web.1_day_11f478b6",
+            Self::Week => "own.legacy.1_week_03f32022",
+            Self::Month => "own.web.1_month_1788026c",
         }
     }
     /// 语言包 key（只有「关闭」有同义条目；1 天 / 1 周 / 1 个月 没有）。
@@ -750,14 +750,14 @@ impl Default for StorageSettings {
 impl StorageSettings {
     /// 自动下载体积上限档位原文（数字档位不翻译，末档是中文占位）。
     pub fn limits() -> &'static [&'static str] {
-        &["10 MB", "50 MB", "100 MB", "500 MB", "无限制"]
+        &["10 MB", "50 MB", "100 MB", "500 MB", "NoLimit"]
     }
 
     /// 渲染用的档位文案：数字档位原样，末档按语言取（NoLimit = 无限制 / No limit）。
     pub fn limits_text() -> Vec<String> {
         Self::limits()
             .iter()
-            .map(|label| crate::i18n::tr_own(label))
+            .map(|label| crate::i18n::tr_owned(label))
             .collect()
     }
 }
@@ -877,7 +877,7 @@ impl ProxySettings {
 
 /// 语言页可选语言（native, code）。
 pub const LANGUAGES: [(&str, &str); 8] = [
-    ("简体中文", "zh-CN"),
+    ("LanguageName", "zh-CN"),
     ("繁體中文", "zh-TW"),
     ("English", "en"),
     ("Русский", "ru"),
@@ -952,7 +952,7 @@ impl Default for LanguageSettings {
         Self {
             index: 0,
             pack_id: pack_id_for_index(0).to_owned(),
-            native_name: "简体中文".to_owned(),
+            native_name: "LanguageName".to_owned(),
         }
     }
 }
@@ -965,7 +965,7 @@ impl LanguageSettings {
             LANGUAGES
                 .get(self.index)
                 .map(|(name, _)| *name)
-                .unwrap_or("简体中文")
+                .unwrap_or("LanguageName")
         }
     }
 
@@ -1007,7 +1007,12 @@ impl Default for AiSettings {
 
 impl AiSettings {
     pub fn models() -> &'static [&'static str] {
-        &["DeepSeek V3", "GPT-4o mini", "Qwen2.5", "本地模型"]
+        &[
+            "DeepSeek V3",
+            "GPT-4o mini",
+            "Qwen2.5",
+            "own.settings-misc.ocal_model_b0253cd0",
+        ]
     }
 }
 

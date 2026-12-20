@@ -15,6 +15,9 @@ use super::{account::AccountExtra, EmojiPreferences, ProfileSettings, Settings, 
 /// 账户设置文件名（相对账户目录）。
 pub const ACCOUNT_SETTINGS_FILE: &str = "account.json";
 
+/// 账户配置迁移版本：1 = 已把旧的「默认全屏壁纸开」一次性迁移为新默认（关闭）。
+pub const ACCOUNT_SETTINGS_REVISION: u8 = 1;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AccountSettings {
@@ -27,6 +30,8 @@ pub struct AccountSettings {
     pub wallpaper_fullscreen: bool,
     pub wallpaper_overlay: u8,
     pub account_extra: AccountExtra,
+    /// 迁移标记：从旧版 account.json 读入时为 0（缺字段），写盘后为当前版本。
+    pub revision: u8,
 }
 
 impl Default for AccountSettings {
@@ -38,9 +43,12 @@ impl Default for AccountSettings {
             wallpaper_image: None,
             wallpaper_video: None,
             // 与 Settings::default 的壁纸默认值保持一致。
-            wallpaper_fullscreen: true,
+            wallpaper_fullscreen: false,
             wallpaper_overlay: 68,
             account_extra: AccountExtra::default(),
+            // Default 也是「缺字段」的兜底，必须保持 0 才能识别旧文件；
+            // 真正写盘走 from_settings（写当前版本）。
+            revision: 0,
         }
     }
 }
@@ -59,6 +67,7 @@ impl AccountSettings {
             wallpaper_fullscreen: settings.wallpaper_fullscreen,
             wallpaper_overlay: settings.wallpaper_overlay,
             account_extra: settings.account_extra.clone(),
+            revision: ACCOUNT_SETTINGS_REVISION,
         }
     }
 

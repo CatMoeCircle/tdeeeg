@@ -337,9 +337,9 @@ impl ChatBackgroundView {
 
     /// 文档已经可以直接用（原图落盘）：壁纸 / 图案的首选绘制来源。
     pub fn document_ready(&self) -> bool {
-        self.local_path
-            .as_deref()
-            .is_some_and(|path| path.is_file())
+        self.local_path.as_deref().is_some_and(|path| {
+            path.is_file() || path == std::path::Path::new(BUNDLED_PATTERN_PATH)
+        })
     }
 
     /// 深色主题下的压暗不透明度 0.0-1.0。
@@ -676,4 +676,53 @@ pub fn installed_from_response(value: &serde_json::Value) -> Vec<ChatBackgroundV
                 .collect()
         })
         .unwrap_or_default()
+}
+
+// ── 内置默认壁纸（Telegram 官方默认）────────────────────────────────────
+
+/// Telegram 官方默认对话背景的图案文档（与 Telegram Desktop 的
+/// `Resources/art/background.tgv` 相同；Android / Web 的 `default_pattern.svg`
+/// 也是同一张 1440×2960 doodle）。走 `assets::bytes`，Android 从 APK 里读。
+pub const BUNDLED_PATTERN_PATH: &str = "assets/wallpapers/default_pattern.tgv";
+
+/// 内置浅色 / 深色默认壁纸的视图模型。
+///
+/// 取值与 Telegram Web 内置主题（`DEFAULT_THEME.settings`）一致：
+/// - 浅色（baseThemeClassic）：`#dbddbb / #6ba587 / #d5d88d / #88b884`，强度 50；
+/// - 深色（baseThemeNight）：`#fec496 / #dd6cb9 / #962fbf / #4f5bd5`，强度 -50
+///   （负号 = 反色图案，对应 TDLib 的 `is_inverted`，强度取绝对值 50）。
+///
+/// 两者共用同一张图案；没有 TDLib 的 file_id，文档路径指向内置的 TGV 资源
+/// （见 `ui::components::chat_background` 的虚拟文档读取）。
+pub fn bundled_default(dark: bool) -> &'static ChatBackgroundView {
+    static VIEWS: std::sync::OnceLock<[ChatBackgroundView; 2]> = std::sync::OnceLock::new();
+    let views = VIEWS.get_or_init(|| [builtin_default_view(false), builtin_default_view(true)]);
+    &views[usize::from(dark)]
+}
+
+fn builtin_default_view(dark: bool) -> ChatBackgroundView {
+    let rgb = |v: u32| Rgb::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let colors = if dark {
+        vec![rgb(0xfec496), rgb(0xdd6cb9), rgb(0x962fbf), rgb(0x4f5bd5)]
+    } else {
+        vec![rgb(0xdbddbb), rgb(0x6ba587), rgb(0xd5d88d), rgb(0x88b884)]
+    };
+    ChatBackgroundView {
+        // 负 id：和 TDLib 的云端背景（正数）区分开；两个主题的缓存签名也各算一份。
+        id: if dark { -2 } else { -1 },
+        name: String::new(),
+        is_default: false,
+        is_dark: dark,
+        kind: BackgroundKind::Pattern {
+            fill: BackgroundFill::Freeform(colors),
+            intensity: 50,
+            inverted: dark,
+            is_moving: false,
+        },
+        dark_theme_dimming: 0,
+        thumb: None,
+        file_id: 0,
+        local_path: Some(PathBuf::from(BUNDLED_PATTERN_PATH)),
+        mime: TGWALL_PATTERN_MIME.to_string(),
+    }
 }

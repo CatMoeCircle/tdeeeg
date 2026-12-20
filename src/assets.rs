@@ -35,11 +35,10 @@ const REQUIRED: &[&str] = &[
     "assets/fonts/apple.ttf",
     "assets/app/icon-512.png",
     "assets/lang/unigram-en.json",
-    "assets/lang/own-en.json",
-    "assets/lang/zh-to-key.json",
-    "assets/locales/zh-CN.json",
+    "assets/lang/own.json",
     "assets/data/emoji-catalog.json",
     "assets/langdetect/language_detector.tflite",
+    "assets/wallpapers/default_pattern.tgv",
 ];
 
 /// key → 字节（`None` = 找过但读不到，缓存下来避免反复刷日志）。

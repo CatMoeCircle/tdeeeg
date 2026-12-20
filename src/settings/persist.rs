@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::paint::Rgb;
 
-use super::{AccountSettings, Settings};
+use super::{AccountSettings, Settings, Wallpaper};
 
 /// 配置文件格式版本。新增字段靠 #[serde(default)] 兼容；破坏性改动才 +1 并写迁移。
 ///
@@ -119,11 +119,11 @@ fn load_file(path: &Path) -> LoadOutcome {
                 let backup = backup_corrupt(path);
                 out.note = Some(match backup {
                     Some(p) => crate::i18n::tr_fmt(
-                        "配置文件损坏（{e}），已备份为 {} 并回退默认设置",
+                        "own.appdata.he_settings_file_is_corrupted_e_ba_436e88c6",
                         &[e.to_string(), p.display().to_string()],
                     ),
                     None => crate::i18n::tr_named(
-                        "配置文件损坏（{e}），已回退默认设置",
+                        "own.appdata.he_settings_file_is_corrupted_e_re_0e3e507f",
                         &[("e", &e.to_string())],
                     ),
                 });
@@ -392,7 +392,24 @@ pub fn load_account_settings(account_dir: &Path) -> Option<AccountSettings> {
     let path = account_config_path(account_dir);
     let raw = std::fs::read_to_string(&path).ok()?;
     match serde_json::from_str::<AccountSettings>(&raw) {
-        Ok(settings) => Some(settings),
+        Ok(mut settings) => {
+            if settings.revision < super::account_scope::ACCOUNT_SETTINGS_REVISION {
+                // 旧版把「默认全屏壁纸=true」也完整写进了 account.json，单看字段分不出
+                // 用户是否亲手开过。只迁移仍是旧默认形态的文件（默认壁纸、无自定义图片 /
+                // 视频、遮罩 68）：把全屏壁纸关掉；之后用户再手动开启会带新 revision 落盘，
+                // 不会被重复迁移。
+                let legacy_default = settings.wallpaper_fullscreen
+                    && settings.wallpaper == Wallpaper::Default
+                    && settings.wallpaper_image.is_none()
+                    && settings.wallpaper_video.is_none()
+                    && settings.wallpaper_overlay == 68;
+                if legacy_default {
+                    settings.wallpaper_fullscreen = false;
+                }
+                settings.revision = super::account_scope::ACCOUNT_SETTINGS_REVISION;
+            }
+            Some(settings)
+        }
         Err(error) => {
             eprintln!(
                 "[settings] 账户配置 {:?} 解析失败: {error}，已备份并回退默认值",
@@ -429,20 +446,22 @@ pub fn status() -> PersistStatus {
 /// 「上次保存」的短文案（相对时间，不引入时间库）。
 pub fn last_saved_label(last_saved: Option<Instant>) -> String {
     let Some(saved) = last_saved else {
-        return crate::i18n::tr_text("尚未保存");
+        return crate::i18n::tr_owned("own.legacy.not_saved_yet_9a08fa5e");
     };
     let secs = saved.elapsed().as_secs();
     match secs {
-        0..=2 => crate::i18n::tr_text("刚刚已保存"),
-        3..=59 => {
-            crate::i18n::tr_text("{count} 秒前保存").replacen("{count}", &secs.to_string(), 1)
-        }
-        60..=3599 => crate::i18n::tr_text("{count} 分钟前保存").replacen(
+        0..=2 => crate::i18n::tr_owned("own.legacy.saved_just_now_b3c4227d"),
+        3..=59 => crate::i18n::tr_owned("own.legacy.saved_count_s_ago_1133b7ca").replacen(
+            "{count}",
+            &secs.to_string(),
+            1,
+        ),
+        60..=3599 => crate::i18n::tr_owned("own.legacy.saved_count_min_ago_53720863").replacen(
             "{count}",
             &(secs / 60).to_string(),
             1,
         ),
-        _ => crate::i18n::tr_text("{count} 小时前保存").replacen(
+        _ => crate::i18n::tr_owned("own.legacy.saved_count_h_ago_d1e9ed25").replacen(
             "{count}",
             &(secs / 3600).to_string(),
             1,

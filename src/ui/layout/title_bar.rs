@@ -338,9 +338,7 @@ pub fn show_row(
         }
         // 点击当帧就弹出；菜单自己处理选中关闭 / 点击外部 / Esc。
         if mobile_title_menu::is_open(ui.ctx(), more_rect) {
-            for menu_action in
-                mobile_title_menu::show(ui.ctx(), more_rect, data.downloads_open, theme::is_dark())
-            {
+            for menu_action in mobile_title_menu::show(ui.ctx(), more_rect, data.downloads_open) {
                 match menu_action {
                     MobileTitleMenuAction::ToggleDownloads => {
                         actions.push(TitleBarAction::ToggleDownloads)

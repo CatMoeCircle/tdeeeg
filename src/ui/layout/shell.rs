@@ -7,10 +7,12 @@ use eframe::egui::{self, Color32, CornerRadius, Rect, Ui};
 
 use crate::i18n;
 use crate::settings::Settings;
+use crate::store::chat_background::ChatBackgroundView;
 use crate::store::chats::ChatStore;
 use crate::store::models::ChatItem;
 use crate::store::profile::ProfileData;
 use crate::theme;
+use crate::ui::components::chat_background as bg_paint;
 use crate::ui::components::icons::Icon;
 use crate::ui::components::widgets;
 use crate::ui::layout::backdrop;
@@ -145,6 +147,9 @@ pub struct RightPaneData<'a> {
     pub standalone: bool,
     /// 壁纸 / 背景规则要读当前设置。
     pub settings: &'a Settings,
+    /// 当前会话的自定义背景（`chat.background`）；None = 未设置，沿用全局壁纸。
+    /// 只铺对话区（右栏），不铺整张内容卡片——全屏壁纸仍由全局设置决定。
+    pub chat_background: Option<&'a ChatBackgroundView>,
     /// 资料页是否覆盖在内容区（决定设置页/资料页的背景规则）。
     pub profile_page: bool,
     /// 群组编辑页是否激活。
@@ -232,6 +237,20 @@ pub fn right_pane_backdrop(ui: &mut Ui, data: &RightPaneData<'_>) -> f32 {
             ui.painter()
                 .rect_filled(background, corners, theme::detail_bg());
         }
+    } else if let Some(chat_background) = data.chat_background {
+        // 会话自定义壁纸只在对话区生效：放在全局壁纸（含开启全屏时铺满整张卡片的
+        // 全局壁纸）之上，只覆盖右栏；左栏与其它页面保持全局全屏壁纸。
+        // 会话壁纸的强度 / 深色压暗来自 TDLib 背景自身，不叠加全局「遮罩」。
+        bg_paint::evict_stale_textures(ui.ctx());
+        let texture = bg_paint::document_texture(ui, chat_background);
+        bg_paint::paint(
+            ui,
+            background,
+            corners,
+            chat_background,
+            theme::is_dark(),
+            texture.as_ref(),
+        );
     } else if !data.fullscreen_backdrop {
         // 对话区即使未开启全屏壁纸也仍使用用户选的壁纸（只限制在右栏内）。
         // 背景按整页宽度绘制，避免移动端滑入时 cover 随可见裁剪变形。
@@ -288,8 +307,8 @@ pub fn right_pane_content(
                 widgets::placeholder(
                     ui,
                     Icon::Archive,
-                    &i18n::tr("FilterArchived", "已归档"),
-                    "选择一个归档会话查看消息",
+                    &i18n::tr("FilterArchived", "FilterArchived"),
+                    "own.overlays.elect_an_archived_chat_to_view_its_461bee57",
                 );
             }
             RightPaneContent::Contacts => {
@@ -346,7 +365,7 @@ pub struct ArchivedData<'a> {
 
 pub fn archived_body(ui: &mut Ui, data: &ArchivedData<'_>) -> Vec<ShellAction> {
     let mut actions = Vec::new();
-    if widgets::back_title(ui, &i18n::tr("ArchivedChats", "已归档的聊天")) {
+    if widgets::back_title(ui, &i18n::tr("ArchivedChats", "ArchivedChats")) {
         actions.push(ShellAction::BackToChats);
         return actions;
     }

@@ -11,17 +11,20 @@ use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Ui, Vec2};
 
 use crate::paint::Rgb;
 use crate::settings::{Settings, Wallpaper};
-use crate::store::chat_background::{self as bg_store, BackgroundFill, BackgroundKind};
+use crate::store::chat_background::{
+    self as bg_store, BackgroundFill, BackgroundKind, ChatBackgroundView,
+};
 use crate::theme;
 use crate::ui::components::chat_background as bg_paint;
 #[cfg(windows)]
 use crate::ui::layout::video_wallpaper;
 
-/// 在 rect 里画壁纸（含圆角与遮罩）；Default 时画主题内容区底色。
-/// 「全屏显示壁纸」是否生效：本地图片 / 视频 / 纯色 / 渐变直接看开关；
-/// `Default` 只有在有云端默认背景（图案 / 填充 / 云端图片，setDefaultBackground 后）时才铺满，
-/// 否则仍是主题底色。旧判断 `wallpaper != Default` 把云端图案背景整个排除在全屏之外。
-/// 默认壁纸取哪一套：深色主题 + 「深色模式下使用深色壁纸」开启时才用深色那套。
+/// 在 rect 里画壁纸（含圆角与遮罩）；`Default` 走云端默认背景或内置 Telegram 默认壁纸。
+/// 「全屏显示壁纸」是否生效：直接看开关。
+/// `Default` 现在始终有壁纸可画——TDLib 的云端默认背景，或内置的 Telegram 默认壁纸，
+/// 所以开启全屏后整张内容卡片都由壁纸铺满（与用户选的壁纸类型无关）。
+/// `wallpapers_for_dark`：云端默认背景取哪一套——深色主题 +「深色模式下使用深色壁纸」
+/// 开启时才用深色那套（内置默认壁纸直接随当前主题切，不受这个开关影响）。
 ///
 /// 设置 → 外观 → 对话壁纸 → 深色壁纸；关掉后深色模式也用浅色那套
 /// （TDLib 的 `updateDefaultBackground` / `getInstalledBackgrounds` 都是按
@@ -31,13 +34,30 @@ fn wallpapers_for_dark(settings: &Settings) -> bool {
 }
 
 pub fn fullscreen_active(settings: &Settings) -> bool {
-    if !settings.wallpaper_fullscreen {
-        return false;
+    settings.wallpaper_fullscreen
+}
+
+/// 壁纸遮罩的实际不透明度：只在开启「全屏显示壁纸」后才生效。
+/// 关闭全屏时壁纸仍会铺在聊天区，但遮罩滑条不改变任何绘制。
+pub fn overlay_opacity(settings: &Settings) -> u8 {
+    if settings.wallpaper_fullscreen {
+        settings.wallpaper_overlay.min(100)
+    } else {
+        0
     }
-    if settings.wallpaper != Wallpaper::Default {
-        return true;
-    }
-    bg_store::with_default_background(wallpapers_for_dark(settings), |view| view.is_some())
+}
+
+/// 当前主题下 `Wallpaper::Default` 实际使用的背景：
+/// 优先 TDLib 的云端默认背景（深色主题是否用深色那套由「深色模式下使用深色壁纸」决定），
+/// 没有时用内置的 Telegram 默认壁纸（浅色 / 深色随当前主题切换）。
+fn with_active_default_background<R>(
+    settings: &Settings,
+    f: impl FnOnce(&ChatBackgroundView) -> R,
+) -> R {
+    bg_store::with_default_background(wallpapers_for_dark(settings), |cloud| match cloud {
+        Some(view) => f(view),
+        None => f(bg_store::bundled_default(theme::is_dark())),
+    })
 }
 
 pub fn paint(ui: &Ui, rect: Rect, corners: CornerRadius, settings: &Settings) {
@@ -65,23 +85,17 @@ pub fn paint_with_bleed(
     bg_paint::evict_stale_textures(ui.ctx());
     // 图片 / 视频壁纸：按 cover 铺满，圆角/遮罩照旧
     let wallpaper = settings.wallpaper;
+    let overlay = overlay_opacity(settings);
     if matches!(wallpaper, Wallpaper::Image | Wallpaper::Video) {
         let tex = media_texture(ui.ctx(), settings);
         match tex {
             // 遮罩跟着外扩后的矩形一起画：只扩媒体不扩遮罩的话，卡片最外圈会有一圈
             // 没压白的饱和色边（看着就像一条描边）
-            Some(tex) => paint_media(
-                ui.painter(),
-                rect,
-                corners,
-                &tex,
-                settings.wallpaper_overlay,
-                bleed,
-            ),
+            Some(tex) => paint_media(ui.painter(), rect, corners, &tex, overlay, bleed),
             // 还没解码完（或路径丢了）：先铺主题底色，别透出下面的东西
             None => {
                 ui.painter().rect_filled(rect, corners, theme::detail_bg());
-                paint_overlay(ui.painter(), rect, corners, settings.wallpaper_overlay);
+                paint_overlay(ui.painter(), rect, corners, overlay);
             }
         }
         return;
@@ -91,22 +105,14 @@ pub fn paint_with_bleed(
         (Color32::from(t), Color32::from(b))
     };
     if wallpaper == Wallpaper::Default {
-        // 云端默认背景（TDLib updateDefaultBackground / setDefaultBackground）：
-        // 走 chat_background 同一套绘制（填充 / 图案 / 图片），「设置 → 壁纸 → 点一张
-        // Telegram 壁纸」才会立刻在聊天区与设置页预览卡生效。
-        let painted = bg_store::with_default_background(wallpapers_for_dark(settings), |view| {
-            let Some(view) = view else {
-                return false;
-            };
+        // 云端默认背景优先（TDLib updateDefaultBackground / setDefaultBackground），
+        // 没有时用内置的 Telegram 默认壁纸。两者都走 chat_background 同一套绘制
+        //（填充 / 图案 / 图片），聊天区与设置页预览卡逐像素一致。
+        with_active_default_background(settings, |view| {
             let texture = bg_paint::document_texture(ui, view);
             bg_paint::paint(ui, rect, corners, view, theme::is_dark(), texture.as_ref());
-            paint_overlay(ui.painter(), rect, corners, settings.wallpaper_overlay);
-            true
+            paint_overlay(ui.painter(), rect, corners, overlay);
         });
-        if painted {
-            return;
-        }
-        ui.painter().rect_filled(rect, corners, theme::detail_bg());
         return;
     }
     if wallpaper.is_gradient() {
@@ -114,7 +120,7 @@ pub fn paint_with_bleed(
     } else {
         ui.painter().rect_filled(rect, corners, top);
     }
-    paint_overlay(ui.painter(), rect, corners, settings.wallpaper_overlay);
+    paint_overlay(ui.painter(), rect, corners, overlay);
 }
 
 /// 遮罩色（不透明版本）：浅色压白、深色压黑，壁纸是背景不能抢走文字。
@@ -228,9 +234,10 @@ pub fn paint_cover(args: CoverArgs<'_>) {
     if target.width() <= 0.0 || target.height() <= 0.0 || full.height() <= 0.0 {
         return;
     }
-    // 只有全屏壁纸生效时，`full` 背后才是壁纸。关掉全屏显示或默认壁纸时，
+    // 只有全屏壁纸生效时，`full` 背后才是壁纸。关掉全屏显示后，
     // 内容卡片 / 详情页背后是纯色底，这里不能凭 wallpaper 字段又把媒体铺回来。
     let wallpaper_backdrop = fullscreen_active(settings);
+    let overlay = overlay_opacity(settings);
     // 图片 / 视频壁纸：遮罩/渐隐带都重放同一张贴图的同一段 uv，逐像素对得上
     if wallpaper_backdrop && matches!(settings.wallpaper, Wallpaper::Image | Wallpaper::Video) {
         match media_texture(ui.ctx(), settings) {
@@ -243,18 +250,11 @@ pub fn paint_cover(args: CoverArgs<'_>) {
                     &tex,
                     alpha_top,
                     alpha_bottom,
-                    settings.wallpaper_overlay,
+                    overlay,
                 );
                 // 卡片上是「媒体 + 壁纸遮罩（白，opacity%）」，遮罩只重放媒体会比背景更艳；
                 // 同一层白再按 mask alpha 叠一遍，页头和卡片才同色
-                paint_cover_tint(
-                    ui,
-                    target,
-                    corners,
-                    alpha_top,
-                    alpha_bottom,
-                    settings.wallpaper_overlay,
-                );
+                paint_cover_tint(ui, target, corners, alpha_top, alpha_bottom, overlay);
             }
             // 还没解码完：先按内容底色盖住，别让列表行从页头透出来
             None => {
@@ -263,23 +263,21 @@ pub fn paint_cover(args: CoverArgs<'_>) {
         }
         return;
     }
-    // 云端默认背景：页头渐隐带必须重放同一份背景，否则页头会露出一条与背景不同的
-    // 主题色带（图片壁纸重放同一段 uv，填充 / 图案取填充两端的颜色）。
+    // 默认壁纸（云端优先，否则内置 Telegram 默认壁纸）：页头渐隐带必须重放同一份背景，
+    // 否则页头会露出一条与背景不同的主题色带（图片壁纸重放同一段 uv，图案用整块合成图）。
     let cloud = if wallpaper_backdrop && settings.wallpaper == Wallpaper::Default {
-        bg_store::with_default_background(wallpapers_for_dark(settings), |view| {
-            view.map(|view| {
-                let texture = match &view.kind {
-                    BackgroundKind::Wallpaper { .. } => bg_paint::document_texture(ui, view),
-                    // 图案背景：页头渐隐带重放与背景同尺寸的合成图，不再只取填充两端色。
-                    BackgroundKind::Pattern { .. } => {
-                        bg_paint::pattern_texture(ui, view, theme::is_dark(), full)
-                    }
-                    _ => None,
-                };
-                let (top, bottom) = fill_endpoints(&view.kind);
-                (texture, top, bottom)
-            })
-        })
+        Some(with_active_default_background(settings, |view| {
+            let texture = match &view.kind {
+                BackgroundKind::Wallpaper { .. } => bg_paint::document_texture(ui, view),
+                // 图案背景：页头渐隐带重放与背景同尺寸的合成图，不再只取填充两端色。
+                BackgroundKind::Pattern { .. } => {
+                    bg_paint::pattern_texture(ui, view, theme::is_dark(), full)
+                }
+                _ => None,
+            };
+            let (top, bottom) = fill_endpoints(&view.kind);
+            (texture, top, bottom)
+        }))
     } else {
         None
     };
@@ -292,16 +290,9 @@ pub fn paint_cover(args: CoverArgs<'_>) {
             tex,
             alpha_top,
             alpha_bottom,
-            settings.wallpaper_overlay,
+            overlay,
         );
-        paint_cover_tint(
-            ui,
-            target,
-            corners,
-            alpha_top,
-            alpha_bottom,
-            settings.wallpaper_overlay,
-        );
+        paint_cover_tint(ui, target, corners, alpha_top, alpha_bottom, overlay);
         return;
     }
     let on_wallpaper = wallpaper_backdrop;
@@ -312,7 +303,7 @@ pub fn paint_cover(args: CoverArgs<'_>) {
             (Color32::from(t), Color32::from(b))
         }
     };
-    let overlay = settings.wallpaper_overlay.min(100) as f32 / 100.0;
+    let overlay_alpha = overlay as f32 / 100.0;
     let card_rgb = rgb_of(content_bg);
     // 纯色底 + 恒定 alpha（页头那种整块遮罩）：一条 rect 就够，不用拆成几十条
     if !on_wallpaper && alpha_top == alpha_bottom {
@@ -334,8 +325,8 @@ pub fn paint_cover(args: CoverArgs<'_>) {
             target,
             corners,
             full,
-            theme::blend(w_top, overlay_rgb(), overlay),
-            theme::blend(w_bottom, overlay_rgb(), overlay),
+            theme::blend(w_top, overlay_rgb(), overlay_alpha),
+            theme::blend(w_bottom, overlay_rgb(), overlay_alpha),
             alpha_top,
         );
         return;
@@ -348,7 +339,11 @@ pub fn paint_cover(args: CoverArgs<'_>) {
             let alpha = lerp_alpha(alpha_top, alpha_bottom, smoothstep(t_alpha));
             let base = if on_wallpaper {
                 let t = ((y - full.top()) / full.height().max(1.0)).clamp(0.0, 1.0);
-                theme::blend(theme::blend(w_top, w_bottom, t), overlay_rgb(), overlay)
+                theme::blend(
+                    theme::blend(w_top, w_bottom, t),
+                    overlay_rgb(),
+                    overlay_alpha,
+                )
             } else {
                 card_rgb
             };
@@ -369,7 +364,11 @@ pub fn paint_cover(args: CoverArgs<'_>) {
         let alpha = lerp_alpha(alpha_top, alpha_bottom, smoothstep(t_alpha));
         let base = if on_wallpaper {
             let t = ((y - full.top()) / full.height().max(1.0)).clamp(0.0, 1.0);
-            theme::blend(theme::blend(w_top, w_bottom, t), overlay_rgb(), overlay)
+            theme::blend(
+                theme::blend(w_top, w_bottom, t),
+                overlay_rgb(),
+                overlay_alpha,
+            )
         } else {
             card_rgb
         };
