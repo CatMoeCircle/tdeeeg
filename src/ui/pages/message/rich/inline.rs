@@ -632,25 +632,6 @@ fn link_target(kind: RichLinkKind, payload: &str) -> Option<LinkTarget> {
     })
 }
 
-/// 点击了消息里的 bot 命令（`/start` 之类），交给 App 决定去向。
-pub(crate) fn emit_bot_command(ctx: &egui::Context, command: String) {
-    ctx.data_mut(|data| {
-        let mut commands = data
-            .get_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
-            .unwrap_or_default();
-        commands.push(command);
-        data.insert_temp(egui::Id::unique("tdeeeg-bot-command-events"), commands);
-    });
-}
-
-/// 取走本帧点击过的 bot 命令（App 在 `ui_bridge` 里统一处理）。
-pub(crate) fn take_bot_commands(ctx: &egui::Context) -> Vec<String> {
-    ctx.data_mut(|data| {
-        data.remove_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
-            .unwrap_or_default()
-    })
-}
-
 /// 执行链接动作。
 fn activate(ctx: &egui::Context, target: &LinkTarget) {
     match target {
@@ -663,7 +644,9 @@ fn activate(ctx: &egui::Context, target: &LinkTarget) {
                 "已复制文本到剪贴板",
             ));
         }
-        LinkTarget::BotCommand(command) => emit_bot_command(ctx, command.clone()),
+        LinkTarget::BotCommand(command) => {
+            crate::ui::pages::message::emit_bot_command(ctx, command.clone())
+        }
     }
 }
 

@@ -11,19 +11,83 @@ use crate::ui::pages::message::schedule_dialog::{ScheduleRequest, ScheduledMessa
 use crate::ui::pages::profile::ProfileUiAction;
 use eframe::egui::{Rect, Ui};
 
+fn normalize_bot_command(command: &str) -> Option<String> {
+    let token = command.trim().split_whitespace().next()?;
+    let body = token.trim_start_matches('/');
+    (!body.is_empty()).then(|| format!("/{body}"))
+}
+
+fn is_bot_command_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// 输入框开头已有的 bot 命令 token 长度（byte）。
+fn leading_bot_command_len(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if bytes.first() != Some(&b'/') {
+        return None;
+    }
+    let mut index = 1;
+    let name_start = index;
+    while bytes
+        .get(index)
+        .is_some_and(|byte| is_bot_command_char(*byte))
+    {
+        index += 1;
+    }
+    if index == name_start {
+        return None;
+    }
+    if bytes.get(index) == Some(&b'@') {
+        index += 1;
+        let user_start = index;
+        while bytes
+            .get(index)
+            .is_some_and(|byte| is_bot_command_char(*byte))
+        {
+            index += 1;
+        }
+        if index == user_start {
+            return None;
+        }
+    }
+    let boundary = text.get(index..).and_then(|rest| rest.chars().next());
+    (index == bytes.len() || boundary.is_some_and(char::is_whitespace)).then_some(index)
+}
+
+/// 用点击的命令替换开头已有命令，或前置到普通草稿；返回新草稿与命令后空格的字符位置。
+fn fill_bot_command_draft(draft: &str, command: &str) -> (String, usize) {
+    let trimmed = draft.trim_start();
+    let rest = leading_bot_command_len(trimmed)
+        .and_then(|end| trimmed.get(end..))
+        .unwrap_or(trimmed)
+        .trim_start();
+    let mut next = String::with_capacity(command.len() + 1 + rest.len());
+    next.push_str(command);
+    next.push(' ');
+    next.push_str(rest);
+    (next, command.chars().count() + 1)
+}
+
 impl App {
     /// 点击消息里的 bot 命令（`/start` 之类）。
     ///
     /// 设置 → 外观 → 聊天页面 → 点击机器人命令添加到输入框：
-    /// 开着 → 插进输入框最前面（空格分隔，不发送）；关着 → 复制命令原文。
+    /// 开着 → 替换开头已有命令或插到最前面，聚焦并把光标放到命令后；关着 → 复制命令原文。
     fn handle_bot_command_click(&mut self, ctx: &egui::Context, command: String) {
+        let Some(command) = normalize_bot_command(&command) else {
+            eprintln!("[bot-command] 忽略无效命令：{command:?}");
+            crate::ui::components::toast::error("机器人命令无效");
+            return;
+        };
         if self.settings.appearance_extra.bot_command_insert {
-            let mut next = String::with_capacity(command.len() + 1 + self.draft.len());
-            next.push_str(&command);
-            next.push(' ');
-            next.push_str(self.draft.trim_start());
-            self.draft = next;
-            crate::ui::components::toast::info(format!("已插入输入框：{command}"));
+            let (next, caret) = fill_bot_command_draft(&self.draft, &command);
+            if next != self.draft {
+                let previous = std::mem::take(&mut self.draft);
+                self.reconcile_composer_entities(&previous, &next);
+                self.draft = next;
+            }
+            crate::ui::pages::message::input::request_composer_focus_at(ctx, caret);
             return;
         }
         crate::ui::components::toast::info(format!("已复制命令：{command}"));
@@ -95,7 +159,7 @@ impl App {
             self.handle_media_action(event);
         }
         // 消息正文里点了 bot 命令（`/start` 之类）：插入输入框还是复制原文，见设置。
-        for command in crate::ui::pages::message::rich::inline::take_bot_commands(ui.ctx()) {
+        for command in crate::ui::pages::message::take_bot_commands(ui.ctx()) {
             self.handle_bot_command_click(ui.ctx(), command);
         }
         // 地图（富文本地图块 + 位置消息）：绘制时登记了 getMapThumbnailFile 请求，这里统一发出去。

@@ -479,6 +479,25 @@ pub(crate) fn emit_checklist_task(ctx: &egui::Context, message_id: i64, task_id:
     );
 }
 
+/// 点击消息里的 bot 命令（普通文本实体 / 富文本 inline 共用）。
+pub(crate) fn emit_bot_command(ctx: &egui::Context, command: String) {
+    ctx.data_mut(|data| {
+        let mut commands = data
+            .get_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
+            .unwrap_or_default();
+        commands.push(command);
+        data.insert_temp(egui::Id::unique("tdeeeg-bot-command-events"), commands);
+    });
+}
+
+/// 取走本帧点击过的 bot 命令，由 App 统一执行设置分支与草稿更新。
+pub(crate) fn take_bot_commands(ctx: &egui::Context) -> Vec<String> {
+    ctx.data_mut(|data| {
+        data.remove_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
+            .unwrap_or_default()
+    })
+}
+
 pub fn take_events(ctx: &egui::Context) -> Vec<MessageUiEvent> {
     ctx.data_mut(|data| {
         data.remove_temp::<Vec<MessageUiEvent>>(egui::Id::unique("tdeeeg-message-events"))

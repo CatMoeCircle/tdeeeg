@@ -429,11 +429,24 @@ pub fn bar_with_context(
     // App 侧（移动端键盘 / 表情抽屉切换）要判断输入框是否拿到了焦点：把 id 记进 ctx。
     ui.ctx()
         .data_mut(|data| data.insert_temp(composer_field_key(), field_id));
-    if ui
+    let focus_requested = ui
         .data_mut(|data| data.remove_temp::<bool>(composer_focus_request_id()))
-        .unwrap_or(false)
-    {
+        .unwrap_or(false);
+    if focus_requested {
         ui.memory_mut(|memory| memory.request_focus(field_id));
+    }
+    let mut pending_caret = if focus_requested {
+        ui.data_mut(|data| data.remove_temp::<usize>(composer_caret_request_id()))
+    } else {
+        None
+    };
+    if let Some(caret) = pending_caret {
+        let range = cursor_range_for_char(draft, caret);
+        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field_id) {
+            state.cursor.set_char_range(Some(range));
+            egui::TextEdit::store_state(ui.ctx(), field_id, state);
+            pending_caret = None;
+        }
     }
     let was_focused = ui.memory(|memory| memory.has_focus(field_id));
     let can_send = !draft.trim().is_empty() || !context.attachments.is_empty();
@@ -490,7 +503,7 @@ pub fn bar_with_context(
         composer_layouter(ui, buffer.as_str(), &context.formats, wrap_width)
     };
     let before = draft.clone();
-    let output = {
+    let mut output = {
         let mut field_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(field_rect)
@@ -529,6 +542,12 @@ pub fn bar_with_context(
             .desired_rows(1)
             .show(&mut field_ui)
     };
+    if let Some(caret) = pending_caret {
+        let range = cursor_range_for_char(draft, caret);
+        output.state.cursor.set_char_range(Some(range));
+        output.cursor_range = Some(range);
+        egui::TextEdit::store_state(ui.ctx(), field_id, output.state);
+    }
     // 输入框里的剧透要和正文同一套粒子（而不是普通灰底）。TextEdit 已经把文字按正常颜色
     // 画出来了，这里按草稿实体的 byte 区间在 galley 上叠一层粒子；光标 / 选区 / 编辑
     // 仍由 TextEdit 自己处理。
@@ -717,10 +736,31 @@ fn composer_focus_request_id() -> egui::Id {
     egui::Id::unique("tdeeeg-composer-focus-request")
 }
 
+fn composer_caret_request_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-composer-caret-request")
+}
+
+fn cursor_range_for_char(text: &str, char_index: usize) -> egui::text::CCursorRange {
+    let index = char_index.min(text.chars().count());
+    egui::text::CCursorRange::one(egui::text::CCursor::new(index))
+}
+
 /// 请求下一帧把焦点交给输入条：移动端从表情抽屉切回键盘时调用，输入框重新聚焦后
 /// egui-winit 会调 Android 的 showSoftInput，键盘随 inset 一起升起。
 pub(crate) fn request_composer_focus(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(composer_focus_request_id(), true));
+    ctx.data_mut(|data| {
+        data.insert_temp(composer_focus_request_id(), true);
+        data.remove::<usize>(composer_caret_request_id());
+    });
+    ctx.request_repaint();
+}
+
+/// 请求下一帧聚焦输入条，并把光标放到指定字符位置（不是 byte）。
+pub(crate) fn request_composer_focus_at(ctx: &egui::Context, char_index: usize) {
+    ctx.data_mut(|data| {
+        data.insert_temp(composer_focus_request_id(), true);
+        data.insert_temp(composer_caret_request_id(), char_index);
+    });
     ctx.request_repaint();
 }
 

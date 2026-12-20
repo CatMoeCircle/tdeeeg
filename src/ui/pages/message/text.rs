@@ -929,9 +929,11 @@ enum EntityTarget {
     Open(String),
     /// 行内代码：复制这段代码原文。
     Copy(String),
+    /// Bot 命令：交给 App 统一填充输入框或复制。
+    BotCommand(String),
 }
 
-/// 每个字符的点击目标（URL / @用户名 / tg://user?id=… / 行内代码 / 日期）。
+/// 每个字符的点击目标（URL / @用户名 / tg://user?id=… / 行内代码 / 日期 / bot 命令）。
 ///
 /// 样式表只描述「看起来像链接」，具体跳到哪由这里决定：
 /// - textEntityTypeUrl：实体覆盖的正文；
@@ -940,6 +942,7 @@ enum EntityTarget {
 /// - textEntityTypeMention：@用户名文本；
 /// - textEntityTypeMentionName：隐藏用户 id 拼成 tg://user?id=。
 /// - textEntityTypeDateTime：没有跳转目的地，点击复制显示的日期文本。
+/// - textEntityTypeBotCommand：交给 App 填充输入框或复制命令。
 fn link_targets(entities: &[TextEntity], map: &TextMap, text: &str) -> Vec<Option<EntityTarget>> {
     let mut targets = vec![None; map.char_count()];
     for entity in entities {
@@ -964,6 +967,7 @@ fn link_targets(entities: &[TextEntity], map: &TextMap, text: &str) -> Vec<Optio
             "textEntityTypeMentionName" => (entity.user_id > 0)
                 .then(|| EntityTarget::Open(format!("tg://user?id={}", entity.user_id))),
             "textEntityTypeDateTime" => Some(EntityTarget::Copy(slice())),
+            "textEntityTypeBotCommand" => Some(EntityTarget::BotCommand(slice())),
             _ => None,
         };
         if let Some(target) = target {
@@ -1340,6 +1344,7 @@ fn activate(ui: &Ui, target: EntityTarget) {
                 "已复制文本到剪贴板",
             ));
         }
+        EntityTarget::BotCommand(command) => super::emit_bot_command(ui.ctx(), command),
     }
 }
 
