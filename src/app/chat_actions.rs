@@ -1263,6 +1263,32 @@ impl App {
         );
     }
 
+    /// 过滤掉当前不能发言的转发 / 分享目标，并把拒绝结果显式反馈给用户。
+    ///
+    /// 正常候选列表已由 `P0Data.forward_chats` 过滤；这里同时守住 P0Action
+    /// 直达（包括定时分享）的第二层，防止权限变化后仍发出必被 TDLib 拒绝的请求。
+    pub(super) fn allowed_forward_targets(&self, chat_ids: &[i64]) -> Vec<i64> {
+        let allowed: Vec<i64> = chat_ids
+            .iter()
+            .copied()
+            .filter(|id| self.can_forward_to_chat(*id))
+            .collect();
+        if allowed.len() != chat_ids.len() {
+            let is_channel = chat_ids
+                .iter()
+                .find(|id| !allowed.contains(id))
+                .and_then(|id| self.chat_by_id(*id))
+                .is_some_and(|chat| chat.kind == ChatKind::Channel);
+            let message = if is_channel {
+                crate::i18n::tr("ChannelCantSendMessage", "抱歉，您无法发送消息到此频道。")
+            } else {
+                crate::i18n::tr("GlobalSendMessageRestricted", "此群组不允许发送消息。")
+            };
+            crate::ui::components::toast::warning(message);
+        }
+        allowed
+    }
+
     /// 分享弹窗「发送」：逐个目标会话发评论 + 转发，最后弹一条转发成功 toast。
     /// `schedule` 有值时（发送按钮右键 → 定时 / 在线时发送）按定时状态发送。
     pub(crate) fn forward_shared_messages(
@@ -1273,14 +1299,20 @@ impl App {
         options: &ForwardOptions,
         schedule: Option<&ScheduleRequest>,
     ) {
-        if chat_ids.is_empty() || message_ids.is_empty() {
+        if message_ids.is_empty() {
             return;
         }
-        for chat_id in chat_ids {
+        let chat_ids = self.allowed_forward_targets(chat_ids);
+        if chat_ids.is_empty() {
+            return;
+        }
+        for chat_id in &chat_ids {
             self.send_share_comment(*chat_id, comment, options, schedule);
             self.forward_messages_with(*chat_id, message_ids.to_vec(), options, schedule);
         }
-        crate::ui::components::toast::success(self.forward_toast_text(chat_ids, message_ids.len()));
+        crate::ui::components::toast::success(
+            self.forward_toast_text(&chat_ids, message_ids.len()),
+        );
     }
 
     /// 转发成功 toast（文案键）。

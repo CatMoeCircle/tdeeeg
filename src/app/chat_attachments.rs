@@ -268,6 +268,15 @@ impl App {
         })
     }
 
+    /// 这个会话能不能作为转发 / 分享目标（V1 单一判定的 App 入口）。
+    ///
+    /// 转发选择器和提交端共用：`SendRights::can_forward_to` 在基本发言位之外，
+    /// 还排除只读频道 / 广播群、离群封禁、个人限制、屏蔽私聊等 `bar_state` 阻断态。
+    pub(crate) fn can_forward_to_chat(&self, chat_id: i64) -> bool {
+        self.composer_send_rights(chat_id)
+            .is_some_and(|rights| rights.can_forward_to())
+    }
+
     /// 追加文件（逐个 classify；被拒绝的 toast 提示；GIF 追加后提示「GIF 将以动图方式发送」）。
     ///
     /// `force_document = true`（曲别针菜单的「文件」）跳过图片 / 视频 / 音频识别，

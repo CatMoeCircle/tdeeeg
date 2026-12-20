@@ -107,19 +107,6 @@ pub struct AttachRights {
     pub location: bool,
 }
 
-impl AttachRights {
-    /// 一项都不显示时输入条曲别针没有菜单可弹（UI 直接隐藏按钮）。
-    pub fn any(self) -> bool {
-        self.photo
-            || self.file
-            || self.music
-            || self.checklist
-            || self.poll
-            || self.contact
-            || self.location
-    }
-}
-
 /// 判定上下文：会话 + 成员缓存 + 当前用户 / 对方用户。
 pub struct SendRights<'a> {
     pub chat: &'a ChatItem,
@@ -252,6 +239,15 @@ impl<'a> SendRights<'a> {
         self.can(Capability::BasicMessages)
     }
 
+    /// 当前会话能不能作为转发 / 分享目标。
+    ///
+    /// 除了基本消息权限，还要看会话本身的发言状态：`bar_state` 覆盖了成员身份
+    /// （离群 / 封禁）、频道管理员 `can_post_messages`、只读广播群、个人限制、
+    /// 群级禁言与私聊屏蔽 / 注销账户；这些状态都没有时输入条才可用。
+    pub fn can_forward_to(&self) -> bool {
+        self.can_send_messages() && self.membership.bar_state(self.chat).is_none()
+    }
+
     /// 当前用户能否对消息添加回应（V1 单一判定函数）。
     ///
     /// 私聊 / 密聊 / 机器人 / 收藏默认允许；群 / 频道的管理员与创建者绕过
@@ -373,26 +369,6 @@ impl ChatReactions {
         match self {
             Self::Unknown | Self::All => true,
             Self::Some(list) => list.iter().any(|allowed| allowed == emoji),
-        }
-    }
-
-    /// 是否限定了具体反应集（频道语境）。
-    pub fn is_restricted(&self) -> bool {
-        matches!(self, Self::Some(_))
-    }
-
-    /// 把候选 emoji 过滤成会话允许的那一批（保持原顺序）。
-    pub fn filter(&self, candidates: &[String]) -> Vec<String> {
-        match self {
-            Self::Unknown | Self::All => candidates.to_vec(),
-            Self::Some(list) => {
-                // 限定集里有的才保留；顺序按会话声明的顺序（Telegram 也是这样排的），
-                // 而不是候选顺序。
-                list.iter()
-                    .filter(|allowed| candidates.iter().any(|item| item == *allowed))
-                    .cloned()
-                    .collect()
-            }
         }
     }
 }

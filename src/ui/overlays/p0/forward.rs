@@ -32,7 +32,12 @@ pub(super) fn render_forward(
                 .find(|message| message.id == *id)
                 .is_some_and(message_has_caption)
         });
-    let chats = data.chats;
+    let chats = data.forward_chats;
+    // 权限 / 成员状态变化后，已经勾选但不再允许发言的目标不能还留着触发发送。
+    draft_cell
+        .borrow_mut()
+        .selected
+        .retain(|id| chats.iter().any(|chat| chat.id == *id));
     let mut outcome = settings_kit::modal_dialog(
         ctx,
         "p0-forward-message",
@@ -60,7 +65,7 @@ pub(super) fn render_forward(
                 );
             }
             ui.add_space(2.0);
-            let chats = visible_chats(data.chats, &draft.query, data.selected_chat);
+            let chats = visible_chats(data.forward_chats, &draft.query, data.selected_chat);
             if chats.is_empty() {
                 note(&mut *ui, "没有可转发的会话", theme::text_muted());
             } else {

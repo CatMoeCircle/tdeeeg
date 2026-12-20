@@ -421,8 +421,11 @@ pub struct ReportDraft {
 #[derive(Clone, Default)]
 pub struct P0Data<'a> {
     pub contacts: &'a [ContactItem],
-    /// 会话列表按引用传：转发弹窗只读过滤一遍，不复制 ChatItem（H11）。
+    /// 完整会话列表的借用（删除弹窗查当前会话类型等）；转发候选见 `forward_chats`。
     pub chats: &'a [&'a ChatItem],
+    /// 转发 / 分享弹窗的候选：App 已按 `can_forward_to` 去掉当前账户不能发言的会话；
+    /// `chats` 仍保留完整列表，删除弹窗要靠它查当前会话类型。
+    pub forward_chats: &'a [&'a ChatItem],
     pub messages: &'a [MessageView],
     pub scheduled: &'a [ScheduledMessageView],
     pub selected_chat: Option<i64>,

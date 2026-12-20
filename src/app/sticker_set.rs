@@ -140,6 +140,10 @@ impl App {
             crate::ui::components::toast::info(crate::i18n::tr_own("示例数据不联网"));
             return;
         }
+        let chat_ids = self.allowed_forward_targets(chat_ids);
+        if chat_ids.is_empty() {
+            return;
+        }
         let text = if comment.trim().is_empty() {
             link.to_owned()
         } else {

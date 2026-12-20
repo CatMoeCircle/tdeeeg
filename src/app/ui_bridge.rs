@@ -300,13 +300,20 @@ impl App {
         for emoji in crate::ui::components::emoji::take_missing_reaction_anims() {
             self.ensure_reaction_anim(&emoji);
         }
-        // 转发列表每帧重建：只借引用，不克隆 ChatItem（H11）。
-        let mut forward_chats: Vec<&crate::store::models::ChatItem> = self.chats.sorted();
+        // 会话数据每帧重建：只借引用，不克隆 ChatItem（H11）。
+        let mut chats: Vec<&crate::store::models::ChatItem> = self.chats.sorted();
         for chat in &self.archived_chats {
-            if !forward_chats.iter().any(|item| item.id == chat.id) {
-                forward_chats.push(chat);
+            if !chats.iter().any(|item| item.id == chat.id) {
+                chats.push(chat);
             }
         }
+        // 转发候选单独过滤：没有发言权限的频道 / 受限群 / 只读广播群等不能再被选中。
+        // 完整列表仍交给删除弹窗查当前会话类型，不能把这里过滤后的列表当成全局会话表。
+        let forward_chats: Vec<&crate::store::models::ChatItem> = chats
+            .iter()
+            .copied()
+            .filter(|chat| self.can_forward_to_chat(chat.id))
+            .collect();
         // 私聊对方的显示名（删除弹窗「同时为 XXX 删除」用；群 / 频道 / 收藏为 None）。
         let peer_name = self
             .selected_chat
@@ -317,7 +324,8 @@ impl App {
             .map(|user| user.display());
         let data = P0Data {
             contacts: &self.contacts,
-            chats: &forward_chats,
+            chats: &chats,
+            forward_chats: &forward_chats,
             messages: &self.messages,
             scheduled: &scheduled,
             selected_chat: self.selected_chat,
@@ -604,13 +612,18 @@ impl App {
                 message_ids,
                 comment,
                 options,
-            } => self.p0_ui.open_forward_schedule(
-                chat_ids,
-                message_ids,
-                comment,
-                options,
-                unix_now(),
-            ),
+            } => {
+                let chat_ids = self.allowed_forward_targets(&chat_ids);
+                if !chat_ids.is_empty() && !message_ids.is_empty() {
+                    self.p0_ui.open_forward_schedule(
+                        chat_ids,
+                        message_ids,
+                        comment,
+                        options,
+                        unix_now(),
+                    );
+                }
+            }
             P0Action::ShareScheduled {
                 chat_ids,
                 message_ids,
