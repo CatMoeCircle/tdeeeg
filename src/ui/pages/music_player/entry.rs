@@ -90,6 +90,14 @@ pub(crate) fn entry_hit_rect(card: Rect, style: MusicEntryStyle) -> Rect {
     }
 }
 
+/// `radius_pct=40` 表示圆角半径取短边的 20%（200 口径），返回 egui 需要的像素圆角。
+/// 所有封面来源（TDLib 缩略图、缓存小图、外部兜底、占位）都必须先换算成同一像素值。
+pub(super) fn cover_radius(rect: Rect, radius_pct: u8) -> u8 {
+    (rect.width().min(rect.height()) * radius_pct as f32 / 200.0)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
+
 /// 封面优先走项目统一的媒体贴图管线；未下载/解码失败时立即回退，不阻塞播放器。
 pub(crate) fn paint_music_cover(
     ui: &Ui,
@@ -105,6 +113,7 @@ pub(crate) fn paint_music_cover(
     if !ui.is_rect_visible(rect) {
         return;
     }
+    let radius = cover_radius(rect, radius_pct);
     let painted = cover.is_some_and(|cover| {
         // A TDLib file snapshot can outlive its cached path (cache cleanup or account
         // migration). Do not let that stale Some(path) suppress a fresh download.
@@ -124,7 +133,7 @@ pub(crate) fn paint_music_cover(
             cover.file_id,
             local.as_deref(),
             Some(cover),
-            CornerRadius::same(radius_pct),
+            CornerRadius::same(radius),
             true,
             crate::tdlib::queue::Priority::Normal,
         )
@@ -158,8 +167,6 @@ pub(crate) fn paint_music_cover(
             texture
         });
         if let Some(texture) = texture {
-            let radius =
-                (rect.width().min(rect.height()) * radius_pct as f32 / 200.0).round() as u8;
             egui::Image::new((texture.id(), rect.size()))
                 .corner_radius(radius)
                 .paint_at(ui, rect);
@@ -172,7 +179,6 @@ pub(crate) fn paint_music_cover(
     {
         return;
     }
-    let radius = (rect.width().min(rect.height()) * radius_pct as f32 / 200.0).round() as u8;
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::same(radius), fallback);
     // 封面还在下载 / 解码：在占位底上叠一个指示器，别让用户对着音符图标等。

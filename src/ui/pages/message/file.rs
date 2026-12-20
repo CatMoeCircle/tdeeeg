@@ -8,7 +8,7 @@
 //! - 音频（audio = true）：44px 圆形封面（悬停盖黑罩并显示 Play/Pause）
 //!   + 标题（当前曲目用品牌色，用 0.35pt 偏移叠画模拟半粗）
 //!   + 表演者（当前曲目换成带回缓冲底色的进度条）+「时长 · 大小」/「已播 / 总时长」
-//!   + 封面右下角 16px 下载角标。
+//!   + 未完成下载时封面右下角显示 16px 下载 / 重试角标；已落地后不再显示。
 //!
 //! 播放状态只读 App 的真实 Snapshot（语音/视频走 GStreamer，普通音乐走统一播放器）；没有真实会话时不会按墙钟伪造进度。
 //! 文档缩略图 / 音频封面复用媒体缓存与 avatars 下载队列，下载 / 失败 / 重试状态在卡内展示。
@@ -415,6 +415,17 @@ fn doc_tone(kind: DocKind) -> Color32 {
 
 // ── 音频卡 ──────────────────────────────────────────────────
 
+/// 音频封面右下角角标：已下载完成不显示；其它状态保留下载 / 重试入口。
+fn audio_badge_icon(state: super::media::LoadState) -> Option<Icon> {
+    match state {
+        super::media::LoadState::Ready => None,
+        super::media::LoadState::Failed => Some(Icon::RefreshCw),
+        super::media::LoadState::Pending
+        | super::media::LoadState::Idle
+        | super::media::LoadState::Unavailable => Some(Icon::Download),
+    }
+}
+
 /// messageAudio：真实圆形封面 + 标题 + 表演者 / GStreamer 进度 + 下载状态。
 fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f32>) -> f32 {
     use super::media::{download_state, emit_action, paint, request, LoadState, MediaActionEvent};
@@ -544,80 +555,70 @@ fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f3
         icons::paint(ui, icon, icon_rect, theme::contrast_text(scrim));
     }
 
-    let badge_center = Pos2::new(cover.right() - 4.0, cover.bottom() - 4.0);
-    let badge_rect = Rect::from_center_size(badge_center, Vec2::splat(BADGE));
-    let badge_resp = ui
-        .interact(
-            badge_rect,
-            ui.scope_id().with(("msg-audio-download", msg_id)),
-            Sense::click(),
-        )
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let badge_clicked = badge_resp.clicked();
-    if badge_clicked {
-        match file_state {
-            LoadState::Ready => emit_action(
-                ui.ctx(),
-                MediaActionEvent::OpenFile {
-                    message_id: msg_id,
-                    file_id: item.file_id,
-                },
-            ),
-            LoadState::Failed => {
-                let _ = request(
-                    ui,
-                    badge_rect,
-                    item.file_id,
-                    crate::tdlib::queue::Priority::Normal,
-                );
-                emit_action(
-                    ui.ctx(),
-                    MediaActionEvent::Retry {
-                        message_id: msg_id,
-                        file_id: item.file_id,
-                    },
-                );
+    let mut badge_clicked = false;
+    if let Some(badge_icon) = audio_badge_icon(file_state) {
+        let badge_center = Pos2::new(cover.right() - 4.0, cover.bottom() - 4.0);
+        let badge_rect = Rect::from_center_size(badge_center, Vec2::splat(BADGE));
+        let badge_resp = ui
+            .interact(
+                badge_rect,
+                ui.scope_id().with(("msg-audio-download", msg_id)),
+                Sense::click(),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand);
+        badge_clicked = badge_resp.clicked();
+        if badge_clicked {
+            match file_state {
+                LoadState::Failed => {
+                    let _ = request(
+                        ui,
+                        badge_rect,
+                        item.file_id,
+                        crate::tdlib::queue::Priority::Normal,
+                    );
+                    emit_action(
+                        ui.ctx(),
+                        MediaActionEvent::Retry {
+                            message_id: msg_id,
+                            file_id: item.file_id,
+                        },
+                    );
+                }
+                LoadState::Idle | LoadState::Unavailable if item.file_id > 0 => {
+                    let _ = request(
+                        ui,
+                        badge_rect,
+                        item.file_id,
+                        crate::tdlib::queue::Priority::Normal,
+                    );
+                    emit_action(
+                        ui.ctx(),
+                        MediaActionEvent::Download {
+                            message_id: msg_id,
+                            file_id: item.file_id,
+                        },
+                    );
+                }
+                _ => {}
             }
-            LoadState::Idle | LoadState::Unavailable if item.file_id > 0 => {
-                let _ = request(
-                    ui,
-                    badge_rect,
-                    item.file_id,
-                    crate::tdlib::queue::Priority::Normal,
-                );
-                emit_action(
-                    ui.ctx(),
-                    MediaActionEvent::Download {
-                        message_id: msg_id,
-                        file_id: item.file_id,
-                    },
-                );
-            }
-            _ => {}
         }
+        ui.painter()
+            .circle_filled(badge_center, BADGE * 0.5, theme::card_bg());
+        ui.painter()
+            .circle_filled(badge_center, BADGE * 0.5 - 2.0, theme::brand());
+        icons::paint(
+            ui,
+            badge_icon,
+            Rect::from_center_size(badge_center, Vec2::splat(9.0)),
+            theme::on_brand(),
+        );
+        let hint = match file_state {
+            LoadState::Failed => crate::i18n::tr("Retry", "重试"),
+            LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
+            _ => crate::i18n::tr("Download", "下载"),
+        };
+        let _ = badge_resp.on_hover_text(hint);
     }
-    ui.painter()
-        .circle_filled(badge_center, BADGE * 0.5, theme::card_bg());
-    ui.painter()
-        .circle_filled(badge_center, BADGE * 0.5 - 2.0, theme::brand());
-    let badge_icon = match file_state {
-        LoadState::Ready => Icon::Folder,
-        LoadState::Failed => Icon::RefreshCw,
-        _ => Icon::Download,
-    };
-    icons::paint(
-        ui,
-        badge_icon,
-        Rect::from_center_size(badge_center, Vec2::splat(9.0)),
-        theme::on_brand(),
-    );
-    let hint = match file_state {
-        LoadState::Ready => crate::i18n::tr("OpenFile", "打开文件"),
-        LoadState::Failed => crate::i18n::tr("Retry", "重试"),
-        LoadState::Pending => crate::i18n::tr("Downloading", "下载中"),
-        _ => crate::i18n::tr("Download", "下载"),
-    };
-    let _ = badge_resp.on_hover_text(hint);
     let toggle = resp.clicked() && !badge_clicked;
 
     let text_left = cover.right() + GAP;

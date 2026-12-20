@@ -1,26 +1,24 @@
-//! 窄屏（<768 / Android 抽屉）播放器：顶部可收起播放器 + 单层播放列表滚动。
+//! 窄屏（<768 / Android 抽屉）播放器：原播放器跟随页面连续滚动，滚出顶部后才显示紧凑条。
 //!
-//! 展开态沿用左栏内容（大封面 / 曲名 / 进度 / 控制行）；列表向上滚离顶部后收起成一条
-//! 64pt 紧凑条（左封面 + 曲名作者 + 右侧上一首 / 播放 / 下一首）。收起态中途反向滚动
-//! 不会立刻弹开，只有滚回列表顶部时才还原；点紧凑条左侧也可展开。
-//! 高度与透明度过渡由 `animate_value_with_time` 驱动。
-//! 播放列表只保留一个 ScrollArea，收起后占满整块面板，不再嵌套在整页滚动里。
+//! 大封面、标题、进度、控制行和播放列表在同一个 ScrollArea 中顺序排列；向上滚动时原内容
+//! 连续上移，不压缩高度、不重排列表。原播放器整块滚出面板顶部后，才在顶部覆盖 64pt
+//! 紧凑条（左封面 + 曲名作者 + 右侧上一首 / 播放 / 下一首）。往回滚到原播放器重新入画面前
+//! 紧凑条隐藏；点紧凑条左侧滚回顶部。
 
 use super::entry::{icon_button_at, paint_music_cover, truncated_text};
 use super::overlay::{overlay_left, paint_play_button};
 use super::overlay_controls::{
-    ease_in_out_cubic, narrow_collapse_layers, narrow_collapse_target, narrow_compact_controls,
-    narrow_compact_info_rect, narrow_overlay_layout, narrow_player_height, overlay_status_height,
-    NARROW_COLLAPSE_ANIM_TIME,
+    narrow_compact_controls, narrow_compact_info_rect, narrow_compact_visible,
+    narrow_overlay_layout, overlay_panel_fill, overlay_status_height,
 };
-use super::overlay_playlist::overlay_playlist;
+use super::overlay_playlist::{paint_playlist_header, playlist_rows};
 use super::state::MusicPlayerState;
 use super::with_alpha;
 use crate::theme;
 use crate::ui::components::icons;
 use crate::ui::components::widgets;
 use eframe::egui;
-use eframe::egui::{Pos2, Rect, Sense, Ui, Vec2};
+use eframe::egui::{CornerRadius, Pos2, Rect, Sense, Ui, Vec2};
 
 /// 紧凑条封面尺寸与左侧内距。
 const COMPACT_COVER_SIZE: f32 = 44.0;
@@ -28,32 +26,34 @@ const COMPACT_PAD_LEFT: f32 = 16.0;
 const COMPACT_TEXT_GAP: f32 = 12.0;
 /// 44pt 短边 → 约 10pt 圆角（`paint_music_cover` 的百分比口径 = radius * 200 / short）。
 const COMPACT_COVER_RADIUS_PCT: u8 = 45;
+/// 窄屏模态面板顶部两角圆角，紧凑条覆盖在面板顶部时沿用同一轮廓。
+const NARROW_PANEL_TOP_RADIUS: u8 = 24;
 
-/// 窄屏滚动 -> 收起状态跨帧记忆。`prev_raw` 是上一帧列表原始滚动偏移。
+/// 窄屏连续滚动页的跨帧记忆：当前是否已滚出原播放器、偏移量与滚动页代号。
 #[derive(Clone, Copy)]
 struct NarrowScrollMemory {
     session: u64,
-    collapsed: bool,
-    prev_raw: Option<f32>,
+    compact_visible: bool,
+    offset: f32,
+    /// 点击紧凑条信息区回到顶部时递增，下一帧换用新的 ScrollArea id，连带清掉惯性速度。
+    scroll_generation: u32,
 }
 
 fn scroll_memory_id() -> egui::Id {
     egui::Id::unique("music-player-narrow-scroll-memory")
 }
 
-/// 读取收起记忆，同时返回是否为新会话（新会话要把列表也滚回顶部）。
-fn load_scroll_memory(ctx: &egui::Context, session: u64) -> (NarrowScrollMemory, bool) {
+/// 读取滚动记忆；新会话从原播放器顶部开始。
+fn load_scroll_memory(ctx: &egui::Context, session: u64) -> NarrowScrollMemory {
     match ctx.data(|data| data.get_temp::<NarrowScrollMemory>(scroll_memory_id())) {
-        Some(memory) if memory.session == session => (memory, false),
-        // 每次重新打开覆盖层（session 变化）都从展开态开始。
-        _ => (
-            NarrowScrollMemory {
-                session,
-                collapsed: false,
-                prev_raw: None,
-            },
-            true,
-        ),
+        Some(memory) if memory.session == session => memory,
+        // 每次重新打开覆盖层（session 变化）都从原播放器顶部开始。
+        _ => NarrowScrollMemory {
+            session,
+            compact_visible: false,
+            offset: 0.0,
+            scroll_generation: 0,
+        },
     }
 }
 
@@ -80,41 +80,52 @@ pub(super) fn show_narrow_player(
 ) -> NarrowOutcome {
     let ctx = ui.ctx().clone();
     let session = state.overlay_session();
-    let (mut memory, fresh_session) = load_scroll_memory(&ctx, session);
+    let mut memory = load_scroll_memory(&ctx, session);
     let status_height = overlay_status_height(state);
     let layout = narrow_overlay_layout(panel.height(), header_h, status_height);
-
-    let target = if memory.collapsed { 1.0 } else { 0.0 };
-    let collapse_id = egui::Id::unique(("music-player-narrow-collapse", session));
-    let linear = ctx.animate_value_with_time(collapse_id, target, NARROW_COLLAPSE_ANIM_TIME);
-    let animating = (linear - target).abs() > 0.001;
-    let eased = ease_in_out_cubic(linear);
-    let player_h = narrow_player_height(&layout, eased);
-    let player_rect = Rect::from_min_size(panel.min, Vec2::new(panel.width(), player_h));
-    let (expanded_alpha, compact_alpha) = narrow_collapse_layers(eased);
-
+    let scope = ui.scope_id();
     let mut outcome = NarrowOutcome { close: false };
 
-    if expanded_alpha > 0.01 {
-        let expanded_rect =
-            Rect::from_min_size(panel.min, Vec2::new(panel.width(), layout.expanded_h));
+    // 原播放器与播放列表共用同一个纵向 ScrollArea：滚动只移动内容，不改变视口或内容高度。
+    // 会话号 + 回到顶部代号一起进入 ScrollArea id：重开覆盖层或点紧凑条回顶时都会使用
+    // 全新的滚动状态，不会带回上一次的偏移、动画目标或触摸惯性。
+    let scroll_salt = ("music-overlay-playlist", session, memory.scroll_generation);
+    let mut scroll_host = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("music-narrow-scroll-host")
+            .max_rect(panel)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    scroll_host.set_width(panel.width());
+    scroll_host.set_height(panel.height());
+    crate::ui::components::touch_scroll::prepare(&scroll_host, scroll_salt);
+    let area = crate::ui::components::touch_scroll::vertical(scroll_salt)
+        .max_width(panel.width())
+        .max_height(panel.height())
+        .auto_shrink([false, false]);
+
+    let output = area.show(&mut scroll_host, |ui| {
+        ui.set_width(panel.width());
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+
+        // 原播放器整块作为页面头部占据自己的高度；滚上来时和列表一起连续上移。
+        let (top_slot, _) =
+            ui.allocate_exact_size(Vec2::new(panel.width(), layout.expanded_h), Sense::hover());
         let mut expanded_ui = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("music-narrow-expanded")
-                .max_rect(expanded_rect)
+                .max_rect(top_slot)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        expanded_ui.set_width(panel.width());
-        expanded_ui.set_height(layout.expanded_h);
-        // 高度被收起动画压缩时从底部裁掉展开内容，而不是让它溢出到播放列表上。
-        expanded_ui.set_clip_rect(player_rect.intersect(ui.clip_rect()));
-        expanded_ui.multiply_opacity(expanded_alpha);
+        expanded_ui.set_width(top_slot.width());
+        expanded_ui.set_height(top_slot.height());
+        expanded_ui.set_clip_rect(top_slot.intersect(ui.clip_rect()));
 
-        // 移动端拖拽手柄。
+        // 移动端拖拽手柄随原播放器一起滚走，不再固定在列表上方。
         if handle_h > 0.0 {
             expanded_ui.painter().rect_filled(
                 Rect::from_min_size(
-                    Pos2::new(panel.center().x - 20.0, panel.top() + 10.0),
+                    Pos2::new(top_slot.center().x - 20.0, top_slot.top() + 10.0),
                     Vec2::new(40.0, 4.0),
                 ),
                 2,
@@ -123,20 +134,26 @@ pub(super) fn show_narrow_player(
         }
         // 头部 pl-5 pr-3 pt-4：13 号标题 + 32 圆钮。
         widgets::text(
-            &expanded_ui,
-            Pos2::new(panel.left() + 20.0, panel.top() + handle_h + 16.0 + 7.0),
+            &mut expanded_ui,
+            Pos2::new(
+                top_slot.left() + 20.0,
+                top_slot.top() + handle_h + 16.0 + 7.0,
+            ),
             "音乐播放器",
             13.0,
             theme::text_muted(),
         );
         let close_rect = Rect::from_min_size(
-            Pos2::new(panel.right() - 12.0 - 32.0, panel.top() + handle_h + 16.0),
+            Pos2::new(
+                top_slot.right() - 12.0 - 32.0,
+                top_slot.top() + handle_h + 16.0,
+            ),
             Vec2::splat(32.0),
         );
         if icon_button_at(
             &expanded_ui,
             close_rect,
-            ui.scope_id().with("music-overlay-close"),
+            scope.with("music-overlay-close"),
             icons::Icon::Close,
             false,
             16.0,
@@ -147,8 +164,8 @@ pub(super) fn show_narrow_player(
             outcome.close = true;
         }
         let left_rect = Rect::from_min_size(
-            Pos2::new(panel.left(), panel.top() + header_h),
-            Vec2::new(panel.width(), (layout.expanded_h - header_h).max(0.0)),
+            Pos2::new(top_slot.left(), top_slot.top() + header_h),
+            Vec2::new(top_slot.width(), (layout.expanded_h - header_h).max(0.0)),
         );
         overlay_left(
             &mut expanded_ui,
@@ -158,11 +175,45 @@ pub(super) fn show_narrow_player(
             false,
             24.0,
         );
-    }
 
+        // 原播放器与播放列表之间的分隔线在滚动内容里，随内容一起上移。
+        ui.painter().line_segment(
+            [
+                Pos2::new(top_slot.left(), top_slot.bottom()),
+                Pos2::new(top_slot.right(), top_slot.bottom()),
+            ],
+            egui::Stroke::new(
+                1.0,
+                with_alpha(theme::divider(), if theme::is_dark() { 0.30 } else { 0.50 }),
+            ),
+        );
+
+        let (header_rect, _) =
+            ui.allocate_exact_size(Vec2::new(panel.width(), 41.0), Sense::hover());
+        paint_playlist_header(ui, header_rect, state.playlist.len());
+        ui.add_space(6.0);
+        playlist_rows(ui, state, panel.left(), panel.width());
+    });
+
+    let offset = output.state.clamped_offset().y;
+    let compact_visible = narrow_compact_visible(offset, layout.expanded_h);
     let mut expand_requested = false;
-    if compact_alpha > 0.01 {
-        let bar_rect = Rect::from_min_size(panel.min, Vec2::new(panel.width(), layout.collapsed_h));
+    if compact_visible {
+        let bar_rect = Rect::from_min_size(
+            panel.min,
+            Vec2::new(panel.width(), layout.collapsed_h.min(panel.height())),
+        );
+        let bar_radius = CornerRadius {
+            nw: NARROW_PANEL_TOP_RADIUS,
+            ne: NARROW_PANEL_TOP_RADIUS,
+            sw: 0,
+            se: 0,
+        };
+        // 两层同色面板底把滚动经过的内容压住，保持紧凑条文字与图标清晰。
+        ui.painter()
+            .rect_filled(bar_rect, bar_radius, overlay_panel_fill());
+        ui.painter()
+            .rect_filled(bar_rect, bar_radius, overlay_panel_fill());
         let mut bar_ui = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("music-narrow-compact")
@@ -171,64 +222,33 @@ pub(super) fn show_narrow_player(
         );
         bar_ui.set_width(bar_rect.width());
         bar_ui.set_height(bar_rect.height());
-        bar_ui.set_clip_rect(player_rect.intersect(ui.clip_rect()));
-        bar_ui.multiply_opacity(compact_alpha);
-        // 动画前半段只负责淡入，过半后才接收点击，避免过渡中误触。
-        let interactive = eased >= 0.65;
-        if overlay_compact_bar(&mut bar_ui, state, bar_rect, ui.scope_id(), interactive) {
-            memory.collapsed = false;
-            expand_requested = true;
-            ctx.request_repaint();
-        }
+        bar_ui.set_clip_rect(bar_rect.intersect(ui.clip_rect()));
+        expand_requested = overlay_compact_bar(&mut bar_ui, state, bar_rect, scope, true);
+        ui.painter().line_segment(
+            [
+                Pos2::new(bar_rect.left(), bar_rect.bottom()),
+                Pos2::new(bar_rect.right(), bar_rect.bottom()),
+            ],
+            egui::Stroke::new(
+                1.0,
+                with_alpha(theme::divider(), if theme::is_dark() { 0.30 } else { 0.50 }),
+            ),
+        );
     }
 
-    // 顶部播放器与播放列表之间的分隔线（跟随播放器高度一起移动）。
-    ui.painter().line_segment(
-        [
-            Pos2::new(panel.left(), player_rect.bottom()),
-            Pos2::new(panel.right(), player_rect.bottom()),
-        ],
-        egui::Stroke::new(
-            1.0,
-            with_alpha(theme::divider(), if theme::is_dark() { 0.30 } else { 0.50 }),
-        ),
-    );
-
-    let list_rect = Rect::from_min_max(Pos2::new(panel.left(), player_rect.bottom()), panel.max);
-
-    // 滚轮量必须在 ScrollArea 消费前取走；指针落在面板内即算滚动面板（向上收起 / 向下展开）。
-    let pointer_in_panel = ctx
-        .input(|input| input.pointer.hover_pos())
-        .is_some_and(|pos| panel.contains(pos));
-    let wheel_intent = if pointer_in_panel {
-        -ctx.input(|input| input.smooth_scroll_delta.y)
-    } else {
-        0.0
-    };
-
-    let scroll = overlay_playlist(ui, state, list_rect, fresh_session.then_some(0.0));
-
-    if !expand_requested {
-        let raw_delta = memory.prev_raw.map_or(0.0, |prev| scroll.raw - prev);
-        let mut intent = wheel_intent;
-        if intent.abs() <= 0.01 && !animating {
-            // 非动画期间用实际偏移兜底：覆盖滚动条拖动、触摸惯性，以及拖到顶部继续下拉的橡皮筋。
-            // 动画期间视口高度在变，偏移可能被夹紧，不能当成用户滚动。
-            intent = raw_delta;
-        }
-        let target_collapsed = narrow_collapse_target(memory.collapsed, scroll.clamped, intent);
-        if target_collapsed != memory.collapsed {
-            memory.collapsed = target_collapsed;
-            ctx.request_repaint();
-        }
+    if expand_requested {
+        memory.scroll_generation = memory.scroll_generation.wrapping_add(1);
+        ctx.request_repaint();
     }
-    memory.prev_raw = Some(scroll.raw);
+    memory.session = session;
+    memory.compact_visible = compact_visible;
+    memory.offset = offset;
     store_scroll_memory(&ctx, memory);
 
     outcome
 }
 
-/// 收起态紧凑条：左侧小封面 + 曲名 / 作者（点击展开），右侧上一首 / 播放暂停 / 下一首。
+/// 顶部紧凑条：左侧小封面 + 曲名 / 作者（点击回到顶部），右侧上一首 / 播放暂停 / 下一首。
 /// 返回是否点击了左侧信息区请求展开。
 fn overlay_compact_bar(
     ui: &mut Ui,

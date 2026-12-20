@@ -13,6 +13,17 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind,
 
 // ── 资料音乐卡（用户模式）──────────────────────────────────
 
+/// 保存音乐卡高度：56pt 封面 + 上下各 12pt 内边距。
+const MUSIC_CARD_H: f32 = 80.0;
+/// 保存音乐卡与同排钱包卡共用的外层圆角。
+const SAVED_CARD_RADIUS: f32 = 20.0;
+/// 保存音乐卡内部封面边长与圆角。
+const MUSIC_COVER: f32 = 56.0;
+const MUSIC_COVER_RADIUS: u8 = 12;
+const MUSIC_COVER_RADIUS_PCT: u8 = 43;
+/// 保存音乐卡四周内边距。
+const MUSIC_CARD_PAD: f32 = 12.0;
+
 pub(super) fn saved_cards(
     ui: &mut Ui,
     data: &ProfileData,
@@ -57,10 +68,11 @@ pub(super) fn saved_cards(
         ui.add_space(8.0);
     }
     let width = (full_w - side * 2.0).max(1.0);
-    let (slot, _) = ui.allocate_exact_size(Vec2::new(full_w, 76.0), Sense::hover());
+    let card_h = if has_music { MUSIC_CARD_H } else { 76.0 };
+    let (slot, _) = ui.allocate_exact_size(Vec2::new(full_w, card_h), Sense::hover());
     let row = Rect::from_min_size(
         Pos2::new(slot.left() + side, slot.top()),
-        Vec2::new(width, 76.0),
+        Vec2::new(width, card_h),
     );
     let gap = 12.0;
     if has_music && has_wallet {
@@ -90,30 +102,42 @@ fn music_card_at(
         return;
     };
     let resp = ui.interact(card, ui.scope_id().with("profile_music"), Sense::click());
-    ui.painter().rect_filled(card, 16.0, card_glass());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(card, SAVED_CARD_RADIUS, glass_card_hover());
+    } else {
+        ui.painter()
+            .rect_filled(card, SAVED_CARD_RADIUS, card_glass());
+    }
     ui.painter().rect_stroke(
         card,
-        16.0,
+        SAVED_CARD_RADIUS,
         Stroke::new(1.0, card_border()),
         StrokeKind::Inside,
     );
-    if resp.hovered() {
-        ui.painter().rect_filled(card, 16.0, glass_card_hover());
-    }
-    let cover = Rect::from_min_size(card.left_top() + Vec2::new(14.0, 10.0), Vec2::splat(56.0));
+    let cover = Rect::from_center_size(
+        Pos2::new(
+            card.left() + MUSIC_CARD_PAD + MUSIC_COVER * 0.5,
+            card.center().y,
+        ),
+        Vec2::splat(MUSIC_COVER),
+    );
     crate::ui::pages::music_player::paint_music_cover(
         ui,
         cover,
         track.cover.as_ref(),
         &track.performer,
         &track.title,
-        15,
+        MUSIC_COVER_RADIUS_PCT,
         cover_placeholder_bg(),
         theme::text_faint(),
         24.0,
     );
-    ui.painter()
-        .rect_filled(cover, 8.0, Color32::from_black_alpha(77));
+    ui.painter().rect_filled(
+        cover,
+        egui::CornerRadius::same(MUSIC_COVER_RADIUS),
+        Color32::from_black_alpha(77),
+    );
     // 封面是独立按钮：后注册的交互盖住整卡，点封面只走播放 / 暂停，
     // 点其余区域才走「只打开播放器」。
     let cover_resp = ui.interact(
@@ -132,12 +156,13 @@ fn music_card_at(
         Color32::WHITE,
     );
     let text_x = cover.right() + 12.0;
-    let max_w = (card.right() - 12.0 - text_x).max(24.0);
+    let max_w = (card.right() - MUSIC_CARD_PAD - text_x).max(24.0);
     // 标题 `text-sm font-semibold`、作者 `text-xs text-gray-500`，行内垂直居中
-    // （卡高 76 = py-2.5 10 + 封面 56 + 10；标题顶 19、作者顶 19+20+2=41）。
+    // （卡高 80 = py-3 12 + 封面 56 + 12；标题与作者两行一起以封面中线居中）。
+    let title_top = card.center().y - 20.0;
     paint_text(
         ui,
-        Pos2::new(text_x, card.top() + 19.0),
+        Pos2::new(text_x, title_top),
         &track.title,
         14.0,
         theme::text_primary(),
@@ -145,7 +170,7 @@ fn music_card_at(
     );
     paint_text(
         ui,
-        Pos2::new(text_x + 0.4, card.top() + 19.0),
+        Pos2::new(text_x + 0.4, title_top),
         &track.title,
         14.0,
         theme::text_primary(),
@@ -153,7 +178,7 @@ fn music_card_at(
     );
     paint_text(
         ui,
-        Pos2::new(text_x, card.top() + 41.0),
+        Pos2::new(text_x, title_top + 22.0),
         &track.performer,
         12.0,
         theme::text_muted(),
@@ -179,20 +204,25 @@ fn wallet_card_at(ui: &mut Ui, card: Rect, data: &ProfileData, state: &mut Profi
         return;
     };
     let resp = ui.interact(card, ui.scope_id().with("profile_wallet"), Sense::click());
-    ui.painter().rect_filled(card, 16.0, card_glass());
+    let radius = if data.saved_music.is_some() {
+        SAVED_CARD_RADIUS
+    } else {
+        16.0
+    };
+    ui.painter().rect_filled(card, radius, card_glass());
     ui.painter().rect_stroke(
         card,
-        16.0,
+        radius,
         Stroke::new(1.0, card_border()),
         StrokeKind::Inside,
     );
     if resp.hovered() {
-        ui.painter().rect_filled(card, 16.0, glass_card_hover());
+        ui.painter().rect_filled(card, radius, glass_card_hover());
     }
     // `px-3.5 flex items-center gap-3`，左侧 TonWalletCardMini width=84（高按 400:243 折算 = 51）。
     // 卡面（材质 / 配色 / 圆角 / 3D 钻石底板）全部由 crate::ui::components::wallet_card 负责，这里只摆位。
-    let mini = Rect::from_min_size(
-        card.left_top() + Vec2::new(14.0, 12.0),
+    let mini = Rect::from_center_size(
+        Pos2::new(card.left() + 14.0 + 42.0, card.center().y),
         Vec2::new(84.0, 51.0),
     );
     // 缩略卡与大卡同源：背景礼物的 backdrop 配色 + areaPosition 贴纸（None = 默认蓝卡）。

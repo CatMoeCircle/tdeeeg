@@ -31,16 +31,10 @@ pub(super) fn overlay_shadow() -> egui::epaint::Shadow {
     }
 }
 
-/// 窄屏（抽屉 / 单栏）顶部播放器收起后的紧凑条高度：44pt 封面 + 上下各 10pt。
+/// 窄屏（抽屉 / 单栏）滚出原播放器后顶部紧凑条高度：44pt 封面 + 上下各 10pt。
 pub(super) const NARROW_COMPACT_BAR_H: f32 = 64.0;
-/// 顶部播放器收起 / 展开动画时长（秒）。
-pub(super) const NARROW_COLLAPSE_ANIM_TIME: f32 = 0.24;
-/// 滚动方向判定的死区（pt）：吸收触控抖动与动画补间的微小偏移。
-pub(super) const NARROW_SCROLL_DIR_EPS: f32 = 0.5;
-/// 展开态离开顶部多远才收起（滚过这一小段再收起，避免轻碰就收）。
-pub(super) const NARROW_COLLAPSE_TRIGGER: f32 = 24.0;
-/// 判定「回到顶部」的偏移容差（pt）。
-pub(super) const NARROW_TOP_EPS: f32 = 1.0;
+/// 判断整块展开控件是否已经离开顶部的容差（pt）。
+const NARROW_SCROLL_TOP_EPS: f32 = 0.5;
 /// 展开态给播放列表至少预留的高度（表头 41 + 约一行曲目）。
 pub(super) const NARROW_MIN_LIST_H: f32 = 96.0;
 /// `overlay_left` 单栏顶部内距（pt-2 = 8）。
@@ -64,10 +58,8 @@ pub(super) struct NarrowOverlayLayout {
     pub(super) collapsed_h: f32,
 }
 
-/// 窄屏布局：展开态给列表留出至少 `NARROW_MIN_LIST_H`，收起态压缩到紧凑条。
-///
-/// 顶部播放器是独立可收起区域，列表只保留一个 ScrollArea，
-/// 收起后占满整块面板。
+/// 窄屏布局：完整播放器作为页面头部，给下方列表留出至少 `NARROW_MIN_LIST_H`。
+/// `expanded_h` 是原播放器内容的总高度，也是顶部紧凑条开始覆盖的滚动阈值。
 pub(super) fn narrow_overlay_layout(
     panel_height: f32,
     header_h: f32,
@@ -94,52 +86,12 @@ pub(super) fn narrow_overlay_layout(
     }
 }
 
-/// 标准 ease-in-out cubic：两端速度为零，收起 / 展开都不会突然启停。
-pub(super) fn ease_in_out_cubic(t: f32) -> f32 {
-    let t = super::clamp_unit(t);
-    if t < 0.5 {
-        4.0 * t * t * t
-    } else {
-        let inv = -2.0 * t + 2.0;
-        1.0 - inv * inv * inv * 0.5
-    }
-}
-
-/// 交叉淡入淡出：展开层先退场（前 55%），紧凑条后半程进场（35% 起），
-/// 避免两层内容同时高不透明地叠在一起。
-pub(super) fn narrow_collapse_layers(collapse: f32) -> (f32, f32) {
-    let t = super::clamp_unit(collapse);
-    let expanded = (1.0 - t / 0.55).clamp(0.0, 1.0);
-    let compact = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
-    (expanded, compact)
-}
-
-/// 当前收起进度对应的顶部播放器高度。
-pub(super) fn narrow_player_height(layout: &NarrowOverlayLayout, collapse: f32) -> f32 {
-    let t = super::clamp_unit(collapse);
-    layout.expanded_h + (layout.collapsed_h - layout.expanded_h) * t
-}
-
-/// 滚动状态 → 顶部播放器是否收起（`clamped_offset` 为夹紧后的列表偏移，`intent` 为滚动意图）。
-///
-/// - 展开态：离开顶部继续向下浏览（`intent > 0`）且偏移超过 `NARROW_COLLAPSE_TRIGGER` → 收起；
-/// - 收起态：中途反向滚动不立刻展开，只有滚回顶部（`clamped_offset <= NARROW_TOP_EPS`）
-///   且仍在向顶部滚（`intent < 0`）时才还原；
-/// - 收起动画把视口撑大后，短列表的偏移可能被夹到 0（`intent == 0`）：这不算用户回到顶部，
-///   保持收起；用户主动向顶部滚或点紧凑条才会展开。
-pub(super) fn narrow_collapse_target(
-    current_collapsed: bool,
-    clamped_offset: f32,
-    intent: f32,
-) -> bool {
-    if !intent.is_finite() || !clamped_offset.is_finite() {
-        return current_collapsed;
-    }
-    if current_collapsed {
-        !(clamped_offset <= NARROW_TOP_EPS && intent < -NARROW_SCROLL_DIR_EPS)
-    } else {
-        clamped_offset > NARROW_COLLAPSE_TRIGGER && intent > NARROW_SCROLL_DIR_EPS
-    }
+/// 顶部紧凑条仅在原播放器整块控件都滚出顶部后出现；往回滚到它重新入画面前就隐藏。
+/// 这只控制覆盖条的可见性，不改变滚动内容的高度或视口尺寸。
+pub(super) fn narrow_compact_visible(scroll_offset: f32, expanded_h: f32) -> bool {
+    scroll_offset.is_finite()
+        && expanded_h.is_finite()
+        && scroll_offset >= expanded_h.max(0.0) - NARROW_SCROLL_TOP_EPS
 }
 
 /// 紧凑条右侧三个主控按钮：上一首 / 播放暂停 / 下一首，贴右缘水平居中。

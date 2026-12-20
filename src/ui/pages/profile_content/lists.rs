@@ -232,15 +232,15 @@ pub(super) fn music_list(
             Pos2::new(rect.left() + PAD + 20.0, rect.center().y),
             Vec2::splat(40.0),
         );
-        // Shared music rows use the same photo/thumbnail decoder and cache as every
-        // other music entry; the fallback remains the muted music glyph.
+        // 共享音乐行与播放器各处共用方形封面口径（40pt 封面、8pt 圆角），
+        // 缩略图解码、缓存及无封面时回退到静音音符图标仍走统一入口。
         crate::ui::pages::music_player::paint_music_cover(
             ui,
             cover,
             music.cover.as_ref(),
             &music.performer,
             &music.title,
-            25,
+            40,
             file_thumb_bg(),
             theme::text_faint(),
             20.0,

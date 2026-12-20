@@ -518,10 +518,10 @@ pub fn show_overlay(ui: &mut Ui, state: &mut MusicPlayerState) -> Vec<MusicPlaye
                     with_alpha(theme::divider(), if theme::is_dark() { 0.30 } else { 0.50 }),
                 ),
             );
-            let _ = overlay_playlist(ui, state, right_rect, None);
+            overlay_playlist(ui, state, right_rect);
         } else {
-            // 单栏（窄窗 / Android 抽屉）：顶部播放器随滚动收起成紧凑条，列表独占一个
-            // ScrollArea 并占满剩余高度（见 overlay_narrow.rs）。
+            // 单栏（窄窗 / Android 抽屉）：原播放器与列表在同一个 ScrollArea 中连续滚动，
+            // 原播放器整块滚出顶部后才覆盖显示紧凑条（见 overlay_narrow.rs）。
             let outcome =
                 super::overlay_narrow::show_narrow_player(ui, state, panel, handle_h, header_h);
             if outcome.close {
