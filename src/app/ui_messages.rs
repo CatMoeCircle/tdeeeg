@@ -80,7 +80,7 @@ impl App {
             .chain(self.pinned.latest.iter_mut())
         {
             if let Some(kind) = selected_kind {
-                super::member_tags::apply_member_tag(message, kind, member_tags);
+                super::member_tags::apply_member_tag(message, chat_id, kind, member_tags);
             } else {
                 message.member_tag = None;
             }

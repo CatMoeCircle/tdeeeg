@@ -1423,6 +1423,7 @@ impl App {
             .selected_chat
             .and_then(|id| self.chats.get(id))
             .map(|chat| chat.kind);
+        let selected_chat_id = self.selected_chat.unwrap_or(0);
         if self.messages.is_empty() {
             self.resolved_meta_ids.clear();
             return;
@@ -1726,7 +1727,7 @@ impl App {
                 _ => None,
             };
             if let Some(kind) = selected_kind {
-                super::member_tags::apply_member_tag(message, kind, member_tags);
+                super::member_tags::apply_member_tag(message, selected_chat_id, kind, member_tags);
             } else {
                 message.member_tag = None;
             }

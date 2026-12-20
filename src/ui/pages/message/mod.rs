@@ -1867,12 +1867,28 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
     const TAG_GAP: f32 = 8.0;
     const TAG_PAD_X: f32 = 4.0;
     const ROW_HEIGHT: f32 = 18.0;
+    /// 标签过长时给发送者名保留的最小宽度，超出部分由标签自身省略。
+    const NAME_MIN_W: f32 = 24.0;
 
     let (tag_bg, tag_fg) = member_tag_colors(tag.rank);
-    let tag_galley =
-        ui.painter()
-            .layout_no_wrap(tag.text.clone(), egui::FontId::proportional(11.0), tag_fg);
-    let tag_w = (tag_galley.size().x + TAG_PAD_X * 2.0).max(TAG_HEIGHT);
+    let available = ui.available_width();
+    let max_tag_w = (available - TAG_GAP - NAME_MIN_W).max(TAG_HEIGHT);
+    let mut tag_job = egui::text::LayoutJob::single_section(
+        tag.text.clone(),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(11.0),
+            color: tag_fg,
+            ..Default::default()
+        },
+    );
+    tag_job.wrap.max_width = (max_tag_w - TAG_PAD_X * 2.0).max(0.0);
+    tag_job.wrap.max_rows = 1;
+    tag_job.wrap.break_anywhere = true;
+    tag_job.wrap.overflow_character = Some('…');
+    let tag_galley = ui.painter().layout_job(tag_job);
+    let tag_w = (tag_galley.size().x + TAG_PAD_X * 2.0)
+        .min(max_tag_w)
+        .max(TAG_HEIGHT);
     let natural_name = egui::WidgetText::from(rich.clone())
         .into_galley(
             ui,
@@ -1883,7 +1899,6 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
         .size()
         .x;
     let natural = natural_name + TAG_GAP + tag_w;
-    let available = ui.available_width();
     let row_w = if ui.is_sizing_pass() {
         natural
     } else if available.is_finite() {
@@ -2630,6 +2645,7 @@ impl StatusMeta {
 /// - 转发来源的署名已经显示在转发头第二行 `名称 (署名)`，时间区不再重复；
 /// - 频道贴文开启身份显示（`supergroup.show_message_sender`）时，发送者身份
 ///   已在名称行 / 转发头显示，右下角时间区不再重复名称或署名。
+/// - 群组匿名管理员的署名已经作为右上角成员标签显示，时间区不再重复。
 fn footer_signature<'a>(msg: &'a MessageView, opts: RowOpts) -> Option<&'a str> {
     let signature = msg.signature.as_deref()?.trim();
     if signature.is_empty() {
@@ -2644,6 +2660,15 @@ fn footer_signature<'a>(msg: &'a MessageView, opts: RowOpts) -> Option<&'a str> 
         return None;
     }
     if msg.channel_post && opts.channel_chat && opts.show_sender_avatar {
+        return None;
+    }
+    if msg.sender_chat
+        && !msg.channel_post
+        && msg
+            .member_tag
+            .as_ref()
+            .is_some_and(|tag| tag.text == signature)
+    {
         return None;
     }
     Some(signature)
@@ -3843,6 +3868,140 @@ mod tests {
                 egui::Shape::Text(text) if text.galley.job.text.contains("群主")
             )
         }));
+    }
+
+    #[test]
+    fn group_media_sender_header_draws_member_tag() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9602, false, 1_700_000_020, "图片消息".to_owned());
+        msg.content = MessageContent::Media(crate::store::message::MediaContent::default());
+        msg.member_tag = Some(crate::store::member_tags::MemberTag {
+            text: "值班".to_owned(),
+            rank: crate::store::member_tags::MemberTagRank::Admin,
+        });
+        let opts = RowOpts {
+            show_sender_name: true,
+            show_avatar_column: true,
+            ..RowOpts::default()
+        };
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(640.0);
+            row(ui, &msg, Neighbors::default(), opts);
+        });
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::Rect(rect) if rect.fill == theme::member_tag_admin_bg()
+            )
+        }));
+        assert!(output.shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::Text(text) if text.galley.job.text.contains("值班")
+            )
+        }));
+    }
+
+    #[test]
+    fn long_member_tag_shrinks_inside_narrow_group_message() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9603, false, 1_700_000_030, "hi".to_owned());
+        msg.sender = "阿泽".to_owned();
+        msg.member_tag = Some(crate::store::member_tags::MemberTag {
+            text: "这是一个非常非常长的值班管理员头衔".to_owned(),
+            rank: crate::store::member_tags::MemberTagRank::Admin,
+        });
+        let opts = RowOpts {
+            show_sender_name: true,
+            ..RowOpts::default()
+        };
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(180.0, 300.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(180.0);
+            row(ui, &msg, Neighbors::default(), opts);
+        });
+        output.textures_delta.clear();
+        let badge = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) if rect.fill == theme::member_tag_admin_bg() => {
+                    Some(rect.rect)
+                }
+                _ => None,
+            });
+        let badge = badge.expect("窄气泡里仍应画出管理员标签");
+        assert!(
+            badge.width() < 100.0,
+            "长标签应省略而不是撑出窄气泡：{badge:?}"
+        );
+        assert!(badge.left() >= 0.0, "标签不能溢出气泡左侧：{badge:?}");
+        assert!(
+            output.shapes.iter().any(|clipped| {
+                matches!(
+                    &clipped.shape,
+                    egui::Shape::Text(text) if text.galley.job.text.contains("阿泽")
+                )
+            }),
+            "标签压缩时发送者名仍应保留"
+        );
+    }
+
+    #[test]
+    fn anonymous_group_admin_signature_moves_to_member_tag_without_duplicate_status() {
+        let ctx = egui::Context::default();
+        let _ = crate::theme::setup(&ctx);
+        let mut msg = text_message(9604, false, 1_700_000_040, "匿名管理员消息".to_owned());
+        msg.sender = "设计组".to_owned();
+        msg.sender_id = 100;
+        msg.sender_chat = true;
+        msg.signature = Some("值班管理".to_owned());
+        msg.member_tag = Some(crate::store::member_tags::MemberTag {
+            text: "值班管理".to_owned(),
+            rank: crate::store::member_tags::MemberTagRank::Member,
+        });
+        let opts = RowOpts {
+            show_sender_name: true,
+            show_avatar_column: true,
+            ..RowOpts::default()
+        };
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        ));
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.set_width(640.0);
+            row(ui, &msg, Neighbors::default(), opts);
+        });
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::Text(text) if text.galley.job.text == "值班管理"
+            )
+        }));
+        assert!(
+            !output.shapes.iter().any(|clipped| {
+                matches!(
+                    &clipped.shape,
+                    egui::Shape::Text(text) if text.galley.job.text.contains("· 值班管理")
+                )
+            }),
+            "匿名管理员署名已在右上角显示，状态行不能重复"
+        );
     }
 
     /// 发送者名称显示资格对齐 Unigram：频道身份（图片 / 视频 / 转发）必定显示名称。

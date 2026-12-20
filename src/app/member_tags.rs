@@ -3,6 +3,7 @@
 //! 每个群只取一次当前管理员 / 成员标签：
 //! - 超级群：`getChatAdministrators`；普通成员的标签由消息自带 `sender_tag` 提供。
 //! - 普通群：`getBasicGroupFullInfo`；普通群的消息通常不带 `sender_tag`，必须读成员表。
+//! - 匿名管理员：消息的 `author_signature`（或通用「管理员」）走进同一个右上角标签槽。
 //!
 //! 回包进入账户级 `MemberTagCache`，当前消息区再经消息元信息刷新把标签写进 MessageView。
 
@@ -99,16 +100,45 @@ impl App {
 /// 把解析出的成员标签写回消息（主消息区、置顶列表、评论线程共用同一判定）。
 pub(super) fn apply_member_tag(
     message: &mut MessageView,
+    chat_id: i64,
     kind: ChatKind,
     tags: Option<&ChatMemberTags>,
 ) {
+    let author_signature = (!message.channel_post && message.forward.is_none())
+        .then_some(message.signature.as_deref())
+        .flatten();
     message.member_tag = resolve_member_tag(
         kind,
+        chat_id,
         message.outgoing,
         message.channel_post,
         message.sender_chat,
         message.sender_id,
         &message.sender_tag,
+        author_signature,
         tags,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anonymous_group_signature_reaches_member_tag() {
+        let mut message = MessageView {
+            sender_chat: true,
+            sender_id: 100,
+            signature: Some("值班管理".to_owned()),
+            ..MessageView::default()
+        };
+        apply_member_tag(&mut message, 100, ChatKind::Group, None);
+        assert_eq!(
+            message.member_tag,
+            Some(crate::store::member_tags::MemberTag {
+                text: "值班管理".to_owned(),
+                rank: crate::store::member_tags::MemberTagRank::Member,
+            })
+        );
+    }
 }

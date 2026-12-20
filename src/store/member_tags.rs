@@ -6,7 +6,9 @@
 //! - 普通群：`getBasicGroupFullInfo.members` 里每位成员的 `tag` 与 `status`
 //!   （普通群的消息 `sender_tag` 可能为空，TDLib 文档要求用当前成员信息）。
 //!
-//! 只有群组里别人发的用户消息才显示标签；频道、私聊、自己发的消息都不显示。
+//! 群组里别人发的用户消息显示管理员头衔 / 成员标签；匿名管理员消息把
+//! `author_signature`（或通用「管理员」）放在同一个右上角位置。频道、私聊、
+//! 自己发的消息都不显示。
 //! 画法在 `ui::pages::message`，这里只负责解析与判定，方便单测。
 
 use std::collections::{HashMap, HashSet};
@@ -176,16 +178,36 @@ impl ChatMemberTags {
 ///
 /// 拿到管理员回包之前，超级群普通成员的 `sender_tag` 仍然可以立即显示；
 /// 管理员身份要等 `getChatAdministrators` 回来后才从成员标签升级为彩色胶囊。
+/// 群组匿名管理员没有可查的用户 id，改用 `author_signature`；没有签名时只在
+/// 发送者就是当前群本身的情况下退回通用「管理员」。
 pub fn resolve_member_tag(
     kind: ChatKind,
+    chat_id: i64,
     outgoing: bool,
     channel_post: bool,
     sender_chat: bool,
     sender_id: i64,
     sender_tag: &str,
+    author_signature: Option<&str>,
     tags: Option<&ChatMemberTags>,
 ) -> Option<MemberTag> {
-    if kind != ChatKind::Group || outgoing || channel_post || sender_chat || sender_id <= 0 {
+    if kind != ChatKind::Group || outgoing || channel_post {
+        return None;
+    }
+    if sender_chat {
+        let signature = author_signature.map(str::trim).unwrap_or_default();
+        if !signature.is_empty() {
+            return Some(MemberTag {
+                text: signature.to_owned(),
+                rank: MemberTagRank::Member,
+            });
+        }
+        return (chat_id != 0 && sender_id == chat_id).then(|| MemberTag {
+            text: crate::i18n::tr("ChannelAdmin", "管理员"),
+            rank: MemberTagRank::Member,
+        });
+    }
+    if sender_id <= 0 {
         return None;
     }
     if let Some(tags) = tags {
@@ -336,34 +358,127 @@ mod tests {
             ChatKind::Secret,
         ] {
             assert_eq!(
-                resolve_member_tag(kind, false, false, false, 8, "", Some(&tags)),
+                resolve_member_tag(kind, 100, false, false, false, 8, "", None, Some(&tags)),
                 None
             );
         }
         assert_eq!(
-            resolve_member_tag(ChatKind::Group, true, false, false, 8, "", Some(&tags)),
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                true,
+                false,
+                false,
+                8,
+                "",
+                None,
+                Some(&tags)
+            ),
             None,
             "自己发的消息不显示"
         );
         assert_eq!(
-            resolve_member_tag(ChatKind::Group, false, false, true, -100, "", Some(&tags)),
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                false,
+                false,
+                true,
+                -200,
+                "",
+                None,
+                Some(&tags)
+            ),
             None,
-            "以频道 / 群身份发送不显示"
+            "其他频道 / 群身份发送不显示"
         );
         assert_eq!(
-            resolve_member_tag(ChatKind::Group, false, true, false, 8, "", Some(&tags)),
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                false,
+                true,
+                false,
+                8,
+                "",
+                None,
+                Some(&tags)
+            ),
             None,
             "频道贴文不显示"
         );
-        assert!(
-            resolve_member_tag(ChatKind::Group, false, false, false, 8, "", Some(&tags)).is_some()
-        );
-        assert!(
-            resolve_member_tag(ChatKind::Group, false, false, false, 10, "成员标签", None)
-                .is_some()
+        assert_eq!(
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                false,
+                false,
+                true,
+                100,
+                "",
+                None,
+                Some(&tags)
+            ),
+            Some(MemberTag {
+                text: crate::i18n::tr("ChannelAdmin", "管理员"),
+                rank: MemberTagRank::Member,
+            }),
+            "匿名管理员没有签名时显示通用管理员头衔"
         );
         assert_eq!(
-            resolve_member_tag(ChatKind::Group, false, false, false, 10, "   ", None),
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                false,
+                false,
+                true,
+                100,
+                "",
+                Some(" 值班管理 "),
+                Some(&tags)
+            ),
+            Some(MemberTag {
+                text: "值班管理".to_owned(),
+                rank: MemberTagRank::Member,
+            }),
+            "匿名管理员签名显示在右上角头衔"
+        );
+        assert!(resolve_member_tag(
+            ChatKind::Group,
+            100,
+            false,
+            false,
+            false,
+            8,
+            "",
+            None,
+            Some(&tags)
+        )
+        .is_some());
+        assert!(resolve_member_tag(
+            ChatKind::Group,
+            100,
+            false,
+            false,
+            false,
+            10,
+            "成员标签",
+            None,
+            None
+        )
+        .is_some());
+        assert_eq!(
+            resolve_member_tag(
+                ChatKind::Group,
+                100,
+                false,
+                false,
+                false,
+                10,
+                "   ",
+                None,
+                None
+            ),
             None
         );
     }

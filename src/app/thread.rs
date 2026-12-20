@@ -851,6 +851,7 @@ impl App {
                 }
                 super::member_tags::apply_member_tag(
                     message,
+                    discussion_chat_id,
                     crate::store::models::ChatKind::Group,
                     member_tags,
                 );
