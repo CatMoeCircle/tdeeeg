@@ -139,6 +139,76 @@ pub fn layout(strip: Rect, safe_bottom: f32) -> BottomNavLayout {
     }
 }
 
+/// 按内容区域与底部系统安全区计算导航几何。
+///
+/// 账户切换浮层需要隐藏底栏，但仍要让「个人资料」胶囊和上方菜单沿用同一组锚点，
+/// 因此直接复用这里的几何，不在浮层里另算一套边距。
+pub fn layout_for_area(area: Rect, safe_bottom: f32) -> BottomNavLayout {
+    let safe_bottom = if safe_bottom.is_finite() {
+        safe_bottom.max(0.0)
+    } else {
+        0.0
+    };
+    let panel_height = TOP_GAP + BAR_H + BOTTOM_GAP + safe_bottom;
+    let strip = Rect::from_min_max(
+        Pos2::new(area.left(), area.bottom() - panel_height),
+        area.max,
+    );
+    layout(strip, safe_bottom)
+}
+
+/// 「个人资料」项在账号菜单打开时命中底栏原有项矩形，背景沿用选中态的内缩几何。
+pub fn profile_highlight_rect(layout: &BottomNavLayout) -> Rect {
+    layout.items[BottomNavRoute::Profile.index()].shrink2(Vec2::splat(ITEM_INSET))
+}
+
+/// 底栏单项的头像 / 图标与标签排版；普通态和高亮态共用，不能各自另画一套。
+fn paint_item_content(
+    ui: &mut Ui,
+    item: Rect,
+    route: BottomNavRoute,
+    data: &BottomNavData<'_>,
+    tint: egui::Color32,
+) {
+    let icon_center = Pos2::new(item.center().x, item.top() + 20.0);
+    if route == BottomNavRoute::Profile {
+        let avatar = Rect::from_center_size(icon_center, Vec2::splat(ICON + 1.0));
+        avatars::paint(
+            ui,
+            avatar,
+            data.profile_name,
+            data.profile_accent,
+            data.profile_photo,
+            100,
+            false,
+            Priority::Low,
+        );
+    } else {
+        let icon = match route {
+            BottomNavRoute::Chats => Icon::Chat,
+            BottomNavRoute::Contacts => Icon::Contacts,
+            BottomNavRoute::Settings => Icon::Settings,
+            BottomNavRoute::Profile => unreachable!(),
+        };
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(icon_center, Vec2::splat(ICON)),
+            tint,
+        );
+    }
+    let label = route.label();
+    // 标签用常规字重，选中态只靠主题色区分，避免整条导航看起来又粗又重。
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label, egui::FontId::proportional(LABEL_SIZE), tint);
+    ui.painter().galley(
+        Pos2::new(item.center().x - galley.size().x * 0.5, item.top() + 35.0),
+        galley,
+        tint,
+    );
+}
+
 /// 底部导航组件（跨帧状态由 egui 动画记忆保存，无需本地字段）。
 #[derive(Default)]
 pub struct BottomNavUi;
@@ -153,7 +223,7 @@ pub fn show(
 ) -> Vec<BottomNavAction> {
     let mut actions = Vec::new();
     let bar = layout.bar;
-    let ctx = ui.ctx();
+    let ctx = ui.ctx().clone();
     let guard_id = profile_long_press_guard_id();
     // 新的一次按下重新开始记账；上一次长按留下的抑制标记不能误伤这次点击。
     if ctx.input(|input| input.pointer.any_pressed()) {
@@ -196,7 +266,7 @@ pub fn show(
         let resp = ui.interact(item, id, Sense::click());
         let mut suppress_click = false;
         if route == BottomNavRoute::Profile {
-            if touch::long_press(ctx, &resp).is_some() {
+            if touch::long_press(&ctx, &resp).is_some() {
                 // 同一次按压已经变成「打开账号切换」：置位抑制，避免松手时再 Navigate。
                 suppress_click = true;
                 ctx.data_mut(|data| data.insert_temp(guard_id, true));
@@ -218,43 +288,7 @@ pub fn show(
         } else {
             theme::text_primary()
         };
-        let icon_center = Pos2::new(item.center().x, item.top() + 20.0);
-        if route == BottomNavRoute::Profile {
-            let avatar = Rect::from_center_size(icon_center, Vec2::splat(ICON + 1.0));
-            avatars::paint(
-                ui,
-                avatar,
-                data.profile_name,
-                data.profile_accent,
-                data.profile_photo,
-                100,
-                false,
-                Priority::Low,
-            );
-        } else {
-            let icon = match route {
-                BottomNavRoute::Chats => Icon::Chat,
-                BottomNavRoute::Contacts => Icon::Contacts,
-                BottomNavRoute::Settings => Icon::Settings,
-                BottomNavRoute::Profile => unreachable!(),
-            };
-            icons::paint(
-                ui,
-                icon,
-                Rect::from_center_size(icon_center, Vec2::splat(ICON)),
-                tint,
-            );
-        }
-        let label = route.label();
-        // 标签用常规字重，选中态只靠主题色区分，避免整条导航看起来又粗又重。
-        let galley =
-            ui.painter()
-                .layout_no_wrap(label, egui::FontId::proportional(LABEL_SIZE), tint);
-        ui.painter().galley(
-            Pos2::new(item.center().x - galley.size().x * 0.5, item.top() + 35.0),
-            galley,
-            tint,
-        );
+        paint_item_content(ui, item, route, data, tint);
         if resp.clicked() && !active && !suppress_click {
             actions.push(BottomNavAction::Navigate(route));
         }
@@ -264,6 +298,35 @@ pub fn show(
         ctx.data_mut(|data| data.insert_temp(guard_id, false));
     }
     actions
+}
+
+/// 账号菜单打开时，在模糊背景之上重新突出底栏原「个人资料」项。
+///
+/// 不新建横向胶囊：背景沿用选中项的内缩矩形，头像在上、标签在下，
+/// 内容直接复用 [`paint_item_content`]，与普通底栏项保持同一套几何。
+pub fn show_profile_highlight(
+    ui: &mut Ui,
+    data: &BottomNavData<'_>,
+    layout: &BottomNavLayout,
+) -> bool {
+    let item = layout.items[BottomNavRoute::Profile.index()];
+    let fill = profile_highlight_rect(layout);
+    let radius = (fill.height() * 0.5).max(0.0);
+    widgets::glass_shadow(ui, fill, radius as u8);
+    ui.painter().rect_filled(fill, radius, theme::card_bg());
+    let response = ui.interact(
+        item,
+        ui.scope_id().with("mobile_bottom_nav_profile_highlight"),
+        Sense::click(),
+    );
+    paint_item_content(
+        ui,
+        item,
+        BottomNavRoute::Profile,
+        data,
+        theme::text_primary(),
+    );
+    response.clicked()
 }
 
 // ── 整页左右滑动 ────────────────────────────────────────────

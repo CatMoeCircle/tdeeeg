@@ -848,19 +848,23 @@ impl App {
                 egui::pos2(area.right(), area.bottom()),
             );
             let layout = crate::ui::layout::bottom_nav::layout(strip, safe_for_nav);
-            let mut nav_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt("mobile_bottom_nav_overlay")
-                    .max_rect(strip)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            let nav_clip = egui::Rect::from_min_max(
-                egui::pos2(strip.left(), (strip.top() - 8.0).max(area.top())),
-                strip.max,
-            )
-            .intersect(outer_clip);
-            nav_ui.set_clip_rect(nav_clip);
-            self.mobile_bottom_nav(&mut nav_ui, mobile_nav_active, &layout);
+            // 账号切换浮层会自己画当前「个人资料」胶囊并复用这组底栏几何；
+            // 菜单打开时不再叠画四项底栏，贴近官方只保留当前项的收起状态。
+            if !self.account_menu_open {
+                let mut nav_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("mobile_bottom_nav_overlay")
+                        .max_rect(strip)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                let nav_clip = egui::Rect::from_min_max(
+                    egui::pos2(strip.left(), (strip.top() - 8.0).max(area.top())),
+                    strip.max,
+                )
+                .intersect(outer_clip);
+                nav_ui.set_clip_rect(nav_clip);
+                self.mobile_bottom_nav(&mut nav_ui, mobile_nav_active, &layout);
+            }
         }
 
         // 社区详情 / 设置弹窗：全局模态，盖在左右两栏之上、Toast 与下载面板之下。

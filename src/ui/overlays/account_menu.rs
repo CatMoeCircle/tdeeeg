@@ -11,7 +11,6 @@ use crate::theme;
 use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::tg_icons;
-use crate::ui::components::widgets;
 
 /// 消息发送者悬浮卡的数据；页面只绘制，App 负责打开资料、插入提及与复制。
 #[derive(Debug, Clone)]
@@ -208,7 +207,7 @@ pub fn show(
                         theme::text_primary(),
                     );
                     let subtitle = if profile.1.is_empty() {
-                        crate::i18n::tr_owned("当前账户")
+                        crate::i18n::tr_owned("own.overlays.current_account")
                     } else {
                         format!("@{}", profile.1.trim_start_matches('@'))
                     };
@@ -260,7 +259,7 @@ pub fn show(
                     ui.painter().text(
                         section.min + Vec2::new(16.0, 8.0),
                         egui::Align2::LEFT_TOP,
-                        crate::i18n::tr_owned("own.web.accounts_c3d92b20"),
+                        crate::i18n::tr_owned("own.common.accounts"),
                         egui::FontId::proportional(12.0),
                         theme::text_faint(),
                     );
@@ -284,7 +283,7 @@ pub fn show(
                                     ui.painter().text(
                                         empty.min + Vec2::new(16.0, 12.0),
                                         egui::Align2::LEFT_TOP,
-                                        crate::i18n::tr_owned("own.overlays.o_accounts_d125522f"),
+                                        crate::i18n::tr_owned("own.overlays.no_accounts"),
                                         egui::FontId::proportional(14.0),
                                         theme::text_faint(),
                                     );
@@ -447,26 +446,32 @@ pub fn show(
 
 // ── 手机单栏账号切换浮层 ───────────────────────────────────────
 
-/// 手机浮层里账号行的高度（48pt 头像 + 上下各 8pt）。
-const SWITCHER_ROW_H: f32 = 64.0;
+/// 官方底部个人资料长按菜单的紧凑列表尺寸。
+const SWITCHER_ROW_H: f32 = 42.0;
 /// 账号行左右内边距。
-const SWITCHER_ROW_PAD: f32 = 16.0;
-/// 账号行头像边长（图 1 的 44–52pt 档）。
-const SWITCHER_AVATAR: f32 = 48.0;
-/// 卡片圆角（图 1 约 24）。
-const SWITCHER_CARD_RADIUS: u8 = 24;
+const SWITCHER_ROW_PAD: f32 = 12.0;
+/// 账号行头像边长。
+const SWITCHER_AVATAR: f32 = 30.0;
+/// 菜单卡片圆角。
+const SWITCHER_CARD_RADIUS: u8 = 16;
 /// 行内 hover 胶囊圆角：必须与填充同圆角并裁在行矩形里（V6）。
-const SWITCHER_ROW_RADIUS: u8 = 16;
+const SWITCHER_ROW_RADIUS: u8 = 12;
+/// 菜单与下方「个人资料」胶囊的间距。
+const SWITCHER_GAP: f32 = 12.0;
+/// 菜单距底栏左右边缘的最大宽度。
+const SWITCHER_MAX_W: f32 = 250.0;
+/// 菜单最小宽度；极窄窗口再按底栏宽度收缩。
+const SWITCHER_MIN_W: f32 = 200.0;
 
 /// 手机账号切换浮层的几何（纯函数；绘制与单测共用）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SwitcherLayout {
-    /// 账号列表卡片。
+    /// 贴在底栏「个人资料」项上方的账号列表卡片。
     pub card: Rect,
     /// 卡片内可滚动列表区（已扣掉四周 pad）。
     pub list: Rect,
-    /// 卡片右下方的「个人资料」胶囊。
-    pub capsule: Rect,
+    /// 底栏原有的「个人资料」项矩形；高亮时仍按这项的头像 / 标签排版。
+    pub profile_item: Rect,
 }
 
 impl SwitcherLayout {
@@ -482,62 +487,53 @@ impl SwitcherLayout {
     }
 }
 
-/// 手机账号切换浮层布局：卡片贴安全区右上，宽度 `min(可用宽 - 32, 360)`；
-/// 高度随账号数增长，但始终给下方胶囊留出空间，账号多时列表内部滚动。
+/// 手机账号切换浮层布局：列表贴着底栏「个人资料」项的上沿、与其右缘对齐；
+/// 宽度按屏宽收成紧凑浮层，账号多时列表内部滚动。
 ///
-/// `safe` 是已扣掉状态栏 / 刘海 / 手势区的安全区（`ui::safe_area_rect`）；
-/// `label_width` 是「个人资料」按胶囊字号排出的宽度，胶囊宽度随文案自适应。
-pub fn switcher_layout(safe: Rect, row_count: usize, label_width: f32) -> SwitcherLayout {
-    const SIDE: f32 = 16.0;
-    const TOP: f32 = 12.0;
-    const BOTTOM: f32 = 16.0;
-    const MAX_W: f32 = 360.0;
+/// `area` 是横向已避开刘海 / 挖孔、底边仍到视口底部的区域；`safe_bottom` 是底部
+/// 系统导航区高度。
+pub fn switcher_layout(area: Rect, safe_bottom: f32, row_count: usize) -> SwitcherLayout {
     const PAD: f32 = 8.0;
     const EMPTY_H: f32 = 48.0;
-    const PILL_H: f32 = 48.0;
-    const PILL_GAP: f32 = 12.0;
-    const PILL_AVATAR: f32 = 30.0;
-    /// 胶囊左右内边距 + 头像与文字间距：14 + 8 + 18。
-    const PILL_CHROME: f32 = 40.0;
-    let width = (safe.width() - SIDE * 2.0).clamp(1.0, MAX_W);
-    let right = safe.right() - SIDE;
-    let left = right - width;
-    let top = safe.top() + TOP;
+    let nav = crate::ui::layout::bottom_nav::layout_for_area(area, safe_bottom);
+    let bar = nav.bar;
+    let width = (area.width() * 0.60)
+        .clamp(SWITCHER_MIN_W, SWITCHER_MAX_W)
+        .min(bar.width().max(1.0));
+    let profile_item = nav.items[crate::ui::layout::bottom_nav::BottomNavRoute::Profile.index()];
+    let profile_fill = crate::ui::layout::bottom_nav::profile_highlight_rect(&nav);
+    let right = profile_fill.right();
     let rows_h = if row_count == 0 {
         EMPTY_H
     } else {
         row_count as f32 * SWITCHER_ROW_H
     };
     let content_h = rows_h + PAD * 2.0;
-    let reserved_below = PILL_GAP + PILL_H + BOTTOM;
-    let max_card_h = (safe.bottom() - top - reserved_below).max(SWITCHER_ROW_H + PAD * 2.0);
+    let card_bottom = profile_fill.top() - SWITCHER_GAP;
+    let max_card_h = (card_bottom - area.top()).max(SWITCHER_ROW_H + PAD * 2.0);
     let card_h = content_h.min(max_card_h);
-    let card = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, card_h));
+    let card = Rect::from_min_size(
+        Pos2::new(right - width, card_bottom - card_h),
+        Vec2::new(width, card_h),
+    );
     let list = Rect::from_min_max(
         Pos2::new(card.left() + PAD, card.top() + PAD),
         Pos2::new(card.right() - PAD, card.bottom() - PAD),
     );
-    let pill_w = (PILL_CHROME + PILL_AVATAR + label_width)
-        .min(width)
-        .max(PILL_H);
-    let capsule = Rect::from_min_size(
-        Pos2::new(right - pill_w, card.bottom() + PILL_GAP),
-        Vec2::new(pill_w, PILL_H),
-    );
     SwitcherLayout {
         card,
         list,
-        capsule,
+        profile_item,
     }
 }
 
-/// 手机单栏的账号切换浮层：安全区右上角一张大圆角账号卡 + 卡片右下的「个人资料」胶囊。
+/// 手机单栏的账号切换浮层：底栏「个人资料」项突出显示后，其上方弹出紧凑账号列表。
 ///
 /// - 点账号行 → [`AccountMenuAction::Switch`]（当前账号也回传 id，App 侧幂等并关浮层）；
-/// - 点胶囊 → [`AccountMenuAction::OpenProfile`]；
+/// - 点突出的「个人资料」项 → [`AccountMenuAction::OpenProfile`]；
 /// - 点遮罩 / Esc → [`AccountMenuAction::Close`]（Android 返回键走同一个 `account_menu_open`）。
 ///
-/// 颜色全部走 `theme::*`：整屏 `theme::scrim()` 压暗，卡片与胶囊用不透明
+/// 背景优先复用全屏毛玻璃（不可用时退回主题遮罩）；卡片与底栏高亮项用不透明
 /// `theme::card_bg()` 保证可读；当前账号只在头像外画品牌色高亮环。
 pub fn show_mobile(
     ui: &mut Ui,
@@ -551,19 +547,18 @@ pub fn show_mobile(
     }
     let screen = ui.ctx().viewport_rect();
     let safe = crate::ui::safe_area_rect(ui.ctx(), screen);
-    let label = crate::i18n::tr("UserColorTabProfile", "UserColorTabProfile");
-    let label_font = egui::FontId::proportional(15.0);
-    let label_w = ui
-        .painter()
-        .layout_no_wrap(label.clone(), label_font.clone(), theme::text_primary())
-        .size()
-        .x;
-    let geo = switcher_layout(safe, rows.len(), label_w);
+    let safe_bottom = crate::ui::bottom_safe_inset(ui.ctx(), screen.bottom());
+    let area = Rect::from_min_max(
+        Pos2::new(safe.left(), screen.top()),
+        Pos2::new(safe.right(), screen.bottom()),
+    );
+    let nav_layout = crate::ui::layout::bottom_nav::layout_for_area(area, safe_bottom);
+    let geo = switcher_layout(area, safe_bottom, rows.len());
 
     egui::Area::new(ui.scope_id().with("account-switcher-panel"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
-        .show(ui.ctx(), |area_ui| {
+        .show(ui.ctx(), |mut area_ui| {
             // 遮罩铺满整屏（含系统栏后面），只登记交互不 allocate，避免推动父布局游标。
             let scrim = area_ui.interact(
                 screen,
@@ -573,7 +568,39 @@ pub fn show_mobile(
             if scrim.clicked() {
                 actions.push(AccountMenuAction::Close);
             }
-            area_ui.painter().rect_filled(screen, 0.0, theme::scrim());
+            let frosted = area_ui
+                .ctx()
+                .data(|data| {
+                    data.get_temp::<crate::ui::layout::frost::Frost>(
+                        crate::ui::layout::frost::handle_id(),
+                    )
+                })
+                .is_some_and(|frost| {
+                    if frost.available() {
+                        frost.frost(&area_ui, screen, 0.0, 30.0, egui::Color32::TRANSPARENT);
+                        true
+                    } else {
+                        false
+                    }
+                });
+            if !frosted {
+                area_ui.painter().rect_filled(screen, 0.0, theme::scrim());
+            }
+
+            // 官方状态是底栏原有的「个人资料」项被突出，不是另画一枚横向胶囊。
+            let nav_data = crate::ui::layout::bottom_nav::BottomNavData {
+                active: crate::ui::layout::bottom_nav::BottomNavRoute::Profile,
+                profile_name: &profile.0,
+                profile_accent: profile.2,
+                profile_photo: self_photo,
+            };
+            if crate::ui::layout::bottom_nav::show_profile_highlight(
+                &mut area_ui,
+                &nav_data,
+                &nav_layout,
+            ) {
+                actions.push(AccountMenuAction::OpenProfile);
+            }
 
             // 面板本体吃下空白处点击：浮层不透明，点它不穿透到底下的底部导航。
             let _ = area_ui.interact(
@@ -590,70 +617,6 @@ pub fn show_mobile(
                 egui::CornerRadius::same(SWITCHER_CARD_RADIUS),
                 theme::card_bg(),
             );
-            area_ui.painter().rect_stroke(
-                geo.card,
-                egui::CornerRadius::same(SWITCHER_CARD_RADIUS),
-                egui::Stroke::new(1.0, theme::divider()),
-                egui::StrokeKind::Inside,
-            );
-
-            // ── 「个人资料」悬浮胶囊（当前头像 + 文案）──
-            let capsule = area_ui.interact(
-                geo.capsule,
-                area_ui.scope_id().with("account-switcher-profile"),
-                egui::Sense::click(),
-            );
-            let pill_radius = egui::CornerRadius::same(
-                (geo.capsule.height() * 0.5).round().clamp(0.0, 255.0) as u8,
-            );
-            widgets::glass_shadow(area_ui, geo.capsule, pill_radius);
-            let pill_fill = if capsule.hovered() {
-                theme::brand_softer()
-            } else {
-                theme::card_bg()
-            };
-            area_ui.painter().with_clip_rect(geo.capsule).rect_filled(
-                geo.capsule,
-                pill_radius,
-                pill_fill,
-            );
-            area_ui.painter().rect_stroke(
-                geo.capsule,
-                pill_radius,
-                egui::Stroke::new(1.0, theme::divider()),
-                egui::StrokeKind::Inside,
-            );
-            let pill_avatar = Rect::from_min_size(
-                Pos2::new(geo.capsule.left() + 14.0, geo.capsule.center().y - 15.0),
-                Vec2::splat(30.0),
-            );
-            avatars::paint(
-                area_ui,
-                pill_avatar,
-                &profile.0,
-                profile.2,
-                self_photo,
-                100,
-                false,
-                Priority::High,
-            );
-            let label_left = pill_avatar.right() + 8.0;
-            let label_max = (geo.capsule.right() - 18.0 - label_left).max(8.0);
-            let galley = fit_text(
-                area_ui,
-                &label,
-                label_font,
-                theme::text_primary(),
-                label_max,
-            );
-            area_ui.painter().with_clip_rect(geo.capsule).galley(
-                Pos2::new(label_left, geo.capsule.center().y - galley.size().y * 0.5),
-                galley,
-                theme::text_primary(),
-            );
-            if capsule.clicked() {
-                actions.push(AccountMenuAction::OpenProfile);
-            }
 
             // ── 账号列表 ──
             let mut list_ui = area_ui.new_child(
@@ -674,7 +637,7 @@ pub fn show_mobile(
                         ui.painter().text(
                             Pos2::new(empty.left() + 8.0, empty.center().y),
                             egui::Align2::LEFT_CENTER,
-                            crate::i18n::tr_owned("own.overlays.o_accounts_d125522f"),
+                            crate::i18n::tr_owned("own.overlays.no_accounts"),
                             egui::FontId::proportional(15.0),
                             theme::text_faint(),
                         );
@@ -716,7 +679,7 @@ pub fn show_mobile(
                             Priority::Normal,
                         );
                         if row.active {
-                            // 当前账号：头像外一圈品牌色高亮环（不留硬编码蓝色）。
+                            // 当前账号：头像外一圈品牌色高亮环。
                             ui.painter().circle_stroke(
                                 avatar.center(),
                                 SWITCHER_AVATAR * 0.5 + 3.0,
@@ -728,7 +691,7 @@ pub fn show_mobile(
                         let name = fit_text(
                             ui,
                             &row.name,
-                            egui::FontId::proportional(17.0),
+                            egui::FontId::proportional(15.0),
                             theme::text_primary(),
                             max_w,
                         );
