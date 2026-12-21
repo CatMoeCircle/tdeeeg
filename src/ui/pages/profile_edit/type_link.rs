@@ -1,25 +1,22 @@
-//! 类型页、关联讨论群页与成员页。
-//!
-//! 包含 type_page / linked_chat_page / member_page。
+//! 群组 / 频道类型与关联讨论组页。
 
 use crate::theme;
+use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, Sense, Stroke,
+    self, Align, CornerRadius, CursorIcon, FontId, Layout, Margin, Pos2, Rect, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
+use super::motion::{self, LayoutClass};
 use super::prims::{
-    app_card, card_pad, empty_hint, loading_skeleton, member_row, nav_row, page_hint, radio_row,
-    row_divider, section_end, section_head, section_title, switch_text_row, text_button,
-    truncate_text,
+    app_card, card_fill, fade, field_fill, nav_row, page_hint, paint_icon_badge,
+    paint_row_background, plain_pad, row_divider, row_hover_on, section_end, section_title,
+    switch_text_row, truncate_text,
 };
 use super::state::{GroupEditAction, GroupEditOutcome, GroupEditState};
-use super::types::{GroupEditData, GroupEditPage, GroupMemberRow};
+use super::types::{GroupEditData, GroupEditPage, GroupUsername};
 
-/// 群组类型页：公开 / 私密（radio + 说明）→ 公开链接
-/// （t.me/ 前缀并入输入框）→ 邀请链接（信息卡 + 管理入口卡）→ 加入规则（非频道）→
-/// 限制保存内容。
 pub(super) fn type_page(
     ui: &mut Ui,
     data: &GroupEditData,
@@ -27,19 +24,18 @@ pub(super) fn type_page(
     out: &mut GroupEditOutcome,
 ) {
     let channel = data.kind.is_channel();
-    // ── 公开 / 私密 ──
-    let type_title = if channel {
-        crate::i18n::tr("ChannelTypeHeader", "ChannelType")
-    } else {
-        crate::i18n::tr("GroupType", "GroupType")
-    };
-    section_title(ui, &type_title);
-    let (public, public_about, private, private_about) = if channel {
+    let locked = !data.can_change_info;
+    let compact = motion::layout_class(ui) == LayoutClass::Compact;
+    let touch = motion::touch_target(ui.ctx(), ui);
+
+    let (public_title, public_about, private_title, private_about) = if channel {
         (
-            crate::i18n::tr("ChannelPublic", "SavedOpenChannel"),
+            crate::i18n::tr("ChannelPublic", "Public Channel"),
             crate::i18n::tr_owned("own.profile.anyone_can_find_the_channel_by_link_or_search"),
-            crate::i18n::tr("ChannelPrivate", "ChannelPrivate"),
-            crate::i18n::tr_owned("own.profile.only_people_with_an_invite_link_can_join_the_channel"),
+            crate::i18n::tr("ChannelPrivate", "Private Channel"),
+            crate::i18n::tr_owned(
+                "own.profile.only_people_with_an_invite_link_can_join_the_channel",
+            ),
         )
     } else {
         (
@@ -49,152 +45,156 @@ pub(super) fn type_page(
             crate::i18n::tr_owned("own.profile.only_people_with_an_invite_link_can_join_the_group"),
         )
     };
-    app_card(ui, |ui| {
-        if radio_row(ui, &public, Some(&public_about), state.is_public) {
-            state.is_public = true;
-        }
-        row_divider(ui);
-        if radio_row(ui, &private, Some(&private_about), !state.is_public) {
-            state.is_public = false;
-        }
-    });
-    section_end(ui);
+    let height = if compact || touch { 94.0 } else { 86.0 };
+    let gap = 10.0;
+    let total_w = ui.available_width();
+    let (outer, _) = ui.allocate_exact_size(
+        Vec2::new(total_w, if compact { height * 2.0 + gap } else { height }),
+        Sense::hover(),
+    );
+    let public_rect = Rect::from_min_size(
+        outer.min,
+        Vec2::new(
+            if compact {
+                total_w
+            } else {
+                (total_w - gap) * 0.5
+            },
+            height,
+        ),
+    );
+    let private_rect = if compact {
+        Rect::from_min_size(
+            Pos2::new(outer.left(), outer.top() + height + gap),
+            Vec2::new(total_w, height),
+        )
+    } else {
+        Rect::from_min_size(
+            Pos2::new(public_rect.right() + gap, outer.top()),
+            Vec2::new(public_rect.width(), height),
+        )
+    };
+    let public_clicked = visibility_option(
+        ui,
+        public_rect,
+        Icon::Globe,
+        &public_title,
+        &public_about,
+        state.is_public,
+        !locked,
+        compact || touch,
+    );
+    let private_clicked = visibility_option(
+        ui,
+        private_rect,
+        Icon::Lock,
+        &private_title,
+        &private_about,
+        !state.is_public,
+        !locked,
+        compact || touch,
+    );
+    if public_clicked {
+        state.is_public = true;
+    } else if private_clicked {
+        state.is_public = false;
+    }
+    ui.add_space(18.0);
 
-    // ── 公开链接（t.me/ 前缀与输入合为一个输入框）──
     if state.is_public {
         section_title(
             ui,
-            &crate::i18n::tr("UsernamesChannelHeader", "ChannelLinkTitle"),
+            &crate::i18n::tr("UsernamesChannelHeader", "Channel Link"),
         );
-        card_pad(ui, Margin::same(16), |ui| {
-            let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(8), theme::card_bg());
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(8),
-                Stroke::new(1.0, theme::divider()),
-                StrokeKind::Inside,
-            );
-            let prefix = "t.me/";
-            let pg = ui.painter().layout_no_wrap(
-                prefix.to_owned(),
-                FontId::proportional(14.0),
-                theme::text_muted(),
-            );
-            let prefix_w = pg.size().x;
-            ui.painter().galley(
-                Pos2::new(rect.left() + 12.0, rect.center().y - pg.size().y * 0.5),
-                pg,
-                theme::text_muted(),
-            );
-            let inner = Rect::from_min_max(
-                Pos2::new(rect.left() + 12.0 + prefix_w + 4.0, rect.top() + 2.0),
-                Pos2::new(rect.right() - 12.0, rect.bottom() - 2.0),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
-            let mut edit = egui::TextEdit::singleline(&mut state.username)
-                .frame(egui::Frame::NONE)
-                .margin(Margin::same(0))
-                .hint_text("username")
-                .font(FontId::proportional(14.0))
-                .desired_width(inner.width());
-            if !data.can_change_info {
-                edit = edit.interactive(false);
-            }
-            child.add(edit);
-            ui.add_space(8.0);
-            page_hint(
-                ui,
-                &crate::i18n::tr("ChannelUsernameHelp", "a-z、0-9 和下划线，至少 5 个字符。"),
-            );
+        app_card(ui, |ui| {
+            plain_pad(ui, Margin::symmetric(16, 12), |ui| {
+                username_field(ui, data, state, compact || touch);
+                let extras: Vec<&GroupUsername> = data
+                    .usernames
+                    .iter()
+                    .filter(|entry| entry.username != state.username.trim())
+                    .collect();
+                for entry in extras {
+                    row_divider(ui);
+                    username_row(ui, entry, out, compact, data.can_change_info);
+                }
+            });
         });
-        // 多用户名（启用 / 停用 / 排序）需要 TDLib getUsernames 数据，GroupEditData 未提供。
+        page_hint(
+            ui,
+            &crate::i18n::tr(
+                "ChannelUsernameHelp",
+                "a-z, 0-9 and underscores, at least 5 characters.",
+            ),
+        );
         section_end(ui);
     }
 
-    // ── 邀请链接：无条件显示；链接信息卡 + 管理入口卡（space-y-3 = 12）──
-    section_title(
-        ui,
-        &crate::i18n::tr_owned("InviteLink"),
-    );
-    card_pad(ui, Margin::same(16), |ui| {
-        let link = if data.invite_link.is_empty() {
-            crate::i18n::tr("InviteLinksEmpty", "暂无邀请链接")
-        } else {
-            data.invite_link.clone()
-        };
-        let g = ui.painter().layout(
-            link,
-            FontId::proportional(14.0),
-            theme::text_primary(),
-            ui.available_width(),
-        );
-        let h = g.size().y;
-        let top = ui.cursor().min;
-        ui.painter().galley(top, g, theme::text_primary());
-        ui.add_space(h);
-        ui.add_space(4.0);
-        page_hint(
-            ui,
-            &crate::i18n::tr_owned("own.common.groupedit_invitelinkhelp"),
-        );
-    });
-    ui.add_space(12.0);
-    app_card(ui, |ui| {
-        if nav_row(
-            ui,
-            Icon::Link2,
-            &crate::i18n::tr("InviteLinks", "InviteLink"),
-            Some(&crate::i18n::tr_owned(
-                "own.profile.create_invite_links_and_manage_existing_ones",
-            )),
-            None,
-            true,
-        ) {
-            out.push(GroupEditAction::Open(GroupEditPage::InviteLinks));
-        }
-    });
-    section_end(ui);
+    if !state.is_public {
+        section_title(ui, &crate::i18n::tr("InviteLink", "Invite Link"));
+        app_card(ui, |ui| {
+            primary_invite_row(ui, data, out, compact);
+            if data.can_invite_users {
+                row_divider(ui);
+                if nav_row(
+                    ui,
+                    Icon::Link2,
+                    &crate::i18n::tr("InviteLinks", "Invite Links"),
+                    Some(&crate::i18n::tr_owned(
+                        "own.profile.create_invite_links_and_manage_existing_ones",
+                    )),
+                    None,
+                    true,
+                ) {
+                    out.push(GroupEditAction::Open(GroupEditPage::InviteLinks));
+                }
+            }
+        });
+        section_end(ui);
+    } else if data.can_invite_users {
+        app_card(ui, |ui| {
+            if nav_row(
+                ui,
+                Icon::Link2,
+                &crate::i18n::tr("InviteLinks", "Invite Links"),
+                None,
+                None,
+                true,
+            ) {
+                out.push(GroupEditAction::Open(GroupEditPage::InviteLinks));
+            }
+        });
+        section_end(ui);
+    }
 
-    // ── 加入规则（非频道）──
     if !channel {
         section_title(
             ui,
-            &crate::i18n::tr("ChannelSettingsJoinTitle", "ChannelSettingsJoinTitle"),
+            &crate::i18n::tr("ChannelSettingsJoinTitle", "Who can send messages?"),
         );
         app_card(ui, |ui| {
             let mut join_to_send = data.joined_to_send_messages;
             if switch_text_row(
                 ui,
-                &crate::i18n::tr("ChannelSettingsJoinToSend", "只有成员可以发送消息"),
-                Some(&crate::i18n::tr(
-                    "ChannelSettingsJoinToSendInfo",
-                    "成员必须先加入群组，才能发送消息。",
-                )),
-                false,
+                &crate::i18n::tr("ChannelSettingsJoinToSend", "Only members"),
+                None,
+                locked,
                 &mut join_to_send,
-            ) {
+            ) && !locked
+            {
                 out.push(GroupEditAction::SetJoinToSend(join_to_send));
             }
-            if join_to_send {
+            if join_to_send || data.join_by_request {
                 row_divider(ui);
                 let mut join_by_request = data.join_by_request;
                 if switch_text_row(
                     ui,
-                    &crate::i18n::tr("ChannelSettingsJoinRequest", "ApproveNewMembers"),
-                    Some(&crate::i18n::tr(
-                        "ChannelSettingsJoinRequestInfo",
-                        "加入请求需要管理员批准后才能加入。",
-                    )),
-                    false,
+                    &crate::i18n::tr("ChannelSettingsJoinRequest", "Approve new members"),
+                    None,
+                    locked,
                     &mut join_by_request,
-                ) {
+                ) && !locked
+                {
                     out.push(GroupEditAction::SetJoinByRequest(join_by_request));
                 }
             }
@@ -202,359 +202,716 @@ pub(super) fn type_page(
         section_end(ui);
     }
 
-    // ── 限制保存内容 ──
     section_title(
         ui,
-        &crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
+        &crate::i18n::tr("RestrictSavingContent", "Restrict saving content"),
     );
     app_card(ui, |ui| {
         let about = if channel {
-            crate::i18n::tr_owned("own.profile.when_on_members_can_t_forward_or_save_channel_content")
+            crate::i18n::tr_owned(
+                "own.profile.when_on_members_can_t_forward_or_save_channel_content",
+            )
         } else {
             crate::i18n::tr_owned("own.profile.when_on_members_can_t_forward_or_save_group_content")
         };
         let mut value = state.protected_content;
         if switch_text_row(
             ui,
-            &crate::i18n::tr("RestrictSavingContent", "RestrictSavingContent"),
+            &crate::i18n::tr("RestrictSavingContent", "Restrict saving content"),
             Some(&about),
-            !data.can_change_info,
+            locked,
             &mut value,
-        ) {
+        ) && !locked
+        {
             state.protected_content = value;
             out.push(GroupEditAction::SetProtectedContent(value));
         }
     });
 }
 
-/// 讨论 / 关联群页。
-/// - 已关联：40 头像 + 标题 / 「讨论组」副标题 + 右侧红字「取消关联」；
-/// - 未关联：「新建讨论组」蓝色行 + 候选群列表（40 头像 + chevron）+ 空态；
-/// - 频道且已关联：追加「谁可以发送消息？」两个文字开关行。
+fn visibility_option(
+    ui: &Ui,
+    rect: Rect,
+    icon: Icon,
+    title: &str,
+    subtitle: &str,
+    selected: bool,
+    enabled: bool,
+    large: bool,
+) -> bool {
+    let resp = ui.interact(
+        rect,
+        ui.scope_id().with(("visibility", title)),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let hover = motion::hover_amount(ui.ctx(), &resp, enabled);
+    let press = motion::press_amount(ui.ctx(), &resp, enabled);
+    let alpha = if enabled { 1.0 } else { 0.55 };
+    let mut fill = if selected {
+        theme::brand_soft()
+    } else {
+        card_fill()
+    };
+    if hover > 0.005 {
+        fill = row_hover_on(fill, hover);
+    }
+    if press > 0.05 {
+        fill = theme::blend(fill, theme::brand_soft(), press * 0.6);
+    }
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(16), fade(fill, alpha));
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(16),
+        Stroke::new(
+            1.25,
+            fade(
+                if selected {
+                    theme::brand()
+                } else {
+                    theme::divider()
+                },
+                alpha,
+            ),
+        ),
+        StrokeKind::Inside,
+    );
+    let badge_center = Pos2::new(rect.left() + 30.0, rect.center().y);
+    paint_icon_badge(ui, badge_center, icon, selected);
+    let text_x = rect.left() + 58.0;
+    let text_right = rect.right() - 46.0;
+    let text_w = (text_right - text_x).max(40.0);
+    let title_y = rect.center().y - 19.0;
+    truncate_text(
+        ui,
+        Pos2::new(text_x, title_y),
+        title,
+        15.0,
+        fade(theme::text_primary(), alpha),
+        text_w,
+    );
+    if large {
+        truncate_text(
+            ui,
+            Pos2::new(text_x, title_y + 22.0),
+            subtitle,
+            12.0,
+            fade(theme::text_muted(), alpha),
+            text_w,
+        );
+    } else {
+        truncate_text(
+            ui,
+            Pos2::new(text_x, title_y + 22.0),
+            subtitle,
+            11.5,
+            fade(theme::text_faint(), alpha),
+            text_w,
+        );
+    }
+    let radio_center = Pos2::new(rect.right() - 24.0, rect.center().y);
+    let progress = motion::toggle_amount(ui.ctx(), resp.id.with("radio"), selected);
+    ui.painter().circle_stroke(
+        radio_center,
+        10.0,
+        Stroke::new(
+            1.8,
+            fade(
+                theme::blend(theme::text_faint(), theme::brand(), progress),
+                alpha,
+            ),
+        ),
+    );
+    if progress > 0.01 {
+        ui.painter()
+            .circle_filled(radio_center, 5.0 * progress, fade(theme::brand(), alpha));
+    }
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    enabled && resp.clicked()
+}
+
+fn username_field(ui: &mut Ui, data: &GroupEditData, state: &mut GroupEditState, large: bool) {
+    let height = if large { 50.0 } else { 46.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(12), field_fill());
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(12),
+        Stroke::new(1.0, theme::divider()),
+        StrokeKind::Inside,
+    );
+    let prefix = "t.me/";
+    let prefix_galley = ui.painter().layout_no_wrap(
+        prefix.to_string(),
+        FontId::proportional(14.0),
+        theme::text_muted(),
+    );
+    let prefix_w = prefix_galley.size().x;
+    ui.painter().galley(
+        Pos2::new(
+            rect.left() + 14.0,
+            rect.center().y - prefix_galley.size().y * 0.5,
+        ),
+        prefix_galley,
+        theme::text_muted(),
+    );
+    let inner = Rect::from_min_max(
+        Pos2::new(rect.left() + 14.0 + prefix_w + 3.0, rect.top() + 3.0),
+        Pos2::new(rect.right() - 12.0, rect.bottom() - 3.0),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let editable = data.can_change_info;
+    let mut edit = egui::TextEdit::singleline(&mut state.username)
+        .frame(egui::Frame::NONE)
+        .margin(Margin::same(0))
+        .hint_text("username")
+        .font(FontId::proportional(14.5))
+        .desired_width(inner.width());
+    if !editable {
+        edit = edit.interactive(false);
+    }
+    let resp = child.add(edit);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(12),
+            Stroke::new(1.5, theme::brand()),
+            StrokeKind::Inside,
+        );
+    }
+    if state.username.chars().count() > 32 {
+        state.username = state.username.chars().take(32).collect();
+    }
+}
+
+fn username_row(
+    ui: &mut Ui,
+    entry: &GroupUsername,
+    out: &mut GroupEditOutcome,
+    compact: bool,
+    enabled: bool,
+) {
+    let height = if compact { 56.0 } else { 52.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let alpha = if entry.active { 1.0 } else { 0.48 };
+    icons::paint(
+        ui,
+        Icon::Link2,
+        Rect::from_center_size(
+            Pos2::new(rect.left() + 18.0, rect.center().y),
+            Vec2::splat(18.0),
+        ),
+        fade(theme::text_muted(), alpha),
+    );
+    let text = format!("t.me/{}", entry.username);
+    let copy_w = if entry.active { 44.0 } else { 0.0 };
+    let toggle_w = if entry.editable { 0.0 } else { 48.0 };
+    let lock_w = if entry.editable && !entry.active {
+        36.0
+    } else {
+        0.0
+    };
+    let action_w = copy_w
+        + toggle_w
+        + lock_w
+        + if copy_w > 0.0 && toggle_w > 0.0 {
+            4.0
+        } else {
+            0.0
+        };
+    truncate_text(
+        ui,
+        Pos2::new(rect.left() + 40.0, rect.center().y - 9.0),
+        &text,
+        14.0,
+        fade(theme::text_primary(), alpha),
+        (rect.width() - 56.0 - action_w).max(40.0),
+    );
+    let mut action_right = rect.right() - 4.0;
+    if !entry.editable {
+        let toggle_rect = Rect::from_center_size(
+            Pos2::new(action_right - 24.0, rect.center().y),
+            Vec2::splat(48.0),
+        );
+        let toggle_resp = ui.interact(
+            toggle_rect,
+            ui.scope_id()
+                .with(("username_active", entry.username.as_str())),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let progress = motion::toggle_amount(ui.ctx(), toggle_resp.id.with("state"), entry.active);
+        paint_switch_progress(
+            ui,
+            Rect::from_center_size(toggle_rect.center(), Vec2::new(38.0, 22.0)),
+            progress,
+            if enabled { 1.0 } else { 0.45 },
+        );
+        if enabled && toggle_resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if enabled && toggle_resp.clicked() {
+            out.push(GroupEditAction::SetUsernameActive {
+                username: entry.username.clone(),
+                active: !entry.active,
+            });
+        }
+        action_right = toggle_rect.left() - 4.0;
+    }
+    if entry.active {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_center_size(
+                    Pos2::new(action_right - 22.0, rect.center().y),
+                    Vec2::splat(44.0),
+                ))
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        if copy_action_button(&mut child, true) {
+            out.push(GroupEditAction::Copy(format!(
+                "https://t.me/{}",
+                entry.username
+            )));
+        }
+    } else if entry.editable {
+        icons::paint(
+            ui,
+            Icon::Lock,
+            Rect::from_center_size(
+                Pos2::new(action_right - 18.0, rect.center().y),
+                Vec2::splat(16.0),
+            ),
+            fade(theme::text_faint(), alpha),
+        );
+    }
+}
+
+fn paint_switch_progress(ui: &Ui, rect: Rect, progress: f32, opacity: f32) {
+    let progress = progress.clamp(0.0, 1.0);
+    let off = theme::blend(theme::segmented_track(), theme::text_faint(), 0.28);
+    let track = theme::blend(off, theme::brand(), progress);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(11), fade(track, opacity));
+    let radius = rect.height() * 0.5 - 2.5;
+    let x = rect.left() + 2.5 + radius + progress * (rect.width() - 5.0 - radius * 2.0);
+    ui.painter().circle_filled(
+        Pos2::new(x, rect.center().y),
+        radius,
+        fade(theme::on_brand(), opacity),
+    );
+}
+
+fn primary_invite_row(
+    ui: &mut Ui,
+    data: &GroupEditData,
+    out: &mut GroupEditOutcome,
+    compact: bool,
+) {
+    let height = if compact { 68.0 } else { 64.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let has_link = !data.invite_link.is_empty();
+    let row_action = (!has_link && data.can_invite_users).then(|| {
+        ui.interact(
+            rect,
+            ui.scope_id().with("create_invite_link_row"),
+            Sense::click(),
+        )
+    });
+    if let Some(resp) = row_action.as_ref() {
+        paint_row_background(ui, rect, resp, true);
+    }
+    paint_icon_badge(
+        ui,
+        Pos2::new(rect.left() + 34.0, rect.center().y),
+        Icon::Link2,
+        true,
+    );
+    let button_w = if has_link {
+        copy_button_width(ui, compact)
+    } else {
+        0.0
+    };
+    let text_x = rect.left() + 64.0;
+    let text_w = (rect.right() - text_x - 12.0 - button_w - 8.0).max(40.0);
+    let text = if has_link {
+        data.invite_link.clone()
+    } else {
+        crate::i18n::tr("CreateNewLink", "Create a New Link")
+    };
+    truncate_text(
+        ui,
+        Pos2::new(text_x, rect.center().y - 9.0),
+        &text,
+        if compact { 13.5 } else { 14.0 },
+        if has_link {
+            theme::text_primary()
+        } else if data.can_invite_users {
+            theme::brand()
+        } else {
+            theme::text_faint()
+        },
+        text_w,
+    );
+    if has_link {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_center_size(
+                    Pos2::new(rect.right() - 16.0 - button_w * 0.5, rect.center().y),
+                    Vec2::new(button_w, 44.0),
+                ))
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        if copy_action_button(&mut child, compact) {
+            out.push(GroupEditAction::Copy(data.invite_link.clone()));
+        }
+    } else if row_action.as_ref().is_some_and(|resp| resp.clicked()) {
+        out.push(GroupEditAction::Open(GroupEditPage::InviteLinks));
+    }
+}
+
+fn copy_action_button(ui: &mut Ui, icon_only: bool) -> bool {
+    let width = copy_button_width(ui, icon_only);
+    let size = Vec2::new(width, if icon_only { 44.0 } else { 40.0 });
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let hover = motion::hover_amount(ui.ctx(), &resp, true);
+    let press = motion::press_amount(ui.ctx(), &resp, true);
+    let fill = if press > 0.05 {
+        theme::brand_hover()
+    } else {
+        row_hover_on(theme::brand_soft(), hover)
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
+    if icon_only {
+        icons::paint(
+            ui,
+            Icon::Copy,
+            Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
+            theme::brand(),
+        );
+    } else {
+        let label = crate::i18n::tr("Copy", "Copy");
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label, theme::medium_font(13.5), theme::brand());
+        let content_w = 17.0 + 7.0 + galley.size().x;
+        let start_x = rect.center().x - content_w * 0.5;
+        icons::paint(
+            ui,
+            Icon::Copy,
+            Rect::from_center_size(Pos2::new(start_x + 8.5, rect.center().y), Vec2::splat(17.0)),
+            theme::brand(),
+        );
+        ui.painter().galley(
+            Pos2::new(start_x + 24.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            theme::brand(),
+        );
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        if icon_only {
+            let _ = resp
+                .clone()
+                .on_hover_text(crate::i18n::tr("CopyLink", "Copy Link"));
+        }
+    }
+    resp.clicked()
+}
+
+fn copy_button_width(ui: &Ui, icon_only: bool) -> f32 {
+    if icon_only {
+        return 44.0;
+    }
+    let label = crate::i18n::tr("Copy", "Copy");
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label, theme::medium_font(13.5), theme::text_primary())
+        .size()
+        .x;
+    (label_w + 58.0).clamp(96.0, 152.0)
+}
+
 pub(super) fn linked_chat_page(
     ui: &mut Ui,
     data: &GroupEditData,
     _state: &mut GroupEditState,
     out: &mut GroupEditOutcome,
 ) {
-    section_head(
-        ui,
-        &crate::i18n::tr("Discussion", "Discussion"),
-    );
-    ui.add_space(8.0);
-    page_hint(
-        ui,
-        &crate::i18n::tr(
-            "DiscussionChannelHelp2",
-            "关联后，频道消息会在讨论组中自动转发。",
-        ),
-    );
-    ui.add_space(12.0);
-    app_card(ui, |ui| {
-        if data.linked_chat_id != 0 {
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
-            let title = if data.linked_chat_title.is_empty() {
-                format!("#{}", data.linked_chat_id)
-            } else {
-                data.linked_chat_title.clone()
-            };
-            let avatar = Rect::from_center_size(
-                Pos2::new(rect.left() + 16.0 + 20.0, rect.center().y),
-                Vec2::splat(40.0),
-            );
-            crate::ui::components::avatars::paint(
-                ui,
-                avatar,
-                &title,
-                crate::theme::avatar_color_index(&title) as u8,
-                data.linked_chat_photo.as_ref(),
-                100,
-                false,
-                crate::tdlib::queue::Priority::Low,
-            );
-            let label = crate::i18n::tr("DiscussionUnlinkGroup", "DiscussionUnlink");
-            let label_w = ui
-                .painter()
-                .layout_no_wrap(
-                    label.clone(),
-                    FontId::proportional(14.0),
-                    Color32::PLACEHOLDER,
-                )
-                .size()
-                .x;
-            let button = Rect::from_min_size(
-                Pos2::new(
-                    rect.right() - 16.0 - (label_w + 24.0),
-                    rect.center().y - 16.0,
-                ),
-                Vec2::new(label_w + 24.0, 32.0),
-            );
-            let red = Color32::from_rgb(0xef, 0x44, 0x44);
-            if text_button(
-                ui,
-                button,
-                "discussion_unlink",
-                &label,
-                red,
-                Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 22),
-            ) {
-                out.push(GroupEditAction::UnlinkChat);
-            }
-            let x = avatar.right() + 12.0;
-            let text_max = (button.left() - 12.0 - x).max(40.0);
-            let top = rect.center().y - 19.0;
-            truncate_text(
-                ui,
-                Pos2::new(x, top),
-                &title,
-                14.0,
-                theme::text_primary(),
-                text_max,
-            );
-            truncate_text(
-                ui,
-                Pos2::new(x, top + 22.0),
-                &crate::i18n::tr("Discussion", "Discussion"),
-                12.0,
-                theme::text_faint(),
-                text_max,
-            );
-        } else {
-            // 「新建讨论组」行：40 圆形蓝底 + Plus 20 + 蓝色文字。
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
-            if resp.hovered() {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(8), theme::list_hover());
-            }
-            let badge = Rect::from_center_size(
-                Pos2::new(rect.left() + 16.0 + 20.0, rect.center().y),
-                Vec2::splat(40.0),
-            );
-            ui.painter().circle_filled(
-                badge.center(),
-                20.0,
-                Color32::from_rgba_unmultiplied(
-                    theme::brand().r(),
-                    theme::brand().g(),
-                    theme::brand().b(),
-                    26,
-                ),
-            );
-            icons::paint(
-                ui,
-                Icon::Plus,
-                Rect::from_center_size(badge.center(), Vec2::splat(20.0)),
-                theme::brand(),
-            );
-            truncate_text(
-                ui,
-                Pos2::new(badge.right() + 12.0, rect.center().y - 8.5),
-                &crate::i18n::tr("DiscussionCreateGroup", "新建讨论组"),
-                14.0,
-                theme::brand(),
-                (rect.width() - 32.0 - 52.0).max(40.0),
-            );
-            if resp.clicked() {
+    let compact = motion::layout_class(ui) == LayoutClass::Compact;
+    let touch = motion::touch_target(ui.ctx(), ui);
+    let large = compact || touch;
+    let can_manage = data.is_creator;
+
+    if data.linked_chat_id == 0 {
+        page_hint(
+            ui,
+            &crate::i18n::tr(
+                "DiscussionChannelHelp2",
+                "Everything you post in the channel will be forwarded to this group.",
+            ),
+        );
+        ui.add_space(12.0);
+        app_card(ui, |ui| {
+            let clicked = create_discussion_row(ui, large);
+            if clicked && can_manage {
                 out.push(GroupEditAction::CreateDiscussion);
             }
-            for candidate in data.linked_candidates.iter() {
-                row_divider(ui);
-                let (row, row_resp) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
-                if row_resp.hovered() {
-                    ui.painter()
-                        .rect_filled(row, CornerRadius::same(8), theme::list_hover());
+        });
+        section_end(ui);
+        if !data.linked_candidates.is_empty() {
+            section_title(ui, &crate::i18n::tr("ChooseGroup", "Choose a Group"));
+            app_card(ui, |ui| {
+                for (index, candidate) in data.linked_candidates.iter().enumerate() {
+                    if index > 0 {
+                        row_divider(ui);
+                    }
+                    let (rect, resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), if large { 72.0 } else { 66.0 }),
+                        if can_manage {
+                            Sense::click()
+                        } else {
+                            Sense::hover()
+                        },
+                    );
+                    paint_row_background(ui, rect, &resp, true);
+                    let avatar = Rect::from_center_size(
+                        Pos2::new(rect.left() + 14.0 + 22.0, rect.center().y),
+                        Vec2::splat(44.0),
+                    );
+                    avatars::paint(
+                        ui,
+                        avatar,
+                        &candidate.title,
+                        candidate.accent,
+                        candidate.photo.as_ref(),
+                        100,
+                        false,
+                        crate::tdlib::queue::Priority::Low,
+                    );
+                    truncate_text(
+                        ui,
+                        Pos2::new(avatar.right() + 12.0, rect.center().y - 9.0),
+                        &candidate.title,
+                        14.0,
+                        theme::text_primary(),
+                        (rect.right() - avatar.right() - 48.0).max(40.0),
+                    );
+                    if can_manage {
+                        icons::paint(
+                            ui,
+                            Icon::ChevronRight,
+                            Rect::from_center_size(
+                                Pos2::new(rect.right() - 24.0, rect.center().y),
+                                Vec2::splat(18.0),
+                            ),
+                            theme::text_faint(),
+                        );
+                    }
+                    if can_manage && resp.clicked() {
+                        out.push(GroupEditAction::LinkChat(candidate.id));
+                    }
                 }
+            });
+        }
+    } else {
+        let title = if data.linked_chat_title.is_empty() {
+            format!("#{}", data.linked_chat_id)
+        } else {
+            data.linked_chat_title.clone()
+        };
+        let unlink_label = if data.kind.is_channel() {
+            crate::i18n::tr("DiscussionUnlinkGroup", "Unlink Group")
+        } else {
+            crate::i18n::tr("DiscussionUnlinkChannel", "Unlink Channel")
+        };
+        let subtitle = if data.kind.is_channel() {
+            crate::i18n::tr("Discussion", "Discussion")
+        } else {
+            crate::i18n::tr("LinkedChannel", "Linked Channel")
+        };
+        app_card(ui, |ui| {
+            plain_pad(ui, Margin::symmetric(16, 14), |ui| {
+                let row_h = if large { 58.0 } else { 54.0 };
+                let (row, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
                 let avatar = Rect::from_center_size(
-                    Pos2::new(row.left() + 16.0 + 20.0, row.center().y),
-                    Vec2::splat(40.0),
+                    Pos2::new(row.left() + 24.0, row.center().y),
+                    Vec2::splat(48.0),
                 );
-                crate::ui::components::avatars::paint(
+                avatars::paint(
                     ui,
                     avatar,
-                    &candidate.title,
-                    candidate.accent,
-                    candidate.photo.as_ref(),
+                    &title,
+                    crate::theme::avatar_color_index(&title) as u8,
+                    data.linked_chat_photo.as_ref(),
                     100,
                     false,
                     crate::tdlib::queue::Priority::Low,
                 );
+                let x = avatar.right() + 12.0;
+                let text_right = if large {
+                    row.right()
+                } else {
+                    row.right() - 172.0
+                };
                 truncate_text(
                     ui,
-                    Pos2::new(avatar.right() + 12.0, row.center().y - 8.5),
-                    &candidate.title,
-                    14.0,
+                    Pos2::new(x, row.center().y - 18.0),
+                    &title,
+                    15.0,
                     theme::text_primary(),
-                    (row.width() - 32.0 - 52.0).max(40.0),
+                    (text_right - x).max(40.0),
                 );
-                icons::paint(
+                truncate_text(
                     ui,
-                    Icon::ChevronRight,
-                    Rect::from_center_size(
-                        Pos2::new(row.right() - 16.0 - 8.0, row.center().y),
-                        Vec2::splat(16.0),
-                    ),
+                    Pos2::new(x, row.center().y + 4.0),
+                    &subtitle,
+                    12.0,
                     theme::text_faint(),
+                    (text_right - x).max(40.0),
                 );
-                if row_resp.clicked() {
-                    out.push(GroupEditAction::LinkChat(candidate.id));
+                if large && can_manage {
+                    ui.add_space(8.0);
+                    if danger_button(ui, &unlink_label, Icon::Ban, true) {
+                        out.push(GroupEditAction::UnlinkChat);
+                    }
+                } else if !large && can_manage {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(Rect::from_center_size(
+                                Pos2::new(row.right() - 64.0, row.center().y),
+                                Vec2::new(128.0, 44.0),
+                            ))
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    if danger_button(&mut child, &unlink_label, Icon::Ban, false) {
+                        out.push(GroupEditAction::UnlinkChat);
+                    }
                 }
-            }
-            if data.linked_candidates.is_empty() {
-                empty_hint(
-                    ui,
-                    &crate::i18n::tr_owned("NoResult"),
-                );
-            }
-        }
-    });
-    section_end(ui);
+            });
+        });
+        section_end(ui);
+    }
+
     if data.kind.is_channel() && data.linked_chat_id != 0 {
         section_title(
             ui,
-            &crate::i18n::tr("ChannelSettingsJoinTitle", "ChannelSettingsJoinTitle"),
+            &crate::i18n::tr("ChannelSettingsJoinTitle", "Who can send messages?"),
         );
+        let locked = !data.can_change_info;
         app_card(ui, |ui| {
             let mut join_to_send = data.joined_to_send_messages;
             if switch_text_row(
                 ui,
-                &crate::i18n::tr("ChannelSettingsJoinToSend", "只有成员可以发送消息"),
-                Some(&crate::i18n::tr(
-                    "ChannelSettingsJoinToSendInfo",
-                    "成员必须先加入群组，才能发送消息。",
-                )),
-                false,
+                &crate::i18n::tr("ChannelSettingsJoinToSend", "Only members"),
+                None,
+                locked,
                 &mut join_to_send,
-            ) {
+            ) && !locked
+            {
                 out.push(GroupEditAction::SetJoinToSend(join_to_send));
             }
-            if join_to_send {
+            if join_to_send || data.join_by_request {
                 row_divider(ui);
                 let mut join_by_request = data.join_by_request;
                 if switch_text_row(
                     ui,
-                    &crate::i18n::tr("ChannelSettingsJoinRequest", "ApproveNewMembers"),
-                    Some(&crate::i18n::tr(
-                        "ChannelSettingsJoinRequestInfo",
-                        "加入请求需要管理员批准后才能加入。",
-                    )),
-                    false,
+                    &crate::i18n::tr("ChannelSettingsJoinRequest", "Approve new members"),
+                    None,
+                    locked,
                     &mut join_by_request,
-                ) {
+                ) && !locked
+                {
                     out.push(GroupEditAction::SetJoinByRequest(join_by_request));
                 }
             }
         });
-        ui.add_space(8.0);
-        page_hint(
-            ui,
-            &crate::i18n::tr(
-                "ChannelSettingsJoinHint",
-                "成员加入后即可发送消息，否则需要管理员批准。",
-            ),
-        );
     }
 }
 
-/// 成员 / 管理员 / 黑名单列表页（三个路由共用）：
-/// 搜索框（`px-3 py-2 rounded-lg` 输入）+ 列表卡（`divide-y` 行：40 头像 +
-/// 名字 / 状态 + 32 菜单钮）。
-/// 行右键 / 「…」菜单走 `super::menu::member_entries`（判定在 `super::perm`）：
-/// 设管理员 / 移除 / 撤销 / 加回 / 复制用户名 / 复制链接。分组标题（联系人 /
-/// 机器人 / 其他）与添加成员按钮仍缺数据 / 选择器，因此不显示。
-pub(super) fn member_page(
-    ui: &mut Ui,
-    data: &GroupEditData,
-    items: &[GroupMemberRow],
-    page: GroupEditPage,
-    state: &mut GroupEditState,
-    out: &mut GroupEditOutcome,
-) {
-    // ── 搜索框（匹配 input[type=search] 尺寸）──
-    let search_id = ui
-        .scope_id()
-        .with(("group_member_search", page as usize, data.chat_id));
-    let mut query = ui
-        .ctx()
-        .data(|d| d.get_temp::<String>(search_id))
-        .unwrap_or_default();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(8), theme::card_bg());
+fn create_discussion_row(ui: &mut Ui, large: bool) -> bool {
+    let height = if large { 68.0 } else { 62.0 };
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+    paint_row_background(ui, rect, &resp, true);
+    paint_icon_badge(
+        ui,
+        Pos2::new(rect.left() + 14.0 + 18.0, rect.center().y),
+        Icon::Plus,
+        true,
+    );
+    truncate_text(
+        ui,
+        Pos2::new(rect.left() + 14.0 + 36.0 + 12.0, rect.center().y - 9.0),
+        &crate::i18n::tr("DiscussionCreateGroup", "Create a New Group"),
+        14.5,
+        theme::brand(),
+        (rect.right() - rect.left() - 16.0 - 48.0 - 38.0).max(40.0),
+    );
+    icons::paint(
+        ui,
+        Icon::ChevronRight,
+        Rect::from_center_size(
+            Pos2::new(rect.right() - 22.0, rect.center().y),
+            Vec2::splat(18.0),
+        ),
+        theme::text_faint(),
+    );
+    resp.clicked()
+}
+
+fn danger_button(ui: &mut Ui, label: &str, icon: Icon, full_width: bool) -> bool {
+    let height = if full_width { 44.0 } else { 40.0 };
+    let label = crate::i18n::tr_owned(label);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.clone(), theme::medium_font(13.5), theme::error());
+    let width = if full_width {
+        ui.available_width()
+    } else {
+        (galley.size().x + 58.0).clamp(112.0, 168.0)
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let hover = motion::hover_amount(ui.ctx(), &resp, true);
+    let press = motion::press_amount(ui.ctx(), &resp, true);
+    let error = theme::error();
+    let fill = theme::blend(theme::card_bg(), error, 0.08 + hover * 0.05 + press * 0.04);
+    ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
     ui.painter().rect_stroke(
         rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0, theme::divider()),
+        CornerRadius::same(12),
+        Stroke::new(1.0, fade(error, 0.3)),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink2(Vec2::new(12.0, 8.0));
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::left_to_right(Align::Center)),
+    let content_w = 17.0 + 7.0 + galley.size().x;
+    let start_x = rect.center().x - content_w * 0.5;
+    icons::paint(
+        ui,
+        icon,
+        Rect::from_center_size(Pos2::new(start_x + 8.5, rect.center().y), Vec2::splat(17.0)),
+        error,
     );
-    let resp = child.add(
-        egui::TextEdit::singleline(&mut query)
-            .frame(egui::Frame::NONE)
-            .margin(Margin::same(0))
-            .hint_text(crate::i18n::tr("Search", "Search"))
-            .font(FontId::proportional(14.0))
-            .desired_width(inner.width()),
+    ui.painter().galley(
+        Pos2::new(start_x + 24.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        error,
     );
-    if resp.changed() {
-        ui.ctx()
-            .data_mut(|d| d.insert_temp(search_id, query.clone()));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    ui.add_space(16.0);
-    // ── 过滤 + 列表 ──
-    let needle = query.trim().to_lowercase();
-    let filtered: Vec<&GroupMemberRow> = if needle.is_empty() {
-        items.iter().collect()
-    } else {
-        items
-            .iter()
-            .filter(|m| m.name.to_lowercase().contains(&needle))
-            .collect()
-    };
-    app_card(ui, |ui| {
-        if data.loading {
-            loading_skeleton(ui, 8, true);
-            return;
-        }
-        if filtered.is_empty() {
-            empty_hint(
-                ui,
-                &crate::i18n::tr_owned("NoResult"),
-            );
-            return;
-        }
-        for (index, member) in filtered.iter().enumerate() {
-            if index > 0 {
-                row_divider(ui);
-            }
-            let row = member_row(ui, member);
-            // 右键 / 「…」钮弹同一份菜单。
-            // 锚点取指针位置。
-            if row.secondary || row.more_clicked {
-                if let Some(position) = ui.input(|input| input.pointer.interact_pos()) {
-                    let entries = super::menu::member_entries(data, page, member);
-                    super::menu::request(state, position, entries);
-                }
-            }
-            if row.clicked {
-                // 管理员页：点行 = 打开管理员权限弹窗（onRowClick → openAdmin）；
-                // 其余页：打开成员资料页。
-                if page == GroupEditPage::Admins
-                    && super::perm::can_promote_members(data)
-                    && super::perm::can_edit_admin(member)
-                {
-                    out.push(GroupEditAction::OpenAdminRights(member.id));
-                } else {
-                    out.push(GroupEditAction::OpenMemberProfile(member.id));
-                }
-            }
-        }
-    });
+    resp.clicked()
 }

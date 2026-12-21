@@ -1,15 +1,11 @@
-//! 确认弹窗与邀请链接编辑弹窗。
-//!
-//! 包含 confirm_dialog 与 invite_edit_dialog。
+//! 群组编辑页的确认与邀请链接弹窗。
 
 use crate::theme;
+use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::settings_kit as kit;
-use crate::ui::components::widgets;
-use eframe::egui::{
-    self, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
-};
+use eframe::egui::{self, FontId, Pos2, Rect, Sense, Ui, Vec2};
 
-use super::prims::{label_text, page_hint, single_field, switch_text_row, truncate_text, unix_now};
+use super::prims::{self, single_field, switch_text_row, unix_now};
 use super::state::{GroupConfirm, GroupEditAction, GroupEditOutcome, GroupEditState};
 use super::types::GroupEditData;
 
@@ -24,15 +20,16 @@ pub(super) fn confirm_dialog(
         return;
     };
     let kind = data.kind;
+    let title = confirm.title(kind);
     let about = confirm.about(kind);
     let primary_label = confirm.primary_label(kind);
     let outcome = kit::modal_dialog(
         ui.ctx(),
         "group_edit_confirm",
-        &confirm.title(kind),
-        384.0,
+        &title,
+        420.0,
         |ui| {
-            // 说明文字 mt-2 text-sm text-gray-500，按可用宽度换行。
+            let width = ui.available_width();
             let mut job = egui::text::LayoutJob::single_section(
                 about.clone(),
                 egui::TextFormat {
@@ -41,40 +38,31 @@ pub(super) fn confirm_dialog(
                     ..Default::default()
                 },
             );
-            job.wrap.max_width = ui.available_width();
+            job.wrap.max_width = (width - 58.0).max(120.0);
             let galley = ui.painter().layout_job(job);
-            let height = galley.size().y;
-            ui.painter()
-                .galley(ui.cursor().min, galley, theme::text_muted());
-            ui.add_space(height);
+            let row_h = galley.size().y.max(44.0);
+            let (row, _) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
+            let center = Pos2::new(row.left() + 22.0, row.center().y);
+            ui.painter().circle_filled(
+                center,
+                22.0,
+                theme::blend(theme::card_bg(), theme::error(), 0.16),
+            );
+            icons::paint(
+                ui,
+                Icon::AlertTriangle,
+                Rect::from_center_size(center, Vec2::splat(21.0)),
+                theme::error(),
+            );
+            ui.painter().galley(
+                Pos2::new(row.left() + 56.0, row.center().y - galley.size().y * 0.5),
+                galley,
+                theme::text_muted(),
+            );
         },
         Some(|ui: &mut Ui| {
-            // footer：取消（ghost）+ 删除 / 退出（红底白字 bg-red-500）。
             let mut choice = kit::ModalChoice::None;
-            let g = ui.painter().layout_no_wrap(
-                primary_label.clone(),
-                FontId::proportional(14.0),
-                Color32::WHITE,
-            );
-            let (rect, resp) = ui.allocate_exact_size(
-                Vec2::new((g.size().x + 32.0).max(88.0), 36.0),
-                Sense::click(),
-            );
-            let fill = if resp.hovered() {
-                Color32::from_rgb(0xdc, 0x26, 0x26)
-            } else {
-                Color32::from_rgb(0xef, 0x44, 0x44)
-            };
-            ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-            ui.painter().galley(
-                Pos2::new(
-                    rect.center().x - g.size().x * 0.5,
-                    rect.center().y - g.size().y * 0.5,
-                ),
-                g,
-                Color32::WHITE,
-            );
-            if resp.clicked() {
+            if kit::button_danger(ui, &primary_label, true) {
                 choice = kit::ModalChoice::Primary;
             }
             if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
@@ -83,11 +71,6 @@ pub(super) fn confirm_dialog(
             choice
         }),
     );
-    if outcome.closed {
-        state.confirm = None;
-        state.revoke_link = None;
-        return;
-    }
     if outcome.primary {
         state.confirm = None;
         match confirm {
@@ -98,13 +81,22 @@ pub(super) fn confirm_dialog(
                     out.push(GroupEditAction::RevokeInviteLink(link));
                 }
             }
+            GroupConfirm::DiscardChanges => {
+                if state.page == super::types::GroupEditPage::Root {
+                    out.push(GroupEditAction::Back);
+                } else {
+                    out.push(GroupEditAction::BackToRoot);
+                }
+            }
         }
+        state.revoke_link = None;
+    } else if outcome.closed {
+        state.confirm = None;
+        state.revoke_link = None;
     }
 }
 
-// ── 通用行控件 / 小工具 ─────────────────────────────────────
-
-/// 编辑邀请链接弹窗：名称 + 人数上限 + 保存（inviteLinkEdit 弹窗的等价物）。
+/// 创建 / 编辑邀请链接弹窗。
 pub(super) fn invite_edit_dialog(
     ui: &mut Ui,
     state: &mut GroupEditState,
@@ -124,346 +116,165 @@ pub(super) fn invite_edit_dialog(
         ui.ctx(),
         "group_edit_invite_edit",
         &title,
-        384.0,
+        440.0,
         |ui| {
             let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
-            label_text(ui, &crate::i18n::tr_owned("own.common.link_name"));
+            if !creating && !draft.link.is_empty() {
+                prims::truncate_text(
+                    ui,
+                    ui.cursor().min,
+                    &draft.link,
+                    12.0,
+                    theme::text_faint(),
+                    width,
+                );
+                ui.add_space(22.0);
+            }
+
+            let (name_block, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
+            prims::truncate_text(
+                ui,
+                Pos2::new(name_block.left(), name_block.top() + 1.0),
+                &crate::i18n::tr_owned("own.common.link_name"),
+                12.0,
+                theme::text_faint(),
+                width,
+            );
             single_field(
                 ui,
                 Rect::from_min_size(
-                    Pos2::new(rect.left(), rect.top() + 20.0),
-                    Vec2::new(width, 36.0),
+                    Pos2::new(name_block.left(), name_block.top() + 20.0),
+                    Vec2::new(width, 38.0),
                 ),
                 &crate::i18n::tr_owned("own.common.name_optional"),
                 &mut draft.name,
                 true,
             );
-            let (row, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
-            widgets::text(
+
+            ui.add_space(14.0);
+            let mut join_request = draft.creates_join_request;
+            let limit_disabled = join_request;
+            if limit_disabled {
+                draft.member_limit = 0;
+            }
+            let (limit_row, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
+            prims::truncate_text(
                 ui,
-                Pos2::new(row.left(), row.center().y - 8.0),
+                Pos2::new(limit_row.left(), limit_row.center().y - 9.0),
                 &crate::i18n::tr_owned("own.common.member_limit"),
                 14.0,
-                theme::text_primary(),
-            );
-            let mut limit = draft.member_limit;
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                Pos2::new(row.right() - 176.0, row.center().y - 14.0),
-                Vec2::new(160.0, 28.0),
-            )));
-            if kit::number_field(&mut child, &mut limit, 160.0, 1.0) {
-                draft.member_limit = limit.min(100_000);
-            }
-            page_hint(
-                ui,
-                &crate::i18n::tr_owned("own.profile.means_unlimited"),
-            );
-
-            // 有效期：永久 / 1 天 / 7 天 / 30 天（TDLib 的 expiration_date 是绝对 Unix 秒）。
-            ui.add_space(6.0);
-            let (label_row, _) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
-            widgets::text(
-                ui,
-                Pos2::new(label_row.left(), label_row.top() + 1.0),
-                &crate::i18n::tr_owned("own.profile.expiry"),
-                14.0,
-                theme::text_primary(),
-            );
-            let (chips, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
-            let now = unix_now();
-            let mut chip_x = chips.left();
-            for (secs, label) in [
-                (0_i32, crate::i18n::tr_owned("own.profile.never")),
-                (86_400_i32, crate::i18n::tr_owned("own.common.1_day")),
-                (
-                    604_800_i32,
-                    crate::i18n::tr_owned("own.common.7_days"),
-                ),
-                (
-                    2_592_000_i32,
-                    crate::i18n::tr_owned("own.common.30_days"),
-                ),
-            ] {
-                let g = ui.painter().layout_no_wrap(
-                    label.clone(),
-                    FontId::proportional(13.0),
-                    theme::text_primary(),
-                );
-                let w = g.size().x + 22.0;
-                let chip =
-                    Rect::from_min_size(Pos2::new(chip_x, chips.top() + 3.0), Vec2::new(w, 28.0));
-                let selected = if draft.expiration_date == 0 {
-                    secs == 0
-                } else {
-                    secs > 0 && (draft.expiration_date - now - secs).abs() < 90_000
-                };
-                let resp = ui.interact(
-                    chip,
-                    ui.scope_id().with(("invite_expiry", secs)),
-                    Sense::click(),
-                );
-                let fill = if selected {
-                    theme::brand()
-                } else if resp.hovered() {
-                    theme::list_hover()
-                } else {
-                    theme::card_bg()
-                };
-                ui.painter().rect_filled(chip, CornerRadius::same(14), fill);
-                if !selected {
-                    ui.painter().rect_stroke(
-                        chip,
-                        CornerRadius::same(14),
-                        Stroke::new(1.0, theme::divider()),
-                        StrokeKind::Inside,
-                    );
-                }
-                let fg = if selected {
-                    theme::on_brand()
+                if limit_disabled {
+                    theme::text_faint()
                 } else {
                     theme::text_primary()
-                };
-                let g = ui
-                    .painter()
-                    .layout_no_wrap(label, FontId::proportional(13.0), fg);
-                ui.painter().galley(
-                    Pos2::new(
-                        chip.center().x - g.size().x * 0.5,
-                        chip.center().y - g.size().y * 0.5,
-                    ),
-                    g,
-                    fg,
+                },
+                (width - 190.0).max(80.0),
+            );
+            let field_rect = Rect::from_min_size(
+                Pos2::new(limit_row.right() - 160.0, limit_row.center().y - 18.0),
+                Vec2::new(160.0, 36.0),
+            );
+            if limit_disabled {
+                ui.painter()
+                    .rect_filled(field_rect, 8.0, theme::segmented_track());
+                prims::truncate_text(
+                    ui,
+                    Pos2::new(field_rect.left() + 12.0, field_rect.center().y - 9.0),
+                    "0",
+                    14.0,
+                    theme::text_faint(),
+                    field_rect.width() - 24.0,
                 );
-                if resp.clicked() {
-                    draft.expiration_date = if secs == 0 { 0 } else { now + secs };
+            } else {
+                let mut limit = draft.member_limit;
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(field_rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                if kit::number_field(&mut child, &mut limit, 160.0, 1.0) {
+                    draft.member_limit = limit.min(100_000);
                 }
-                chip_x += w + 8.0;
+            }
+            ui.add_space(2.0);
+            prims::page_hint(ui, &crate::i18n::tr_owned("own.profile.means_unlimited"));
+
+            ui.add_space(14.0);
+            prims::label_text(ui, &crate::i18n::tr_owned("own.profile.expiry"));
+            ui.add_space(6.0);
+            let now = unix_now();
+            let labels = [
+                crate::i18n::tr_owned("own.profile.never"),
+                crate::i18n::tr_owned("own.common.1_day"),
+                crate::i18n::tr_owned("own.common.7_days"),
+                crate::i18n::tr_owned("own.common.30_days"),
+            ];
+            let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let durations = [0_i32, 86_400, 604_800, 2_592_000];
+            let mut selected = if draft.expiration_date <= 0 {
+                0
+            } else {
+                durations
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .min_by_key(|(_, seconds)| {
+                        (i64::from(draft.expiration_date) - i64::from(now) - i64::from(**seconds))
+                            .abs()
+                    })
+                    .map(|(index, _)| index)
+                    .unwrap_or(0)
+            };
+            if kit::pill_group(ui, "group_invite_expiry", &label_refs, &mut selected) {
+                draft.expiration_date = if durations[selected] == 0 {
+                    0
+                } else {
+                    now.saturating_add(durations[selected])
+                };
             }
 
-            ui.add_space(4.0);
-            let mut join = draft.creates_join_request;
+            ui.add_space(12.0);
             if switch_text_row(
                 ui,
                 &crate::i18n::tr_owned("own.profile.require_admin_approval"),
-                Some(&crate::i18n::tr_owned(
-                    "own.profile.members_must_be_approved_by_an_admin_before_joining",
-                )),
+                None,
                 false,
-                &mut join,
+                &mut join_request,
             ) {
-                draft.creates_join_request = join;
+                draft.creates_join_request = join_request;
+                if join_request {
+                    draft.member_limit = 0;
+                }
             }
         },
         Some(|ui: &mut Ui| {
             let mut choice = kit::ModalChoice::None;
-            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
-                choice = kit::ModalChoice::Close;
-            }
             if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
                 save = true;
                 choice = kit::ModalChoice::Primary;
+            }
+            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
+                choice = kit::ModalChoice::Close;
             }
             choice
         }),
     );
     if save {
+        state.invite_edit = None;
         out.push(GroupEditAction::SaveInviteLink {
             link: draft.link,
-            name: draft.name.trim().to_owned(),
-            member_limit: draft.member_limit,
+            name: draft.name.trim().to_string(),
+            member_limit: if draft.creates_join_request {
+                0
+            } else {
+                draft.member_limit
+            },
             expiration_date: draft.expiration_date,
             creates_join_request: draft.creates_join_request,
         });
         return;
     }
     if !outcome.closed {
-        // 弹窗还开着：草稿放回去，下一帧继续渲染。
         state.invite_edit = Some(draft);
-    }
-}
-
-/// 管理员权限弹窗：设管理员 / 修改现有管理员权限。
-///
-/// 打开来源：成员页右键「设为管理员」、管理员页点行 / 右键「管理员权限」
-/// （`menu::consume_page_local_actions`：已是管理员的先由 App 拉 getChatMember 拿当前 rights，
-/// 新管理员直接用默认权限位）。
-pub(super) fn admin_rights_dialog(
-    ui: &mut Ui,
-    data: &GroupEditData,
-    state: &mut GroupEditState,
-    out: &mut GroupEditOutcome,
-) {
-    let Some(mut draft) = state.admin_edit.take() else {
-        return;
-    };
-    let channel = data.kind.is_channel();
-    let forum = data.is_forum;
-    let supergroup = data.kind.is_supergroup();
-    let mut save = false;
-    let mut demote = false;
-    let title = if draft.existing {
-        crate::i18n::tr("EditAdminRights", "EditAdmin")
-    } else {
-        crate::i18n::tr("SetAsAdmin", "SetAsAdmin")
-    };
-    let outcome = kit::modal_dialog(
-        ui.ctx(),
-        "group_edit_admin_rights",
-        &title,
-        440.0,
-        |ui| {
-            // 目标成员身份行：40 圆形头像 + 名字。
-            let (identity, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
-            let avatar = Rect::from_center_size(
-                Pos2::new(identity.left() + 20.0, identity.center().y),
-                Vec2::splat(40.0),
-            );
-            crate::ui::components::avatars::paint(
-                ui,
-                avatar,
-                &draft.name,
-                theme::avatar_color_index(&draft.name) as u8,
-                draft.photo.as_ref(),
-                100,
-                false,
-                crate::tdlib::queue::Priority::High,
-            );
-            truncate_text(
-                ui,
-                Pos2::new(avatar.right() + 12.0, identity.center().y - 9.5),
-                &draft.name,
-                14.0,
-                theme::text_primary(),
-                (identity.right() - avatar.right() - 12.0).max(40.0),
-            );
-            ui.add_space(8.0);
-            let mut rights = draft.rights;
-            let toggle = |ui: &mut Ui, label: String, value: &mut bool| {
-                let mut on = *value;
-                if switch_text_row(ui, &label, None, false, &mut on) {
-                    *value = on;
-                }
-            };
-            toggle(
-                ui,
-                if channel {
-                    crate::i18n::tr("EditAdminChangeChannelInfo", "EditAdminChangeChannelInfo")
-                } else {
-                    crate::i18n::tr("EditAdminChangeGroupInfo", "EditAdminChangeGroupInfo")
-                },
-                &mut rights.can_change_info,
-            );
-            if channel {
-                toggle(
-                    ui,
-                    crate::i18n::tr("EditAdminPostMessages", "EventLogPromotedPostMessages"),
-                    &mut rights.can_post_messages,
-                );
-                toggle(
-                    ui,
-                    crate::i18n::tr("EditAdminEditMessages", "EventLogPromotedEditMessages"),
-                    &mut rights.can_edit_messages,
-                );
-            }
-            toggle(
-                ui,
-                if channel {
-                    crate::i18n::tr("EditAdminDeleteMessages", "DeleteSingleMessagesTitle")
-                } else {
-                    crate::i18n::tr("EditAdminGroupDeleteMessages", "DeleteSingleMessagesTitle")
-                },
-                &mut rights.can_delete_messages,
-            );
-            toggle(
-                ui,
-                crate::i18n::tr("EditAdminBanUsers", "EventLogPromotedBanUsers"),
-                &mut rights.can_restrict_members,
-            );
-            toggle(
-                ui,
-                crate::i18n::tr("EditAdminAddUsers", "邀请用户"),
-                &mut rights.can_invite_users,
-            );
-            if !channel {
-                toggle(
-                    ui,
-                    crate::i18n::tr("EditAdminPinMessages", "PinnedMessage"),
-                    &mut rights.can_pin_messages,
-                );
-            }
-            if forum {
-                // 语言包没有话题管理位的独立 key，自有 key。
-                toggle(
-                    ui,
-                    crate::i18n::tr_owned("ManageTopicsPermission"),
-                    &mut rights.can_manage_topics,
-                );
-            }
-            toggle(
-                ui,
-                crate::i18n::tr_owned("EventLogPromotedManageCall"),
-                &mut rights.can_manage_video_chats,
-            );
-            toggle(
-                ui,
-                crate::i18n::tr("EditAdminAddAdmins", "ChannelAddAdmin"),
-                &mut rights.can_promote_members,
-            );
-            if channel && data.direct_messages_enabled {
-                toggle(
-                    ui,
-                    crate::i18n::tr("EditAdminManageDirect", "EditAdminManageDirect"),
-                    &mut rights.can_manage_direct_messages,
-                );
-            }
-            if supergroup && !channel {
-                // 语言包没有匿名管理位的独立 key，自有 key。
-                toggle(
-                    ui,
-                    crate::i18n::tr_owned("own.common.anonymous_management"),
-                    &mut rights.is_anonymous,
-                );
-            }
-            draft.rights = rights;
-        },
-        Some(|ui: &mut Ui| {
-            let mut choice = kit::ModalChoice::None;
-            if draft.existing
-                && kit::button(
-                    ui,
-                    &crate::i18n::tr("EditAdminRemoveAdmin", "撤销管理员"),
-                    false,
-                )
-            {
-                demote = true;
-                choice = kit::ModalChoice::Close;
-            }
-            if kit::button(ui, &crate::i18n::tr("Cancel", "Cancel"), false) {
-                choice = kit::ModalChoice::Close;
-            }
-            if kit::button(ui, &crate::i18n::tr("Save", "Save"), true) {
-                save = true;
-                choice = kit::ModalChoice::Primary;
-            }
-            choice
-        }),
-    );
-    if demote {
-        out.push(GroupEditAction::DemoteMember(draft.user_id));
-        return;
-    }
-    if save {
-        out.push(GroupEditAction::SaveAdminRights {
-            user_id: draft.user_id,
-            rights: draft.rights,
-            custom_title: draft.custom_title.trim().to_owned(),
-        });
-        return;
-    }
-    if !outcome.closed {
-        // 弹窗还开着：草稿放回去，下一帧继续渲染。
-        state.admin_edit = Some(draft);
     }
 }

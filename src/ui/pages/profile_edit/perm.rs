@@ -28,6 +28,10 @@ pub enum MemberMenuAction {
     Promote,
     /// 编辑管理员权限。
     EditRights,
+    /// 限制成员。
+    Restrict,
+    /// 修改已有成员限制。
+    EditRestriction,
     /// 撤销管理员。
     Demote,
     /// 从群组 / 频道移除。
@@ -53,7 +57,16 @@ pub fn can_restrict_members(data: &GroupEditData) -> bool {
 
 /// 目标能不能被提升：群主不行、自己不行。
 pub fn can_promote_target(member: &GroupMemberRow) -> bool {
-    !member.is_creator && !member.is_self
+    !member.is_creator && !member.is_self && !member.is_admin
+}
+
+/// 目标能不能被限制：创建者、自己、管理员都不行；仅超级群支持受限成员状态。
+pub fn can_restrict_target(data: &GroupEditData, member: &GroupMemberRow) -> bool {
+    data.kind.is_true_supergroup()
+        && !member.is_creator
+        && !member.is_self
+        && !member.is_admin
+        && !member.deleted
 }
 
 /// 目标能不能被移除：群主 / 自己不行；不可编辑的管理员不行。
@@ -101,6 +114,13 @@ pub fn member_menu_actions(
         GroupEditPage::Members => {
             if can_promote_members(data) && can_promote_target(member) {
                 actions.push(MemberMenuAction::Promote);
+            }
+            if can_restrict_members(data) && can_restrict_target(data, member) {
+                actions.push(if member.is_restricted {
+                    MemberMenuAction::EditRestriction
+                } else {
+                    MemberMenuAction::Restrict
+                });
             }
             if can_restrict_members(data) && can_remove_target(member) {
                 actions.push(MemberMenuAction::Remove);

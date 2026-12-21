@@ -234,8 +234,12 @@ pub fn right_pane_backdrop(ui: &mut Ui, data: &RightPaneData<'_>) -> f32 {
         // 资料页 / 群组编辑页：全屏壁纸时透明透出整张内容卡片的壁纸；未开启全屏时
         // 必须是详情页底色，不能复用 backdrop::paint（它对图片 / 视频 / 云端壁纸仍会铺图）。
         if !data.fullscreen_backdrop {
-            ui.painter()
-                .rect_filled(background, corners, theme::detail_bg());
+            let page_bg = if data.group_edit {
+                theme::settings_bg()
+            } else {
+                theme::detail_bg()
+            };
+            ui.painter().rect_filled(background, corners, page_bg);
         }
     } else if let Some(chat_background) = data.chat_background {
         // 会话自定义壁纸只在对话区生效：放在全局壁纸（含开启全屏时铺满整张卡片的

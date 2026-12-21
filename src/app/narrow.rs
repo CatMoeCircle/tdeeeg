@@ -229,14 +229,14 @@ impl App {
         }
     }
 
-    /// 是否有「返回」可消费（Android 返回键是否应该吞掉而不是退出 Activity）。
+    /// 是否有「返回」可消费（Android 返回键是否应该吞掉而不是退到后台）。
     ///
     /// 与 [`Self::handle_android_back`] 共用 [`Self::back_target`]，不各维护一份顺序。
     pub(crate) fn back_available(&self, ctx: &egui::Context) -> bool {
         self.back_target(ctx).is_some()
     }
 
-    /// 当前最上层可返回的层级；`None` = 根页面，返回键交给 Activity 退出。
+    /// 当前最上层可返回的层级；`None` = 根页面，返回键把任务移到后台。
     fn back_target(&self, ctx: &egui::Context) -> Option<BackTarget> {
         // ── 全窗覆盖层（前景层 / 模态）──
         if !self.bot_callback_alerts.is_empty() {
@@ -289,7 +289,7 @@ impl App {
             return Some(BackTarget::LoginSettings);
         }
 
-        // ── 登录流程：只消费页面内弹层与「添加账户」返回；初始登录根页面交回系统退出 ──
+        // ── 登录流程：只消费页面内弹层与「添加账户」返回；初始登录根页面交回退到后台 ──
         if self.view != AuthView::Main {
             if self.view == AuthView::Login {
                 if self.auth.duplicate_login.is_some() {
@@ -362,7 +362,10 @@ impl App {
         // ── 群 / 频道编辑页（盖在资料页与聊天之上）：先收弹窗 / 菜单 / 二级页 ──
         if self.group_edit_active() {
             let state = &self.group_edit.state;
-            if state.confirm.is_some() || state.invite_edit.is_some() || state.admin_edit.is_some()
+            if state.confirm.is_some()
+                || state.invite_edit.is_some()
+                || state.member_picker.is_some()
+                || state.event_filters_open
             {
                 return Some(BackTarget::GroupEditModal);
             }
@@ -622,7 +625,7 @@ impl App {
         None
     }
 
-    /// Android 系统返回键：按最上层页面逐级返回；返回 true = 已消费，false = 让 Activity 退出。
+    /// Android 系统返回键：按最上层页面逐级返回；返回 true = 已消费，false = 根页面（退到后台）。
     ///
     /// 与各页面的返回钮走同一批 App 方法，不另写一套业务状态清理。
     pub(crate) fn handle_android_back(&mut self, ctx: &egui::Context) -> bool {
@@ -731,8 +734,10 @@ impl App {
                     state.revoke_link = None;
                 } else if state.invite_edit.is_some() {
                     state.invite_edit = None;
-                } else if state.admin_edit.is_some() {
-                    state.admin_edit = None;
+                } else if state.member_picker.is_some() {
+                    state.member_picker = None;
+                } else if state.event_filters_open {
+                    state.event_filters_open = false;
                 }
             }
             BackTarget::GroupEditMenu => {
@@ -740,14 +745,30 @@ impl App {
                 crate::ui::pages::profile_edit::close_group_edit_menu();
             }
             BackTarget::GroupEditSubpage => {
-                self.group_edit.state.page = crate::ui::pages::profile_edit::GroupEditPage::Root;
+                if crate::ui::pages::profile_edit::has_unsaved_changes(
+                    &self.group_edit.data,
+                    &self.group_edit.state,
+                ) {
+                    self.group_edit.state.confirm =
+                        Some(crate::ui::pages::profile_edit::GroupConfirm::DiscardChanges);
+                } else {
+                    self.group_edit.state.page = self.group_edit.state.page.parent_page();
+                }
                 self.group_edit.state.menu = None;
                 crate::ui::pages::profile_edit::close_group_edit_menu();
             }
             BackTarget::GroupEditRoot => {
                 self.group_edit.state.menu = None;
                 crate::ui::pages::profile_edit::close_group_edit_menu();
-                self.close_group_edit();
+                if crate::ui::pages::profile_edit::has_unsaved_changes(
+                    &self.group_edit.data,
+                    &self.group_edit.state,
+                ) {
+                    self.group_edit.state.confirm =
+                        Some(crate::ui::pages::profile_edit::GroupConfirm::DiscardChanges);
+                } else {
+                    self.close_group_edit();
+                }
             }
             BackTarget::ProfileBotAddRights => {
                 // 从管理员权限退回选择对话：清掉上一目标的权限草稿，换目标重新按默认位开始。

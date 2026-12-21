@@ -29,7 +29,8 @@
 //! `model` 菜单项/分隔条/面板/锚点模型 / `paint` spring 弹出动画与面板行渲染 /
 //! `host` 控制器、面板栈与键盘指针事件 / `placement` 定位、翻转与夹取。
 
-use eframe::egui::{Order, Pos2};
+use crate::theme;
+use eframe::egui::{Color32, Order, Pos2};
 
 mod host;
 mod model;
@@ -59,4 +60,20 @@ const PAD: f32 = 5.0;
 
 fn pos2(x: f32, y: f32) -> Pos2 {
     Pos2::new(x, y)
+}
+
+pub(super) fn hover_fill() -> Color32 {
+    theme::blend(
+        theme::card_bg(),
+        theme::text_primary(),
+        if theme::is_dark() { 0.11 } else { 0.065 },
+    )
+}
+
+pub(super) fn danger_hover_fill() -> Color32 {
+    theme::blend(
+        theme::card_bg(),
+        theme::error(),
+        if theme::is_dark() { 0.14 } else { 0.085 },
+    )
 }

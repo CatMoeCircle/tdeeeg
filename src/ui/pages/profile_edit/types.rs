@@ -77,6 +77,10 @@ pub enum GroupEditPage {
     Admins,
     /// 成员（默认「成员」）
     Members,
+    /// 管理员权限详情
+    AdminRights,
+    /// 受限成员权限详情
+    RestrictedMember,
     /// 黑名单 / 被移除用户
     Blacklist,
     /// 近期操作
@@ -111,13 +115,13 @@ impl GroupEditPage {
             }
             Self::LinkedChat => crate::i18n::tr("Discussion", "Discussion"),
             Self::Permissions => crate::i18n::tr("ChannelPermissions", "ChannelPermissions"),
-            Self::Admins => {
-                crate::i18n::tr("ChannelAdministrators", "ChannelAdministrators")
-            }
+            Self::Admins => crate::i18n::tr("ChannelAdministrators", "ChannelAdministrators"),
             Self::Members => kind.members_label(),
+            Self::AdminRights => crate::i18n::tr("EditAdminRights", "EditAdmin"),
+            Self::RestrictedMember => crate::i18n::tr_owned("own.profile.restricted_members"),
             Self::Blacklist => crate::i18n::tr("ChannelBlacklist", "被移除用户"),
             Self::EventLog => crate::i18n::tr("EventLog", "EventLog"),
-            Self::Appearance => crate::i18n::tr("lng_edit_channel_color", "更改颜色"),
+            Self::Appearance => crate::i18n::tr("ChangeChannelNameColor2", "Appearance"),
             Self::DirectMessages => crate::i18n::tr("PostSuggestions", "MonoforumMessages"),
             Self::Topics => crate::i18n::tr("Topics", "Topics"),
             Self::InviteLinks => crate::i18n::tr("InviteLinks", "InviteLink"),
@@ -135,7 +139,9 @@ impl GroupEditPage {
             "linked" | "linked-chat" | "linkedchat" => Self::LinkedChat,
             "permissions" => Self::Permissions,
             "admins" => Self::Admins,
+            "admin-rights" | "admin-permissions" => Self::AdminRights,
             "members" => Self::Members,
+            "restricted" | "restricted-member" => Self::RestrictedMember,
             "blacklist" | "banned" => Self::Blacklist,
             "event-log" | "eventlog" | "events" => Self::EventLog,
             "appearance" => Self::Appearance,
@@ -160,8 +166,27 @@ impl GroupEditPage {
                 | Self::DirectMessages
                 | Self::Reactions
                 | Self::Appearance
+                | Self::AdminRights
+                | Self::RestrictedMember
         )
     }
+
+    /// 详情页返回时回到的父页面。
+    pub fn parent_page(self) -> Self {
+        match self {
+            Self::AdminRights => Self::Admins,
+            Self::RestrictedMember => Self::Permissions,
+            _ => Self::Root,
+        }
+    }
+}
+
+/// 群组 / 频道的公开用户名。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupUsername {
+    pub username: String,
+    pub editable: bool,
+    pub active: bool,
 }
 
 /// 成员列表行（管理员 / 成员 / 黑名单共用）。
@@ -182,6 +207,14 @@ pub struct GroupMemberRow {
     pub is_creator: bool,
     pub can_be_edited: bool,
     pub is_self: bool,
+    pub is_bot: bool,
+    pub is_contact: bool,
+    pub is_restricted: bool,
+    pub restricted_until_date: i64,
+    pub custom_title: String,
+    pub inviter_user_id: i64,
+    pub admin_rights: Option<AdminRights>,
+    pub restricted_permissions: Option<GroupPermissions>,
 }
 
 /// 邀请链接行（直接用 TDLib chatInviteLink 字段）。
@@ -199,6 +232,11 @@ pub struct GroupInviteLinkRow {
     pub expiration_text: String,
     pub creates_join_request: bool,
     pub pending_join_request_count: u32,
+    /// supergroupFullInfo.invite_link：主链接不可编辑，也不能撤销。
+    pub is_primary: bool,
+    /// TDLib `is_revoked`；过期链接与主动撤销链接在页面上分开显示。
+    pub is_revoked: bool,
+    pub creator_user_id: i64,
 }
 
 /// 邀请链接编辑弹窗的草稿（inviteLinkEdit 弹窗：名称 / 人数上限）。
@@ -257,6 +295,11 @@ pub struct AdminRights {
     pub can_post_messages: bool,
     pub can_edit_messages: bool,
     pub can_manage_direct_messages: bool,
+    pub can_post_stories: bool,
+    pub can_edit_stories: bool,
+    pub can_delete_stories: bool,
+    pub can_manage_tags: bool,
+    pub can_send_welcome_messages: bool,
 }
 
 impl Default for AdminRights {
@@ -275,7 +318,44 @@ impl Default for AdminRights {
             can_post_messages: false,
             can_edit_messages: false,
             can_manage_direct_messages: false,
+            can_post_stories: false,
+            can_edit_stories: false,
+            can_delete_stories: false,
+            can_manage_tags: false,
+            can_send_welcome_messages: false,
         }
+    }
+}
+
+impl AdminRights {
+    /// 当前开启的管理权限数量（不含匿名身份）。
+    pub fn enabled_count(&self) -> usize {
+        [
+            self.can_change_info,
+            self.can_delete_messages,
+            self.can_restrict_members,
+            self.can_invite_users,
+            self.can_pin_messages,
+            self.can_manage_topics,
+            self.can_manage_video_chats,
+            self.can_promote_members,
+            self.can_post_messages,
+            self.can_edit_messages,
+            self.can_manage_direct_messages,
+            self.can_post_stories,
+            self.can_edit_stories,
+            self.can_delete_stories,
+            self.can_manage_tags,
+            self.can_send_welcome_messages,
+        ]
+        .into_iter()
+        .filter(|value| *value)
+        .count()
+    }
+
+    /// 没有管理位时不发送管理员身份，而是降为普通成员。
+    pub fn has_any_management_right(&self) -> bool {
+        self.enabled_count() > 0
     }
 }
 
@@ -296,6 +376,8 @@ pub struct GroupPermissions {
     pub can_invite_users: bool,
     pub can_pin_messages: bool,
     pub can_send_reactions: bool,
+    pub can_edit_tag: bool,
+    pub can_change_info: bool,
     /// 慢速模式秒数（0 = 关闭）。
     pub slow_mode_delay: u32,
     /// 付费消息。
@@ -323,6 +405,8 @@ impl Default for GroupPermissions {
             can_invite_users: true,
             can_pin_messages: true,
             can_send_reactions: true,
+            can_edit_tag: false,
+            can_change_info: false,
             slow_mode_delay: 0,
             charge_per_message: false,
             paid_message_star_count: 0,
@@ -333,7 +417,7 @@ impl Default for GroupPermissions {
 }
 
 impl GroupPermissions {
-    /// 9 个「发送媒体」子项（顺序与 GroupPermissionsPage mediaRows 一致）。
+    /// 9 个发送媒体子项。
     pub(super) fn media_flags_mut(&mut self) -> [&mut bool; 9] {
         [
             &mut self.can_send_photos,
@@ -378,6 +462,20 @@ impl GroupPermissions {
     }
 }
 
+/// 受限成员详情草稿。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RestrictedMemberDraft {
+    pub user_id: i64,
+    pub name: String,
+    pub username: String,
+    pub photo: Option<AvatarPhoto>,
+    pub is_member: bool,
+    pub permissions: GroupPermissions,
+    /// Unix 秒；0 = 永久。
+    pub until_date: i64,
+    pub existing: bool,
+}
+
 /// 表情回应模式。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ReactionsMode {
@@ -387,7 +485,7 @@ pub enum ReactionsMode {
     None,
 }
 
-/// 话题布局（GroupTopicsPage：标签页 / 侧边栏 / 对话列表）。
+/// 话题布局：标签页 / 侧边栏 / 对话列表。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TopicsLayout {
     #[default]
@@ -433,6 +531,8 @@ pub type StatPoint = (f64, f64);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GroupStatSeries {
     pub name: String,
+    /// TDLib `colors` 字段里的语义色名（如 `blue`），空时按序列序号取统一图表色阶。
+    pub color_key: Option<String>,
     pub points: Vec<StatPoint>,
 }
 
@@ -455,7 +555,36 @@ pub enum StatAxis {
 pub enum StatSeriesKind {
     #[default]
     Line,
+    /// 阶梯折线：小时分布、按日累计等离散时间桶。
+    Step,
+    /// 单序列柱状：分类占比或星期分布。
     Bar,
+    /// 堆叠柱状：来源、表情回应、消息类型组成。
+    StackedBar,
+    /// 百分比堆叠面积：语言等组成随时间的变化。
+    StackedArea,
+    /// 双轴折线：两条量纲不同的序列各自按峰值归一化，共享百分比纵向空间。
+    DualLine,
+    /// 双轴阶梯折线：浏览 / 分享等交互趋势。
+    DualStep,
+}
+
+impl StatSeriesKind {
+    pub fn is_stacked(self) -> bool {
+        matches!(self, Self::StackedBar | Self::StackedArea)
+    }
+
+    pub fn is_dual(self) -> bool {
+        matches!(self, Self::DualLine | Self::DualStep)
+    }
+
+    pub fn is_step(self) -> bool {
+        matches!(self, Self::Step | Self::DualStep)
+    }
+
+    pub fn uses_slots(self) -> bool {
+        matches!(self, Self::Bar | Self::StackedBar)
+    }
 }
 
 /// 统计页的一张图表（成员曲线 / 加入退出 / 消息类型…）。
@@ -473,6 +602,8 @@ pub struct GroupStatChart {
     pub kind: StatSeriesKind,
     /// X 轴含义。
     pub axis: StatAxis,
+    /// 可选的分类标签（列式数据里的字符串 x，或本地化展示名）；空时按 [Self::axis] 格式化。
+    pub x_labels: Vec<String>,
     /// X 轴步长（= 相邻两点 x 之差；1 = 按小时，7 = 按星期，大数是 Unix 秒的日跨度）。
     /// 识别不出来时为 None，X 轴退回日期 / 序号。
     pub x_step: Option<f64>,
@@ -492,6 +623,58 @@ pub struct GroupStatTrend {
     pub percent: bool,
 }
 
+/// 统计榜单中的用户（热门成员 / 活跃管理员 / 邀请者）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GroupStatPerson {
+    pub user_id: i64,
+    pub name: String,
+    pub accent: u8,
+    pub photo: Option<AvatarPhoto>,
+    pub value: i64,
+    /// 已格式化的指标摘要；空 = 仅显示主数值。
+    pub detail: String,
+}
+
+/// 请求详情筛选，映射到 TDLib chatEventLogFilters。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventLogFilters {
+    pub message_edits: bool,
+    pub message_deletions: bool,
+    pub message_pins: bool,
+    pub member_joins: bool,
+    pub member_leaves: bool,
+    pub member_invites: bool,
+    pub member_promotions: bool,
+    pub member_restrictions: bool,
+    pub member_tag_changes: bool,
+    pub info_changes: bool,
+    pub setting_changes: bool,
+    pub invite_link_changes: bool,
+    pub video_chat_changes: bool,
+    pub forum_changes: bool,
+}
+
+impl Default for EventLogFilters {
+    fn default() -> Self {
+        Self {
+            message_edits: true,
+            message_deletions: true,
+            message_pins: true,
+            member_joins: true,
+            member_leaves: true,
+            member_invites: true,
+            member_promotions: true,
+            member_restrictions: true,
+            member_tag_changes: true,
+            info_changes: true,
+            setting_changes: true,
+            invite_link_changes: true,
+            video_chat_changes: true,
+            forum_changes: true,
+        }
+    }
+}
+
 /// 助推者行（getChatBoosts → chatBoosts.boosts）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GroupBoostRow {
@@ -507,7 +690,7 @@ pub struct GroupBoostRow {
     pub date: String,
 }
 
-/// 统计页摘要（GroupStatsPage 顶部概览卡；图表数据由调用方另行提供）。
+/// 统计页摘要；图表数据由调用方另行提供。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GroupStatsSummary {
     pub member_count: u32,
@@ -568,11 +751,21 @@ pub struct GroupEditData {
     pub has_automatic_translation: bool,
     pub boost_level: u32,
     pub min_auto_translate_level: u32,
+    pub sign_messages: bool,
+    pub show_message_sender: bool,
+    pub has_aggressive_anti_spam_enabled: bool,
+    pub can_toggle_aggressive_anti_spam: bool,
+    pub can_hide_members: bool,
+    pub has_hidden_members: bool,
+    pub can_get_members: bool,
+    pub my_admin_rights: Option<AdminRights>,
+    pub usernames: Vec<GroupUsername>,
 
     // ── 计数 ──
     pub member_count: u32,
     pub admin_count: u32,
     pub banned_count: u32,
+    pub restricted_count: u32,
     pub invite_links_count: u32,
     pub boost_count: u32,
     pub next_level_boost_count: u32,
@@ -582,6 +775,7 @@ pub struct GroupEditData {
     // ── 列表数据 ──
     pub members: Vec<GroupMemberRow>,
     pub admins: Vec<GroupMemberRow>,
+    pub restricted_members: Vec<GroupMemberRow>,
     pub banned: Vec<GroupMemberRow>,
     pub invite_links: Vec<GroupInviteLinkRow>,
     pub linked_candidates: Vec<GroupChatChoice>,
@@ -589,6 +783,11 @@ pub struct GroupEditData {
     pub stats: GroupStatsSummary,
     /// 统计页概览的补充趋势值（频道 / 超群各自的 statisticalValue 字段）。
     pub stats_trends: Vec<GroupStatTrend>,
+    pub stat_period_start: i64,
+    pub stat_period_end: i64,
+    pub top_senders: Vec<GroupStatPerson>,
+    pub top_administrators: Vec<GroupStatPerson>,
+    pub top_inviters: Vec<GroupStatPerson>,
     /// 统计页图表（按需在 getChatStatistics 回包里补齐）。
     pub charts: Vec<GroupStatChart>,
     /// 助推者列表（getChatBoosts）。
@@ -659,7 +858,7 @@ impl GroupEditData {
     }
 }
 
-/// 表情回应页的常用 emoji 池（GroupReactionsPage emojiPool 原样）。
+/// 表情回应页的常用 emoji 池。
 pub const REACTION_EMOJI_POOL: [&str; 16] = [
     "👍", "❤️", "🔥", "👏", "😁", "🎉", "🤔", "😱", "🙏", "💯", "⚡", "😍", "😢", "😡", "👌", "✨",
 ];
@@ -676,7 +875,7 @@ pub const SLOW_MODE_OPTIONS: [(u32, &str); 8] = [
     (3600, "own.common.1_hour"),
 ];
 
-/// 慢速模式选项文案：官方 Seconds / Minutes / Hours 复数条目，中文兜底沿用 SLOW_MODE_OPTIONS。
+/// 慢速模式选项文案：按秒、分钟、小时选择复数形式。
 pub fn slow_mode_label(seconds: u32, fallback: &str) -> String {
     let (key, count) = match seconds {
         0 => return crate::i18n::tr("ShortMessageLifetimeForever", fallback),

@@ -80,11 +80,12 @@ pub(super) fn animation_values(progress: f32) -> (f32, f32, f32) {
 }
 
 fn alpha_color(color: Color32, alpha: f32) -> Color32 {
+    let [red, green, blue, base_alpha] = color.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(
-        color.r(),
-        color.g(),
-        color.b(),
-        ((color.a() as f32) * alpha.clamp(0.0, 1.0)).round() as u8,
+        red,
+        green,
+        blue,
+        ((base_alpha as f32) * alpha.clamp(0.0, 1.0)).round() as u8,
     )
 }
 
@@ -257,7 +258,14 @@ pub(super) fn render_panel(
                                             ui.painter().rect_filled(
                                                 rect,
                                                 6.0 * scale,
-                                                alpha_color(theme::list_hover(), opacity),
+                                                alpha_color(
+                                                    if item.danger {
+                                                        super::danger_hover_fill()
+                                                    } else {
+                                                        super::hover_fill()
+                                                    },
+                                                    opacity,
+                                                ),
                                             );
                                         }
 

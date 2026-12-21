@@ -26,9 +26,11 @@ const INVITE_LINKS_PAGE_SIZE: i32 = 100;
 const INVITE_LINKS_MAX_PAGES: u32 = 20;
 use crate::tdlib::api::TdRequest;
 use crate::ui::pages::profile_edit::{
-    self as pe, AdminRights, GroupChatChoice, GroupEditAction, GroupEditData, GroupEditPage,
-    GroupEditState, GroupEventRow, GroupInviteLinkRow, GroupKind, GroupMemberRow, GroupPermissions,
-    GroupStatSeries, GroupStatsSummary, ReactionsMode, StatAxis, TopicsLayout, ABOUT_DEFAULT_MAX,
+    self as pe, AdminRights, EventLogFilters, GroupChatChoice, GroupEditAction, GroupEditData,
+    GroupEditPage, GroupEditState, GroupEventRow, GroupInviteLinkRow, GroupKind, GroupMemberRow,
+    GroupPermissions, GroupStatPerson, GroupStatSeries, GroupStatsSummary, GroupUsername,
+    ReactionsMode, RestrictedMemberDraft, StatAxis, StatSeriesKind, TopicsLayout,
+    ABOUT_DEFAULT_MAX,
 };
 
 /// 打开中的群 / 频道编辑页状态。
@@ -72,6 +74,14 @@ pub(crate) struct GroupEditUi {
     members_contacts: Vec<GroupMemberRow>,
     members_bots: Vec<GroupMemberRow>,
     members_recent: Vec<GroupMemberRow>,
+    /// 近期操作分页游标与加载态。
+    event_cursor: i64,
+    events_loading: bool,
+    events_has_more: bool,
+    permissions_save_pending: u32,
+    permissions_save_failed: bool,
+    appearance_save_pending: u32,
+    appearance_save_failed: bool,
 }
 
 impl App {
@@ -82,8 +92,7 @@ impl App {
     /// 否则「不是管理员也能进编辑群信息」还会从别的路径复现。
     pub(crate) fn open_group_edit(&mut self, chat_id: i64) {
         if !self.can_edit_chat_info_for(chat_id) {
-            // 没有「拒绝进入编辑页」的自有文案（它的做法是直接不渲染入口）
-            // 所以这里保留自有中文兜底，不去猜 key（见 docs/changes）。
+            // 直达路由仍需要可见反馈，使用最短的权限错误提示。
             crate::ui::components::toast::error(crate::i18n::tr_owned(
                 "own.appdata.only_group_admins_can_edit_group_info",
             ));
@@ -105,6 +114,15 @@ impl App {
         self.group_edit.members_contacts.clear();
         self.group_edit.members_bots.clear();
         self.group_edit.members_recent.clear();
+        self.group_edit.event_cursor = 0;
+        self.group_edit.events_loading = false;
+        self.group_edit.events_has_more = false;
+        self.group_edit.state.events_loading = false;
+        self.group_edit.state.events_has_more = false;
+        self.group_edit.permissions_save_pending = 0;
+        self.group_edit.permissions_save_failed = false;
+        self.group_edit.appearance_save_pending = 0;
+        self.group_edit.appearance_save_failed = false;
         self.group_edit.root_save_pending = 0;
         self.group_edit.root_save_failed = false;
         // 会员态决定助推页给不给「助推」按钮（非 Premium 只能分享链接）。
@@ -137,13 +155,40 @@ impl App {
         if let Ok(key) = std::env::var("TD_GROUP_EDIT_PAGE") {
             if let Some(page) = GroupEditPage::from_key(&key) {
                 self.group_edit.state.page = page;
+                match page {
+                    GroupEditPage::AdminRights => {
+                        if let Some(user_id) = self
+                            .group_edit
+                            .data
+                            .admins
+                            .first()
+                            .or_else(|| self.group_edit.data.members.first())
+                            .map(|row| row.id)
+                        {
+                            self.ensure_group_edit_admin_detail(user_id, true);
+                        }
+                    }
+                    GroupEditPage::RestrictedMember => {
+                        if let Some(user_id) = self
+                            .group_edit
+                            .data
+                            .restricted_members
+                            .first()
+                            .or_else(|| self.group_edit.data.members.first())
+                            .map(|row| row.id)
+                        {
+                            self.ensure_group_edit_restricted_detail(user_id);
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }
 
     /// 会话 → 是否有权改群信息（[open_group_edit] 的第二层防御用）。
     ///
-    /// 数据来源与资料页完全同源：会话类型来自 ChatItem，成员身份 + 权限位来自
+    /// 与资料页共用同一份判定：会话类型来自 ChatItem，成员身份 + 权限位来自
     /// store::membership（getSupergroup / getBasicGroup / updateSupergroup 的投影）。
     /// 判定本身复用 store 里的那一份（can_edit_chat_info），不在这里另写条件。
     pub(crate) fn can_edit_chat_info_for(&self, chat_id: i64) -> bool {
@@ -329,10 +374,43 @@ impl App {
                 }
             }
             GroupEditPage::EventLog => {
-                if self.group_edit.data.kind.is_true_supergroup()
+                if self.group_edit.data.kind.is_supergroup()
                     && self.group_edit_once(format!("events:{chat_id}"))
                 {
                     self.request_group_edit_event_log(chat_id);
+                }
+            }
+            GroupEditPage::Permissions => {
+                if supergroup_id != 0
+                    && self.group_edit.data.kind.is_true_supergroup()
+                    && self.group_edit_once(format!("restricted:{chat_id}"))
+                {
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:restricted:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100).filter(
+                            td::SupergroupMembersFilter::supergroupMembersFilterRestricted {
+                                query: String::new(),
+                            },
+                        ),
+                    );
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_contacts:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100).filter(
+                            td::SupergroupMembersFilter::supergroupMembersFilterContacts {
+                                query: String::new(),
+                            },
+                        ),
+                    );
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_bots:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100)
+                            .filter(td::SupergroupMembersFilter::supergroupMembersFilterBots),
+                    );
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_recent:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100)
+                            .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
+                    );
                 }
             }
             GroupEditPage::Stats => {
@@ -376,6 +454,25 @@ impl App {
                         td::get_supergroup_members(supergroup_id, 0, 100).filter(
                             td::SupergroupMembersFilter::supergroupMembersFilterAdministrators,
                         ),
+                    );
+                    // 新增管理员需要从现有成员中选择；进入管理员页时顺带拉候选成员。
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_contacts:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100).filter(
+                            td::SupergroupMembersFilter::supergroupMembersFilterContacts {
+                                query: String::new(),
+                            },
+                        ),
+                    );
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_bots:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100)
+                            .filter(td::SupergroupMembersFilter::supergroupMembersFilterBots),
+                    );
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:members_recent:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100)
+                            .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
                     );
                 }
             }
@@ -422,6 +519,19 @@ impl App {
         self.group_edit.invite_offset_link.clear();
         self.group_edit.data.invite_links.clear();
         self.request_group_edit_invite_links_page(chat_id);
+        if self.group_edit_once(format!("revoked_links:{chat_id}")) {
+            let _ = self.group_edit_load(
+                format!("group_edit:load:revoked_links:{chat_id}"),
+                td::get_chat_invite_links(
+                    chat_id,
+                    self.group_edit_creator_user_id(),
+                    true,
+                    0,
+                    String::new(),
+                    100,
+                ),
+            );
+        }
     }
 
     /// 按 (date, invite_link) 游标继续下一页。
@@ -438,28 +548,32 @@ impl App {
     }
 
     fn request_group_edit_event_log(&mut self, chat_id: i64) {
-        // 默认 15 个过滤器全开，from_event_id 0 / limit 50。
-        let filters = td::ChatEventLogFilters::chatEventLogFilters {
-            message_edits: true,
-            message_deletions: true,
-            message_pins: true,
-            member_joins: true,
-            member_leaves: true,
-            member_invites: true,
-            member_promotions: true,
-            member_restrictions: true,
-            member_tag_changes: true,
-            info_changes: true,
-            setting_changes: true,
-            invite_link_changes: true,
-            video_chat_changes: true,
-            forum_changes: true,
-            subscription_extensions: true,
-        };
+        let filters = group_edit_td_event_filters(&self.group_edit.state.event_filters_applied);
+        self.group_edit.event_cursor = 0;
+        self.group_edit.events_loading = false;
+        self.group_edit.events_has_more = false;
+        self.group_edit.state.events_loading = false;
+        self.group_edit.state.events_has_more = false;
         let _ = self.group_edit_load(
             format!("group_edit:load:events:{chat_id}"),
             td::get_chat_event_log(chat_id, String::new(), 0, 50, Vec::new()).filters(filters),
         );
+    }
+
+    fn load_more_group_edit_events(&mut self) {
+        if self.group_edit.events_loading || !self.group_edit.events_has_more {
+            return;
+        }
+        let chat_id = self.group_edit.data.chat_id;
+        let cursor = self.group_edit.event_cursor;
+        let filters = group_edit_td_event_filters(&self.group_edit.state.event_filters_applied);
+        if self.group_edit_send(
+            format!("group_edit:more_events:{chat_id}:{cursor}"),
+            td::get_chat_event_log(chat_id, String::new(), cursor, 50, Vec::new()).filters(filters),
+        ) {
+            self.group_edit.events_loading = true;
+            self.group_edit.state.events_loading = true;
+        }
     }
 
     fn request_group_edit_stats(&mut self, chat_id: i64) {
@@ -553,6 +667,33 @@ impl App {
             let data = self.group_edit.data.clone();
             self.group_edit.state.apply_loaded(&data);
             self.group_edit.data.load_error = None;
+            if self.group_edit.state.page == GroupEditPage::AdminRights
+                && self.group_edit.state.admin_edit.is_none()
+            {
+                if let Some(user_id) = self
+                    .group_edit
+                    .data
+                    .admins
+                    .first()
+                    .or_else(|| self.group_edit.data.members.first())
+                    .map(|row| row.id)
+                {
+                    self.ensure_group_edit_admin_detail(user_id, true);
+                }
+            } else if self.group_edit.state.page == GroupEditPage::RestrictedMember
+                && self.group_edit.state.restricted_edit.is_none()
+            {
+                if let Some(user_id) = self
+                    .group_edit
+                    .data
+                    .restricted_members
+                    .first()
+                    .or_else(|| self.group_edit.data.members.first())
+                    .map(|row| row.id)
+                {
+                    self.ensure_group_edit_restricted_detail(user_id);
+                }
+            }
         }
     }
 
@@ -583,6 +724,15 @@ impl App {
             self.group_edit.root_save_failed = false;
         }
         for action in actions {
+            match &action {
+                GroupEditAction::OpenAdminRights(user_id) => {
+                    self.ensure_group_edit_admin_detail(*user_id, false);
+                }
+                GroupEditAction::OpenRestrictedMember(user_id) => {
+                    self.ensure_group_edit_restricted_detail(*user_id);
+                }
+                _ => {}
+            }
             if group_edit_apply_navigation(&mut self.group_edit.state, &action) {
                 if let GroupEditAction::Open(page) = &action {
                     let page = *page;
@@ -614,9 +764,99 @@ impl App {
                     // 成员行点击 / 右键「查看资料」：走资料页，不留在编辑页。
                     self.open_profile_by_user_id(user_id);
                 }
+                GroupEditAction::ApplyEventFilters(filters) => {
+                    self.group_edit.state.event_filters_applied = filters;
+                    self.group_edit.data.event_log.clear();
+                    self.group_edit.events_has_more = false;
+                    self.request_group_edit_event_log(self.group_edit.data.chat_id);
+                }
+                GroupEditAction::LoadMoreEvents => self.load_more_group_edit_events(),
                 action => self.send_group_edit_action_requests(action),
             }
         }
+    }
+
+    fn ensure_group_edit_admin_detail(&mut self, user_id: i64, preserve_pending: bool) {
+        if preserve_pending
+            && self
+                .group_edit
+                .state
+                .admin_edit
+                .as_ref()
+                .is_some_and(|draft| draft.user_id == user_id)
+        {
+            self.group_edit.state.page = GroupEditPage::AdminRights;
+            return;
+        }
+        let Some(row) = self.group_edit_member_row(user_id).map(|(_, row)| {
+            // 草稿跨帧持有成员快照。
+            row.clone()
+        }) else {
+            return;
+        };
+        let allowed = pe::can_promote_members(&self.group_edit.data)
+            && (pe::can_promote_target(&row) || pe::can_edit_admin(&row));
+        if !allowed {
+            return;
+        }
+        self.group_edit.state.page = GroupEditPage::AdminRights;
+        let rights = row.admin_rights.unwrap_or_default();
+        let existing = row.is_admin;
+        let loaded = !existing || row.admin_rights.is_some();
+        self.group_edit.state.admin_edit = Some(pe::AdminEditDraft {
+            user_id,
+            name: row.name.clone(),
+            username: row.username.clone(),
+            is_bot: row.is_bot,
+            photo: row.photo.clone(),
+            custom_title: row.custom_title.clone(),
+            original_title: row.custom_title.clone(),
+            rights,
+            original_rights: rights,
+            existing,
+            loaded,
+        });
+    }
+
+    fn ensure_group_edit_restricted_detail(&mut self, user_id: i64) {
+        if self
+            .group_edit
+            .state
+            .restricted_edit
+            .as_ref()
+            .is_some_and(|draft| draft.user_id == user_id)
+        {
+            self.group_edit.state.page = GroupEditPage::RestrictedMember;
+            return;
+        }
+        let row = self.group_edit_member_row(user_id).map(|(_, row)| {
+            // 草稿跨帧持有成员快照。
+            row.clone()
+        });
+        let Some(row) = row else {
+            return;
+        };
+        if !pe::can_restrict_members(&self.group_edit.data)
+            || !pe::can_restrict_target(&self.group_edit.data, &row)
+        {
+            return;
+        }
+        self.group_edit.state.page = GroupEditPage::RestrictedMember;
+        let existing = row.is_restricted;
+        let permissions = row
+            .restricted_permissions
+            .clone()
+            .unwrap_or_else(|| self.group_edit.data.permissions.clone());
+        self.group_edit.state.restricted_edit = Some(RestrictedMemberDraft {
+            user_id,
+            name: row.name.clone(),
+            username: row.username.clone(),
+            photo: row.photo.clone(),
+            is_member: true,
+            permissions,
+            until_date: row.restricted_until_date,
+            existing,
+        });
     }
 
     /// 动作 → 请求：纯映射（单测覆盖 key 与请求名），需要 多步链路的动作在这里特判。
@@ -629,6 +869,10 @@ impl App {
             ));
             eprintln!("[group_edit] 拒绝成员动作（权限判定未通过）：{action:?}");
             return;
+        }
+        if matches!(&action, GroupEditAction::SaveAppearance { .. }) {
+            self.group_edit.appearance_save_pending = 2;
+            self.group_edit.appearance_save_failed = false;
         }
         match &action {
             GroupEditAction::SavePermissions(permissions) => {
@@ -691,6 +935,15 @@ impl App {
     fn send_group_edit_permissions(&mut self, permissions: &GroupPermissions) {
         let chat_id = self.group_edit.data.chat_id;
         let supergroup_id = self.group_edit.data.supergroup_id;
+        let mut pending = 1_u32;
+        if !self.group_edit.data.kind.is_basic_group() {
+            pending += 2;
+            if self.group_edit.data.can_restrict_members && supergroup_id != 0 {
+                pending += 1;
+            }
+        }
+        self.group_edit.permissions_save_pending = pending;
+        self.group_edit.permissions_save_failed = false;
         let merged =
             group_edit_td_permissions_with(self.group_edit.base_permissions.as_ref(), permissions);
         let _ = self.group_edit_send(
@@ -1077,9 +1330,7 @@ impl App {
             || key.starts_with("group_edit:load:boosts:")
         {
             self.group_edit.data.boosters_loading = false;
-            crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.common.failed_to_load",
-            ));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.failed_to_load"));
             return;
         }
         if key.starts_with("group_edit:act:boost_chat:") {
@@ -1088,10 +1339,20 @@ impl App {
             ));
             return;
         }
+        if key.starts_with("group_edit:more_events:") {
+            self.group_edit.events_loading = false;
+            self.group_edit.state.events_loading = false;
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.failed_to_load"));
+            return;
+        }
+        if key.contains(":act:admin_rights:") {
+            if self.group_edit.state.page == GroupEditPage::AdminRights {
+                self.group_edit.state.page = GroupEditPage::Admins;
+            }
+            self.group_edit.state.admin_edit = None;
+        }
         // 其它动作请求超时与错误同口径：toast 原始超时文案。
-        crate::ui::components::toast::error(crate::i18n::tr_owned(
-            "own.common.save_failed",
-        ));
+        crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.save_failed"));
         eprintln!("[tdlib] 编辑页动作超时 ({key})");
     }
 
@@ -1112,9 +1373,18 @@ impl App {
                 .members
                 .iter()
                 .chain(data.admins.iter())
+                .chain(data.restricted_members.iter())
                 .chain(data.banned.iter())
             {
                 want(row.id);
+            }
+            for person in data
+                .top_senders
+                .iter()
+                .chain(data.top_administrators.iter())
+                .chain(data.top_inviters.iter())
+            {
+                want(person.user_id);
             }
             for row in &data.boosters {
                 want(row.user_id);
@@ -1155,7 +1425,31 @@ impl App {
             };
             fix(&mut data.members);
             fix(&mut data.admins);
+            fix(&mut data.restricted_members);
             fix(&mut data.banned);
+            let fix_people = |rows: &mut [pe::GroupStatPerson]| {
+                for row in rows.iter_mut() {
+                    let Some(info) = users.get(&row.user_id) else {
+                        continue;
+                    };
+                    let photo = if info.deleted {
+                        None
+                    } else {
+                        info.photo.as_ref()
+                    };
+                    if row.photo.as_ref() != photo {
+                        row.photo = photo.cloned();
+                    }
+                    let name = info.display();
+                    if !name.is_empty() && row.name != name {
+                        row.name = name;
+                        row.accent = theme::avatar_color_index(&row.name) as u8;
+                    }
+                }
+            };
+            fix_people(&mut data.top_senders);
+            fix_people(&mut data.top_administrators);
+            fix_people(&mut data.top_inviters);
             for row in data.boosters.iter_mut() {
                 let Some(info) = users.get(&row.user_id) else {
                     continue;
@@ -1209,6 +1503,10 @@ impl App {
                     if !name.is_empty() && draft.name != name {
                         draft.name = name;
                     }
+                    if let Some(username) = info.username.as_deref() {
+                        draft.username = username.to_string();
+                    }
+                    draft.is_bot = info.is_bot;
                     let photo = if info.deleted {
                         None
                     } else {
@@ -1216,6 +1514,25 @@ impl App {
                     };
                     if draft.photo.as_ref() != photo {
                         // 弹窗草稿跨帧存活，头像变更时同步一份快照（H11：跨帧拥有数据）。
+                        draft.photo = photo.cloned();
+                    }
+                }
+            }
+            if let Some(draft) = self.group_edit.state.restricted_edit.as_mut() {
+                if let Some(info) = self.users.get(&draft.user_id) {
+                    let name = info.display();
+                    if !name.is_empty() && draft.name != name {
+                        draft.name = name;
+                    }
+                    if let Some(username) = info.username.as_deref() {
+                        draft.username = username.to_string();
+                    }
+                    let photo = if info.deleted {
+                        None
+                    } else {
+                        info.photo.as_ref()
+                    };
+                    if draft.photo.as_ref() != photo {
                         draft.photo = photo.cloned();
                     }
                 }
@@ -1300,12 +1617,13 @@ impl App {
             "chatMember" => self.handle_group_edit_member_single(extra, update),
             "chatInviteLinks" => self.handle_group_edit_invite_links(extra, update),
             "chatInviteLink" => self.handle_group_edit_invite_link(extra, update),
-            "chatEvents" => self.handle_group_edit_events(update),
+            "chatEvents" => self.handle_group_edit_events(extra, update),
             "chatStatisticsChannel" | "chatStatisticsSupergroup" => {
                 let chat_id = self.group_edit.data.chat_id;
                 let requests = {
                     let data = &mut self.group_edit.data;
-                    group_edit_apply_stats(data, update)
+                    let users = &self.users;
+                    group_edit_apply_stats(data, update, users)
                 };
                 // 图表本身是异步的：拿到 token 后补发 getStatisticalGraph（x=0 取整段）。
                 for (key, token) in requests {
@@ -1613,6 +1931,7 @@ impl App {
                 let link = self.group_edit.data.invite_link.clone();
                 self.group_edit.data.invite_links.push(GroupInviteLinkRow {
                     invite_link: link,
+                    is_primary: true,
                     ..Default::default()
                 });
             }
@@ -1664,6 +1983,12 @@ impl App {
             .and_then(Value::as_i64)
             .unwrap_or(rows.len() as i64)
             .max(0) as u32;
+        if extra.contains(":load:restricted:") {
+            let data = &mut self.group_edit.data;
+            data.restricted_count = total;
+            data.restricted_members = rows;
+            return;
+        }
         if extra.contains(":load:banned:") {
             let data = &mut self.group_edit.data;
             data.banned_count = total;
@@ -1728,6 +2053,19 @@ impl App {
         }
         let raw_len = json_array(update, "invite_links").len();
         let rows = group_edit_invite_rows_from_reply(update);
+        if extra.contains("revoked_links:") {
+            let mut rows = rows;
+            for row in &mut rows {
+                row.is_revoked = true;
+                row.is_primary = false;
+            }
+            self.group_edit
+                .data
+                .invite_links
+                .retain(|row| !row.is_revoked);
+            self.group_edit.data.invite_links.extend(rows);
+            return;
+        }
         let last = json_array(update, "invite_links").last().map(|item| {
             (
                 json_i32(item, "date").unwrap_or(0),
@@ -1736,12 +2074,22 @@ impl App {
         });
         {
             let data = &mut self.group_edit.data;
+            let primary = data.invite_link.clone();
             for row in rows {
+                let mut row = row;
+                row.is_primary = !primary.is_empty() && row.invite_link == primary;
                 if data
                     .invite_links
                     .iter()
                     .any(|existing| existing.invite_link == row.invite_link)
                 {
+                    if let Some(existing) = data
+                        .invite_links
+                        .iter_mut()
+                        .find(|existing| existing.invite_link == row.invite_link)
+                    {
+                        existing.is_primary = row.is_primary;
+                    }
                     continue;
                 }
                 data.invite_links.push(row);
@@ -1770,41 +2118,63 @@ impl App {
     }
 
     fn handle_group_edit_invite_link(&mut self, extra: &str, update: &Value) {
-        let Some(row) = group_edit_invite_row_from_json(update) else {
+        let Some(mut row) = group_edit_invite_row_from_json(update) else {
             return;
         };
         let is_edit = extra.contains(":act:edit_link:");
+        let is_revoke = extra.contains(":act:revoke_link:");
+        if is_revoke {
+            row.is_revoked = true;
+            row.is_primary = false;
+        }
         let data = &mut self.group_edit.data;
-        // 新建链接是普通邀请链接，不能覆盖 full info 里的主邀请链接（列表里单独一行）。
-        if is_edit {
-            if let Some(existing) = data
-                .invite_links
-                .iter_mut()
-                .find(|existing| existing.invite_link == row.invite_link)
-            {
-                *existing = row;
-            } else {
-                data.invite_links.push(row);
-            }
+        if let Some(existing) = data
+            .invite_links
+            .iter_mut()
+            .find(|existing| existing.invite_link == row.invite_link)
+        {
+            *existing = row;
         } else {
             data.invite_links.push(row);
         }
         data.invite_links_count = data.invite_links.len() as u32;
-        let toast = if is_edit {
-            // 编辑成功 toast inviteLinkEdit.toastSaved
+        let toast = if is_revoke {
+            crate::i18n::tr_owned("own.profile.invite_link_revoked")
+        } else if is_edit {
             crate::i18n::tr_owned("own.common.invite_link_updated")
         } else {
-            // 新建成功 toast inviteLinkEdit.toastCreated
             crate::i18n::tr_owned("own.common.invite_link_created")
         };
         crate::ui::components::toast::success(toast);
     }
 
-    fn handle_group_edit_events(&mut self, update: &Value) {
+    fn handle_group_edit_events(&mut self, extra: &str, update: &Value) {
         let users = &self.users;
         let chats = &self.chats;
         let rows = group_edit_event_rows(update, users, chats);
-        self.group_edit.data.event_log = rows;
+        let append = extra.contains(":more_events:");
+        let count = rows.len();
+        let next_cursor = rows.last().map(|row| row.id).unwrap_or(0);
+        self.group_edit.events_loading = false;
+        self.group_edit.events_has_more = count >= 50 && next_cursor != 0;
+        self.group_edit.state.events_loading = false;
+        self.group_edit.state.events_has_more = self.group_edit.events_has_more;
+        self.group_edit.event_cursor = next_cursor;
+        if append {
+            let existing: Vec<i64> = self
+                .group_edit
+                .data
+                .event_log
+                .iter()
+                .map(|row| row.id)
+                .collect();
+            self.group_edit
+                .data
+                .event_log
+                .extend(rows.into_iter().filter(|row| !existing.contains(&row.id)));
+        } else {
+            self.group_edit.data.event_log = rows;
+        }
     }
 
     fn handle_group_edit_suitable_chats(&mut self, update: &Value) {
@@ -1868,9 +2238,9 @@ impl App {
             "checkChatUsernameResultUsernameOccupied" => {
                 crate::i18n::tr_owned("own.profile.username_is_already_taken")
             }
-            "checkChatUsernameResultPublicChatsTooMany" => {
-                crate::i18n::tr_owned("own.profile.you_ve_reached_the_maximum_number_of_public_usernames")
-            }
+            "checkChatUsernameResultPublicChatsTooMany" => crate::i18n::tr_owned(
+                "own.profile.you_ve_reached_the_maximum_number_of_public_usernames",
+            ),
             "checkChatUsernameResultPublicGroupsUnavailable" => {
                 crate::i18n::tr_owned("own.profile.this_account_can_t_join_public_groups")
             }
@@ -1880,13 +2250,45 @@ impl App {
     }
 
     pub(super) fn handle_group_edit_response_error(&mut self, extra: &str, message: &str) {
+        if extra.contains(":act:admin_rights:") {
+            if self.group_edit.state.page == GroupEditPage::AdminRights {
+                self.group_edit.state.page = GroupEditPage::Admins;
+            }
+            self.group_edit.state.admin_edit = None;
+        }
+        if extra.starts_with("group_edit:more_events:") {
+            self.group_edit.events_loading = false;
+            self.group_edit.state.events_loading = false;
+            crate::ui::components::toast::error(message.to_string());
+            eprintln!("[tdlib] 加载更多近期操作失败 ({extra}): {message}");
+            return;
+        }
+        if extra.starts_with("group_edit:act:perms:")
+            || extra.starts_with("group_edit:act:slow:")
+            || extra.starts_with("group_edit:act:paid:")
+            || extra.starts_with("group_edit:act:unrestrict:")
+        {
+            self.note_group_edit_permissions_failed();
+        }
+        if extra.starts_with("group_edit:act:accent:")
+            || extra.starts_with("group_edit:act:profile_accent:")
+        {
+            self.note_group_edit_appearance_failed();
+        }
         if extra.starts_with("group_edit:load:") {
             self.group_edit.pending.remove(extra);
             // 关键整包失败才在页面显示错误行；列表类失败只写日志（避免一屏 error）。
             let critical = extra.starts_with("group_edit:load:chat:")
                 || extra.starts_with("group_edit:load:sg:")
                 || extra.starts_with("group_edit:load:sgfull:")
-                || extra.starts_with("group_edit:load:bgfull:");
+                || extra.starts_with("group_edit:load:bgfull:")
+                || extra.starts_with("group_edit:load:restricted:")
+                || extra.starts_with("group_edit:load:events:")
+                || extra.starts_with("group_edit:load:revoked_links:");
+            if extra.starts_with("group_edit:load:events:") {
+                self.group_edit.events_loading = false;
+                self.group_edit.state.events_loading = false;
+            }
             if critical {
                 self.group_edit_fail_loading(message);
             } else {
@@ -1938,12 +2340,10 @@ impl App {
             eprintln!("[tdlib] 编辑页关联讨论组打开历史失败 ({extra}): {message}");
             return;
         }
-        // 各页 catch 分支统一 toast e?.message || t('lng_settings_save')：
+        // 各页失败分支统一 toast 服务端错误：
         // 有 TDLib 原始错误就直接显示，不要自己加「操作失败：」前缀。
         if message.trim().is_empty() {
-            crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.common.save_failed",
-            ));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.save_failed"));
         } else {
             crate::ui::components::toast::error(message);
         }
@@ -1979,21 +2379,46 @@ impl App {
             data.username = username;
             data.has_username = !data.username.is_empty();
             crate::ui::components::toast::success(saved);
+        } else if extra.starts_with("group_edit:act:username_active:") {
+            let active = key_flag_bool(extra);
+            let rest = extra
+                .strip_prefix("group_edit:act:username_active:")
+                .unwrap_or_default();
+            let username = rest
+                .split_once(':')
+                .and_then(|(_, tail)| tail.rsplit_once(':'))
+                .map(|(name, _)| name)
+                .unwrap_or_default();
+            let data = &mut self.group_edit.data;
+            if let Some(row) = data
+                .usernames
+                .iter_mut()
+                .find(|row| row.username == username)
+            {
+                row.active = active;
+            }
+            data.has_username = data.usernames.iter().any(|row| row.active);
+            data.username = data
+                .usernames
+                .iter()
+                .find(|row| row.active)
+                .map(|row| row.username.clone())
+                .unwrap_or_default();
+            self.group_edit.state.is_public = data.has_username;
+            self.group_edit.state.username = data.username.clone();
+            crate::ui::components::toast::success(saved);
         } else if extra.starts_with("group_edit:act:type_join_to_send:")
             || extra.starts_with("group_edit:act:type_join_by_request:")
             || extra.starts_with("group_edit:act:type_protected:")
         {
             // 类型页保存的尾巴请求：整页只 toast 一次，这里不重复提示。
         } else if extra.starts_with("group_edit:act:perms:") {
-            self.group_edit.data.permissions = self.group_edit.state.permissions.clone();
-            crate::ui::components::toast::success(saved);
+            self.note_group_edit_permissions_done(&saved);
         } else if extra.starts_with("group_edit:act:slow:")
             || extra.starts_with("group_edit:act:paid:")
             || extra.starts_with("group_edit:act:unrestrict:")
         {
-            // 与权限主页同一动作拆成多条请求：只由主请求 toast，避免重复。
-            self.group_edit.data.permissions.slow_mode_delay =
-                self.group_edit.state.permissions.slow_mode_delay;
+            self.note_group_edit_permissions_done(&saved);
         } else if extra.starts_with("group_edit:act:forum:") {
             let enabled = self.group_edit.state.topics_enabled;
             let layout = TopicsLayout::from_index(self.group_edit.state.topics_layout);
@@ -2020,9 +2445,10 @@ impl App {
             crate::ui::components::toast::success(saved);
         } else if extra.starts_with("group_edit:act:accent:") {
             self.group_edit.data.accent_color_id = self.group_edit.state.name_color;
+            self.note_group_edit_appearance_done(&saved);
         } else if extra.starts_with("group_edit:act:profile_accent:") {
             self.group_edit.data.profile_accent_color_id = self.group_edit.state.profile_color;
-            crate::ui::components::toast::success(saved);
+            self.note_group_edit_appearance_done(&saved);
         } else if extra.starts_with("group_edit:act:link_new:") {
             let rest = extra
                 .strip_prefix("group_edit:act:link_new:")
@@ -2089,6 +2515,17 @@ impl App {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
                 "own.profile.invite_link_revoked",
             ));
+        } else if extra.starts_with("group_edit:act:delete_revoked_link:") {
+            let link = extra
+                .strip_prefix("group_edit:act:delete_revoked_link:")
+                .unwrap_or_default();
+            self.group_edit
+                .data
+                .invite_links
+                .retain(|row| row.invite_link != link);
+            self.group_edit.data.invite_links_count =
+                self.group_edit.data.invite_links.len() as u32;
+            crate::ui::components::toast::success(saved);
         } else if extra.starts_with("group_edit:act:leave:") {
             let chat_id = self.group_edit.data.chat_id;
             crate::ui::components::toast::success(crate::i18n::tr_owned(
@@ -2097,13 +2534,52 @@ impl App {
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:delete:") {
             let chat_id = self.group_edit.data.chat_id;
-            crate::ui::components::toast::success(crate::i18n::tr_owned(
-                "own.common.deleted",
-            ));
+            crate::ui::components::toast::success(crate::i18n::tr_owned("own.common.deleted"));
             self.after_group_edit_removed(chat_id);
         } else if extra.starts_with("group_edit:act:admin:") {
             crate::ui::components::toast::success(crate::i18n::tr("EditAdminRights", "EditAdmin"));
+            if self.group_edit.state.page == GroupEditPage::AdminRights {
+                self.group_edit.state.page = GroupEditPage::Admins;
+            }
             self.reload_group_edit_members();
+            self.group_edit.state.admin_edit = None;
+        } else if extra.starts_with("group_edit:act:admin_tag:") {
+            // 管理员状态与头衔分别提交；成功提示由 admin 请求统一给出。
+        } else if extra.starts_with("group_edit:act:restrict:") {
+            crate::ui::components::toast::success(saved);
+            self.group_edit.state.restricted_edit = None;
+            self.group_edit.state.page = GroupEditPage::Permissions;
+            self.reload_group_edit_members();
+        } else if extra.starts_with("group_edit:act:unrestrict_member:") {
+            crate::ui::components::toast::success(saved);
+            self.group_edit.state.restricted_edit = None;
+            self.group_edit.state.page =
+                if self.group_edit.state.page == GroupEditPage::RestrictedMember {
+                    GroupEditPage::Permissions
+                } else {
+                    GroupEditPage::Members
+                };
+            self.reload_group_edit_members();
+        } else if extra.starts_with("group_edit:act:ban:") {
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.common.member_removed",
+            ));
+            self.group_edit.state.restricted_edit = None;
+            self.group_edit.state.page = GroupEditPage::Permissions;
+            self.reload_group_edit_members();
+        } else if extra.starts_with("group_edit:act:hidden_members:") {
+            self.group_edit.data.has_hidden_members = key_flag_bool(extra);
+            crate::ui::components::toast::success(saved);
+        } else if extra.starts_with("group_edit:act:signing:") {
+            let mut parts = extra.rsplit(':');
+            let show = parts.next().is_some_and(|value| value == "1");
+            let sign = parts.next().is_some_and(|value| value == "1");
+            self.group_edit.data.sign_messages = sign;
+            self.group_edit.data.show_message_sender = show;
+            crate::ui::components::toast::success(saved);
+        } else if extra.starts_with("group_edit:act:anti_spam:") {
+            self.group_edit.data.has_aggressive_anti_spam_enabled = key_flag_bool(extra);
+            crate::ui::components::toast::success(saved);
         } else if extra.starts_with("group_edit:act:boost_slot:") {
             // boostChat 成功：助推位已用掉，重新拉状态让等级 / 进度立刻更新。
             self.group_edit.data.boost_applied = true;
@@ -2120,6 +2596,10 @@ impl App {
                 "EditAdminRemoveAdmin",
                 "撤销管理员",
             ));
+            if self.group_edit.state.page == GroupEditPage::AdminRights {
+                self.group_edit.state.page = GroupEditPage::Admins;
+            }
+            self.group_edit.state.admin_edit = None;
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:kick:") {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
@@ -2162,6 +2642,24 @@ impl App {
                     },
                 ))
             }
+            GroupEditAction::OpenRestrictedMember(user_id)
+            | GroupEditAction::SaveRestrictedMember { user_id, .. } => {
+                let existing = self
+                    .group_edit_member_row(*user_id)
+                    .map(|(_, row)| row.is_restricted)
+                    .unwrap_or(false);
+                Some((
+                    *user_id,
+                    if existing {
+                        pe::MemberMenuAction::EditRestriction
+                    } else {
+                        pe::MemberMenuAction::Restrict
+                    },
+                ))
+            }
+            GroupEditAction::UnrestrictMember(user_id) | GroupEditAction::BanMember(user_id) => {
+                Some((*user_id, pe::MemberMenuAction::Remove))
+            }
             GroupEditAction::DemoteMember(user_id) => {
                 Some((*user_id, pe::MemberMenuAction::Demote))
             }
@@ -2187,6 +2685,9 @@ impl App {
         if let Some(row) = data.admins.iter().find(|row| row.id == user_id) {
             return Some((GroupEditPage::Admins, row));
         }
+        if let Some(row) = data.restricted_members.iter().find(|row| row.id == user_id) {
+            return Some((GroupEditPage::Members, row));
+        }
         data.members
             .iter()
             .find(|row| row.id == user_id)
@@ -2195,6 +2696,76 @@ impl App {
 
     /// 执行端权限判定：与 UI 同源（`pe::member_menu_actions`）。
     fn group_edit_action_allowed(&self, action: &GroupEditAction) -> bool {
+        let data = &self.group_edit.data;
+        let can_edit_info = data.can_change_info || data.is_creator;
+        match action {
+            GroupEditAction::SaveTitle(_)
+            | GroupEditAction::SaveDescription(_)
+            | GroupEditAction::SaveHistoryVisible(_)
+            | GroupEditAction::SetHistoryVisible(_)
+            | GroupEditAction::OpenPhotoEditor
+            | GroupEditAction::SetProtectedContent(_) => return can_edit_info,
+            GroupEditAction::SetAutoTranslate(_) => {
+                return data.kind.is_channel() && can_edit_info;
+            }
+            GroupEditAction::SaveType { .. }
+            | GroupEditAction::SaveAppearance { .. }
+            | GroupEditAction::SaveTopics { .. }
+            | GroupEditAction::LinkChat(_)
+            | GroupEditAction::UnlinkChat
+            | GroupEditAction::CreateDiscussion
+            | GroupEditAction::DeleteChat => return data.is_creator,
+            GroupEditAction::SaveDirectMessages { .. } => {
+                return data.kind.is_channel() && data.is_creator;
+            }
+            GroupEditAction::SavePermissions(_) | GroupEditAction::SaveReactions { .. } => {
+                return can_edit_info
+            }
+            GroupEditAction::SetJoinToSend(_) | GroupEditAction::SetJoinByRequest(_) => {
+                return can_edit_info;
+            }
+            GroupEditAction::LeaveChat => return !data.is_creator,
+            GroupEditAction::SetHiddenMembers(_) => {
+                return data.can_hide_members || data.is_creator;
+            }
+            GroupEditAction::SetChannelSigning { .. } => {
+                return can_edit_info;
+            }
+            GroupEditAction::SetAggressiveAntiSpam(_) => {
+                return data.can_toggle_aggressive_anti_spam && data.kind.is_true_supergroup();
+            }
+            GroupEditAction::EditInviteLink(link) | GroupEditAction::RevokeInviteLink(link) => {
+                return (data.can_invite_users || data.is_creator)
+                    && data
+                        .invite_links
+                        .iter()
+                        .find(|row| row.invite_link == *link)
+                        .is_some_and(|row| !row.is_primary && !row.is_revoked);
+            }
+            GroupEditAction::DeleteRevokedInviteLink(link) => {
+                return (data.can_invite_users || data.is_creator)
+                    && data
+                        .invite_links
+                        .iter()
+                        .find(|row| row.invite_link == *link)
+                        .is_some_and(|row| !row.is_primary && row.is_revoked);
+            }
+            GroupEditAction::SaveInviteLink { link, .. } if !link.is_empty() => {
+                return (data.can_invite_users || data.is_creator)
+                    && data
+                        .invite_links
+                        .iter()
+                        .find(|row| row.invite_link == *link)
+                        .is_some_and(|row| !row.is_primary && !row.is_revoked);
+            }
+            GroupEditAction::SetUsernameActive { .. } => {
+                return can_edit_info;
+            }
+            GroupEditAction::CreateInviteLink | GroupEditAction::SaveInviteLink { .. } => {
+                return data.can_invite_users || data.is_creator;
+            }
+            _ => {}
+        }
         let Some((user_id, required)) = self.group_edit_action_requirement(action) else {
             return true;
         };
@@ -2219,24 +2790,49 @@ impl App {
         else {
             return;
         };
+        if self.group_edit.state.page != GroupEditPage::AdminRights
+            || !self
+                .group_edit
+                .state
+                .admin_edit
+                .as_ref()
+                .is_some_and(|draft| draft.user_id == user_id)
+        {
+            return;
+        }
         let Some(status) = update.get("status") else {
             return;
         };
-        let (name, photo) = self
-            .group_edit_member_row(user_id)
-            .map(|(_, row)| {
-                // 弹窗草稿跨帧持有成员快照（H11：跨帧拥有数据）。
-                (row.name.clone(), row.photo.clone())
+        let row = self.group_edit_member_row(user_id).map(|(_, row)| row);
+        let (name, username, photo, original_title) = row
+            .map(|row| {
+                // 草稿跨帧持有成员快照。
+                (
+                    row.name.clone(),
+                    row.username.clone(),
+                    row.photo.clone(),
+                    row.custom_title.clone(),
+                )
             })
             .unwrap_or_default();
+        let is_bot = row
+            .map(|row| row.is_bot)
+            .or_else(|| self.users.get(&user_id).map(|user| user.is_bot))
+            .unwrap_or(false);
+        let existing = status_type_is_administrator(status);
         let rights = group_edit_admin_rights_from_json(status).unwrap_or_default();
         self.group_edit.state.admin_edit = Some(pe::AdminEditDraft {
             user_id,
             name,
+            username,
+            is_bot,
             photo,
-            custom_title: String::new(),
+            custom_title: original_title.clone(),
+            original_title,
             rights,
-            existing: true,
+            original_rights: rights,
+            existing,
+            loaded: true,
         });
     }
 
@@ -2253,6 +2849,9 @@ impl App {
         self.group_edit
             .requested
             .remove(&format!("banned:{chat_id}"));
+        self.group_edit
+            .requested
+            .remove(&format!("restricted:{chat_id}"));
         self.ensure_group_edit_page(page);
     }
 
@@ -2267,6 +2866,36 @@ impl App {
         }
         self.group_edit.root_save_pending = 0;
         crate::ui::components::toast::success(text.to_owned());
+    }
+
+    fn note_group_edit_permissions_done(&mut self, saved: &str) {
+        self.group_edit.permissions_save_pending =
+            self.group_edit.permissions_save_pending.saturating_sub(1);
+        if self.group_edit.permissions_save_pending == 0 && !self.group_edit.permissions_save_failed
+        {
+            self.group_edit.data.permissions = self.group_edit.state.permissions.clone();
+            crate::ui::components::toast::success(saved.to_string());
+        }
+    }
+
+    fn note_group_edit_permissions_failed(&mut self) {
+        self.group_edit.permissions_save_pending =
+            self.group_edit.permissions_save_pending.saturating_sub(1);
+        self.group_edit.permissions_save_failed = true;
+    }
+
+    fn note_group_edit_appearance_done(&mut self, saved: &str) {
+        self.group_edit.appearance_save_pending =
+            self.group_edit.appearance_save_pending.saturating_sub(1);
+        if self.group_edit.appearance_save_pending == 0 && !self.group_edit.appearance_save_failed {
+            crate::ui::components::toast::success(saved.to_string());
+        }
+    }
+
+    fn note_group_edit_appearance_failed(&mut self) {
+        self.group_edit.appearance_save_pending =
+            self.group_edit.appearance_save_pending.saturating_sub(1);
+        self.group_edit.appearance_save_failed = true;
     }
 
     /// 退出 / 删除成功后：关页面、清会话 / 资料页上仍指向该会话的状态。
@@ -2297,7 +2926,7 @@ impl App {
             .map(group_kind_of)
             .unwrap_or(GroupKind::Supergroup);
         let contacts = crate::store::mock::mock_contacts();
-        let member_rows: Vec<GroupMemberRow> = contacts
+        let mut member_rows: Vec<GroupMemberRow> = contacts
             .iter()
             .take(8)
             .map(|contact| GroupMemberRow {
@@ -2307,13 +2936,77 @@ impl App {
                 accent: contact.accent,
                 photo: contact.photo.clone(),
                 status: crate::i18n::tr_owned("ChannelMembers"),
-                username: String::new(),
+                username: contact.username.clone().unwrap_or_default(),
                 is_admin: false,
                 is_creator: false,
                 can_be_edited: false,
                 is_self: false,
+                is_bot: false,
+                is_contact: true,
+                is_restricted: false,
+                restricted_until_date: 0,
+                custom_title: String::new(),
+                inviter_user_id: 0,
+                admin_rights: None,
+                restricted_permissions: None,
             })
             .collect();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs() as i64)
+            .unwrap_or(1_760_000_000);
+        for (index, row) in member_rows.iter_mut().enumerate() {
+            row.is_contact = index < 5;
+            row.is_bot = index == 5;
+            row.is_creator = index == 0;
+            row.is_self = index == 0;
+            row.is_admin = (1..=2).contains(&index);
+            row.can_be_edited = row.is_admin;
+            if row.is_creator {
+                row.status = crate::i18n::tr_owned("own.profile.creator");
+            } else if row.is_admin {
+                row.status = crate::i18n::tr_owned("ChannelAdministrators");
+                row.custom_title = match index {
+                    1 => crate::i18n::tr_owned("ChannelAdministrators"),
+                    _ => crate::i18n::tr("Reactions", "Reactions"),
+                };
+                row.admin_rights = Some(AdminRights {
+                    can_change_info: true,
+                    can_delete_messages: true,
+                    can_invite_users: true,
+                    can_pin_messages: true,
+                    can_manage_tags: true,
+                    can_manage_topics: index == 1,
+                    can_post_stories: true,
+                    ..AdminRights::default()
+                });
+            } else if index == 3 || index == 4 {
+                row.is_restricted = true;
+                row.restricted_until_date = now + if index == 3 { 86_400 } else { 604_800 };
+                row.restricted_permissions = Some(GroupPermissions {
+                    can_send_basic_messages: index == 3,
+                    can_send_photos: false,
+                    can_send_videos: false,
+                    can_send_files: false,
+                    can_send_music: false,
+                    can_send_voices: false,
+                    can_send_round: false,
+                    can_send_stickers: false,
+                    can_send_gifs: false,
+                    can_send_polls: false,
+                    can_embed_links: false,
+                    can_invite_users: false,
+                    can_pin_messages: false,
+                    can_send_reactions: index == 3,
+                    can_edit_tag: false,
+                    can_change_info: false,
+                    ..GroupPermissions::default()
+                });
+                row.status = crate::i18n::tr_owned("own.profile.restricted");
+            } else if row.is_bot {
+                row.status = crate::i18n::tr_owned("Bot");
+            }
+        }
         let data = &mut self.group_edit.data;
         data.kind = kind;
         data.supergroup_id = if kind.is_supergroup() {
@@ -2331,11 +3024,17 @@ impl App {
         data.can_invite_users = true;
         data.can_restrict_members = true;
         data.can_promote_members = true;
-        data.description = crate::i18n::tr_owned("own.common.this_is_a_sample_group_for_interface_style_screenshots");
+        data.description = crate::i18n::tr_owned(
+            "own.common.this_is_a_sample_group_for_interface_style_screenshots",
+        );
         data.member_count = 128;
-        data.admin_count = 3;
+        data.admin_count = member_rows
+            .iter()
+            .filter(|row| row.is_admin || row.is_creator)
+            .count() as u32;
+        data.restricted_count = 2;
         data.banned_count = 2;
-        data.invite_links_count = 2;
+        data.invite_links_count = 3;
         data.boost_level = 1;
         // 三个数必须自洽：本级起点 ≤ 累计 < 下一级门槛（真实 TDLib 里 next 永远大于 boost）。
         data.current_level_boost_count = 7;
@@ -2347,10 +3046,69 @@ impl App {
         data.has_protected_content = false;
         data.username = "tdeeeg_demo".to_owned();
         data.has_username = false;
+        data.sign_messages = true;
+        data.show_message_sender = true;
+        data.can_hide_members = true;
+        data.has_hidden_members = false;
+        data.can_toggle_aggressive_anti_spam = true;
+        data.my_admin_rights = Some(AdminRights {
+            can_change_info: true,
+            can_delete_messages: true,
+            can_restrict_members: true,
+            can_invite_users: true,
+            can_pin_messages: true,
+            can_manage_topics: true,
+            can_manage_video_chats: true,
+            can_promote_members: true,
+            can_post_messages: true,
+            can_edit_messages: true,
+            can_manage_direct_messages: true,
+            can_post_stories: true,
+            can_edit_stories: true,
+            can_delete_stories: true,
+            can_manage_tags: true,
+            can_send_welcome_messages: true,
+            ..AdminRights::default()
+        });
+        data.usernames = vec![
+            GroupUsername {
+                username: "tdeeeg_demo".to_string(),
+                editable: true,
+                active: true,
+            },
+            GroupUsername {
+                username: "tdeeeg_backup".to_string(),
+                editable: false,
+                active: false,
+            },
+        ];
+        data.restricted_members = member_rows
+            .iter()
+            .filter(|row| row.is_restricted)
+            .cloned()
+            .collect();
         data.invite_link = format!("https://t.me/+demo{chat_id}");
         data.members = member_rows.clone();
-        data.admins = member_rows.iter().take(3).cloned().collect();
-        data.banned = member_rows.iter().skip(6).take(2).cloned().collect();
+        data.admins = member_rows
+            .iter()
+            .filter(|row| row.is_admin || row.is_creator)
+            .cloned()
+            .collect();
+        data.banned = member_rows
+            .iter()
+            .skip(6)
+            .take(2)
+            .cloned()
+            .map(|mut row| {
+                row.is_admin = false;
+                row.is_creator = false;
+                row.is_restricted = false;
+                row.admin_rights = None;
+                row.restricted_permissions = None;
+                row.status = crate::i18n::tr_owned("own.profile.removed");
+                row
+            })
+            .collect();
         data.linked_candidates = self
             .chats
             .sorted()
@@ -2372,11 +3130,12 @@ impl App {
                 member_limit: 0,
                 is_expired: false,
                 expiration_date: 0,
-                expiration_text: crate::i18n::tr_owned(
-                    "own.common.never_expires",
-                ),
+                expiration_text: crate::i18n::tr_owned("own.common.never_expires"),
                 creates_join_request: false,
                 pending_join_request_count: 0,
+                is_primary: true,
+                is_revoked: false,
+                creator_user_id: self.self_user_id.unwrap_or(3001),
             },
             GroupInviteLinkRow {
                 invite_link: format!("https://t.me/+vip{chat_id}"),
@@ -2385,11 +3144,26 @@ impl App {
                 member_limit: 0,
                 is_expired: false,
                 expiration_date: 0,
-                expiration_text: crate::i18n::tr_owned(
-                    "own.common.never_expires",
-                ),
+                expiration_text: crate::i18n::tr_owned("own.common.never_expires"),
                 creates_join_request: true,
                 pending_join_request_count: 2,
+                is_primary: false,
+                is_revoked: false,
+                creator_user_id: self.self_user_id.unwrap_or(3001),
+            },
+            GroupInviteLinkRow {
+                invite_link: format!("https://t.me/+old{chat_id}"),
+                name: crate::i18n::tr("InviteLinks", "InviteLink"),
+                member_count: 15,
+                member_limit: 20,
+                is_expired: true,
+                expiration_date: 1_700_000_000,
+                expiration_text: crate::i18n::tr_owned("own.common.expired"),
+                creates_join_request: false,
+                pending_join_request_count: 0,
+                is_primary: false,
+                is_revoked: true,
+                creator_user_id: self.self_user_id.unwrap_or(3001),
             },
         ];
         data.event_log = vec![
@@ -2428,38 +3202,86 @@ impl App {
             view_count: 56_700,
             growth_7d: 12,
         };
-        // 截图用示例图表：成员曲线 + 加入/退出双序列。
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as f64)
-            .unwrap_or(1_760_000_000.0);
+        data.stat_period_start = now - 30 * 86_400;
+        data.stat_period_end = now;
+        data.stats_trends = vec![pe::GroupStatTrend {
+            title: crate::i18n::tr_owned("own.common.senders"),
+            value: 342.0,
+            previous: 318.0,
+            percent: false,
+        }];
+        data.top_senders = member_rows
+            .iter()
+            .take(5)
+            .enumerate()
+            .map(|(index, row)| GroupStatPerson {
+                user_id: row.id,
+                name: row.name.clone(),
+                accent: row.accent,
+                photo: row.photo.clone(),
+                value: 360 - index as i64 * 47,
+                detail: format!("{} · {}", 360 - index as i64 * 47, 84 - index as i64 * 9),
+            })
+            .collect();
+        data.top_administrators = data
+            .admins
+            .iter()
+            .chain(data.restricted_members.iter())
+            .take(4)
+            .enumerate()
+            .map(|(index, row)| GroupStatPerson {
+                user_id: row.id,
+                name: row.name.clone(),
+                accent: row.accent,
+                photo: row.photo.clone(),
+                value: 42 - index as i64 * 7,
+                detail: format!("{} · {} · {}", 28 - index as i64 * 3, 9 + index as i64, 5),
+            })
+            .collect();
+        data.top_inviters = member_rows
+            .iter()
+            .skip(2)
+            .take(4)
+            .enumerate()
+            .map(|(index, row)| GroupStatPerson {
+                user_id: row.id,
+                name: row.name.clone(),
+                accent: row.accent,
+                photo: row.photo.clone(),
+                value: 24 - index as i64 * 4,
+                detail: String::new(),
+            })
+            .collect();
+        // 截图用示例图表：时间序列形态与真实统计接口一致，曲线保持自然连续。
+        let now = now as f64;
         let span = 30.0 * 86_400.0;
-        let member_points = (0..15)
-            .map(|index| {
-                let t = index as f64 / 14.0;
-                (now - span + t * span, 96.0 + (t * 32.0))
-            })
+        let xs: Vec<f64> = (0..15)
+            .map(|index| now - span + index as f64 / 14.0 * span)
             .collect();
-        let join_points = (0..14)
-            .map(|index| {
-                let t = index as f64 / 13.0;
-                (now - span + t * span, 4.0 + (index % 5) as f64 * 2.0)
-            })
-            .collect();
-        let leave_points = (0..14)
-            .map(|index| {
-                let t = index as f64 / 13.0;
-                (now - span + t * span, 1.0 + (index % 3) as f64)
-            })
-            .collect();
+        let points = |values: &[f64]| -> Vec<(f64, f64)> {
+            xs.iter().copied().zip(values.iter().copied()).collect()
+        };
+        let member_points = points(&[
+            96.0, 97.0, 98.0, 100.0, 101.0, 103.0, 105.0, 106.0, 109.0, 112.0, 115.0, 118.0, 121.0,
+            124.0, 128.0,
+        ]);
+        let join_points = points(&[
+            4.0, 5.0, 6.0, 8.0, 7.0, 6.0, 7.0, 9.0, 8.0, 7.0, 9.0, 11.0, 10.0, 9.0, 12.0,
+        ]);
+        let leave_points = points(&[
+            1.0, 2.0, 1.0, 2.0, 3.0, 2.0, 1.0, 2.0, 2.0, 3.0, 2.0, 1.0, 2.0, 2.0, 3.0,
+        ]);
         data.charts = vec![
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "members".to_owned(),
                 title: crate::i18n::tr_owned("ChannelMembers"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "ChannelMembers".to_owned(),
+                    color_key: Some("blue".to_owned()),
                     points: member_points,
                 }],
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::Line,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
             crate::ui::pages::profile_edit::GroupStatChart {
@@ -2468,37 +3290,75 @@ impl App {
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "GroupJoin".to_owned(),
+                        color_key: Some("blue".to_owned()),
                         points: join_points,
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "own.appdata.leave".to_owned(),
+                        color_key: Some("red".to_owned()),
                         points: leave_points,
                     },
                 ],
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::Line,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
-            // 下面几张覆盖「柱状 + 分类轴」「小时轴」「星期轴」三种画法：
-            // demo 数据只给折线的话，stats.rs 里那几条分支永远走不到，截图看不出对错。
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "sources".to_owned(),
                 title: crate::i18n::tr_owned("own.common.join_sources"),
-                series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
-                    name: "EventLogFilterNewMembers".to_owned(),
-                    points: vec![(0.0, 42.0), (1.0, 28.0), (2.0, 17.0), (3.0, 9.0)],
-                }],
-                kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
-                axis: crate::ui::pages::profile_edit::StatAxis::Ordinal,
+                series: vec![
+                    crate::ui::pages::profile_edit::GroupStatSeries {
+                        name: crate::i18n::tr_owned("GlobalSearch"),
+                        color_key: Some("blue".to_owned()),
+                        points: points(&[
+                            5.0, 6.0, 7.0, 6.0, 8.0, 7.0, 9.0, 8.0, 10.0, 9.0, 8.0, 10.0, 11.0,
+                            9.0, 12.0,
+                        ]),
+                    },
+                    crate::ui::pages::profile_edit::GroupStatSeries {
+                        name: crate::i18n::tr_owned("InviteLinks"),
+                        color_key: Some("lightblue".to_owned()),
+                        points: points(&[
+                            2.0, 2.0, 3.0, 2.0, 3.0, 4.0, 4.0, 5.0, 4.0, 5.0, 4.0, 5.0, 4.0, 6.0,
+                            5.0,
+                        ]),
+                    },
+                ],
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::StackedBar,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
             crate::ui::pages::profile_edit::GroupStatChart {
                 key: "languages".to_owned(),
                 title: crate::i18n::tr_owned("LanguagesChartTitle"),
-                series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
-                    name: "人数".to_owned(),
-                    points: vec![(0.0, 64.0), (1.0, 31.0), (2.0, 18.0), (3.0, 11.0)],
-                }],
-                kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
-                axis: crate::ui::pages::profile_edit::StatAxis::Ordinal,
+                series: vec![
+                    crate::ui::pages::profile_edit::GroupStatSeries {
+                        name: "中文".to_owned(),
+                        color_key: Some("blue".to_owned()),
+                        points: points(&[
+                            72.0, 73.0, 73.0, 74.0, 75.0, 75.0, 76.0, 77.0, 77.0, 78.0, 79.0, 79.0,
+                            80.0, 81.0, 82.0,
+                        ]),
+                    },
+                    crate::ui::pages::profile_edit::GroupStatSeries {
+                        name: "English".to_owned(),
+                        color_key: Some("lightblue".to_owned()),
+                        points: points(&[
+                            21.0, 21.0, 22.0, 22.0, 21.0, 22.0, 22.0, 21.0, 22.0, 22.0, 21.0, 21.0,
+                            20.0, 20.0, 20.0,
+                        ]),
+                    },
+                    crate::ui::pages::profile_edit::GroupStatSeries {
+                        name: "Русский".to_owned(),
+                        color_key: Some("indigo".to_owned()),
+                        points: points(&[
+                            5.0, 5.0, 4.0, 4.0, 4.0, 4.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 2.0,
+                            2.0,
+                        ]),
+                    },
+                ],
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::StackedArea,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
             crate::ui::pages::profile_edit::GroupStatChart {
@@ -2506,11 +3366,16 @@ impl App {
                 title: crate::i18n::tr_owned("own.common.popular_time_slots"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "浏览".to_owned(),
+                    color_key: Some("blue".to_owned()),
                     points: (0..24)
-                        .map(|h| (h as f64, (10.0 + (h % 7) as f64 * 6.0) as f64))
+                        .map(|h| {
+                            let hour = h as f64;
+                            let peak = ((hour - 13.0) / 5.5).powi(2);
+                            (hour, (10.0 + 68.0 * (-peak).exp()).round())
+                        })
                         .collect(),
                 }],
-                kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::Step,
                 axis: crate::ui::pages::profile_edit::StatAxis::Hour,
                 x_step: Some(1.0),
                 ..Default::default()
@@ -2520,8 +3385,11 @@ impl App {
                 title: crate::i18n::tr_owned("own.common.popular_week"),
                 series: vec![crate::ui::pages::profile_edit::GroupStatSeries {
                     name: "StarsTransactionFloodskipNumberName".to_owned(),
-                    points: (0..7)
-                        .map(|d| (d as f64, (12.0 + (d % 4) as f64 * 9.0) as f64))
+                    color_key: Some("blue".to_owned()),
+                    points: [42.0, 56.0, 61.0, 58.0, 68.0, 51.0, 36.0]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(day, value)| (day as f64, value))
                         .collect(),
                 }],
                 kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
@@ -2535,15 +3403,23 @@ impl App {
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "DeleteSingleMessagesTitle".to_owned(),
-                        points: vec![(0.0, 8.0), (1.0, 5.0), (2.0, 3.0)],
+                        color_key: Some("blue".to_owned()),
+                        points: points(&[
+                            2.0, 3.0, 2.0, 4.0, 5.0, 4.0, 6.0, 5.0, 7.0, 6.0, 5.0, 6.0, 8.0, 7.0,
+                            6.0,
+                        ]),
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "封禁成员".to_owned(),
-                        points: vec![(0.0, 2.0), (1.0, 4.0), (2.0, 1.0)],
+                        color_key: Some("orange".to_owned()),
+                        points: points(&[
+                            28.0, 32.0, 30.0, 36.0, 34.0, 38.0, 35.0, 40.0, 42.0, 39.0, 44.0, 41.0,
+                            46.0, 43.0, 48.0,
+                        ]),
                     },
                 ],
-                kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
-                axis: crate::ui::pages::profile_edit::StatAxis::Ordinal,
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::DualLine,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
             crate::ui::pages::profile_edit::GroupStatChart {
@@ -2552,19 +3428,31 @@ impl App {
                 series: vec![
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "PhotoEditorText".to_owned(),
-                        points: vec![(0.0, 120.0), (1.0, 96.0), (2.0, 74.0), (3.0, 61.0)],
+                        color_key: Some("blue".to_owned()),
+                        points: points(&[
+                            86.0, 90.0, 92.0, 96.0, 98.0, 94.0, 100.0, 102.0, 98.0, 105.0, 108.0,
+                            104.0, 110.0, 112.0, 116.0,
+                        ]),
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "AttachPhoto".to_owned(),
-                        points: vec![(0.0, 44.0), (1.0, 38.0), (2.0, 52.0), (3.0, 29.0)],
+                        color_key: Some("lightblue".to_owned()),
+                        points: points(&[
+                            34.0, 32.0, 38.0, 36.0, 40.0, 37.0, 39.0, 44.0, 41.0, 45.0, 43.0, 47.0,
+                            44.0, 48.0, 50.0,
+                        ]),
                     },
                     crate::ui::pages::profile_edit::GroupStatSeries {
                         name: "AttachSticker".to_owned(),
-                        points: vec![(0.0, 18.0), (1.0, 26.0), (2.0, 14.0), (3.0, 21.0)],
+                        color_key: Some("indigo".to_owned()),
+                        points: points(&[
+                            14.0, 16.0, 13.0, 18.0, 15.0, 17.0, 14.0, 19.0, 17.0, 16.0, 20.0, 18.0,
+                            21.0, 19.0, 22.0,
+                        ]),
                     },
                 ],
-                kind: crate::ui::pages::profile_edit::StatSeriesKind::Bar,
-                axis: crate::ui::pages::profile_edit::StatAxis::Ordinal,
+                kind: crate::ui::pages::profile_edit::StatSeriesKind::StackedBar,
+                axis: crate::ui::pages::profile_edit::StatAxis::Date,
                 ..Default::default()
             },
         ];
@@ -2624,7 +3512,7 @@ pub(crate) fn group_edit_apply_navigation(
             true
         }
         GroupEditAction::BackToRoot => {
-            state.page = GroupEditPage::Root;
+            state.page = state.page.parent_page();
             true
         }
         _ => false,
@@ -2648,6 +3536,22 @@ pub(crate) fn group_edit_action_requests(
             format!("group_edit:act:desc:{chat_id}"),
             td::set_chat_description(chat_id, description.clone()).into(),
         )),
+        GroupEditAction::SetUsernameActive { username, active } => {
+            if supergroup_id != 0 {
+                out.push((
+                    format!(
+                        "group_edit:act:username_active:{chat_id}:{username}:{}",
+                        bool_key(*active)
+                    ),
+                    td::toggle_supergroup_username_is_active(
+                        supergroup_id,
+                        username.clone(),
+                        *active,
+                    )
+                    .into(),
+                ));
+            }
+        }
         GroupEditAction::SetHistoryVisible(value) => {
             if supergroup_id != 0 {
                 out.push((
@@ -2818,6 +3722,10 @@ pub(crate) fn group_edit_action_requests(
             format!("group_edit:act:revoke_link:{link}"),
             td::revoke_chat_invite_link(chat_id, link.clone()).into(),
         )),
+        GroupEditAction::DeleteRevokedInviteLink(link) => out.push((
+            format!("group_edit:act:delete_revoked_link:{link}"),
+            td::delete_revoked_chat_invite_link(chat_id, link.clone()).into(),
+        )),
         GroupEditAction::DeleteChat => out.push((
             format!("group_edit:act:delete:{chat_id}"),
             td::delete_chat(chat_id).into(),
@@ -2828,16 +3736,126 @@ pub(crate) fn group_edit_action_requests(
         )),
         // 成员 / 管理员右键菜单动作：与 UI 同一份权限判定（见 group_edit_action_allowed）。
         GroupEditAction::SaveAdminRights {
-            user_id, rights, ..
+            user_id,
+            rights,
+            custom_title,
+        } => {
+            let status = if rights.has_any_management_right() {
+                group_edit_admin_status(rights)
+            } else {
+                td::ChatMemberStatus::chatMemberStatusMember {
+                    member_until_date: 0,
+                }
+            };
+            out.push((
+                format!("group_edit:act:admin:{chat_id}:{user_id}"),
+                td::set_chat_member_status(
+                    chat_id,
+                    td::MessageSender::messageSenderUser { user_id: *user_id },
+                    status,
+                )
+                .into(),
+            ));
+            let original_title = data
+                .members
+                .iter()
+                .chain(data.admins.iter())
+                .chain(data.restricted_members.iter())
+                .find(|row| row.id == *user_id)
+                .map(|row| row.custom_title.as_str())
+                .unwrap_or_default();
+            let trimmed = custom_title.trim();
+            if trimmed != original_title {
+                out.push((
+                    format!("group_edit:act:admin_tag:{chat_id}:{user_id}"),
+                    td::set_chat_member_tag(chat_id, *user_id, trimmed.chars().take(16).collect())
+                        .into(),
+                ));
+            }
+        }
+        GroupEditAction::SaveRestrictedMember {
+            user_id,
+            permissions,
+            until_date,
+            is_member,
         } => out.push((
-            format!("group_edit:act:admin:{chat_id}:{user_id}"),
+            format!("group_edit:act:restrict:{chat_id}:{user_id}"),
             td::set_chat_member_status(
                 chat_id,
                 td::MessageSender::messageSenderUser { user_id: *user_id },
-                group_edit_admin_status(rights),
+                td::ChatMemberStatus::chatMemberStatusRestricted {
+                    is_member: *is_member,
+                    restricted_until_date: (*until_date).clamp(0, i32::MAX as i64) as i32,
+                    permissions: group_edit_td_permissions(permissions),
+                },
             )
             .into(),
         )),
+        GroupEditAction::UnrestrictMember(user_id) => out.push((
+            format!("group_edit:act:unrestrict_member:{chat_id}:{user_id}"),
+            td::set_chat_member_status(
+                chat_id,
+                td::MessageSender::messageSenderUser { user_id: *user_id },
+                td::ChatMemberStatus::chatMemberStatusMember {
+                    member_until_date: 0,
+                },
+            )
+            .into(),
+        )),
+        GroupEditAction::BanMember(user_id) => out.push((
+            format!("group_edit:act:ban:{chat_id}:{user_id}"),
+            td::set_chat_member_status(
+                chat_id,
+                td::MessageSender::messageSenderUser { user_id: *user_id },
+                td::ChatMemberStatus::chatMemberStatusBanned {
+                    banned_until_date: 0,
+                },
+            )
+            .into(),
+        )),
+        GroupEditAction::SetHiddenMembers(value) => {
+            if data.supergroup_id != 0 {
+                out.push((
+                    format!(
+                        "group_edit:act:hidden_members:{chat_id}:{}",
+                        bool_key(*value)
+                    ),
+                    td::toggle_supergroup_has_hidden_members(data.supergroup_id, *value).into(),
+                ));
+            }
+        }
+        GroupEditAction::SetChannelSigning {
+            sign_messages,
+            show_message_sender,
+        } => {
+            if data.supergroup_id != 0 {
+                out.push((
+                    format!(
+                        "group_edit:act:signing:{chat_id}:{}:{}",
+                        bool_key(*sign_messages),
+                        bool_key(*show_message_sender)
+                    ),
+                    td::toggle_supergroup_sign_messages(
+                        data.supergroup_id,
+                        *sign_messages,
+                        *show_message_sender,
+                    )
+                    .into(),
+                ));
+            }
+        }
+        GroupEditAction::SetAggressiveAntiSpam(value) => {
+            if data.supergroup_id != 0 {
+                out.push((
+                    format!("group_edit:act:anti_spam:{chat_id}:{}", bool_key(*value)),
+                    td::toggle_supergroup_has_aggressive_anti_spam_enabled(
+                        data.supergroup_id,
+                        *value,
+                    )
+                    .into(),
+                ));
+            }
+        }
         GroupEditAction::DemoteMember(user_id) => out.push((
             format!("group_edit:act:demote:{chat_id}:{user_id}"),
             td::set_chat_member_status(
@@ -2880,14 +3898,25 @@ pub(crate) fn group_edit_action_requests(
             )
             .into(),
         )),
-        GroupEditAction::OpenAdminRights(user_id) => out.push((
-            format!("group_edit:act:admin_rights:{chat_id}:{user_id}"),
-            td::get_chat_member(
-                chat_id,
-                td::MessageSender::messageSenderUser { user_id: *user_id },
-            )
-            .into(),
-        )),
+        GroupEditAction::OpenAdminRights(user_id) => {
+            let needs_fetch = data
+                .members
+                .iter()
+                .chain(data.admins.iter())
+                .chain(data.restricted_members.iter())
+                .find(|row| row.id == *user_id)
+                .is_some_and(|row| row.is_admin && row.admin_rights.is_none());
+            if needs_fetch {
+                out.push((
+                    format!("group_edit:act:admin_rights:{chat_id}:{user_id}"),
+                    td::get_chat_member(
+                        chat_id,
+                        td::MessageSender::messageSenderUser { user_id: *user_id },
+                    )
+                    .into(),
+                ));
+            }
+        }
         _ => {}
     }
     out
@@ -2937,7 +3966,12 @@ pub(crate) fn group_edit_td_admin_rights(rights: &AdminRights) -> td::ChatAdmini
         || rights.can_promote_members
         || rights.can_post_messages
         || rights.can_edit_messages
-        || rights.can_manage_direct_messages;
+        || rights.can_manage_direct_messages
+        || rights.can_post_stories
+        || rights.can_edit_stories
+        || rights.can_delete_stories
+        || rights.can_manage_tags
+        || rights.can_send_welcome_messages;
     td::ChatAdministratorRights::chatAdministratorRights {
         can_manage_chat,
         can_change_info: rights.can_change_info,
@@ -2950,12 +3984,12 @@ pub(crate) fn group_edit_td_admin_rights(rights: &AdminRights) -> td::ChatAdmini
         can_manage_topics: rights.can_manage_topics,
         can_promote_members: rights.can_promote_members,
         can_manage_video_chats: rights.can_manage_video_chats,
-        can_post_stories: false,
-        can_edit_stories: false,
-        can_delete_stories: false,
+        can_post_stories: rights.can_post_stories,
+        can_edit_stories: rights.can_edit_stories,
+        can_delete_stories: rights.can_delete_stories,
         can_manage_direct_messages: rights.can_manage_direct_messages,
-        can_manage_tags: false,
-        can_send_welcome_messages: false,
+        can_manage_tags: rights.can_manage_tags,
+        can_send_welcome_messages: rights.can_send_welcome_messages,
         is_anonymous: rights.is_anonymous,
     }
 }
@@ -2966,6 +4000,10 @@ pub(crate) fn group_edit_admin_status(rights: &AdminRights) -> td::ChatMemberSta
         can_be_edited: true,
         rights: group_edit_td_admin_rights(rights),
     }
+}
+
+fn status_type_is_administrator(status: &Value) -> bool {
+    json_str(status, "@type") == Some("chatMemberStatusAdministrator")
 }
 
 /// chatMemberStatusAdministrator JSON → 页面草稿（打开「管理员权限」弹窗前拉当前 rights）。
@@ -2988,14 +4026,18 @@ pub(crate) fn group_edit_admin_rights_from_json(status: &Value) -> Option<AdminR
         can_edit_messages: json_bool(rights, "can_edit_messages").unwrap_or(false),
         can_manage_direct_messages: json_bool(rights, "can_manage_direct_messages")
             .unwrap_or(false),
+        can_post_stories: json_bool(rights, "can_post_stories").unwrap_or(false),
+        can_edit_stories: json_bool(rights, "can_edit_stories").unwrap_or(false),
+        can_delete_stories: json_bool(rights, "can_delete_stories").unwrap_or(false),
+        can_manage_tags: json_bool(rights, "can_manage_tags").unwrap_or(false),
+        can_send_welcome_messages: json_bool(rights, "can_send_welcome_messages").unwrap_or(false),
     })
 }
 
 /// 默认成员权限 → TDLib chatPermissions。
 ///
-/// 注意：UI 的 9 个媒体子项里 sticker / GIF 在 TDLib 合并成 can_send_other_messages，
-/// 反向解析无法区分（两个开关会同时亮）；can_edit_tag / can_change_info 等管理员
-/// 字段恒为 false（这些不是「默认成员权限」）。
+/// sticker / GIF 在 TDLib 合并成 can_send_other_messages，因此两项任意一项开启时
+/// 都会发送 `true`，其余子项保持独立。
 pub(crate) fn group_edit_td_permissions(permissions: &GroupPermissions) -> td::ChatPermissions {
     td::ChatPermissions::chatPermissions {
         can_send_basic_messages: permissions.can_send_basic_messages,
@@ -3009,17 +4051,15 @@ pub(crate) fn group_edit_td_permissions(permissions: &GroupPermissions) -> td::C
         can_send_other_messages: permissions.can_send_stickers || permissions.can_send_gifs,
         can_add_link_previews: permissions.can_embed_links,
         can_react_to_messages: permissions.can_send_reactions,
-        can_edit_tag: false,
-        can_change_info: false,
+        can_edit_tag: permissions.can_edit_tag,
+        can_change_info: permissions.can_change_info,
         can_invite_users: permissions.can_invite_users,
         can_pin_messages: permissions.can_pin_messages,
         can_create_topics: false,
     }
 }
 
-/// 在页面默认权限之上保留原始 chatPermissions 里的管理位：form 从 c.permissions 起步，
-/// 所以 can_edit_tag / can_change_info / can_create_topics 这三项本页没有开关，
-/// 保存时必须原样回传，不能一律写 false。
+/// 保留页面没有暴露的 `can_create_topics`。
 pub(crate) fn group_edit_td_permissions_with(
     base: Option<&Value>,
     permissions: &GroupPermissions,
@@ -3029,17 +4069,8 @@ pub(crate) fn group_edit_td_permissions_with(
         return merged;
     };
     let td::ChatPermissions::chatPermissions {
-        can_edit_tag,
-        can_change_info,
-        can_create_topics,
-        ..
+        can_create_topics, ..
     } = &mut merged;
-    if let Some(value) = json_bool(base, "can_edit_tag") {
-        *can_edit_tag = value;
-    }
-    if let Some(value) = json_bool(base, "can_change_info") {
-        *can_change_info = value;
-    }
     if let Some(value) = json_bool(base, "can_create_topics") {
         *can_create_topics = value;
     }
@@ -3100,6 +4131,26 @@ fn bool_key(value: bool) -> &'static str {
     }
 }
 
+fn group_edit_td_event_filters(filters: &EventLogFilters) -> td::ChatEventLogFilters {
+    td::ChatEventLogFilters::chatEventLogFilters {
+        message_edits: filters.message_edits,
+        message_deletions: filters.message_deletions,
+        message_pins: filters.message_pins,
+        member_joins: filters.member_joins,
+        member_leaves: filters.member_leaves,
+        member_invites: filters.member_invites,
+        member_promotions: filters.member_promotions,
+        member_restrictions: filters.member_restrictions,
+        member_tag_changes: filters.member_tag_changes,
+        info_changes: filters.info_changes,
+        setting_changes: filters.setting_changes,
+        invite_link_changes: filters.invite_link_changes,
+        video_chat_changes: filters.video_chat_changes,
+        forum_changes: filters.forum_changes,
+        subscription_extensions: false,
+    }
+}
+
 /// chatPermissions JSON → 页面草稿（反向解析，见上方说明）。
 ///
 /// 入站直接读 JSON；字段缺失时保留默认值，与 typed 解析结果一致。
@@ -3145,6 +4196,12 @@ fn group_edit_permissions_from_json(permissions: &Value) -> GroupPermissions {
     }
     if let Some(value) = flag("can_react_to_messages") {
         draft.can_send_reactions = value;
+    }
+    if let Some(value) = flag("can_edit_tag") {
+        draft.can_edit_tag = value;
+    }
+    if let Some(value) = flag("can_change_info") {
+        draft.can_change_info = value;
     }
     draft
 }
@@ -3280,6 +4337,12 @@ pub(crate) fn group_edit_apply_supergroup(data: &mut GroupEditData, update: &Val
     if let Some(value) = json_bool(update, "has_automatic_translation") {
         data.has_automatic_translation = value;
     }
+    if let Some(value) = json_bool(update, "sign_messages") {
+        data.sign_messages = value;
+    }
+    if let Some(value) = json_bool(update, "show_message_sender") {
+        data.show_message_sender = value;
+    }
     if let Some(value) = json_bool(update, "join_to_send_messages") {
         data.joined_to_send_messages = value;
     }
@@ -3315,12 +4378,26 @@ pub(crate) fn group_edit_apply_supergroup(data: &mut GroupEditData, update: &Val
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect();
+            let disabled: Vec<String> = json_array(usernames, "disabled_usernames")
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
             data.has_username = !active.is_empty();
             let editable = json_str(usernames, "editable_username").unwrap_or_default();
             data.username = active
                 .first()
                 .cloned()
                 .unwrap_or_else(|| editable.to_owned());
+            data.usernames = active
+                .iter()
+                .chain(disabled.iter())
+                .map(|username| GroupUsername {
+                    username: username.clone(),
+                    editable: username == editable,
+                    active: active.contains(username),
+                })
+                .collect();
         }
     }
     let status = update.get("status").filter(|value| !value.is_null());
@@ -3331,10 +4408,47 @@ pub(crate) fn group_edit_apply_supergroup(data: &mut GroupEditData, update: &Val
             data.can_invite_users = true;
             data.can_restrict_members = true;
             data.can_promote_members = true;
+            data.my_admin_rights = None;
         }
         Some("chatMemberStatusAdministrator") => {
             let rights = status.and_then(|status| status.get("rights"));
             if let Some(rights) = rights {
+                let my_rights = {
+                    let mut parsed = AdminRights::default();
+                    parsed.can_change_info = json_bool(rights, "can_change_info").unwrap_or(false);
+                    parsed.can_delete_messages =
+                        json_bool(rights, "can_delete_messages").unwrap_or(false);
+                    parsed.can_restrict_members =
+                        json_bool(rights, "can_restrict_members").unwrap_or(false);
+                    parsed.can_invite_users =
+                        json_bool(rights, "can_invite_users").unwrap_or(false);
+                    parsed.can_pin_messages =
+                        json_bool(rights, "can_pin_messages").unwrap_or(false);
+                    parsed.can_manage_topics =
+                        json_bool(rights, "can_manage_topics").unwrap_or(false);
+                    parsed.can_manage_video_chats =
+                        json_bool(rights, "can_manage_video_chats").unwrap_or(false);
+                    parsed.can_promote_members =
+                        json_bool(rights, "can_promote_members").unwrap_or(false);
+                    parsed.is_anonymous = json_bool(rights, "is_anonymous").unwrap_or(false);
+                    parsed.can_post_messages =
+                        json_bool(rights, "can_post_messages").unwrap_or(false);
+                    parsed.can_edit_messages =
+                        json_bool(rights, "can_edit_messages").unwrap_or(false);
+                    parsed.can_manage_direct_messages =
+                        json_bool(rights, "can_manage_direct_messages").unwrap_or(false);
+                    parsed.can_post_stories =
+                        json_bool(rights, "can_post_stories").unwrap_or(false);
+                    parsed.can_edit_stories =
+                        json_bool(rights, "can_edit_stories").unwrap_or(false);
+                    parsed.can_delete_stories =
+                        json_bool(rights, "can_delete_stories").unwrap_or(false);
+                    parsed.can_manage_tags = json_bool(rights, "can_manage_tags").unwrap_or(false);
+                    parsed.can_send_welcome_messages =
+                        json_bool(rights, "can_send_welcome_messages").unwrap_or(false);
+                    parsed
+                };
+                data.my_admin_rights = Some(my_rights);
                 if let Some(value) = json_bool(rights, "can_change_info") {
                     data.can_change_info = value;
                 }
@@ -3370,6 +4484,24 @@ pub(crate) fn group_edit_apply_supergroup_full(data: &mut GroupEditData, update:
     }
     if let Some(value) = json_i32(update, "banned_count") {
         data.banned_count = value.max(0) as u32;
+    }
+    if let Some(value) = json_i32(update, "restricted_count") {
+        data.restricted_count = value.max(0) as u32;
+    }
+    if let Some(value) = json_bool(update, "can_get_members") {
+        data.can_get_members = value;
+    }
+    if let Some(value) = json_bool(update, "can_hide_members") {
+        data.can_hide_members = value;
+    }
+    if let Some(value) = json_bool(update, "has_hidden_members") {
+        data.has_hidden_members = value;
+    }
+    if let Some(value) = json_bool(update, "can_toggle_aggressive_anti_spam") {
+        data.can_toggle_aggressive_anti_spam = value;
+    }
+    if let Some(value) = json_bool(update, "has_aggressive_anti_spam_enabled") {
+        data.has_aggressive_anti_spam_enabled = value;
     }
     if let Some(value) = json_i64(update, "linked_chat_id") {
         data.linked_chat_id = value;
@@ -3468,11 +4600,12 @@ pub(crate) fn group_edit_admin_rows(
             let photo = group_edit_user_photo(users, user_id);
             let custom_title = json_str(administrator, "custom_title").unwrap_or_default();
             let is_owner = json_bool(administrator, "is_owner").unwrap_or(false);
+            let user = users.get(&user_id);
             Some(GroupMemberRow {
                 id: user_id,
                 accent: theme::avatar_color_index(&name) as u8,
                 name,
-                deleted: users.get(&user_id).is_some_and(|user| user.deleted),
+                deleted: user.is_some_and(|user| user.deleted),
                 photo,
                 status: if is_owner {
                     crate::i18n::tr_owned("own.profile.creator")
@@ -3486,6 +4619,10 @@ pub(crate) fn group_edit_admin_rows(
                 is_creator: is_owner,
                 can_be_edited: !is_owner,
                 is_self: me_id != 0 && user_id == me_id,
+                is_bot: user.is_some_and(|user| user.is_bot),
+                is_contact: user.is_some_and(|user| user.is_contact),
+                custom_title: custom_title.to_string(),
+                ..Default::default()
             })
         })
         .collect()
@@ -3518,14 +4655,24 @@ pub(crate) fn group_edit_member_rows(
             let status_type = status_json.and_then(|value| json_str(value, "@type"));
             let is_creator = status_type == Some("chatMemberStatusCreator");
             let is_admin = status_type == Some("chatMemberStatusAdministrator");
+            let is_restricted = status_type == Some("chatMemberStatusRestricted");
             let can_be_edited = status_json
                 .and_then(|value| json_bool(value, "can_be_edited"))
                 .unwrap_or(false);
+            let admin_rights = status_json.and_then(group_edit_admin_rights_from_json);
+            let restricted_permissions = status_json
+                .filter(|_| is_restricted)
+                .and_then(|value| value.get("permissions"))
+                .map(group_edit_permissions_from_json);
+            let restricted_until_date = status_json
+                .and_then(|value| json_i64(value, "restricted_until_date"))
+                .unwrap_or(0);
+            let user = users.get(&user_id);
             Some(GroupMemberRow {
                 id: user_id,
                 accent: theme::avatar_color_index(&name) as u8,
                 name,
-                deleted: users.get(&user_id).is_some_and(|user| user.deleted),
+                deleted: user.is_some_and(|user| user.deleted),
                 photo,
                 status,
                 username: group_edit_user_username(users, user_id),
@@ -3533,6 +4680,14 @@ pub(crate) fn group_edit_member_rows(
                 is_creator,
                 can_be_edited: is_admin && can_be_edited,
                 is_self: me_id != 0 && user_id == me_id,
+                is_bot: user.is_some_and(|user| user.is_bot),
+                is_contact: user.is_some_and(|user| user.is_contact),
+                is_restricted,
+                restricted_until_date,
+                custom_title: json_str(member, "tag").unwrap_or_default().to_string(),
+                inviter_user_id: json_i64(member, "inviter_user_id").unwrap_or(0),
+                admin_rights,
+                restricted_permissions,
             })
         })
         .collect()
@@ -3541,18 +4696,14 @@ pub(crate) fn group_edit_member_rows(
 fn group_edit_member_status_text(status: &Value) -> String {
     match json_str(status, "@type") {
         Some("chatMemberStatusCreator") => crate::i18n::tr_owned("own.profile.creator"),
-        Some("chatMemberStatusAdministrator") => {
-            crate::i18n::tr_owned("ChannelAdministrators")
-        }
+        Some("chatMemberStatusAdministrator") => crate::i18n::tr_owned("ChannelAdministrators"),
         Some("chatMemberStatusBanned") => crate::i18n::tr_owned("own.profile.removed"),
-        Some("chatMemberStatusRestricted") => {
-            crate::i18n::tr_owned("own.profile.restricted")
-        }
+        Some("chatMemberStatusRestricted") => crate::i18n::tr_owned("own.profile.restricted"),
         _ => crate::i18n::tr_owned("ChannelMembers"),
     }
 }
 
-/// 用户公开用户名（右键菜单「复制用户名 / 复制链接」的来源）。
+/// 用户公开用户名，供右键菜单复制用户名与个人链接。
 fn group_edit_user_username(users: &HashMap<i64, UserInfo>, user_id: i64) -> String {
     users
         .get(&user_id)
@@ -3583,19 +4734,22 @@ fn group_edit_invite_row_from_json(update: &Value) -> Option<GroupInviteLinkRow>
     }
     let invite_link = json_str(update, "invite_link")?;
     let expiration_date = json_i32(update, "expiration_date").unwrap_or(0);
+    let is_revoked = json_bool(update, "is_revoked").unwrap_or(false);
     Some(GroupInviteLinkRow {
         invite_link: invite_link.to_owned(),
         name: json_str(update, "name").unwrap_or_default().to_owned(),
         member_count: json_i32(update, "member_count").unwrap_or(0).max(0) as u32,
         member_limit: json_i32(update, "member_limit").unwrap_or(0).max(0) as u32,
-        is_expired: json_bool(update, "is_revoked").unwrap_or(false)
-            || (expiration_date > 0 && expiration_date <= unix_now() as i32),
+        is_expired: is_revoked || (expiration_date > 0 && expiration_date <= unix_now() as i32),
         expiration_date,
         expiration_text: invite_expiration_text(expiration_date),
         creates_join_request: json_bool(update, "creates_join_request").unwrap_or(false),
         pending_join_request_count: json_i32(update, "pending_join_request_count")
             .unwrap_or(0)
             .max(0) as u32,
+        is_primary: false,
+        is_revoked,
+        creator_user_id: json_i64(update, "creator_user_id").unwrap_or(0),
     })
 }
 
@@ -3732,47 +4886,27 @@ fn group_edit_event_action_text(action: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default();
     match kind {
-        "chatEventTitleChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_group_name")
-        }
-        "chatEventPhotoChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_group_photo")
-        }
+        "chatEventTitleChanged" => crate::i18n::tr_owned("own.profile.changed_the_group_name"),
+        "chatEventPhotoChanged" => crate::i18n::tr_owned("own.profile.changed_the_group_photo"),
         "chatEventDescriptionChanged" => {
             crate::i18n::tr_owned("own.profile.changed_the_description")
         }
-        "chatEventUsernameChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_public_link")
-        }
+        "chatEventUsernameChanged" => crate::i18n::tr_owned("own.profile.changed_the_public_link"),
         "chatEventMessageDeleted" => crate::i18n::tr_owned("own.profile.deleted_a_message"),
         "chatEventMessageEdited" => crate::i18n::tr_owned("own.profile.edited_a_message"),
         "chatEventMessagePinned" => crate::i18n::tr_owned("own.profile.pinned_a_message"),
         "chatEventMemberJoined" => crate::i18n::tr_owned("own.profile.joined_the_group"),
         "chatEventMemberLeft" => crate::i18n::tr_owned("own.profile.left_the_group"),
-        "chatEventMemberInvited" => {
-            crate::i18n::tr_owned("own.profile.invited_new_members")
-        }
-        "chatEventMemberPromoted" => {
-            crate::i18n::tr_owned("own.profile.changed_administrators")
-        }
-        "chatEventMemberRestricted" => {
-            crate::i18n::tr_owned("own.profile.restricted_members")
-        }
-        "chatEventInviteLinkCreated" => {
-            crate::i18n::tr_owned("own.profile.created_an_invite_link")
-        }
-        "chatEventInviteLinkEdited" => {
-            crate::i18n::tr_owned("own.profile.edited_an_invite_link")
-        }
-        "chatEventInviteLinkRevoked" => {
-            crate::i18n::tr_owned("own.profile.revoked_an_invite_link")
-        }
+        "chatEventMemberInvited" => crate::i18n::tr_owned("own.profile.invited_new_members"),
+        "chatEventMemberPromoted" => crate::i18n::tr_owned("own.profile.changed_administrators"),
+        "chatEventMemberRestricted" => crate::i18n::tr_owned("own.profile.restricted_members"),
+        "chatEventInviteLinkCreated" => crate::i18n::tr_owned("own.profile.created_an_invite_link"),
+        "chatEventInviteLinkEdited" => crate::i18n::tr_owned("own.profile.edited_an_invite_link"),
+        "chatEventInviteLinkRevoked" => crate::i18n::tr_owned("own.profile.revoked_an_invite_link"),
         "chatEventPermissionsChanged" => {
             crate::i18n::tr_owned("own.profile.changed_the_default_permissions")
         }
-        "chatEventIsForumToggled" => {
-            crate::i18n::tr_owned("own.profile.turned_topics_on_or_off")
-        }
+        "chatEventIsForumToggled" => crate::i18n::tr_owned("own.profile.turned_topics_on_or_off"),
         "chatEventLinkedChatChanged" => {
             crate::i18n::tr_owned("own.profile.changed_the_linked_chat")
         }
@@ -3796,6 +4930,7 @@ fn group_edit_event_action_text(action: &Value) -> String {
 pub(crate) fn group_edit_apply_stats(
     data: &mut GroupEditData,
     update: &Value,
+    users: &HashMap<i64, UserInfo>,
 ) -> Vec<(String, String)> {
     let kind = json_str(update, "@type").unwrap_or_default();
     if kind != "chatStatisticsChannel" && kind != "chatStatisticsSupergroup" {
@@ -3826,14 +4961,61 @@ pub(crate) fn group_edit_apply_stats(
         }
     }
     data.stats = stats;
+    if let Some(period) = update.get("period") {
+        data.stat_period_start = json_i64(period, "start_date").unwrap_or(0);
+        data.stat_period_end = json_i64(period, "end_date").unwrap_or(0);
+    }
     // 概览区的补充趋势值：
     // 频道是「平均浏览 / 分享 / 回应（消息与故事）+ 通知开启比例」，超群是「消息 / 浏览 / 发消息人数」。
     data.stats_trends = group_edit_stats_trends(&kind, update);
+    if kind == "chatStatisticsSupergroup" {
+        data.top_senders = json_array(update, "top_senders")
+            .iter()
+            .filter_map(|item| {
+                let user_id = json_i64(item, "user_id")?;
+                let sent = json_i64(item, "sent_message_count").unwrap_or(0);
+                let average = json_i64(item, "average_character_count").unwrap_or(0);
+                Some(group_edit_stat_person(
+                    users,
+                    user_id,
+                    sent,
+                    format!("{sent} · {average}"),
+                ))
+            })
+            .collect();
+        data.top_administrators = json_array(update, "top_administrators")
+            .iter()
+            .filter_map(|item| {
+                let user_id = json_i64(item, "user_id")?;
+                let deleted = json_i64(item, "deleted_message_count").unwrap_or(0);
+                let banned = json_i64(item, "banned_user_count").unwrap_or(0);
+                let restricted = json_i64(item, "restricted_user_count").unwrap_or(0);
+                Some(group_edit_stat_person(
+                    users,
+                    user_id,
+                    deleted + banned + restricted,
+                    format!("{deleted} · {banned} · {restricted}"),
+                ))
+            })
+            .collect();
+        data.top_inviters = json_array(update, "top_inviters")
+            .iter()
+            .filter_map(|item| {
+                let user_id = json_i64(item, "user_id")?;
+                let added = json_i64(item, "added_member_count").unwrap_or(0);
+                Some(group_edit_stat_person(users, user_id, added, String::new()))
+            })
+            .collect();
+    } else {
+        data.top_senders.clear();
+        data.top_administrators.clear();
+        data.top_inviters.clear();
+    }
 
     // 图表清单：
     // - 频道 12 张（含即时预览互动）
     // - 超级群 8 张
-    // 标题直接用 own.web.statspage_* key（原 web 层已并入 own.json）。
+    // 图表标题使用既有统计文案键。
     let specs: &[ChartSpec] = if kind == "chatStatisticsChannel" {
         CHANNEL_CHART_SPECS
     } else {
@@ -3846,7 +5028,7 @@ pub(crate) fn group_edit_apply_stats(
             continue;
         };
         let title = crate::i18n::tr_owned(spec.title);
-        let (chart, token) = group_edit_chart_from(value, spec.key, &title, spec.axis);
+        let (chart, token) = group_edit_chart_from(value, spec.key, &title, spec.axis, spec.kind);
         if let Some(token) = token {
             requests.push((spec.key.to_owned(), token));
         }
@@ -3856,6 +5038,23 @@ pub(crate) fn group_edit_apply_stats(
     charts.retain(|chart| chart.error.is_none());
     data.charts = charts;
     requests
+}
+
+fn group_edit_stat_person(
+    users: &HashMap<i64, UserInfo>,
+    user_id: i64,
+    value: i64,
+    detail: String,
+) -> GroupStatPerson {
+    let name = group_edit_user_name(users, user_id);
+    GroupStatPerson {
+        user_id,
+        accent: theme::avatar_color_index(&name) as u8,
+        name,
+        photo: group_edit_user_photo(users, user_id),
+        value,
+        detail,
+    }
 }
 
 /// chatStatistics* 的 statisticalValue 字段 → 概览趋势行（拿不到就跳过，不画空行）。
@@ -3881,11 +5080,7 @@ fn group_edit_stats_trends(
                 "own.common.avg_message_reactions",
                 false,
             ),
-            (
-                "mean_story_view_count",
-                "own.common.avg_story_views",
-                false,
-            ),
+            ("mean_story_view_count", "own.common.avg_story_views", false),
             (
                 "mean_story_share_count",
                 "own.common.avg_story_shares",
@@ -3898,11 +5093,7 @@ fn group_edit_stats_trends(
             ),
         ]
     } else {
-        &[(
-            "sender_count",
-            "own.common.senders",
-            false,
-        )]
+        &[("sender_count", "own.common.senders", false)]
     };
     let mut out = Vec::new();
     for (field, title, percent) in specs {
@@ -3940,6 +5131,7 @@ struct ChartSpec {
     title: &'static str,
     field: &'static str,
     axis: StatAxis,
+    kind: StatSeriesKind,
 }
 
 /// 频道图表（12 张）。
@@ -3949,72 +5141,84 @@ const CHANNEL_CHART_SPECS: &[ChartSpec] = &[
         title: "ChannelMembers",
         field: "member_count_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::Line,
     },
     ChartSpec {
         key: "joins",
         title: "own.common.statspage_graphjoin",
         field: "join_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::Line,
     },
     ChartSpec {
         key: "mute",
         title: "own.common.muted_and_unmuted",
         field: "mute_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::Line,
     },
     ChartSpec {
         key: "view_by_hour",
         title: "own.common.views_by_hour",
         field: "view_count_by_hour_graph",
         axis: StatAxis::Hour,
+        kind: StatSeriesKind::Step,
     },
     ChartSpec {
         key: "view_by_source",
         title: "ViewsBySourceChartTitle",
         field: "view_count_by_source_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
     ChartSpec {
         key: "join_by_source",
         title: "own.common.join_sources",
         field: "join_by_source_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
     ChartSpec {
         key: "language",
         title: "LanguagesChartTitle",
         field: "language_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedArea,
     },
     ChartSpec {
         key: "interactions",
         title: "own.common.message_views_and_shares",
         field: "message_interaction_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::DualStep,
     },
     ChartSpec {
         key: "instant_view",
         title: "own.common.instant_view_views",
         field: "instant_view_interaction_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::DualStep,
     },
     ChartSpec {
         key: "message_reaction",
         title: "own.common.message_reactions",
         field: "message_reaction_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
     ChartSpec {
         key: "story_interaction",
         title: "StoryInteractionsChartTitle",
         field: "story_interaction_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::DualStep,
     },
     ChartSpec {
         key: "story_reaction",
         title: "StoryReactionsByEmotionChartTitle",
         field: "story_reaction_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
 ];
 
@@ -4025,48 +5229,56 @@ const SUPERGROUP_CHART_SPECS: &[ChartSpec] = &[
         title: "ChannelMembers",
         field: "member_count_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::Line,
     },
     ChartSpec {
         key: "joins",
         title: "own.common.statspage_graphjoin",
         field: "join_graph",
         axis: StatAxis::Date,
+        kind: StatSeriesKind::Line,
     },
     ChartSpec {
         key: "join_by_source",
         title: "own.common.join_sources",
         field: "join_by_source_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
     ChartSpec {
         key: "language",
         title: "LanguagesChartTitle",
         field: "language_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedArea,
     },
     ChartSpec {
         key: "messages",
         title: "own.common.message_content",
         field: "message_content_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::StackedBar,
     },
     ChartSpec {
         key: "action",
         title: "own.common.administrator_actions",
         field: "action_graph",
-        axis: StatAxis::Ordinal,
+        axis: StatAxis::Date,
+        kind: StatSeriesKind::DualLine,
     },
     ChartSpec {
         key: "day",
         title: "own.common.activity_by_hour",
         field: "day_graph",
         axis: StatAxis::Hour,
+        kind: StatSeriesKind::Step,
     },
     ChartSpec {
         key: "week",
         title: "own.common.activity_by_weekday",
         field: "week_graph",
         axis: StatAxis::Weekday,
+        kind: StatSeriesKind::Bar,
     },
 ];
 
@@ -4076,20 +5288,16 @@ fn group_edit_chart_from(
     key: &str,
     title: &str,
     axis: StatAxis,
+    kind: StatSeriesKind,
 ) -> (
     crate::ui::pages::profile_edit::GroupStatChart,
     Option<String>,
 ) {
-    use crate::ui::pages::profile_edit::{GroupStatChart, StatSeriesKind};
+    use crate::ui::pages::profile_edit::GroupStatChart;
     let mut chart = GroupStatChart {
         key: key.to_owned(),
         title: title.to_owned(),
-        // 分类统计（来源 / 语言 / 消息类型 / 小时 / 星期）画柱状；时间序列画折线。
-        kind: if axis == StatAxis::Date {
-            StatSeriesKind::Line
-        } else {
-            StatSeriesKind::Bar
-        },
+        kind,
         axis,
         ..Default::default()
     };
@@ -4117,9 +5325,301 @@ fn group_edit_chart_from(
     }
 }
 
-/// 解析 TDLib 图表 JSON：columns 定义序列，data 每行是 {x, y}（单序列）
-/// 或 {x, values:{column_id: y}}（多序列）。
+/// 解析 TDLib 图表 JSON，保留服务端声明的图形类型、堆叠方式、颜色键与分类标签。
+///
+/// TDLib 的统计图使用列式结构：`columns` 的每项是 `[id, v1, v2, ...]`，
+/// `names` / `colors` / `types` 给出列元信息；时间序列的 x 可能以毫秒或秒传入。
 fn group_edit_parse_graph_data(
+    chart: &mut crate::ui::pages::profile_edit::GroupStatChart,
+    json: &str,
+) {
+    let Ok(root) = serde_json::from_str::<Value>(json) else {
+        return;
+    };
+    if parse_graph_columnar(&root, chart) {
+        return;
+    }
+    group_edit_parse_graph_data_legacy(chart, json);
+}
+
+fn parse_graph_columnar(
+    root: &Value,
+    chart: &mut crate::ui::pages::profile_edit::GroupStatChart,
+) -> bool {
+    use crate::ui::pages::profile_edit::GroupStatSeries;
+    let column_items = root
+        .get("columns")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if !column_items.iter().any(|column| column.is_array()) {
+        return false;
+    }
+
+    let names = graph_string_map(root, "names");
+    let colors = graph_string_map(root, "colors");
+    let types = graph_type_map(root);
+    let supplied_labels = graph_x_labels(root);
+    let mut xs: Vec<f64> = Vec::new();
+    let mut labels: Vec<String> = Vec::new();
+    let mut raw: Vec<(String, Vec<(usize, f64)>)> = Vec::new();
+    let mut max_len = supplied_labels.len();
+    for column in column_items {
+        let Some(values) = column.as_array() else {
+            continue;
+        };
+        let Some(id) = values.first().and_then(Value::as_str) else {
+            continue;
+        };
+        if id == "x" {
+            for (index, value) in values.iter().skip(1).enumerate() {
+                let text = value.as_str().unwrap_or("");
+                let number = value
+                    .as_f64()
+                    .or_else(|| text.trim().parse::<f64>().ok())
+                    .filter(|number| number.is_finite());
+                xs.push(number.unwrap_or(index as f64));
+                let label = if text.trim().is_empty() {
+                    supplied_labels.get(index).cloned().unwrap_or_default()
+                } else {
+                    text.to_owned()
+                };
+                labels.push(label);
+            }
+            max_len = max_len.max(xs.len());
+            continue;
+        }
+        let mut points = Vec::new();
+        for (index, value) in values.iter().skip(1).enumerate() {
+            let text = value.as_str().unwrap_or("");
+            let number = value
+                .as_f64()
+                .or_else(|| text.trim().parse::<f64>().ok())
+                .filter(|number| number.is_finite());
+            if let Some(y) = number {
+                points.push((index, y));
+            }
+        }
+        max_len = max_len.max(points.last().map_or(0, |(index, _)| index + 1));
+        raw.push((id.to_owned(), points));
+    }
+    if raw.is_empty() {
+        return false;
+    }
+    if xs.is_empty() {
+        xs = (0..max_len).map(|index| index as f64).collect();
+    }
+    if labels.len() < max_len {
+        labels.resize(max_len, String::new());
+    }
+
+    let mut series = Vec::new();
+    for (series_index, (id, points)) in raw.into_iter().enumerate() {
+        let meta = types.get(&id);
+        let name = meta
+            .and_then(|item| (!item.name.is_empty()).then(|| item.name.clone()))
+            .or_else(|| names.get(&id).cloned())
+            .unwrap_or_else(|| {
+                if series_index == 0 {
+                    chart.title.clone()
+                } else {
+                    id.clone()
+                }
+            });
+        let color = meta
+            .and_then(|item| (!item.color.is_empty()).then(|| item.color.clone()))
+            .or_else(|| colors.get(&id).cloned());
+        let aligned = points
+            .into_iter()
+            .map(|(index, y)| (xs.get(index).copied().unwrap_or(index as f64), y))
+            .collect();
+        series.push(GroupStatSeries {
+            name,
+            color_key: graph_color_key(color.as_deref()),
+            points: aligned,
+        });
+    }
+    normalize_graph_axis_x(chart.axis, &mut series);
+    series.retain(|item| !item.points.is_empty());
+    if series.is_empty() {
+        return false;
+    }
+    let kind = graph_effective_kind(root, &types, chart.kind);
+    chart.kind = kind;
+    chart.x_labels = if labels.iter().any(|label| !label.trim().is_empty()) {
+        labels
+    } else {
+        Vec::new()
+    };
+    chart.x_step = graph_time_step(&series);
+    chart.series = series;
+    chart.loading = false;
+    true
+}
+
+#[derive(Clone, Default)]
+struct GraphColumnMeta {
+    name: String,
+    color: String,
+    kind: String,
+}
+
+fn graph_string_map(root: &Value, key: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Some(map) = root.get(key).and_then(Value::as_object) else {
+        return out;
+    };
+    for (id, value) in map {
+        if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
+            out.insert(id.clone(), text.to_owned());
+        }
+    }
+    out
+}
+
+fn graph_type_map(root: &Value) -> HashMap<String, GraphColumnMeta> {
+    let mut out = HashMap::new();
+    let Some(raw) = root.get("types") else {
+        return out;
+    };
+    let entries: Vec<(String, &Value)> = if let Some(map) = raw.as_object() {
+        map.iter().map(|(id, value)| (id.clone(), value)).collect()
+    } else if let Some(items) = raw.as_array() {
+        items
+            .iter()
+            .filter_map(|item| {
+                let id = item.get("id").and_then(Value::as_str)?;
+                Some((id.to_owned(), item))
+            })
+            .collect()
+    } else {
+        return out;
+    };
+    for (id, value) in entries {
+        let mut meta = GraphColumnMeta::default();
+        if let Some(text) = value.as_str() {
+            meta.kind = text.to_ascii_lowercase();
+        } else if let Some(object) = value.as_object() {
+            meta.kind = object
+                .get("type")
+                .or_else(|| object.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            meta.name = object
+                .get("name")
+                .or_else(|| object.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            meta.color = object
+                .get("color")
+                .or_else(|| object.get("borderColor"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+        }
+        out.insert(id, meta);
+    }
+    out
+}
+
+fn graph_x_labels(root: &Value) -> Vec<String> {
+    let raw = root
+        .get("labels")
+        .and_then(|value| {
+            value
+                .as_array()
+                .or_else(|| value.get("x").and_then(Value::as_array))
+        })
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    raw.iter()
+        .map(|value| match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+fn graph_color_key(raw: Option<&str>) -> Option<String> {
+    let raw = raw?.trim();
+    let key = raw.split('#').next().unwrap_or_default().trim();
+    if key.is_empty() || key.starts_with('#') {
+        return None;
+    }
+    let key = key.to_ascii_lowercase();
+    [
+        "blue",
+        "green",
+        "red",
+        "golden",
+        "lightblue",
+        "lightgreen",
+        "orange",
+        "indigo",
+    ]
+    .contains(&key.as_str())
+    .then_some(key)
+}
+
+fn graph_effective_kind(
+    root: &Value,
+    types: &HashMap<String, GraphColumnMeta>,
+    fallback: crate::ui::pages::profile_edit::StatSeriesKind,
+) -> crate::ui::pages::profile_edit::StatSeriesKind {
+    use crate::ui::pages::profile_edit::StatSeriesKind;
+    let stacked = root
+        .get("stacked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let percentage = root
+        .get("percentage")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let y_scaled = root
+        .get("y_scaled")
+        .or_else(|| root.get("yScaled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let kinds: Vec<&str> = types
+        .values()
+        .map(|meta| meta.kind.as_str())
+        .filter(|kind| !kind.is_empty())
+        .collect();
+    let has_area = kinds.iter().any(|kind| *kind == "area");
+    let has_bar = kinds.iter().any(|kind| *kind == "bar");
+    let has_step = kinds.iter().any(|kind| *kind == "step");
+    if y_scaled || fallback.is_dual() {
+        return if has_step || fallback.is_step() {
+            StatSeriesKind::DualStep
+        } else {
+            StatSeriesKind::DualLine
+        };
+    }
+    let percentage_line = percentage
+        && matches!(
+            fallback,
+            StatSeriesKind::Line | StatSeriesKind::Step | StatSeriesKind::StackedArea
+        );
+    if has_area || fallback == StatSeriesKind::StackedArea || percentage_line {
+        return StatSeriesKind::StackedArea;
+    }
+    if has_bar || stacked || matches!(fallback, StatSeriesKind::Bar | StatSeriesKind::StackedBar) {
+        return if stacked || fallback.is_stacked() || percentage {
+            StatSeriesKind::StackedBar
+        } else {
+            StatSeriesKind::Bar
+        };
+    }
+    if has_step || fallback == StatSeriesKind::Step {
+        return StatSeriesKind::Step;
+    }
+    StatSeriesKind::Line
+}
+
+fn group_edit_parse_graph_data_legacy(
     chart: &mut crate::ui::pages::profile_edit::GroupStatChart,
     json: &str,
 ) {
@@ -4127,62 +5627,148 @@ fn group_edit_parse_graph_data(
     let Ok(root) = serde_json::from_str::<Value>(json) else {
         return;
     };
-    let columns: Vec<(String, String)> = root
+    let names = root.get("names").and_then(Value::as_object);
+    let column_items = root
         .get("columns")
         .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .enumerate()
-                .map(|(index, column)| {
-                    let id = json_str(column, "id")
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| index.to_string());
-                    let name = json_str(column, "name")
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| chart.title.clone());
-                    (id, name)
-                })
-                .collect()
-        })
+        .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut series: Vec<GroupStatSeries> = if columns.is_empty() {
-        vec![GroupStatSeries {
-            name: chart.title.clone(),
-            points: Vec::new(),
-        }]
-    } else {
-        columns
-            .iter()
-            .map(|(_, name)| GroupStatSeries {
-                name: name.clone(),
-                points: Vec::new(),
-            })
-            .collect()
-    };
-    let mut rows = 0.0_f64;
-    if let Some(items) = root.get("data").and_then(Value::as_array) {
-        for row in items {
-            let x = row.get("x").and_then(Value::as_f64).unwrap_or_else(|| {
-                let value = rows;
-                rows += 1.0;
-                value
+    let columnar = column_items
+        .iter()
+        .any(|column| column.as_array().is_some());
+    let mut series: Vec<GroupStatSeries> = Vec::new();
+    if columnar {
+        let mut xs: Vec<f64> = Vec::new();
+        let mut raw: Vec<(String, Vec<f64>)> = Vec::new();
+        for column in column_items {
+            let Some(values) = column.as_array() else {
+                continue;
+            };
+            let Some(id) = values.first().and_then(Value::as_str) else {
+                continue;
+            };
+            let numbers: Vec<f64> = values.iter().skip(1).filter_map(Value::as_f64).collect();
+            if id == "x" {
+                xs = numbers;
+            } else {
+                raw.push((id.to_string(), numbers));
+            }
+        }
+        for (index, (id, values)) in raw.into_iter().enumerate() {
+            let name = names
+                .and_then(|map| map.get(&id))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| if index == 0 { chart.title.clone() } else { id });
+            let points = if xs.is_empty() {
+                values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, y)| (index as f64, y))
+                    .collect()
+            } else {
+                xs.iter().copied().zip(values).collect::<Vec<(f64, f64)>>()
+            };
+            series.push(GroupStatSeries {
+                name,
+                color_key: None,
+                points,
             });
-            if let Some(y) = row.get("y").and_then(Value::as_f64) {
-                series[0].points.push((x, y));
-            } else if let Some(values) = row.get("values").and_then(Value::as_object) {
-                for (index, (id, _)) in columns.iter().enumerate() {
-                    if let Some(y) = values.get(id).and_then(Value::as_f64) {
-                        series[index].points.push((x, y));
+        }
+    } else {
+        let columns: Vec<(String, String)> = column_items
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                let id = json_str(column, "id")
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| index.to_string());
+                let name = json_str(column, "name")
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        names
+                            .and_then(|map| map.get(&id))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| chart.title.clone());
+                (id, name)
+            })
+            .collect();
+        if columns.is_empty() {
+            series.push(GroupStatSeries {
+                name: chart.title.clone(),
+                color_key: None,
+                points: Vec::new(),
+            });
+        } else {
+            series.extend(columns.iter().map(|(_, name)| GroupStatSeries {
+                name: name.clone(),
+                color_key: None,
+                points: Vec::new(),
+            }));
+        }
+        let mut rows = 0.0_f64;
+        if let Some(items) = root.get("data").and_then(Value::as_array) {
+            for row in items {
+                let x = row.get("x").and_then(Value::as_f64).unwrap_or_else(|| {
+                    let value = rows;
+                    rows += 1.0;
+                    value
+                });
+                if let Some(y) = row.get("y").and_then(Value::as_f64) {
+                    series[0].points.push((x, y));
+                } else if let Some(values) = row.get("values").and_then(Value::as_object) {
+                    for (index, (id, _)) in columns.iter().enumerate() {
+                        if let Some(y) = values.get(id).and_then(Value::as_f64) {
+                            series[index].points.push((x, y));
+                        }
                     }
                 }
             }
         }
     }
+    normalize_graph_axis_x(chart.axis, &mut series);
     series.retain(|item| !item.points.is_empty());
     chart.x_step = graph_time_step(&series);
     chart.series = series;
     chart.loading = false;
+}
+
+fn normalize_graph_axis_x(
+    axis: crate::ui::pages::profile_edit::StatAxis,
+    series: &mut [crate::ui::pages::profile_edit::GroupStatSeries],
+) {
+    use crate::ui::pages::profile_edit::StatAxis;
+    let max_x = series
+        .iter()
+        .flat_map(|item| item.points.iter().map(|(x, _)| *x))
+        .fold(0.0_f64, f64::max);
+    if max_x <= 0.0 {
+        return;
+    }
+    for item in series {
+        for (x, _) in &mut item.points {
+            *x = match axis {
+                StatAxis::Date if max_x > 100_000_000_000.0 => *x / 1000.0,
+                StatAxis::Hour if max_x > 23.0 && max_x <= 86_400_000.0 => *x / 3_600_000.0,
+                StatAxis::Hour if max_x > 86_400_000.0 => {
+                    ((*x / 1000.0 + 8.0 * 3600.0).rem_euclid(86_400.0)) / 3600.0
+                }
+                StatAxis::Weekday if max_x > 6.0 && max_x <= 604_800_000.0 => *x / 86_400_000.0,
+                StatAxis::Weekday if max_x > 604_800_000.0 => {
+                    let seconds = if max_x > 100_000_000_000.0 {
+                        *x / 1000.0
+                    } else {
+                        *x
+                    };
+                    let day = (seconds + 8.0 * 3600.0).div_euclid(86_400.0);
+                    (day + 3.0).rem_euclid(7.0)
+                }
+                _ => *x,
+            };
+        }
+    }
 }
 
 /// 图表的时间步长 x[1] - x[0]（取第一条序列的第一个间隔）。
@@ -4289,26 +5875,17 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
                     }
                 }
             };
-            push(
-                "own.common.count_stories_per_day",
-                "story_per_day_count",
-            );
+            push("own.common.count_stories_per_day", "story_per_day_count");
             push(
                 "own.common.count_custom_emoji_responses",
                 "custom_emoji_reaction_count",
             );
-            push(
-                "own.common.count_title_colors",
-                "title_color_count",
-            );
+            push("own.common.count_title_colors", "title_color_count");
             push(
                 "own.common.count_profile_photo_colors",
                 "profile_accent_color_count",
             );
-            push(
-                "own.common.count_background_colors",
-                "accent_color_count",
-            );
+            push("own.common.count_background_colors", "accent_color_count");
             push(
                 "own.common.count_chat_theme_backgrounds",
                 "chat_theme_background_count",
@@ -4318,18 +5895,12 @@ pub(crate) fn group_edit_apply_boost_features(data: &mut GroupEditData, update: 
                     perks.push(crate::i18n::tr_owned(title));
                 }
             };
-            flag(
-                "can_set_custom_background",
-                "own.common.custom_wallpaper",
-            );
+            flag("can_set_custom_background", "own.common.custom_wallpaper");
             flag(
                 "can_set_custom_emoji_sticker_set",
                 "own.common.custom_emoji_sticker_set",
             );
-            flag(
-                "can_enable_automatic_translation",
-                "AutomaticTranslation",
-            );
+            flag("can_enable_automatic_translation", "AutomaticTranslation");
             flag("can_recognize_speech", "PremiumPreviewVoiceToText");
             flag(
                 "can_disable_sponsored_messages",

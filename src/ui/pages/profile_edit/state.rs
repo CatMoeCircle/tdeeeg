@@ -4,8 +4,8 @@
 //! GroupEditOutcome（一帧的输出）、GroupEditState（页面内草稿 + sync）。
 
 use super::types::{
-    AdminRights, GroupEditData, GroupEditPage, GroupKind, GroupPermissions, InviteLinkDraft,
-    ReactionsMode, TopicsLayout,
+    AdminRights, EventLogFilters, GroupEditData, GroupEditPage, GroupKind, GroupPermissions,
+    InviteLinkDraft, ReactionsMode, RestrictedMemberDraft, TopicsLayout,
 };
 use crate::store::models::AvatarPhoto;
 
@@ -15,6 +15,7 @@ pub enum GroupConfirm {
     Delete,
     Leave,
     RevokeInviteLink,
+    DiscardChanges,
 }
 
 impl GroupConfirm {
@@ -34,7 +35,8 @@ impl GroupConfirm {
                     crate::i18n::tr_owned("LeaveMegaMenu")
                 }
             }
-            Self::RevokeInviteLink => crate::i18n::tr("InviteLinksRevokeTitle", "撤销邀请链接"),
+            Self::RevokeInviteLink => crate::i18n::tr("RevokeLink", "Revoke Link"),
+            Self::DiscardChanges => crate::i18n::tr("UnsavedChanges", "Unsaved Changes"),
         }
     }
 
@@ -44,19 +46,29 @@ impl GroupConfirm {
                 if kind.is_channel() {
                     crate::i18n::tr_owned("own.profile.deleting_the_channel_will_also_delete_all_its_messages_continue")
                 } else {
-                    crate::i18n::tr_owned("own.profile.deleting_the_group_will_also_delete_all_its_messages_continue")
+                    crate::i18n::tr_owned(
+                        "own.profile.deleting_the_group_will_also_delete_all_its_messages_continue",
+                    )
                 }
             }
             Self::Leave => {
                 if kind.is_channel() {
-                    crate::i18n::tr_owned("own.profile.the_channel_will_be_removed_from_your_chat_list")
+                    crate::i18n::tr_owned(
+                        "own.profile.the_channel_will_be_removed_from_your_chat_list",
+                    )
                 } else {
-                    crate::i18n::tr_owned("own.profile.the_group_will_be_removed_from_your_chat_list")
+                    crate::i18n::tr_owned(
+                        "own.profile.the_group_will_be_removed_from_your_chat_list",
+                    )
                 }
             }
             Self::RevokeInviteLink => {
                 crate::i18n::tr_owned("own.profile.the_link_will_stop_working_immediately_continue")
             }
+            Self::DiscardChanges => crate::i18n::tr(
+                "PhotoEditorDiscardAlert",
+                "Are you sure you want to discard all changes?",
+            ),
         }
     }
 
@@ -76,9 +88,8 @@ impl GroupConfirm {
                     crate::i18n::tr_owned("LeaveMegaMenu")
                 }
             }
-            Self::RevokeInviteLink => {
-                crate::i18n::tr("InviteLinksRevoke", "own.profile.revoke")
-            }
+            Self::RevokeInviteLink => crate::i18n::tr("RevokeButton", "Revoke"),
+            Self::DiscardChanges => crate::i18n::tr("Discard", "Discard"),
         }
     }
 }
@@ -112,6 +123,8 @@ pub enum GroupEditAction {
     SetAutoTranslate(bool),
     /// 保存群组类型（公开 + t.me 用户名）。
     SaveType { public: bool, username: String },
+    /// 启用或停用一个已有用户名。
+    SetUsernameActive { username: String, active: bool },
     /// 保存默认成员权限（含慢速模式 / 付费消息 / 助推免限）。
     SavePermissions(Box<GroupPermissions>),
     /// 保存话题开关与布局。
@@ -161,6 +174,8 @@ pub enum GroupEditAction {
     },
     /// 撤销邀请链接（确认后）。
     RevokeInviteLink(String),
+    /// 从已撤销链接列表中删除记录。
+    DeleteRevokedInviteLink(String),
     /// 删除群组 / 频道（确认后）。
     DeleteChat,
     /// 退出群组 / 频道（确认后）。
@@ -169,6 +184,8 @@ pub enum GroupEditAction {
     Retry,
     /// 列表行右键菜单：打开该成员的资料页。
     OpenMemberProfile(i64),
+    /// 进入限制成员详情页。
+    OpenRestrictedMember(i64),
     /// 列表行右键菜单「设为管理员 / 管理员权限」：由页面打开权限弹窗（App 不处理）。
     OpenAdminRights(i64),
     /// 管理员权限弹窗保存：setChatMemberStatus(Administrator, rights)。
@@ -185,6 +202,30 @@ pub enum GroupEditAction {
     AddBackMember(i64),
     /// 黑名单「从列表中移除」（status → Left，解除封禁但不加回）。
     DeleteBannedMember(i64),
+    /// 保存受限成员权限与到期时间。
+    SaveRestrictedMember {
+        user_id: i64,
+        permissions: Box<GroupPermissions>,
+        until_date: i64,
+        is_member: bool,
+    },
+    /// 从受限成员中移除限制。
+    UnrestrictMember(i64),
+    /// 阻止 / 封禁成员。
+    BanMember(i64),
+    /// 切换隐藏成员。
+    SetHiddenMembers(bool),
+    /// 切换频道签名与发送者资料。
+    SetChannelSigning {
+        sign_messages: bool,
+        show_message_sender: bool,
+    },
+    /// 切换反垃圾保护。
+    SetAggressiveAntiSpam(bool),
+    /// 应用近期操作筛选。
+    ApplyEventFilters(EventLogFilters),
+    /// 加载更多近期操作。
+    LoadMoreEvents,
 }
 
 /// 页面交互结果。
@@ -209,30 +250,57 @@ impl GroupEditOutcome {
 #[derive(Clone, Debug)]
 pub struct EditMenuEntry {
     pub label: String,
+    pub subtitle: Option<String>,
     pub icon: crate::ui::components::icons::Icon,
     pub action: GroupEditAction,
     /// 红色危险项（移除 / 撤销 / 从列表移除）。
     pub danger: bool,
+    /// 仍在普通项区，但在它之前插入分隔条。
+    pub separator_before: bool,
 }
 
 /// 一帧内的右键菜单请求：弹出位置 + 菜单项。
 #[derive(Clone, Debug)]
 pub struct EditMenuRequest {
     pub position: eframe::egui::Pos2,
+    /// `Some` 时优先锚定到按钮矩形；触摸设备使用底部动作面板。
+    pub anchor: Option<eframe::egui::Rect>,
+    pub touch: bool,
     pub items: Vec<EditMenuEntry>,
 }
 
-/// 管理员权限弹窗草稿（user_id 决定写谁；None = 弹窗未打开）。
+/// 管理员权限详情草稿。
 #[derive(Clone, Debug)]
 pub struct AdminEditDraft {
     pub user_id: i64,
     pub name: String,
+    pub username: String,
+    pub is_bot: bool,
     /// 目标成员头像照片（`user.profile_photo`）。
     pub photo: Option<AvatarPhoto>,
     pub custom_title: String,
+    pub original_title: String,
     pub rights: AdminRights,
+    pub original_rights: AdminRights,
     /// 目标已经是管理员（true = 修改权限，false = 新设为管理员）。
     pub existing: bool,
+    /// getChatMember 已返回权威权限位。
+    pub loaded: bool,
+}
+
+/// 成员选择弹窗的用途。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemberPickerMode {
+    #[default]
+    AddAdmin,
+    AddRestriction,
+}
+
+/// 成员选择弹窗状态。
+#[derive(Clone, Debug, Default)]
+pub struct MemberPickerState {
+    pub mode: MemberPickerMode,
+    pub query: String,
 }
 
 /// 页面内草稿状态（每个聊天一份；切换 chat_id 时由 sync 重置）。
@@ -265,10 +333,31 @@ pub struct GroupEditState {
     /// 邀请链接编辑弹窗草稿；None = 弹窗未打开。
     pub invite_edit: Option<InviteLinkDraft>,
     pub media_expanded: bool,
+    pub admin_media_expanded: bool,
+    pub admin_stories_expanded: bool,
+    pub restricted_media_expanded: bool,
     /// 列表行右键菜单请求（本帧由行发起，同一帧由 menu::group_edit_menu 消费）。
     pub menu: Option<EditMenuRequest>,
     /// 管理员权限弹窗草稿。
     pub admin_edit: Option<AdminEditDraft>,
+    /// 受限成员详情页草稿。
+    pub restricted_edit: Option<RestrictedMemberDraft>,
+    /// 从成员中选择新管理员 / 新限制对象的弹窗。
+    pub member_picker: Option<MemberPickerState>,
+    /// 近期操作筛选草稿与弹窗展开态。
+    pub event_filters: EventLogFilters,
+    pub event_filters_applied: EventLogFilters,
+    pub event_filters_open: bool,
+    pub event_search: String,
+    pub events_loading: bool,
+    pub events_has_more: bool,
+    /// 统计页当前隐藏的序列（`chart_key:series_index`）。
+    pub stats_hidden_series: Vec<String>,
+    pub stats_expanded_people: bool,
+    /// 最近一帧是否使用触摸 / 手写笔输入。
+    pub touch_mode: bool,
+    /// 当前页面进入时刻，供页面过渡使用。
+    pub page_entered_at: f64,
 }
 
 impl Default for GroupEditState {
@@ -297,8 +386,23 @@ impl Default for GroupEditState {
             revoke_link: None,
             invite_edit: None,
             media_expanded: false,
+            admin_media_expanded: true,
+            admin_stories_expanded: false,
+            restricted_media_expanded: false,
             menu: None,
             admin_edit: None,
+            restricted_edit: None,
+            member_picker: None,
+            event_filters: EventLogFilters::default(),
+            event_filters_applied: EventLogFilters::default(),
+            event_filters_open: false,
+            event_search: String::new(),
+            events_loading: false,
+            events_has_more: false,
+            stats_hidden_series: Vec::new(),
+            stats_expanded_people: false,
+            touch_mode: false,
+            page_entered_at: 0.0,
         }
     }
 }
@@ -334,8 +438,22 @@ impl GroupEditState {
         self.revoke_link = None;
         self.invite_edit = None;
         self.media_expanded = false;
+        self.admin_media_expanded = true;
+        self.admin_stories_expanded = false;
+        self.restricted_media_expanded = false;
         self.menu = None;
         self.admin_edit = None;
+        self.restricted_edit = None;
+        self.member_picker = None;
+        self.event_filters = EventLogFilters::default();
+        self.event_filters_applied = EventLogFilters::default();
+        self.event_filters_open = false;
+        self.event_search.clear();
+        self.events_loading = false;
+        self.events_has_more = false;
+        self.stats_hidden_series.clear();
+        self.stats_expanded_people = false;
+        self.page_entered_at = 0.0;
     }
 
     /// 首次只读数据全部到齐后灌进草稿（保留当前二级页与弹窗；加载期间的编辑会被覆盖）。
@@ -344,12 +462,34 @@ impl GroupEditState {
         let confirm = self.confirm;
         let revoke_link = self.revoke_link.clone();
         let invite_edit = self.invite_edit.clone();
+        let admin_edit = self.admin_edit.clone();
+        let restricted_edit = self.restricted_edit.clone();
+        let member_picker = self.member_picker.clone();
+        let event_filters = self.event_filters.clone();
+        let event_filters_applied = self.event_filters_applied.clone();
+        let event_filters_open = self.event_filters_open;
+        let event_search = self.event_search.clone();
+        let stats_hidden_series = self.stats_hidden_series.clone();
+        let stats_expanded_people = self.stats_expanded_people;
+        let events_loading = self.events_loading;
+        let events_has_more = self.events_has_more;
         self.chat_id = None;
         self.sync(data);
         self.page = page;
         self.confirm = confirm;
         self.revoke_link = revoke_link;
         self.invite_edit = invite_edit;
+        self.admin_edit = admin_edit;
+        self.restricted_edit = restricted_edit;
+        self.member_picker = member_picker;
+        self.event_filters = event_filters;
+        self.event_filters_applied = event_filters_applied;
+        self.event_filters_open = event_filters_open;
+        self.event_search = event_search;
+        self.stats_hidden_series = stats_hidden_series;
+        self.stats_expanded_people = stats_expanded_people;
+        self.events_loading = events_loading;
+        self.events_has_more = events_has_more;
     }
 
     pub fn title_dirty(&self, data: &GroupEditData) -> bool {

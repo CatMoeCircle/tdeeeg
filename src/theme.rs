@@ -1019,6 +1019,49 @@ pub fn peer_accent_color(accent: Option<u8>) -> Color32 {
     peer_accent_palette_color(usize::from(index), is_dark())
 }
 
+/// 统计图表的专属序列色阶。
+///
+/// 与成功 / 警告 / 危险等语义色分离，避免普通数据系列误用红绿含义；深浅主题各自保证
+/// 在白卡和深色卡上的对比度。顺序固定，便于高亮同一序列时图例、折线和选中点保持一致。
+pub fn chart_color(key: Option<&str>, index: usize) -> Color32 {
+    let palette = if is_dark() {
+        [
+            Color32::from_rgb(0x62, 0xa5, 0xff),
+            Color32::from_rgb(0x9a, 0x94, 0xff),
+            Color32::from_rgb(0x54, 0xbd, 0xeb),
+            Color32::from_rgb(0xf0, 0xc1, 0x5f),
+            Color32::from_rgb(0xf4, 0x77, 0x7f),
+            Color32::from_rgb(0x55, 0xc4, 0x8d),
+            Color32::from_rgb(0xf3, 0xa1, 0x5c),
+            Color32::from_rgb(0x98, 0xd8, 0x71),
+        ]
+    } else {
+        [
+            Color32::from_rgb(0x34, 0x78, 0xe5),
+            Color32::from_rgb(0x74, 0x6c, 0xf2),
+            Color32::from_rgb(0x2f, 0x9f, 0xd3),
+            Color32::from_rgb(0xd8, 0xa4, 0x41),
+            Color32::from_rgb(0xe1, 0x5c, 0x66),
+            Color32::from_rgb(0x3a, 0xa6, 0x75),
+            Color32::from_rgb(0xe2, 0x8a, 0x45),
+            Color32::from_rgb(0x78, 0xb9, 0x55),
+        ]
+    };
+
+    let mapped = match key.map(str::trim).filter(|value| !value.is_empty()) {
+        Some("blue") => Some(0),
+        Some("indigo") => Some(1),
+        Some("lightblue") => Some(2),
+        Some("golden") => Some(3),
+        Some("red") => Some(4),
+        Some("green") => Some(5),
+        Some("orange") => Some(6),
+        Some("lightgreen") => Some(7),
+        _ => None,
+    };
+    palette[mapped.unwrap_or(index % palette.len())]
+}
+
 /// 纯函数：色板下标 + 主题模式 → 可读强调色（单测可分别验证深浅两套，不碰全局主题）。
 fn peer_accent_palette_color(index: usize, dark: bool) -> Color32 {
     let (top, bottom) = avatar_gradient(index);
