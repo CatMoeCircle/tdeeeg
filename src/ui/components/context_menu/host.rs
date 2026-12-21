@@ -188,7 +188,7 @@ impl ContextMenu {
     /// 根面板带有快捷回应栏时原地替换其格子（异步权限 / 可用回应回包）。
     pub fn update_reaction_items(
         &mut self,
-        items: Vec<(String, Box<dyn FnOnce()>)>,
+        items: Vec<(crate::data::emoji::EmojiRef, Box<dyn FnOnce()>)>,
         show_more: bool,
     ) -> bool {
         let Some(open) = self.open.as_mut() else {

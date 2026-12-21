@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{Rect, Ui, Vec2};
 
 use crate::data::emoji::{self, EmojiCategory, EmojiRef};
+use crate::store::permissions::AvailableReactionChoice;
 use crate::ui::components::scroll_anim::ScrollMove;
 
 use super::media_contract::{self, MediaAction};
@@ -139,10 +140,12 @@ pub struct PickerState {
     pub allow_custom_emoji: Option<bool>,
     /// 展开动画起点（从回应胶囊展开时设置）。
     pub open_anim: Option<OpenAnim>,
-    /// 展开面板第一组：getMessageAvailableReactions 的 top_reactions（全部 TGS）。
-    pub reaction_top: Vec<String>,
+    /// 展开面板第一组：getMessageAvailableReactions 的 top_reactions。
+    pub reaction_top: Vec<AvailableReactionChoice>,
     /// 展开面板第二组：recent_reactions（受限会话不用）。
-    pub reaction_recent: Vec<String>,
+    pub reaction_recent: Vec<AvailableReactionChoice>,
+    /// 展开面板第三组：popular_reactions。
+    pub reaction_popular: Vec<AvailableReactionChoice>,
     pub(super) query_changed_at: Option<Instant>,
     pub(super) pending_scroll: Option<f32>,
     /// 表情网格的导航跳转动画。
@@ -197,6 +200,7 @@ impl PickerState {
             open_anim: None,
             reaction_top: Vec::new(),
             reaction_recent: Vec::new(),
+            reaction_popular: Vec::new(),
             query_changed_at: None,
             pending_scroll: None,
             scroll_anim: None,
@@ -641,8 +645,9 @@ pub(super) fn build_rows(state: &PickerState) -> RowModel {
         };
     }
 
-    // 不受限的反应 host（群 / 私聊，允许任意回应）：只列 TDLib 给的 top / recent 两组，
-    // 每格都是 getEmojiReaction 的 TGS 动画 —— **不列普通 unicode emoji**。
+    // 不受限的反应 host（群 / 私聊 / 收藏）：列 TDLib 给的 top / recent / popular 三组。
+    // 收藏夹的标签会以 reactionTypeCustomEmoji 出现在这里，不能再用
+    // allow_custom_emoji 把它们过滤掉。
     if matches!(state.host, Host::Reaction { .. }) {
         let mut groups = 0;
         for (title, list) in [
@@ -654,11 +659,15 @@ pub(super) fn build_rows(state: &PickerState) -> RowModel {
                 crate::i18n::tr("RecentStickers", "RecentStickers"),
                 &state.reaction_recent,
             ),
+            (
+                crate::i18n::tr("PopularReactions", "热门"),
+                &state.reaction_popular,
+            ),
         ] {
             let tiles: Vec<Tile> = list
                 .iter()
-                .map(|emoji| Tile {
-                    value: EmojiRef::Unicode(emoji.clone()),
+                .map(|option| Tile {
+                    value: option.value.clone(),
                     skin: false,
                 })
                 .collect();

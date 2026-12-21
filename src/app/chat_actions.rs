@@ -1026,35 +1026,33 @@ impl App {
         fallback_recent: &[crate::data::emoji::EmojiRef],
         allowed: Option<&[String]>,
         mock: bool,
-    ) -> (Vec<String>, bool) {
+    ) -> (Vec<crate::data::emoji::EmojiRef>, bool) {
         let Some(available) = available else {
             if !mock {
                 return (Vec::new(), false);
             }
-            let mut values: Vec<String> = fallback_recent
-                .iter()
-                .filter_map(|item| item.as_unicode().map(str::to_owned))
-                .collect();
+            let mut values = fallback_recent.to_vec();
             for value in crate::data::emoji::DEFAULT_QUICK_REACTIONS {
-                if values.len() >= 6 {
+                if values.len() >= 7 {
                     break;
                 }
-                if !values.iter().any(|existing| existing == value) {
-                    values.push((*value).to_string());
+                let value = crate::data::emoji::EmojiRef::Unicode(value.to_string());
+                if !values.contains(&value) {
+                    values.push(value);
                 }
             }
-            values.truncate(6);
+            values.truncate(7);
             return (values, true);
         };
 
         let sum = available.top.len() + available.recent.len() + available.popular.len();
-        let expand = available.allow_custom || sum > 7;
+        let expand = available.allow_custom || available.are_tags || sum > 7;
         let count = if expand { 7 } else { sum };
-        let mut values: Vec<String> = available
+        let mut values: Vec<crate::data::emoji::EmojiRef> = available
             .top
             .iter()
             .take(count)
-            .cloned()
+            .map(|option| option.value.clone())
             .collect();
         let additional = if available.recent.is_empty() {
             &available.popular
@@ -1062,18 +1060,21 @@ impl App {
             &available.recent
         };
         if values.len() < count {
-            for value in additional {
-                if values.contains(value) {
+            for option in additional {
+                if values.contains(&option.value) {
                     continue;
                 }
-                values.push(value.clone());
+                values.push(option.value.clone());
                 if values.len() == count {
                     break;
                 }
             }
         }
         if let Some(allowed) = allowed {
-            values.retain(|item| allowed.contains(item));
+            values.retain(|item| {
+                item.as_unicode()
+                    .is_some_and(|emoji| allowed.iter().any(|value| value == emoji))
+            });
         }
         (values, expand)
     }
@@ -2859,10 +2860,15 @@ impl App {
                     allowed.as_deref(),
                     false,
                 );
+                let custom_ids = available.custom_emoji_ids();
                 let allow_custom = available.allow_custom;
                 let top = available.top.clone();
                 let recent = available.recent.clone();
+                let popular = available.popular.clone();
                 self.message_reactions_available.insert(chat_id, available);
+                if !custom_ids.is_empty() {
+                    self.ensure_custom_emojis(custom_ids);
+                }
                 // 回应选择器可能先于预取回包打开：同会话的 picker 要立即补上真实列表，
                 // 不能停留在打开瞬间的空快照。
                 if self.selected_chat == Some(chat_id) {
@@ -2881,6 +2887,7 @@ impl App {
                             picker.allow_custom_emoji = Some(allow_custom);
                             picker.reaction_top = top;
                             picker.reaction_recent = recent;
+                            picker.reaction_popular = popular;
                         }
                     }
                 }

@@ -13,6 +13,8 @@
 
 use serde_json::Value;
 
+use crate::data::emoji::EmojiRef;
+
 use super::membership::{MemberStatus, MembershipStore};
 use super::models::{ChatItem, ChatKind};
 
@@ -284,30 +286,65 @@ impl<'a> SendRights<'a> {
 /// （频道永远 false —— TDLib 明确「频道聊天排除自定义反应」）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AvailableReactions {
-    /// top -> recent -> popular 合并去重后的 emoji（回应胶囊用）。
-    pub emojis: Vec<String>,
+    /// top -> recent -> popular 合并去重后的回应（回应胶囊用）。
+    pub emojis: Vec<AvailableReactionChoice>,
     /// `top_reactions`：该会话最常用的回应（展开面板第一组）。
-    pub top: Vec<String>,
+    pub top: Vec<AvailableReactionChoice>,
     /// `recent_reactions`：本人最近用过（展开面板第二组；受限会话不用）。
-    pub recent: Vec<String>,
+    pub recent: Vec<AvailableReactionChoice>,
     /// `popular_reactions`：全局热门。
-    pub popular: Vec<String>,
+    pub popular: Vec<AvailableReactionChoice>,
     /// 是否允许自定义（TGS 动态）emoji 反应。频道恒为 false。
     pub allow_custom: bool,
+    /// `are_tags`：这些回应实际是“我的收藏”的标签；服务端可以只下发
+    /// `reactionTypeCustomEmoji`，即使 `allow_custom_emoji` 为 false 也可使用。
+    pub are_tags: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailableReactionChoice {
+    pub value: EmojiRef,
+    pub needs_premium: bool,
 }
 
 impl AvailableReactions {
     /// 从 `availableReactions` JSON 解析。
     pub fn from_json(value: &Value) -> Self {
-        fn collect(value: &Value, key: &str) -> Vec<String> {
+        fn collect(value: &Value, key: &str) -> Vec<AvailableReactionChoice> {
             let Some(list) = value.get(key).and_then(Value::as_array) else {
                 return Vec::new();
             };
             let mut out = Vec::new();
             for reaction in list {
-                if let Some(emoji) = reaction.pointer("/type/emoji").and_then(Value::as_str) {
-                    if !out.iter().any(|existing| existing == emoji) {
-                        out.push(emoji.to_string());
+                let reaction_type = reaction.get("type");
+                let parsed = match reaction_type
+                    .and_then(|value| value.get("@type"))
+                    .and_then(Value::as_str)
+                {
+                    Some("reactionTypeEmoji") => reaction_type
+                        .and_then(|value| value.get("emoji"))
+                        .and_then(Value::as_str)
+                        .filter(|emoji| !emoji.is_empty())
+                        .map(|emoji| EmojiRef::Unicode(emoji.to_owned())),
+                    Some("reactionTypeCustomEmoji") => reaction_type
+                        .and_then(|value| super::models::int_field(value, "custom_emoji_id"))
+                        .filter(|id| *id > 0)
+                        .map(EmojiRef::Custom),
+                    _ => None,
+                };
+                if let Some(value) = parsed {
+                    let option = AvailableReactionChoice {
+                        value,
+                        needs_premium: reaction
+                            .get("needs_premium")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    };
+                    if !out
+                        .iter()
+                        .any(|existing: &AvailableReactionChoice| existing.value == option.value)
+                    {
+                        out.push(option);
                     }
                 }
             }
@@ -317,10 +354,13 @@ impl AvailableReactions {
         let recent = collect(value, "recent_reactions");
         let popular = collect(value, "popular_reactions");
         // 胶囊用的合并集：top -> recent -> popular 去重。
-        let mut emojis: Vec<String> = Vec::new();
-        for emoji in top.iter().chain(recent.iter()).chain(popular.iter()) {
-            if !emojis.iter().any(|existing| existing == emoji) {
-                emojis.push(emoji.clone());
+        let mut emojis: Vec<AvailableReactionChoice> = Vec::new();
+        for option in top.iter().chain(recent.iter()).chain(popular.iter()) {
+            if !emojis
+                .iter()
+                .any(|existing| existing.value == option.value)
+            {
+                emojis.push(option.clone());
             }
         }
         Self {
@@ -332,7 +372,28 @@ impl AvailableReactions {
                 .get("allow_custom_emoji")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            are_tags: value
+                .get("are_tags")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         }
+    }
+
+    /// 服务端为该消息明确给出的回应；标签场景用它确认自定义 emoji 可发送。
+    pub fn contains(&self, reaction: &EmojiRef) -> bool {
+        self.option(reaction).is_some()
+    }
+
+    pub fn option(&self, reaction: &EmojiRef) -> Option<&AvailableReactionChoice> {
+        self.emojis.iter().find(|item| &item.value == reaction)
+    }
+
+    /// 回应展示所需的自定义 emoji id（与普通 Unicode emoji 分开取）。
+    pub fn custom_emoji_ids(&self) -> Vec<i64> {
+        self.emojis
+            .iter()
+            .filter_map(|item| item.value.as_custom())
+            .collect()
     }
 }
 

@@ -198,8 +198,8 @@ pub struct MessageMenuRights {
     pub props: crate::store::permissions::MessageProps,
     /// 当前用户能否添加回应（由 store::permissions::SendRights::can_react 判定）。
     pub can_react: bool,
-    /// 最近使用的 emoji（用于菜单顶部快捷回应栏）。
-    pub recent_emoji: Vec<String>,
+    /// 最近使用的回应（用于菜单顶部快捷回应栏）。
+    pub recent_emoji: Vec<crate::data::emoji::EmojiRef>,
     /// 快捷回应栏是否显示展开按钮。
     pub reaction_expand: bool,
     /// 右键那一刻正文里的选中片段与 UTF-16 起点（None = 没有选中）。
@@ -447,7 +447,7 @@ impl MessageMenuController {
     pub fn update_reaction_items(
         &mut self,
         message_id: i64,
-        recent_emoji: Vec<String>,
+        recent_emoji: Vec<crate::data::emoji::EmojiRef>,
         show_more: bool,
     ) {
         if self.reaction_message_id != Some(message_id) {
@@ -458,7 +458,7 @@ impl MessageMenuController {
             .into_iter()
             .map(|value| {
                 let pending = pending.clone();
-                let action_value = crate::data::emoji::EmojiRef::Unicode(value.clone());
+                let action_value = value.clone();
                 (
                     value,
                     Box::new(move || {
@@ -509,9 +509,9 @@ impl MessageMenuController {
         if rights.can_react {
             use crate::ui::components::context_menu::ReactionRow;
             let mut items = Vec::new();
-            for emoji in rights.recent_emoji.iter().take(6).cloned() {
+            for emoji in rights.recent_emoji.iter().take(7).cloned() {
                 let pending = pending.clone();
-                let value = crate::data::emoji::EmojiRef::Unicode(emoji.clone());
+                let value = emoji.clone();
                 let id = msg.id;
                 items.push((
                     emoji,
@@ -545,18 +545,35 @@ impl MessageMenuController {
                 ReactionRow::new(items, Some(more))
                     .with_more_visible(rights.reaction_expand)
                     .with_renderer(std::rc::Rc::new(
-                        |ui: &egui::Ui, emoji: &str, rect: egui::Rect| {
-                            let paint = crate::ui::components::emoji::paint_reaction_anim(
-                                ui, emoji, rect,
-                            );
-                            if paint {
-                                return true;
+                        |ui: &egui::Ui,
+                         reaction: &crate::data::emoji::EmojiRef,
+                         rect: egui::Rect| {
+                            match reaction {
+                                crate::data::emoji::EmojiRef::Unicode(emoji) => {
+                                    if crate::ui::components::emoji::paint_reaction_anim(
+                                        ui, emoji, rect,
+                                    ) {
+                                        return true;
+                                    }
+                                    if crate::ui::components::emoji::reaction_anim_unavailable(emoji)
+                                    {
+                                        return false;
+                                    }
+                                    crate::ui::components::sticker::paint_placeholder(
+                                        ui, rect, None,
+                                    );
+                                    true
+                                }
+                                crate::data::emoji::EmojiRef::Custom(id) => {
+                                    if crate::ui::components::emoji::paint_cached(ui, *id, rect) {
+                                        return true;
+                                    }
+                                    crate::ui::components::sticker::paint_placeholder(
+                                        ui, rect, None,
+                                    );
+                                    true
+                                }
                             }
-                            if crate::ui::components::emoji::reaction_anim_unavailable(emoji) {
-                                return false;
-                            }
-                            crate::ui::components::sticker::paint_placeholder(ui, rect, None);
-                            true
                         },
                     )),
             );

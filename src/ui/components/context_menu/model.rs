@@ -169,22 +169,31 @@ pub struct Menu {
 
 /// 消息右键菜单顶部的快捷回应栏。
 ///
-/// 每个格子是一个 emoji + 点击回调；「更多」按钮打开完整回应选择器。
+/// 每个格子是一个 emoji / 自定义标签 + 点击回调；「更多」按钮打开完整回应选择器。
 pub struct ReactionRow {
-    /// emoji 文案 + 一次性回调。回调在**点击时**才被取走（`Option::take`），
+    /// emoji 引用 + 一次性回调。回调在**点击时**才被取走（`Option::take`），
     /// 不能整表 drain：菜单每帧重绘，第一帧 drain 掉之后后续帧就只剩空白
-    pub items: std::rc::Rc<std::cell::RefCell<Vec<(String, Option<Box<dyn FnOnce()>>)>>>,
+    pub items: std::rc::Rc<
+        std::cell::RefCell<Vec<(crate::data::emoji::EmojiRef, Option<Box<dyn FnOnce()>>)>>,
+    >,
     pub more: std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce()>>>>,
     /// 异步回包后决定是否显示展开按钮；回包前整个回应条不显示。
     pub more_visible: std::rc::Rc<std::cell::Cell<bool>>,
     /// 动态 emoji（TGS）渲染器；返回 false 时胶囊回退到静态文字 emoji。
     ///
     /// 组件层不碰 TDLib / 纹理缓存，由 App 注入（`emoji::paint_reaction_anim`）。
-    pub renderer: Option<std::rc::Rc<dyn Fn(&eframe::egui::Ui, &str, eframe::egui::Rect) -> bool>>,
+    pub renderer: Option<
+        std::rc::Rc<
+            dyn Fn(&eframe::egui::Ui, &crate::data::emoji::EmojiRef, eframe::egui::Rect) -> bool,
+        >,
+    >,
 }
 
 impl ReactionRow {
-    pub fn new(items: Vec<(String, Box<dyn FnOnce()>)>, more: Option<Box<dyn FnOnce()>>) -> Self {
+    pub fn new(
+        items: Vec<(crate::data::emoji::EmojiRef, Box<dyn FnOnce()>)>,
+        more: Option<Box<dyn FnOnce()>>,
+    ) -> Self {
         Self {
             items: std::rc::Rc::new(std::cell::RefCell::new(
                 items
@@ -201,14 +210,19 @@ impl ReactionRow {
     /// 注入动态 emoji 渲染器（App 用 `emoji::paint_reaction_anim`）。
     pub fn with_renderer(
         mut self,
-        renderer: std::rc::Rc<dyn Fn(&eframe::egui::Ui, &str, eframe::egui::Rect) -> bool>,
+        renderer: std::rc::Rc<
+            dyn Fn(&eframe::egui::Ui, &crate::data::emoji::EmojiRef, eframe::egui::Rect) -> bool,
+        >,
     ) -> Self {
         self.renderer = Some(renderer);
         self
     }
 
     /// 异步回包后原地替换格子；保留「更多」按钮与渲染器。
-    pub fn set_items(&self, items: Vec<(String, Box<dyn FnOnce()>)>) {
+    pub fn set_items(
+        &self,
+        items: Vec<(crate::data::emoji::EmojiRef, Box<dyn FnOnce()>)>,
+    ) {
         *self.items.borrow_mut() = items
             .into_iter()
             .map(|(emoji, action)| (emoji, Some(action)))

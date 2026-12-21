@@ -111,7 +111,7 @@ pub fn show(
                 Stroke::new(1.0, alpha(theme::divider(), opacity)),
                 egui::StrokeKind::Inside,
             );
-            let labels: Vec<String> = row
+            let labels: Vec<crate::data::emoji::EmojiRef> = row
                 .items
                 .borrow()
                 .iter()
@@ -146,13 +146,20 @@ pub fn show(
                     .as_ref()
                     .is_some_and(|render| render(ui, &emoji, media));
                 if !animated {
-                    ui.painter().text(
-                        cell.center(),
-                        Align2::CENTER_CENTER,
-                        &emoji,
-                        FontId::proportional(EMOJI_SIZE),
-                        alpha(theme::text_primary(), opacity),
-                    );
+                    match &emoji {
+                        crate::data::emoji::EmojiRef::Unicode(text) => {
+                            ui.painter().text(
+                                cell.center(),
+                                Align2::CENTER_CENTER,
+                                text,
+                                FontId::proportional(EMOJI_SIZE),
+                                alpha(theme::text_primary(), opacity),
+                            );
+                        }
+                        crate::data::emoji::EmojiRef::Custom(_) => {
+                            crate::ui::components::sticker::paint_placeholder(ui, media, None);
+                        }
+                    }
                 }
                 if resp.clicked() {
                     let action = row
