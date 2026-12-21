@@ -193,9 +193,13 @@ pub struct MediaTile {
     pub gradient: u8,
     /// 视频/GIF 时长（秒），照片为 0。
     pub duration: u32,
-    /// 来源会话 / 消息 id（右键「在聊天中查看」用；None 时菜单项隐藏）。
+    /// 来源会话 / 消息 id（右键「在聊天中查看」与查看器缓存定位用；None 时菜单项隐藏）。
     pub chat_id: Option<i64>,
     pub message_id: Option<i64>,
+    /// TDLib `media_album_id`：相册消息的查看器底部集合条据此聚合。
+    pub album_id: i64,
+    /// 富文本媒体块自身的 file_id；标准消息可填主媒体 file_id，无法确定时为 None。
+    pub source_file_id: Option<i32>,
 }
 
 /// 动态相册里的一个竖版格子（资料页「故事」标签网格）。
@@ -1931,6 +1935,8 @@ fn media_tiles(n: i32, accent: u8) -> Vec<MediaTile> {
                 // 示例数据给假 id：只为让右键菜单在 demo 截图里可见（真实链路从消息取）。
                 chat_id: Some(4242),
                 message_id: Some(9000 + i as i64),
+                album_id: 0,
+                source_file_id: None,
             }
         })
         .collect()

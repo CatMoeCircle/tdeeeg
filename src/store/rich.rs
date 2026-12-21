@@ -895,9 +895,17 @@ impl RichBlock {
                 blocks.iter().all(Self::is_visually_empty) && caption.is_empty()
             }
             Self::Video(video) | Self::Animation(video) => {
-                video.cover.is_none() && video.caption.is_empty()
+                video.cover.is_none()
+                    && video.caption.is_empty()
+                    && video.file_id <= 0
+                    && video.local_path.is_none()
             }
-            Self::Audio(audio) => audio.caption.is_empty() && audio.title.is_empty(),
+            Self::Audio(audio) => {
+                audio.caption.is_empty()
+                    && audio.title.is_empty()
+                    && audio.file_id <= 0
+                    && audio.local_path.is_none()
+            }
             // 语音的常见形态没有 caption：只要还有文件句柄或本地路径就必须占位，
             // 否则整条语音会被版式过滤掉，播放按钮根本没机会出现。
             Self::VoiceNote(voice) => {

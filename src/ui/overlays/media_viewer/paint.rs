@@ -1,19 +1,25 @@
 //! 舞台绘制：视频/音频全屏舞台、图片缩放平移舞台与底部说明卡片。
 
 use super::gesture::{
-    clamp_pan_offset, fit_inside, scroll_zoom_factor, volume_step, zoom_around, zoomed_rect,
+    album_layout, clamp_pan_offset, dismiss_backdrop_alpha, dismiss_scale, fit_inside,
+    interpolate_album_layout, rubber_band, scroll_zoom_factor, volume_step, zoom_around,
+    zoomed_rect, AlbumLayoutItem, Motion, ZoomMotion,
 };
 use super::immersive::draw_immersive_controls;
 use super::state::{
-    ui_hold, zoom_after_scroll, Action, ImageAction, ImageView, ImageViewerState, View,
+    ui_hold, zoom_after_scroll, Action, AlbumMediaKind, ImageAction, ImageAlbum, ImageSwitch,
+    ImageTouch, ImageTouchAxis, ImageView, ImageViewerState, PendingImageSwitch, View,
     ViewerState, IDLE_TIMEOUT, MIN_ZOOM,
 };
 use super::toolbar::{circle_button, circle_button_sized, draw_controls, stage_button};
+use crate::ui::components::page_swipe::{
+    self, ease_out_quint, Axis, VelocityTracker, TOUCH_SLOP_PX,
+};
 use crate::theme;
-use crate::ui::components::{icons, widgets};
+use crate::ui::components::{avatars, icons, widgets};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
-    Vec2,
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    TouchPhase, Ui, Vec2,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -1005,26 +1011,933 @@ fn caption_job(caption: &str, max_width: f32) -> egui::text::LayoutJob {
     job
 }
 
+const ALBUM_STRIP_H: f32 = 68.0;
+const ALBUM_ENTER_SECONDS: f32 = 0.20;
+const STEP_SLIDE_SECONDS: f32 = 0.28;
+const FADE_SWITCH_SECONDS: f32 = 0.16;
+const DOUBLE_TAP_ZOOM: f32 = 2.0;
+const DOUBLE_TAP_SECONDS: f32 = 0.22;
+const DISMISS_COMMIT_DISTANCE: f32 = 120.0;
+const DISMISS_FLING_VELOCITY: f32 = 1_000.0;
+
+fn album_strip_allowed(view: &ImageView<'_>, screen: Rect) -> bool {
+    view.album.is_some()
+        && !(cfg!(target_os = "android") && screen.width() > screen.height())
+}
+
+fn album_strip_band(screen: Rect, chrome: Rect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(screen.left(), chrome.bottom() - ALBUM_STRIP_H),
+        Pos2::new(screen.right(), chrome.bottom()),
+    )
+}
+
+fn image_stage(view: &ImageView<'_>, screen: Rect, chrome: Rect) -> Rect {
+    if album_strip_allowed(view, screen) && screen.height() > screen.width() {
+        Rect::from_min_max(
+            screen.min,
+            Pos2::new(screen.right(), album_strip_band(screen, chrome).top()),
+        )
+    } else {
+        screen
+    }
+}
+
+fn image_nav_buttons(chrome: Rect) -> (Rect, Rect) {
+    (
+        Rect::from_center_size(
+            Pos2::new(chrome.left() + 28.0, chrome.center().y),
+            Vec2::splat(40.0),
+        ),
+        Rect::from_center_size(
+            Pos2::new(chrome.right() - 28.0, chrome.center().y),
+            Vec2::splat(40.0),
+        ),
+    )
+}
+
+fn step_target(view: &ImageView<'_>, direction: i8) -> Option<usize> {
+    if view.total <= 1 {
+        return None;
+    }
+    let target = if direction > 0 {
+        (view.index + 1) % view.total
+    } else {
+        (view.index + view.total - 1) % view.total
+    };
+    (target != view.index).then_some(target)
+}
+
+fn prepare_step_switch(
+    state: &mut ImageViewerState,
+    view: &ImageView<'_>,
+    direction: i8,
+) -> bool {
+    if state.dismiss_motion.is_some() || state.pending_switch.is_some() {
+        return false;
+    }
+    let Some(target_index) = step_target(view, direction) else {
+        return false;
+    };
+    state.pending_switch = Some(PendingImageSwitch {
+        from_index: view.index,
+        target_index,
+        from_message_id: view.message_id,
+        switch: ImageSwitch::Step {
+            direction,
+            duration: STEP_SLIDE_SECONDS,
+        },
+    });
+    state.page_motion = None;
+    state.touch = None;
+    state.touch();
+    true
+}
+
+fn album_position(album: &ImageAlbum<'_>, message_id: i64) -> Option<usize> {
+    album
+        .items
+        .iter()
+        .position(|item| item.message_id == message_id)
+}
+
+fn album_motion_duration(album: &ImageAlbum<'_>, from_message_id: i64, to_message_id: i64) -> f32 {
+    match (
+        album_position(album, from_message_id),
+        album_position(album, to_message_id),
+    ) {
+        (Some(from), Some(to)) if from.abs_diff(to) <= 1 => 0.18,
+        _ => 0.26,
+    }
+}
+
+fn start_album_motion(
+    state: &mut ImageViewerState,
+    view: &ImageView<'_>,
+    from_message_id: i64,
+    start_progress: f32,
+    now: f64,
+) {
+    let Some(album) = view.album.as_ref() else {
+        return;
+    };
+    if from_message_id == view.message_id
+        || album_position(album, from_message_id).is_none()
+        || album_position(album, view.message_id).is_none()
+    {
+        state.album_seen_message = Some(view.message_id);
+        state.album_seen_group = Some(album.group_id);
+        return;
+    }
+    let duration = album_motion_duration(album, from_message_id, view.message_id)
+        * (1.0 - start_progress.clamp(0.0, 0.8)).max(0.35);
+    state.album_motion = Some(super::gesture::AlbumMotion::new(
+        from_message_id,
+        view.message_id,
+        start_progress,
+        now,
+        duration,
+    ));
+    state.album_seen_message = Some(view.message_id);
+    state.album_seen_group = Some(album.group_id);
+}
+
+fn advance_image_state(
+    state: &mut ImageViewerState,
+    view: &ImageView<'_>,
+    screen: Rect,
+    stage: Rect,
+    now: f64,
+    actions: &mut Vec<ImageAction>,
+) {
+    if let Some(pending) = state.pending_switch.take() {
+        if view.index == pending.target_index && view.index != pending.from_index {
+            state.zoom = MIN_ZOOM;
+            state.offset = Vec2::ZERO;
+            state.zoom_motion = None;
+            state.touch = None;
+            let strip_start = match pending.switch {
+                ImageSwitch::Gesture {
+                    new_page_start,
+                    duration,
+                    strip_start,
+                } => {
+                    state.page_offset = new_page_start;
+                    state.page_motion = Some(Motion::new(
+                        new_page_start,
+                        0.0,
+                        now,
+                        duration.max(0.001),
+                    ));
+                    strip_start
+                }
+                ImageSwitch::Step {
+                    direction,
+                    duration,
+                } => {
+                    let start = direction as f32 * stage.width();
+                    state.page_offset = start;
+                    state.page_motion = Some(Motion::new(
+                        start,
+                        0.0,
+                        now,
+                        duration.max(0.001),
+                    ));
+                    0.0
+                }
+                ImageSwitch::Fade {
+                    duration,
+                    strip_start,
+                } => {
+                    state.page_offset = 0.0;
+                    state.image_fade = 0.0;
+                    state.fade_motion = Some(Motion::new(
+                        0.0,
+                        1.0,
+                        now,
+                        duration.max(0.001),
+                    ));
+                    strip_start
+                }
+            };
+            if pending.from_message_id != view.message_id {
+                start_album_motion(state, view, pending.from_message_id, strip_start, now);
+            }
+        } else if state.page_offset.abs() > 0.5 {
+            let duration =
+                page_swipe::settle_seconds(state.page_offset.abs(), stage.width(), 0.0);
+            state.page_motion = Some(Motion::new(state.page_offset, 0.0, now, duration));
+        }
+    }
+
+    if let Some(mut motion) = state.page_motion {
+        state.page_offset = motion.sample(now);
+        if motion.done() {
+            state.page_offset = 0.0;
+            state.page_motion = None;
+        }
+    }
+    if let Some(mut motion) = state.dismiss_motion {
+        state.dismiss_offset = motion.sample(now);
+        if motion.done() {
+            state.dismiss_motion = None;
+            if state.close_after_dismiss {
+                state.close_after_dismiss = false;
+                actions.push(ImageAction::Close);
+            } else {
+                state.dismiss_offset = 0.0;
+            }
+        }
+    }
+    if let Some(mut motion) = state.zoom_motion {
+        let (zoom, offset, done) = motion.sample(now);
+        state.zoom = zoom;
+        state.offset = offset;
+        if done {
+            state.zoom_motion = None;
+        }
+    }
+    if let Some(mut motion) = state.fade_motion {
+        state.image_fade = motion.sample(now);
+        if motion.done() {
+            state.image_fade = 1.0;
+            state.fade_motion = None;
+        }
+    }
+
+    let album_target =
+        view.album.is_some() && state.ui_visible && album_strip_allowed(view, screen);
+    if album_target != state.album_visible_target {
+        state.album_visible_target = album_target;
+        let to = if album_target { 1.0 } else { 0.0 };
+        let distance = (to - state.album_presence).abs().max(0.01);
+        state.album_presence_motion = Some(Motion::new(
+            state.album_presence,
+            to,
+            now,
+            (ALBUM_ENTER_SECONDS * distance).max(0.04),
+        ));
+    }
+    if let Some(mut motion) = state.album_presence_motion {
+        state.album_presence = motion.sample(now);
+        if motion.done() {
+            state.album_presence = if state.album_visible_target {
+                1.0
+            } else {
+                0.0
+            };
+            state.album_presence_motion = None;
+        }
+    }
+
+    match view.album.as_ref() {
+        Some(album) => {
+            if state.album_seen_group != Some(album.group_id) {
+                state.album_motion = None;
+                state.album_seen_group = Some(album.group_id);
+                state.album_seen_message = None;
+            }
+            if state.album_seen_message != Some(view.message_id) {
+                if let Some(previous) = state
+                    .album_seen_message
+                    .filter(|previous| *previous != view.message_id)
+                {
+                    if state.album_motion.is_none() {
+                        start_album_motion(state, view, previous, 0.0, now);
+                    }
+                }
+                state.album_seen_message = Some(view.message_id);
+            }
+        }
+        None => {
+            state.album_seen_group = None;
+            state.album_seen_message = None;
+            state.album_motion = None;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RawTouch {
+    id: egui::TouchId,
+    phase: TouchPhase,
+    pos: Pos2,
+}
+
+fn raw_touches(ctx: &egui::Context) -> Vec<RawTouch> {
+    ctx.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::Touch {
+                    id, phase, pos, ..
+                } => Some(RawTouch {
+                    id: *id,
+                    phase: *phase,
+                    pos: *pos,
+                }),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+fn apply_raw_touch_count(count: &mut u8, samples: &[RawTouch]) {
+    for sample in samples {
+        match sample.phase {
+            TouchPhase::Start => *count = count.saturating_add(1),
+            TouchPhase::End | TouchPhase::Cancel => {
+                *count = count.saturating_sub(1);
+            }
+            TouchPhase::Move => {}
+        }
+    }
+}
+
+fn finish_page_touch(
+    view: &ImageView<'_>,
+    state: &mut ImageViewerState,
+    width: f32,
+    velocity: Vec2,
+    phase: TouchPhase,
+    now: f64,
+    actions: &mut Vec<ImageAction>,
+) {
+    let width = width.max(1.0);
+    let offset = state.page_offset;
+    let direction = if offset < 0.0 {
+        -1.0
+    } else if offset > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let progress = (offset.abs() / width).clamp(0.0, 1.0);
+    let target = if direction < 0.0 {
+        step_target(view, 1)
+    } else if direction > 0.0 {
+        step_target(view, -1)
+    } else {
+        None
+    };
+    if phase == TouchPhase::End
+        && target.is_some()
+        && page_swipe::release_commits(progress, direction, velocity)
+    {
+        let new_page_start = offset + if direction < 0.0 { width } else { -width };
+        let remaining = (width - offset.abs()).abs().max(1.0);
+        let duration = page_swipe::settle_seconds(remaining, width, velocity.x);
+        state.pending_switch = Some(PendingImageSwitch {
+            from_index: view.index,
+            target_index: target.unwrap_or(view.index),
+            from_message_id: view.message_id,
+            switch: ImageSwitch::Gesture {
+                new_page_start,
+                duration,
+                strip_start: progress,
+            },
+        });
+        actions.push(if direction < 0.0 {
+            ImageAction::Next
+        } else {
+            ImageAction::Previous
+        });
+        return;
+    }
+    let duration = page_swipe::settle_seconds(offset.abs(), width, velocity.x);
+    if offset.abs() > 0.5 {
+        state.page_motion = Some(Motion::new(offset, 0.0, now, duration));
+    } else {
+        state.page_offset = 0.0;
+    }
+}
+
+fn finish_dismiss_touch(
+    state: &mut ImageViewerState,
+    height: f32,
+    velocity: Vec2,
+    phase: TouchPhase,
+    now: f64,
+) {
+    let height = height.max(1.0);
+    let offset = state.dismiss_offset;
+    let direction = offset.signum();
+    let fast = velocity.y.abs() >= DISMISS_FLING_VELOCITY
+        && velocity.y * direction > 0.0;
+    let commit = phase == TouchPhase::End
+        && direction != 0.0
+        && (offset.abs() >= DISMISS_COMMIT_DISTANCE || fast);
+    if commit {
+        let target = direction * height * 0.68;
+        let remaining = (target - offset).abs();
+        let duration = page_swipe::settle_seconds(remaining, height, velocity.y)
+            .clamp(0.12, 0.34);
+        state.dismiss_motion = Some(Motion::new(offset, target, now, duration));
+        state.close_after_dismiss = true;
+    } else {
+        let duration = page_swipe::settle_seconds(offset.abs(), height, velocity.y)
+            .clamp(0.10, 0.32);
+        if offset.abs() > 0.5 {
+            state.dismiss_motion = Some(Motion::new(offset, 0.0, now, duration));
+        } else {
+            state.dismiss_offset = 0.0;
+        }
+    }
+}
+
+fn process_image_touch(
+    ui: &Ui,
+    view: &ImageView<'_>,
+    state: &mut ImageViewerState,
+    stage: Rect,
+    caption: Option<&CaptionCard>,
+    strip_band: Rect,
+    strip_active: bool,
+    now: f64,
+    actions: &mut Vec<ImageAction>,
+) {
+    let samples = raw_touches(ui.ctx());
+    let touch_frame = crate::ui::components::touch::touch_in_frame(ui.ctx());
+    let (multi, any_touches) = ui.input(|input| (input.multi_touch(), input.any_touches()));
+
+    if !touch_frame && !any_touches && state.raw_touches == 0 && !state.pinch_active {
+        state.suppress_touch = false;
+        state.suppress_click = false;
+    }
+    if state.dismiss_motion.is_some() {
+        apply_raw_touch_count(&mut state.raw_touches, &samples);
+        return;
+    }
+
+    let screen = ui.ctx().viewport_rect();
+    let chrome = chrome_rect(ui.ctx(), screen);
+    let top_controls = Rect::from_min_max(
+        screen.min,
+        Pos2::new(screen.right(), (chrome.top() + 56.0).min(screen.bottom())),
+    );
+    let (previous, next) = image_nav_buttons(chrome);
+    let retry = Rect::from_center_size(
+        stage.center() + Vec2::new(0.0, 20.0),
+        Vec2::new(92.0, 34.0),
+    );
+    let ui_visible = state.ui_visible;
+    let blocked = |pos: Pos2| {
+        if !ui_visible {
+            return false;
+        }
+        top_controls.contains(pos)
+            || caption.is_some_and(|card| card.card.contains(pos))
+            || (strip_active && strip_band.contains(pos))
+            || (view.total > 1 && (previous.contains(pos) || next.contains(pos)))
+            || (view.error.is_some() && retry.contains(pos))
+    };
+
+    if let Some(info) = multi {
+        state.suppress_click = true;
+        state.suppress_touch = true;
+        state.touch = None;
+        apply_raw_touch_count(&mut state.raw_touches, &samples);
+        let pinch_allowed = state.page_motion.is_none()
+            && view.texture.is_some()
+            && stage.contains(info.center_pos)
+            && !blocked(info.center_pos);
+        if !pinch_allowed {
+            if state.pinch_active {
+                state.pinch_active = false;
+            }
+            return;
+        }
+        if !state.pinch_active {
+            state.pinch_active = true;
+            state.page_drag_active = false;
+            state.zoom_motion = None;
+            state.album_motion = None;
+            if state.page_offset.abs() > 0.5 {
+                let duration =
+                    page_swipe::settle_seconds(state.page_offset.abs(), stage.width(), 0.0);
+                state.page_motion = Some(Motion::new(state.page_offset, 0.0, now, duration));
+            }
+        }
+        if let Some(texture) = view.texture {
+            let size = (
+                texture.resolution()[0] as i32,
+                texture.resolution()[1] as i32,
+            );
+            let factor = info.zoom_delta;
+            if factor.is_finite() && factor > 0.0 {
+                let previous_center = info.center_pos - info.translation_delta;
+                let (zoom, offset) = zoom_around(
+                    stage,
+                    size,
+                    state.zoom,
+                    state.offset,
+                    factor.clamp(0.55, 1.8),
+                    previous_center,
+                );
+                let base = fit_inside(stage, size);
+                state.zoom = zoom;
+                state.offset = clamp_pan_offset(
+                    stage,
+                    base,
+                    zoom,
+                    offset + info.translation_delta,
+                );
+            }
+        }
+        state.touch();
+        return;
+    }
+
+    if state.pinch_active {
+        state.pinch_active = false;
+        state.touch = None;
+        state.suppress_click = true;
+        apply_raw_touch_count(&mut state.raw_touches, &samples);
+        state.suppress_touch = state.raw_touches > 0;
+        if let Some(texture) = view.texture {
+            let size = (
+                texture.resolution()[0] as i32,
+                texture.resolution()[1] as i32,
+            );
+            let base = fit_inside(stage, size);
+            state.offset = clamp_pan_offset(stage, base, state.zoom, state.offset);
+        }
+        return;
+    }
+
+    for sample in samples {
+        match sample.phase {
+            TouchPhase::Start => {
+                state.raw_touches = state.raw_touches.saturating_add(1);
+                if state.suppress_touch
+                    || state.raw_touches != 1
+                    || state.touch.is_some()
+                    || state.pending_switch.is_some()
+                    || state.page_motion.is_some()
+                    || state.fade_motion.is_some()
+                    || !stage.contains(sample.pos)
+                    || blocked(sample.pos)
+                {
+                    continue;
+                }
+                state.zoom_motion = None;
+                state.album_motion = None;
+                state.page_drag_active = false;
+                let mut tracker = VelocityTracker::default();
+                tracker.reset(now, sample.pos);
+                let pan = view.texture.is_some() && state.zoom > MIN_ZOOM + 0.001;
+                state.touch = Some(ImageTouch {
+                    id: sample.id,
+                    start: sample.pos,
+                    last: sample.pos,
+                    axis: if pan {
+                        ImageTouchAxis::Pan
+                    } else {
+                        ImageTouchAxis::Undecided
+                    },
+                    tracker,
+                });
+            }
+            TouchPhase::Move => {
+                let Some(mut touch) = state.touch.filter(|touch| touch.id == sample.id) else {
+                    continue;
+                };
+                touch.tracker.add(now, sample.pos);
+                let dx = sample.pos.x - touch.start.x;
+                let dy = sample.pos.y - touch.start.y;
+                let previous = touch.last;
+                touch.last = sample.pos;
+
+                if touch.axis == ImageTouchAxis::Undecided {
+                    let decided = match page_swipe::decide_axis(dx, dy) {
+                        Some(Axis::Horizontal) => Some(ImageTouchAxis::Page),
+                        Some(Axis::Vertical) => Some(ImageTouchAxis::Dismiss),
+                        Some(Axis::Undecided) | None => None,
+                    };
+                    if let Some(axis) = decided {
+                        touch.axis = axis;
+                        state.page_drag_active = axis == ImageTouchAxis::Page;
+                        state.touch();
+                    } else {
+                        state.touch = Some(touch);
+                        continue;
+                    }
+                }
+
+                match touch.axis {
+                    ImageTouchAxis::Page => {
+                        let offset = dx - dx.signum() * TOUCH_SLOP_PX;
+                        state.page_offset = if view.total > 1 {
+                            offset
+                        } else {
+                            rubber_band(offset, stage.width() * 0.30)
+                        };
+                        state.album_motion = None;
+                        state.touch();
+                    }
+                    ImageTouchAxis::Dismiss => {
+                        let limit = stage.height() * 0.62;
+                        let damped = if dy.abs() > limit {
+                            let sign = dy.signum();
+                            sign * (limit
+                                + rubber_band(dy.abs() - limit, stage.height() * 0.28))
+                        } else {
+                            dy
+                        };
+                        state.dismiss_offset = damped;
+                        state.touch();
+                    }
+                    ImageTouchAxis::Pan => {
+                        if let Some(texture) = view.texture {
+                            let size = (
+                                texture.resolution()[0] as i32,
+                                texture.resolution()[1] as i32,
+                            );
+                            let base = fit_inside(stage, size);
+                            state.offset = clamp_pan_offset(
+                                stage,
+                                base,
+                                state.zoom,
+                                state.offset + (sample.pos - previous),
+                            );
+                            state.touch();
+                        }
+                    }
+                    ImageTouchAxis::Undecided => {}
+                }
+                state.touch = Some(touch);
+            }
+            TouchPhase::End | TouchPhase::Cancel => {
+                state.raw_touches = state.raw_touches.saturating_sub(1);
+                let Some(mut touch) = state.touch.filter(|touch| touch.id == sample.id) else {
+                    continue;
+                };
+                touch.tracker.add(now, sample.pos);
+                let velocity = if sample.phase == TouchPhase::End {
+                    touch.tracker.velocity()
+                } else {
+                    Vec2::ZERO
+                };
+                state.touch = None;
+                if touch.axis == ImageTouchAxis::Page {
+                    state.page_drag_active = false;
+                }
+                if touch.axis != ImageTouchAxis::Undecided {
+                    state.suppress_click = true;
+                }
+                match touch.axis {
+                    ImageTouchAxis::Page => finish_page_touch(
+                        view,
+                        state,
+                        stage.width(),
+                        velocity,
+                        sample.phase,
+                        now,
+                        actions,
+                    ),
+                    ImageTouchAxis::Dismiss => finish_dismiss_touch(
+                        state,
+                        stage.height(),
+                        velocity,
+                        sample.phase,
+                        now,
+                    ),
+                    ImageTouchAxis::Pan => {
+                        if sample.phase == TouchPhase::End
+                            && velocity.length() > 180.0
+                            && view.texture.is_some()
+                        {
+                            let size = view
+                                .texture
+                                .map(|texture| {
+                                    (
+                                        texture.resolution()[0] as i32,
+                                        texture.resolution()[1] as i32,
+                                    )
+                                })
+                                .unwrap_or((16, 9));
+                            let base = fit_inside(stage, size);
+                            let target = clamp_pan_offset(
+                                stage,
+                                base,
+                                state.zoom,
+                                state.offset + velocity * 0.14,
+                            );
+                            if (target - state.offset).length() > 0.5 {
+                                state.zoom_motion = Some(ZoomMotion::new(
+                                    state.zoom,
+                                    state.zoom,
+                                    state.offset,
+                                    target,
+                                    now,
+                                    0.22,
+                                ));
+                            }
+                        }
+                    }
+                    ImageTouchAxis::Undecided => {}
+                }
+            }
+        }
+    }
+}
+
+fn page_image_rect(
+    stage: Rect,
+    texture: &egui::TextureHandle,
+    x_offset: f32,
+    y_offset: f32,
+    scale: f32,
+) -> Rect {
+    let size = (
+        texture.resolution()[0] as i32,
+        texture.resolution()[1] as i32,
+    );
+    let fitted = fit_inside(stage, size);
+    Rect::from_center_size(
+        fitted.center() + Vec2::new(x_offset, y_offset),
+        fitted.size() * scale,
+    )
+}
+
+fn paint_image_texture(
+    ui: &Ui,
+    texture: &egui::TextureHandle,
+    rect: Rect,
+    alpha: f32,
+) {
+    let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    ui.painter().image(
+        texture.id(),
+        rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+    );
+}
+
+fn album_layout_for_state(
+    view: &ImageView<'_>,
+    state: &mut ImageViewerState,
+    stage: Rect,
+    band: Rect,
+    now: f64,
+) -> Vec<AlbumLayoutItem> {
+    let Some(album) = view.album.as_ref() else {
+        return Vec::new();
+    };
+    let aspects: Vec<f32> = album
+        .items
+        .iter()
+        .map(|item| item.aspect_ratio)
+        .collect();
+    let fallback = album.current.min(aspects.len().saturating_sub(1));
+    let current = album_position(album, view.message_id).unwrap_or(fallback);
+
+    if let Some(motion) = state.album_motion {
+        let (progress, done) = motion.sample(now);
+        let result = match (
+            album_position(album, motion.from_message_id)
+                .or(album_position(album, motion.to_message_id)),
+            album_position(album, motion.to_message_id)
+                .or(album_position(album, motion.from_message_id)),
+        ) {
+            (Some(from), Some(to)) => {
+                let layout_from = album_layout(band, &aspects, from);
+                let layout_to = album_layout(band, &aspects, to);
+                interpolate_album_layout(&layout_from, &layout_to, progress)
+            }
+            _ => album_layout(band, &aspects, current),
+        };
+        if done {
+            state.album_motion = None;
+        }
+        return result;
+    }
+
+    if state.page_drag_active && state.page_offset.abs() > 0.5 {
+        let direction = if state.page_offset < 0.0 { 1 } else { -1 };
+        if let Some(target_index) = step_target(view, direction) {
+            if let Some(target) = album
+                .items
+                .iter()
+                .position(|item| item.playlist_index == Some(target_index))
+            {
+                let progress = (state.page_offset.abs() / stage.width().max(1.0)).clamp(0.0, 1.0);
+                let layout_from = album_layout(band, &aspects, current);
+                let layout_to = album_layout(band, &aspects, target);
+                return interpolate_album_layout(&layout_from, &layout_to, progress);
+            }
+        }
+    }
+    album_layout(band, &aspects, current)
+}
+
+fn paint_album_strip(
+    ui: &mut Ui,
+    view: &ImageView<'_>,
+    state: &mut ImageViewerState,
+    stage: Rect,
+    strip_band: Rect,
+    now: f64,
+    actions: &mut Vec<ImageAction>,
+) {
+    let Some(album) = view.album.as_ref() else {
+        return;
+    };
+    if state.album_presence <= 0.01 || album.items.len() <= 1 {
+        return;
+    }
+    let presence = ease_out_quint(state.album_presence.clamp(0.0, 1.0));
+    let band = strip_band.translate(Vec2::new(0.0, (1.0 - presence) * 12.0));
+    ui.painter().rect_filled(
+        band,
+        CornerRadius::ZERO,
+        Color32::from_black_alpha((127.0 * presence).round() as u8),
+    );
+
+    let layouts = album_layout_for_state(view, state, stage, band, now);
+    let current_message_id = view.message_id;
+    ui.scope(|ui| {
+        ui.set_clip_rect(band.intersect(ui.ctx().viewport_rect()));
+        ui.multiply_opacity(presence);
+        for (item, layout) in album.items.iter().zip(layouts.iter()) {
+            let rect = layout.image;
+            if !rect.intersects(band) {
+                continue;
+            }
+            let painted = avatars::paint(
+                ui,
+                rect,
+                "",
+                item.gradient,
+                item.photo,
+                4,
+                false,
+                crate::tdlib::queue::Priority::High,
+            );
+            if !painted {
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::same(4),
+                    Color32::from_white_alpha(26),
+                );
+            }
+            if item.kind == AlbumMediaKind::Video {
+                let badge_center = Pos2::new(rect.right() - 11.0, rect.bottom() - 11.0);
+                ui.painter()
+                    .circle_filled(badge_center, 9.0, Color32::from_black_alpha(150));
+                icons::paint(
+                    ui,
+                    icons::Icon::Play,
+                    Rect::from_center_size(badge_center, Vec2::splat(9.0)),
+                    Color32::WHITE,
+                );
+            }
+            if state.ui_visible && rect.width() > 2.0 {
+                let response = ui
+                    .interact(
+                        rect.intersect(band),
+                        egui::Id::unique(("image-album-item", item.message_id)),
+                        Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.clicked()
+                    && item.message_id != current_message_id
+                    && state.pending_switch.is_none()
+                {
+                    state.touch();
+                    if let Some(target_index) = item.playlist_index {
+                        if state.dismiss_motion.is_none() {
+                            state.pending_switch = Some(PendingImageSwitch {
+                                from_index: view.index,
+                                target_index,
+                                from_message_id: current_message_id,
+                                switch: ImageSwitch::Fade {
+                                    duration: FADE_SWITCH_SECONDS,
+                                    strip_start: 0.0,
+                                },
+                            });
+                        }
+                    }
+                    actions.push(ImageAction::SelectAlbumItem {
+                        message_id: item.message_id,
+                        playlist_index: item.playlist_index,
+                    });
+                }
+            }
+        }
+    });
+}
+
 pub fn show_image(
     ui: &mut Ui,
     view: &ImageView<'_>,
     state: &mut ImageViewerState,
 ) -> Vec<ImageAction> {
     let mut actions = Vec::new();
-    let screen = ui.ctx().viewport_rect();
-    let chrome = chrome_rect(ui.ctx(), screen);
+    let ctx = ui.ctx().clone();
+    let screen = ctx.viewport_rect();
+    let chrome = chrome_rect(&ctx, screen);
+    let stage = image_stage(view, screen, chrome);
+    let strip_allowed = album_strip_allowed(view, screen);
+    let strip_band = album_strip_band(screen, chrome);
     let ui_was_visible = state.ui_visible;
+    let now = ctx.input(|input| input.time);
 
-    if ui.input(|input| {
+    let pointer_moved = ctx.input(|input| {
         input
             .events
             .iter()
             .any(|event| matches!(event, egui::Event::PointerMoved(_)))
-    }) {
+    });
+    if pointer_moved && !crate::ui::components::touch::touch_in_frame(&ctx) {
         state.touch();
     }
     if state.ui_visible
         && !ui_hold()
+        && !state.pinch_active
+        && state.touch.is_none()
         && state
             .last_interaction
             .is_some_and(|at| at.elapsed() >= IDLE_TIMEOUT)
@@ -1032,24 +1945,26 @@ pub fn show_image(
         state.ui_visible = false;
     }
 
+    advance_image_state(state, view, screen, stage, now, &mut actions);
+
     let mut shortcut_used = false;
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         shortcut_used = true;
         actions.push(ImageAction::Close);
     }
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
         shortcut_used = true;
-        if view.total > 1 {
+        if prepare_step_switch(state, view, -1) {
             actions.push(ImageAction::Previous);
         }
     }
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)) {
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)) {
         shortcut_used = true;
-        if view.total > 1 {
+        if prepare_step_switch(state, view, 1) {
             actions.push(ImageAction::Next);
         }
     }
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F)) {
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F)) {
         shortcut_used = true;
         state.fullscreen = !state.fullscreen;
         actions.push(ImageAction::Fullscreen(state.fullscreen));
@@ -1061,91 +1976,267 @@ pub fn show_image(
     egui::Area::new(egui::Id::unique("tdeeeg-image-viewer"))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
-        .show(ui.ctx(), |ui| {
+        .show(&ctx, |ui| {
             ui.set_clip_rect(screen);
             ui.set_min_size(screen.size());
-            // 说明卡片：宽高跟文字收口；UI 隐藏时整块不画（滚轮也还给缩放）。
+
+            let caption_bottom = if strip_allowed {
+                strip_band.top() - 10.0
+            } else {
+                chrome.bottom() - 16.0
+            };
             let caption = if state.ui_visible {
                 CaptionCard::layout(
                     ui,
-                    chrome,
+                    stage,
                     view.caption,
-                    chrome.bottom() - 16.0,
+                    caption_bottom,
                     CAPTION_MAX_W,
                     true,
                 )
             } else {
                 None
             };
+
+            process_image_touch(
+                ui,
+                view,
+                state,
+                stage,
+                caption.as_ref(),
+                strip_band,
+                strip_allowed,
+                now,
+                &mut actions,
+            );
+
             let background = ui.interact(
                 screen,
                 egui::Id::unique("tdeeeg-image-viewer-bg"),
                 Sense::click(),
             );
-            if background.clicked() {
+            let over_album = strip_allowed
+                && state.album_presence > 0.05
+                && background
+                    .interact_pointer_pos()
+                    .is_some_and(|pos| strip_band.contains(pos));
+            if background.clicked() && !state.suppress_click && !over_album {
                 if ui_was_visible {
                     actions.push(ImageAction::Close);
                 } else {
                     state.touch();
                 }
             }
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, backdrop_fill());
 
+            let backdrop = backdrop_fill();
+            let fade = dismiss_backdrop_alpha(state.dismiss_offset, screen.height());
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(
+                    backdrop.r(),
+                    backdrop.g(),
+                    backdrop.b(),
+                    (backdrop.a() as f32 * fade).round().clamp(0.0, 255.0) as u8,
+                ),
+            );
+
+            let dismiss_scale = dismiss_scale(state.dismiss_offset, screen.height());
             if let Some(texture) = view.texture {
                 let size = (
                     texture.resolution()[0] as i32,
                     texture.resolution()[1] as i32,
                 );
-                let base = fit_inside(screen, size);
-                if let Some(pointer) = ui
-                    .input(|input| input.pointer.hover_pos())
-                    .filter(|pos| screen.contains(*pos))
-                {
-                    let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-                    // 滚轮落在说明卡片上时不缩放（在 caption 容器）。
-                    let over_caption = caption
-                        .as_ref()
-                        .is_some_and(|card| card.card.contains(pointer));
-                    if scroll.abs() > 0.5 && !over_caption {
-                        let (zoom, offset) = zoom_around(
-                            screen,
-                            size,
-                            state.zoom,
-                            state.offset,
-                            scroll_zoom_factor(scroll),
-                            pointer,
-                        );
-                        state.zoom = zoom;
-                        state.offset = offset;
+                let base = fit_inside(stage, size);
+
+                if state.touch.is_none() && !state.pinch_active {
+                    if let Some(pointer) = ui
+                        .input(|input| input.pointer.hover_pos())
+                        .filter(|pos| stage.contains(*pos))
+                    {
+                        let (scroll, zoom_factor) = ui.input(|input| {
+                            (
+                                input.smooth_scroll_delta.y,
+                                if input.multi_touch().is_some() {
+                                    1.0
+                                } else {
+                                    input.zoom_delta()
+                                },
+                            )
+                        });
+                        let over_caption =
+                            caption.as_ref().is_some_and(|card| card.card.contains(pointer));
+                        let over_strip = strip_allowed
+                            && state.album_presence > 0.05
+                            && strip_band.contains(pointer);
+                        let (previous, next) = image_nav_buttons(chrome);
+                        let over_controls = state.ui_visible
+                            && (previous.contains(pointer) || next.contains(pointer));
+                        if !over_caption
+                            && !over_strip
+                            && !over_controls
+                            && state.zoom_motion.is_none()
+                        {
+                            let factor = if (zoom_factor - 1.0).abs() > 0.001 {
+                                zoom_factor
+                            } else if scroll.abs() > 0.5 {
+                                scroll_zoom_factor(scroll)
+                            } else {
+                                1.0
+                            };
+                            if (factor - 1.0).abs() > 0.001 {
+                                let (zoom, offset) = zoom_around(
+                                    stage,
+                                    size,
+                                    state.zoom,
+                                    state.offset,
+                                    factor,
+                                    pointer,
+                                );
+                                state.zoom = zoom;
+                                state.offset = offset;
+                                state.touch();
+                            }
+                        }
                     }
                 }
-                let image = zoomed_rect(screen, size, state.zoom, state.offset);
-                ui.painter().image(
-                    texture.id(),
-                    image,
-                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::WHITE,
+
+                if (state.zoom - MIN_ZOOM).abs() < 0.001 && state.page_offset.abs() > 0.5 {
+                    if let Some(previous_texture) = view.previous_texture {
+                        let rect = page_image_rect(
+                            stage,
+                            previous_texture,
+                            state.page_offset - stage.width(),
+                            state.dismiss_offset,
+                            dismiss_scale,
+                        );
+                        paint_image_texture(ui, previous_texture, rect, state.image_fade);
+                    }
+                    if let Some(next_texture) = view.next_texture {
+                        let rect = page_image_rect(
+                            stage,
+                            next_texture,
+                            state.page_offset + stage.width(),
+                            state.dismiss_offset,
+                            dismiss_scale,
+                        );
+                        paint_image_texture(ui, next_texture, rect, state.image_fade);
+                    }
+                }
+
+                let zoomed = zoomed_rect(stage, size, state.zoom, state.offset);
+                let image = Rect::from_center_size(
+                    zoomed.center()
+                        + Vec2::new(state.page_offset, state.dismiss_offset),
+                    zoomed.size() * dismiss_scale,
                 );
+                paint_image_texture(ui, texture, image, state.image_fade);
                 let response = ui.interact(
                     image.intersect(screen),
                     egui::Id::unique("media-viewer-image"),
                     Sense::click_and_drag(),
                 );
                 if response.dragged() {
-                    let delta = ui.input(|input| input.pointer.delta());
-                    state.offset = clamp_pan_offset(screen, base, state.zoom, state.offset + delta);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                 }
-                if response.double_clicked() {
-                    state.zoom = if state.zoom > MIN_ZOOM + f32::EPSILON {
-                        MIN_ZOOM
-                    } else {
-                        2.0
-                    };
-                    state.offset = Vec2::ZERO;
+                if !crate::ui::components::touch::touch_in_frame(ui.ctx()) {
+                    if response.dragged()
+                        && state.pending_switch.is_none()
+                        && state.page_motion.is_none()
+                        && state.dismiss_motion.is_none()
+                    {
+                        if state.zoom > MIN_ZOOM + 0.001 {
+                            let delta = ui.input(|input| input.pointer.delta());
+                            state.offset =
+                                clamp_pan_offset(stage, base, state.zoom, state.offset + delta);
+                        } else if let Some(total) = response.total_drag_delta() {
+                            if total.x.abs() >= total.y.abs() {
+                                let x = if view.total > 1 && total.x.abs() > TOUCH_SLOP_PX {
+                                    total.x - total.x.signum() * TOUCH_SLOP_PX
+                                } else if view.total > 1 {
+                                    0.0
+                                } else {
+                                    rubber_band(total.x, stage.width() * 0.30)
+                                };
+                                state.page_offset = x;
+                                state.dismiss_offset = 0.0;
+                                state.page_drag_active = x.abs() > 0.5;
+                            } else {
+                                state.page_offset = 0.0;
+                                state.page_drag_active = false;
+                                state.dismiss_offset = total.y;
+                            }
+                            state.album_motion = None;
+                            state.touch();
+                        }
+                    }
+                    if response.drag_stopped() && state.dismiss_motion.is_none() {
+                        let velocity = ui.input(|input| input.pointer.velocity());
+                        if state.page_drag_active {
+                            state.page_drag_active = false;
+                            finish_page_touch(
+                                view,
+                                state,
+                                stage.width(),
+                                velocity,
+                                TouchPhase::End,
+                                now,
+                                &mut actions,
+                            );
+                        } else if state.dismiss_offset.abs() > 0.5 {
+                            finish_dismiss_touch(
+                                state,
+                                stage.height(),
+                                velocity,
+                                TouchPhase::End,
+                                now,
+                            );
+                        }
+                    }
+                }
+                if response.double_clicked()
+                    && state.pending_switch.is_none()
+                    && state.dismiss_motion.is_none()
+                {
+                    let anchor = response
+                        .interact_pointer_pos()
+                        .filter(|pos| stage.contains(*pos))
+                        .unwrap_or(image.center());
+                    let (to_zoom, to_offset) =
+                        if state.zoom > MIN_ZOOM + 0.001 {
+                            (MIN_ZOOM, Vec2::ZERO)
+                        } else {
+                            zoom_around(
+                                stage,
+                                size,
+                                state.zoom,
+                                state.offset,
+                                DOUBLE_TAP_ZOOM,
+                                anchor,
+                            )
+                        };
+                    state.zoom_motion = Some(ZoomMotion::new(
+                        state.zoom,
+                        to_zoom,
+                        state.offset,
+                        to_offset,
+                        now,
+                        DOUBLE_TAP_SECONDS,
+                    ));
+                    state.touch();
+                }
+                if response.clicked()
+                    && !state.suppress_click
+                    && crate::ui::components::touch::touch_in_frame(ui.ctx())
+                    && state.page_offset.abs() <= 0.5
+                    && state.dismiss_offset.abs() <= 0.5
+                {
+                    state.toggle_ui(ui_was_visible);
                 }
             } else if let Some(error) = view.error {
-                let center = screen.center();
+                let center = stage.center();
                 ui.painter().text(
                     center + Vec2::new(0.0, -18.0),
                     Align2::CENTER_CENTER,
@@ -1160,10 +2251,8 @@ pub fn show_image(
                     actions.push(ImageAction::Retry);
                 }
             } else {
-                // 图片还在下载 / 解码：用用户在设置里选的加载指示器，
-                // 明确告诉用户「正在等待图像」，而不是空等导致误以为可缩放却没反应。
                 const SPINNER: f32 = 48.0;
-                let center = screen.center();
+                let center = stage.center();
                 ui.painter().rect_filled(
                     Rect::from_center_size(center, Vec2::splat(SPINNER + 32.0)),
                     CornerRadius::same(16),
@@ -1175,7 +2264,6 @@ pub fn show_image(
                     view.loading_style,
                 );
             }
-
             if state.ui_visible {
                 if !view.title.trim().is_empty() {
                     let top = Rect::from_min_size(
@@ -1205,7 +2293,7 @@ pub fn show_image(
                     state.touch();
                     actions.push(ImageAction::Close);
                 }
-                if state.zoom > MIN_ZOOM + f32::EPSILON {
+                if state.zoom > MIN_ZOOM + 0.001 {
                     ui.painter().text(
                         chrome.right_top() + Vec2::new(-20.0, 26.0),
                         Align2::RIGHT_CENTER,
@@ -1215,14 +2303,7 @@ pub fn show_image(
                     );
                 }
                 if view.total > 1 {
-                    let previous = Rect::from_center_size(
-                        egui::pos2(chrome.left() + 28.0, chrome.center().y),
-                        Vec2::splat(40.0),
-                    );
-                    let next = Rect::from_center_size(
-                        egui::pos2(chrome.right() - 28.0, chrome.center().y),
-                        Vec2::splat(40.0),
-                    );
+                    let (previous, next) = image_nav_buttons(chrome);
                     if circle_button_sized(
                         ui,
                         previous,
@@ -1231,8 +2312,8 @@ pub fn show_image(
                         24.0,
                     )
                     .clicked()
+                        && prepare_step_switch(state, view, -1)
                     {
-                        state.touch();
                         actions.push(ImageAction::Previous);
                     }
                     if circle_button_sized(
@@ -1243,8 +2324,8 @@ pub fn show_image(
                         24.0,
                     )
                     .clicked()
+                        && prepare_step_switch(state, view, 1)
                     {
-                        state.touch();
                         actions.push(ImageAction::Next);
                     }
                     ui.painter().text(
@@ -1258,8 +2339,24 @@ pub fn show_image(
                 if let Some(caption) = caption.as_ref() {
                     caption.paint(ui);
                 }
+            } else {
+                let _ = caption;
             }
+
+            paint_album_strip(
+                ui,
+                view,
+                state,
+                stage,
+                strip_band,
+                now,
+                &mut actions,
+            );
         });
-    ui.ctx().request_repaint_after(Duration::from_millis(100));
+    if state.is_animating() {
+        ctx.request_repaint();
+    } else {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
     actions
 }

@@ -129,6 +129,8 @@ impl App {
             profile_backstack: Vec::new(),
             profile_tab: 0,
             profile_media_chat: None,
+            profile_viewer_messages: HashMap::new(),
+            profile_viewer_chat: None,
             story_store: crate::store::stories::StoryStore::default(),
             story_viewer: crate::ui::overlays::story_viewer::ViewerSession::default(),
             story_media: None,

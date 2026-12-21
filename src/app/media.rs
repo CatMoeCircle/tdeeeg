@@ -2,9 +2,11 @@
 //! windowed Range transport, and an optional embedded video viewer.
 use super::*;
 use crate::store::message::{MediaContent, MediaType, MessageContent, MessageView};
+use crate::store::profile::{MediaKind, MediaTile, ProfileTabKey};
 use crate::tdlib::media::playback::{MediaSession, SessionKind};
+use crate::ui::overlays::media_viewer::{AlbumMediaKind, ImageAlbum, ImageAlbumItem};
 use eframe::egui::Ui;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
@@ -70,6 +72,107 @@ impl RichPhotoEntry {
             .find(|id| *id > 0)
             .unwrap_or(0)
     }
+}
+
+/// 富文本视频 / 动图查看器的一帧：块自身的文件与展示元数据。
+///
+/// 富文本块没有独立的 message id；同一条富消息里的视频块按显示顺序组成播放列表，
+/// 用 `file_id` 定位点中的条目。查看器顶部信息仍用所属消息的日期。
+#[derive(Clone, Default)]
+pub(super) struct RichVideoEntry {
+    message_id: i64,
+    file_id: i32,
+    file_size: i64,
+    local_path: Option<PathBuf>,
+    file_name: String,
+    width: i32,
+    height: i32,
+    animation: bool,
+    caption: String,
+}
+
+impl RichVideoEntry {
+    fn playable(&self) -> bool {
+        self.file_id > 0 || self.local_path.is_some()
+    }
+}
+
+/// 视频 / 音频查看器播放列表的一项：普通消息或富文本块里的媒体。
+#[derive(Clone)]
+pub(super) enum MediaPlaylistEntry {
+    Message(i64),
+    RichVideo(RichVideoEntry),
+}
+
+/// 相册缩略图带的一项（App 持有所有权数据，绘制前再投影成借用视图）。
+#[derive(Clone)]
+struct AlbumEntryOwned {
+    message_id: i64,
+    playlist_index: Option<usize>,
+    photo: Option<crate::store::models::AvatarPhoto>,
+    gradient: u8,
+    kind: AlbumMediaKind,
+    aspect_ratio: f32,
+}
+
+struct AlbumSnapshotOwned {
+    group_id: i64,
+    items: Vec<AlbumEntryOwned>,
+}
+
+fn message_album_id(message: &MessageView) -> i64 {
+    if message.album_id != 0 {
+        return message.album_id;
+    }
+    match &message.content {
+        MessageContent::Media(media) => media.album_id,
+        MessageContent::File(file) => file.album_id,
+        _ => 0,
+    }
+}
+
+fn album_entry_from_message(message: &MessageView, playlist: &[i64]) -> Option<AlbumEntryOwned> {
+    let MessageContent::Media(media) = &message.content else {
+        return None;
+    };
+    let kind = match media.media {
+        MediaType::Photo => AlbumMediaKind::Photo,
+        MediaType::Video | MediaType::Animation => AlbumMediaKind::Video,
+        _ => return None,
+    };
+    let playlist_index = (kind == AlbumMediaKind::Photo)
+        .then(|| playlist.iter().position(|id| *id == message.id))
+        .flatten();
+    if kind == AlbumMediaKind::Photo && playlist_index.is_none() {
+        return None;
+    }
+    let aspect_ratio = if media.width > 0 && media.height > 0 {
+        media.width as f32 / media.height as f32
+    } else if kind == AlbumMediaKind::Photo {
+        1.0
+    } else {
+        16.0 / 9.0
+    };
+    Some(AlbumEntryOwned {
+        message_id: message.id,
+        playlist_index,
+        photo: media
+            .photo
+            .clone()
+            .or_else(|| media.photo_full.clone())
+            .or_else(|| {
+                media.local_path.clone().map(|local_path| {
+                    crate::store::models::AvatarPhoto {
+                        id: message.id,
+                        local_path: Some(local_path),
+                        ..Default::default()
+                    }
+                })
+            }),
+        gradient: message.accent,
+        kind,
+        aspect_ratio,
+    })
 }
 
 /// 进入查看器全屏前窗口是否最大化（退出全屏后要恢复）。
@@ -190,9 +293,12 @@ impl App {
         self.image_viewer_open = false;
         self.image_playlist.clear();
         self.image_playlist_index = 0;
+        self.rich_image_playlist.clear();
+        self.rich_image_index = 0;
         self.image_viewer_ui = Default::default();
         self.image_smoke = None;
         self.media_smoke_qualities.clear();
+        self.profile_viewer_chat = None;
     }
 
     /// 从后台回到前台（Android，`app_lifecycle::take_resumed`）：把切后台时被打断的
@@ -255,6 +361,12 @@ impl App {
     }
 
     pub(crate) fn open_media_message(&mut self, message_id: u64) {
+        self.profile_viewer_chat = None;
+        self.open_media_message_in_scope(message_id);
+    }
+
+    /// 在当前查看器作用域里打开消息：普通会话 / 评论线程，或已设置好的资料页缓存。
+    fn open_media_message_in_scope(&mut self, message_id: u64) {
         let Some(message) = self.viewer_message(message_id as i64) else {
             return;
         };
@@ -266,25 +378,35 @@ impl App {
         }
         let is_viewer_media = matches!(&message.content, MessageContent::Media(media) if matches!(media.media, crate::store::message::MediaType::Video | crate::store::message::MediaType::Animation))
             || matches!(&message.content, MessageContent::Voice(item) if item.video_note);
-        if is_viewer_media {
+        if is_viewer_media && self.profile_viewer_chat.is_none() {
             // 只放能真正打开的消息：没有 file_id 也没有本地文件的视频，点进去只会
             // 报「媒体文件信息不完整」并把查看器关掉（真实频道里存在这种消息）。
-            self.media_playlist = self.viewer_scope_ids(|message| match &message.content {
-                MessageContent::Media(media) => {
-                    matches!(media.media, MediaType::Video | MediaType::Animation)
-                        && (media.file_id > 0 || media.local_path.is_some())
-                }
-                MessageContent::Voice(item) => {
-                    item.video_note && (item.file_id > 0 || item.local_path.is_some())
-                }
-                _ => false,
-            });
+            self.media_playlist = self
+                .viewer_scope_ids(|message| match &message.content {
+                    MessageContent::Media(media) => {
+                        matches!(media.media, MediaType::Video | MediaType::Animation)
+                            && (media.file_id > 0 || media.local_path.is_some())
+                    }
+                    MessageContent::Voice(item) => {
+                        item.video_note && (item.file_id > 0 || item.local_path.is_some())
+                    }
+                    _ => false,
+                })
+                .into_iter()
+                .map(MediaPlaylistEntry::Message)
+                .collect();
             self.media_playlist_index = self
                 .media_playlist
                 .iter()
-                .position(|id| *id == message.id)
+                .position(
+                    |entry| matches!(entry, MediaPlaylistEntry::Message(id) if *id == message.id),
+                )
                 .unwrap_or(0);
         }
+        self.start_media_message_viewer(&message);
+    }
+
+    fn start_media_message_viewer(&mut self, message: &MessageView) {
         match &message.content {
             MessageContent::Media(media)
                 if matches!(
@@ -308,7 +430,7 @@ impl App {
                 };
                 self.start_media(
                     SessionKind::Video,
-                    &message,
+                    message,
                     title,
                     media.file_id,
                     media.file_size.max(0) as u64,
@@ -324,7 +446,7 @@ impl App {
             MessageContent::Voice(item) if item.video_note => {
                 self.start_media(
                     SessionKind::Video,
-                    &message,
+                    message,
                     "AttachRound".to_owned(),
                     item.file_id,
                     item.file_size.max(0) as u64,
@@ -336,13 +458,255 @@ impl App {
                 }
             }
             MessageContent::File(item) if item.audio => {
-                self.play_audio_message(&message);
+                self.play_audio_message(message);
             }
             MessageContent::Voice(_item) => {
-                self.play_audio_message(&message);
+                self.play_audio_message(message);
             }
             _ => {}
         }
+    }
+
+    fn profile_viewer_tiles(&self, tab: ProfileTabKey) -> Vec<MediaTile> {
+        let Some(data) = self.profile_page.as_ref() else {
+            return Vec::new();
+        };
+        match tab {
+            ProfileTabKey::Media => data.media.clone(),
+            ProfileTabKey::Gifs => data
+                .media
+                .iter()
+                .filter(|tile| tile.kind == MediaKind::Gif)
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// 资料页媒体格直接打开查看器：不切换会话、不请求聊天历史，播放列表沿用当前标签顺序。
+    pub(crate) fn open_profile_media(&mut self, tab: ProfileTabKey, index: usize) {
+        let tiles = self.profile_viewer_tiles(tab);
+        let Some(tile) = tiles.get(index).cloned() else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        let page_chat = self
+            .profile_page
+            .as_ref()
+            .and_then(|data| data.chat_id)
+            .or(self.profile_media_chat);
+        let Some(chat_id) = tile.chat_id.or(page_chat) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        let Some(message_id) = tile.message_id else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        let Some(message) = self.profile_viewer_message(chat_id, message_id) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+
+        if matches!(&message.content, MessageContent::Rich(_)) {
+            match tile.kind {
+                MediaKind::Photo => {
+                    self.stop_media();
+                    self.profile_viewer_chat = Some(chat_id);
+                    self.open_rich_photo_in_scope(
+                        message_id as u64,
+                        tile.source_file_id.unwrap_or(0),
+                    );
+                    if !self.image_viewer_open {
+                        self.profile_viewer_chat = None;
+                        crate::ui::components::toast::error(crate::i18n::tr_owned(
+                            "own.appdata.this_media_can_t_be_opened_right_now",
+                        ));
+                    }
+                }
+                MediaKind::Video | MediaKind::Gif => {
+                    self.stop_media();
+                    self.profile_viewer_chat = Some(chat_id);
+                    let opened = self.open_rich_video_in_scope(
+                        message_id as u64,
+                        tile.source_file_id.unwrap_or(0),
+                    );
+                    if !opened {
+                        self.profile_viewer_chat = None;
+                    }
+                }
+            }
+            return;
+        }
+
+        let MessageContent::Media(media) = &message.content else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        match media.media {
+            MediaType::Photo => {
+                let photo_playlist: Vec<i64> = tiles
+                    .iter()
+                    .filter_map(|item| {
+                        if item.kind != MediaKind::Photo {
+                            return None;
+                        }
+                        let item_chat = item.chat_id.unwrap_or(chat_id);
+                        let item_id = item.message_id?;
+                        let item_message = self.profile_viewer_message(item_chat, item_id)?;
+                        matches!(
+                            &item_message.content,
+                            MessageContent::Media(media) if media.media == MediaType::Photo
+                        )
+                        .then_some(item_id)
+                    })
+                    .collect();
+                let photo_index = photo_playlist
+                    .iter()
+                    .position(|id| *id == message_id)
+                    .unwrap_or(0);
+                self.stop_media();
+                self.profile_viewer_chat = Some(chat_id);
+                self.image_playlist = photo_playlist;
+                self.image_playlist_index = photo_index;
+                self.image_viewer_open = true;
+                self.image_viewer_ui.open();
+            }
+            MediaType::Video | MediaType::Animation => {
+                let video_playlist: Vec<i64> = tiles
+                    .iter()
+                    .filter_map(|item| {
+                        if !matches!(item.kind, MediaKind::Video | MediaKind::Gif) {
+                            return None;
+                        }
+                        let item_chat = item.chat_id.unwrap_or(chat_id);
+                        let item_id = item.message_id?;
+                        let item_message = self.profile_viewer_message(item_chat, item_id)?;
+                        match &item_message.content {
+                            MessageContent::Media(media)
+                                if matches!(media.media, MediaType::Video | MediaType::Animation)
+                                    && (media.file_id > 0 || media.local_path.is_some()) =>
+                            {
+                                Some(item_id)
+                            }
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                let video_index = video_playlist
+                    .iter()
+                    .position(|id| *id == message_id)
+                    .unwrap_or(0);
+                self.stop_media();
+                self.profile_viewer_chat = Some(chat_id);
+                self.media_playlist = video_playlist
+                    .into_iter()
+                    .map(MediaPlaylistEntry::Message)
+                    .collect();
+                self.media_playlist_index = video_index;
+                self.start_media_message_viewer(&message);
+                if !self.media_viewer_open {
+                    self.profile_viewer_chat = None;
+                }
+            }
+            _ => {
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.this_media_can_t_be_opened_right_now",
+                ));
+            }
+        }
+    }
+
+    /// 相册缩略图带点到视频项：在仍在后台的资料页里按消息 id 找到原媒体格并切换播放器。
+    fn open_profile_album_item(&mut self, message_id: i64) {
+        let Some(index) = self.profile_page.as_ref().and_then(|data| {
+            data.media
+                .iter()
+                .position(|tile| tile.message_id == Some(message_id))
+        }) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        self.open_profile_media(ProfileTabKey::Media, index);
+    }
+
+    /// 当前查看消息所在相册的缩略图快照（仅同 album_id 的连续媒体，最多 21 项）。
+    fn album_snapshot_for_message(&self, current: &MessageView) -> Option<AlbumSnapshotOwned> {
+        let group_id = message_album_id(current);
+        if group_id == 0 {
+            return None;
+        }
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if let Some(chat_id) = self.profile_viewer_chat {
+            let data = self.profile_page.as_ref()?;
+            for tile in &data.media {
+                if tile.album_id != group_id {
+                    continue;
+                }
+                let Some(message_id) = tile.message_id else {
+                    continue;
+                };
+                if !seen.insert(message_id) {
+                    continue;
+                }
+                let Some(message) =
+                    self.profile_viewer_message(tile.chat_id.unwrap_or(chat_id), message_id)
+                else {
+                    continue;
+                };
+                if message_album_id(&message) != group_id {
+                    continue;
+                }
+                if let Some(entry) = album_entry_from_message(&message, &self.image_playlist) {
+                    items.push(entry);
+                }
+            }
+        } else {
+            let mut push = |message: &MessageView| {
+                if message_album_id(message) != group_id || !seen.insert(message.id) {
+                    return;
+                }
+                if let Some(entry) = album_entry_from_message(message, &self.image_playlist) {
+                    items.push(entry);
+                }
+            };
+            if let Some(thread) = self.thread.as_ref() {
+                push(&thread.root);
+                for message in &thread.comments {
+                    push(message);
+                }
+            } else {
+                for message in &self.messages {
+                    push(message);
+                }
+            }
+        }
+        if items.len() < 2 || !items.iter().any(|item| item.message_id == current.id) {
+            return None;
+        }
+        if items.len() > 21 {
+            let current_pos = items
+                .iter()
+                .position(|item| item.message_id == current.id)
+                .unwrap_or(0);
+            let start = current_pos.saturating_sub(10);
+            let end = (start + 21).min(items.len());
+            items = items[start..end].to_vec();
+        }
+        Some(AlbumSnapshotOwned { group_id, items })
     }
 
     /// 查看器作用域里的消息：评论线程打开时取线程（频道根帖 + 评论），否则取会话消息。
@@ -350,6 +714,9 @@ impl App {
     /// 评论线程的媒体消息只存在于 `thread.comments` 里，会话消息表里没有；
     /// 查看器每帧按 id 回查时也必须走这里，否则线程里的图片一点开就被判「消息没了」关掉。
     pub(crate) fn viewer_message(&self, message_id: i64) -> Option<MessageView> {
+        if let Some(chat_id) = self.profile_viewer_chat {
+            return self.profile_viewer_message(chat_id, message_id);
+        }
         if let Some(thread) = self.thread.as_ref() {
             if let Some(message) = thread
                 .comments
@@ -395,8 +762,8 @@ impl App {
             return;
         }
         self.media_playlist_index = (self.media_playlist_index + 1) % self.media_playlist.len();
-        let id = self.media_playlist[self.media_playlist_index] as u64;
-        self.open_media_message(id);
+        let index = self.media_playlist_index;
+        self.open_media_playlist_entry(index);
     }
 
     fn previous_media_message(&mut self) {
@@ -405,8 +772,29 @@ impl App {
         }
         self.media_playlist_index =
             (self.media_playlist_index + self.media_playlist.len() - 1) % self.media_playlist.len();
-        let id = self.media_playlist[self.media_playlist_index] as u64;
-        self.open_media_message(id);
+        let index = self.media_playlist_index;
+        self.open_media_playlist_entry(index);
+    }
+
+    /// 查看器翻到播放列表第 index 项：普通消息与富文本视频块共用同一条切换入口。
+    fn open_media_playlist_entry(&mut self, index: usize) {
+        let Some(entry) = self.media_playlist.get(index).cloned() else {
+            return;
+        };
+        match entry {
+            MediaPlaylistEntry::Message(id) => {
+                let Some(message) = self.viewer_message(id) else {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.this_media_can_t_be_opened_right_now",
+                    ));
+                    return;
+                };
+                self.start_media_message_viewer(&message);
+            }
+            MediaPlaylistEntry::RichVideo(entry) => {
+                self.start_rich_video_entry(&entry);
+            }
+        }
     }
 
     pub(crate) fn handle_media_action(
@@ -645,6 +1033,14 @@ impl App {
                     crate::ui::components::toast::error(error);
                 }
             }
+            return;
+        }
+        if let Some(media) = self
+            .current_poll(message_id as i64)
+            .and_then(|poll| poll.media.clone())
+            .filter(|media| matches!(media.kind, crate::store::message::PollMediaKind::Audio))
+        {
+            self.play_poll_audio(message_id as i64, &media);
             return;
         }
         let Some(message) = self.viewer_message(message_id as i64) else {
@@ -920,6 +1316,18 @@ impl App {
                 } => {
                     self.open_rich_photo(message_id, file_id);
                 }
+                crate::ui::pages::message::media::MediaUiEvent::OpenRichVideo {
+                    message_id,
+                    file_id,
+                } => {
+                    self.open_rich_video(message_id, file_id);
+                }
+                crate::ui::pages::message::media::MediaUiEvent::OpenRichAudio {
+                    message_id,
+                    file_id,
+                } => {
+                    self.open_rich_audio(message_id, file_id);
+                }
             }
         }
         if self.image_viewer_open {
@@ -1165,25 +1573,40 @@ impl App {
             return busy;
         };
         // 查看器顶部信息卡：主标题 = 文件名，副标题 = 发送时间 · 大小 · 分辨率。
+        let rich_video = self
+            .media_playlist
+            .get(self.media_playlist_index)
+            .and_then(|entry| match entry {
+                MediaPlaylistEntry::RichVideo(entry) => Some(entry),
+                MediaPlaylistEntry::Message(_) => None,
+            });
         let info = self.viewer_message(session.message_id);
-        let caption = info
-            .as_ref()
-            .map(|message| match &message.content {
-                MessageContent::Media(media) => media.caption.clone(),
-                _ => String::new(),
-            })
-            .unwrap_or_default();
-        let meta = info
-            .as_ref()
-            .map(|message| {
-                let (size, width, height) = match &message.content {
+        let caption = if let Some(entry) = rich_video {
+            entry.caption.clone()
+        } else {
+            info.as_ref()
+                .map(|message| match &message.content {
+                    MessageContent::Media(media) => media.caption.clone(),
+                    _ => String::new(),
+                })
+                .unwrap_or_default()
+        };
+        let (size, width, height) = if let Some(entry) = rich_video {
+            (entry.file_size, entry.width, entry.height)
+        } else {
+            info.as_ref()
+                .map(|message| match &message.content {
                     MessageContent::Media(media) => {
                         media_info_for_quality(media, self.media_quality)
                     }
                     MessageContent::Voice(item) => (item.file_size, 0, 0),
                     _ => (0, 0, 0),
-                };
-                let mut parts: Vec<String> = Vec::new();
+                })
+                .unwrap_or((0, 0, 0))
+        };
+        let meta = if rich_video.is_some() || info.is_some() {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(message) = info.as_ref() {
                 if message.date > 0 {
                     parts.push(format!(
                         "{} {}",
@@ -1191,22 +1614,26 @@ impl App {
                         crate::data::text::clock_text(message.date)
                     ));
                 }
-                let size = media_size_label(size);
-                if !size.is_empty() {
-                    parts.push(size);
-                }
-                let (width, height) = if width > 0 && height > 0 {
-                    (width, height)
-                } else {
-                    session.video_size.unwrap_or((0, 0))
-                };
-                if width > 0 && height > 0 {
-                    parts.push(format!("{width}×{height}"));
-                }
-                parts.join(" · ")
-            })
-            .unwrap_or_default();
-        let qualities = if self.media_smoke_qualities.is_empty() {
+            }
+            let size = media_size_label(size);
+            if !size.is_empty() {
+                parts.push(size);
+            }
+            let (width, height) = if width > 0 && height > 0 {
+                (width, height)
+            } else {
+                session.video_size.unwrap_or((0, 0))
+            };
+            if width > 0 && height > 0 {
+                parts.push(format!("{width}×{height}"));
+            }
+            parts.join(" · ")
+        } else {
+            String::new()
+        };
+        let qualities = if rich_video.is_some() {
+            Vec::new()
+        } else if self.media_smoke_qualities.is_empty() {
             self.viewer_message(session.message_id)
                 .and_then(|message| match &message.content {
                     MessageContent::Media(media) => Some(quality_options(media)),
@@ -1315,8 +1742,15 @@ impl App {
                     self.previous_media_message()
                 }
                 crate::ui::overlays::media_viewer::Action::Retry => {
-                    if let Some(id) = self.media.as_ref().map(|session| session.message_id as u64) {
-                        self.open_media_message(id);
+                    if self.media_playlist.is_empty() {
+                        if let Some(id) =
+                            self.media.as_ref().map(|session| session.message_id as u64)
+                        {
+                            self.open_media_message_in_scope(id);
+                        }
+                    } else {
+                        let index = self.media_playlist_index;
+                        self.open_media_playlist_entry(index);
                     }
                 }
                 crate::ui::overlays::media_viewer::Action::AudioTrack(index) => {
@@ -1342,7 +1776,13 @@ impl App {
 
     /// 打开图片查看器：同一会话里的图片组成播放列表，索引按点击的消息定位。
     fn open_image_message(&mut self, message_id: u64) {
+        self.profile_viewer_chat = None;
         self.stop_media();
+        self.open_image_message_in_scope(message_id);
+    }
+
+    /// 已清过查看器状态、且作用域已设置好的图片启动入口。
+    fn open_image_message_in_scope(&mut self, message_id: u64) {
         // 消息图片和富文本图片共用同一个查看器：进消息图片时清掉富文本播放列表。
         self.rich_image_playlist.clear();
         self.rich_image_index = 0;
@@ -1368,6 +1808,7 @@ impl App {
     /// 视频 / 动图进播放器。播放列表就把该投票自己的媒体全部收进去，
     /// 这样查看器里的「1/2」和左右切换也有意义。
     pub(crate) fn open_poll_media(&mut self, message_id: i64, file_id: i32, playable: bool) {
+        self.profile_viewer_chat = None;
         let Some(message) = self.viewer_message(message_id) else {
             return;
         };
@@ -1463,6 +1904,7 @@ impl App {
     ///
     /// 文件句柄直接来自服务消息内嵌的 `chatPhoto`，不需要再向 TDLib 要聊天头像。
     pub(crate) fn open_service_photo(&mut self, message_id: i64) {
+        self.profile_viewer_chat = None;
         let Some(message) = self.viewer_message(message_id) else {
             crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_avatar_message_is_no_longer_available"));
             return;
@@ -1520,6 +1962,12 @@ impl App {
 
     /// 点开富文本块里的图片：把该消息里所有图片块（含拼贴 / 幻灯片）拍成播放列表。
     pub(crate) fn open_rich_photo(&mut self, message_id: u64, file_id: i32) {
+        self.profile_viewer_chat = None;
+        self.stop_media();
+        self.open_rich_photo_in_scope(message_id, file_id);
+    }
+
+    fn open_rich_photo_in_scope(&mut self, message_id: u64, file_id: i32) {
         let Some(message) = self.viewer_message(message_id as i64) else {
             return;
         };
@@ -1535,13 +1983,116 @@ impl App {
             .iter()
             .position(|entry| entry.primary_file_id() == file_id)
             .unwrap_or(0);
-        self.stop_media();
         self.image_playlist.clear();
         self.image_playlist_index = 0;
         self.rich_image_playlist = entries;
         self.rich_image_index = index;
         self.image_viewer_open = true;
         self.image_viewer_ui.open();
+    }
+
+    /// 点开富文本块里的视频 / 动图：把该消息里的视频块按显示顺序组成播放列表。
+    pub(crate) fn open_rich_video(&mut self, message_id: u64, file_id: i32) {
+        self.profile_viewer_chat = None;
+        self.stop_media();
+        let _ = self.open_rich_video_in_scope(message_id, file_id);
+    }
+
+    /// 在当前查看器作用域里打开富文本视频；返回是否真的打开了查看器。
+    ///
+    /// 失败 / 文件大小未知需要先下载时都在这里给出可见反馈（V3 不许静默）。
+    fn open_rich_video_in_scope(&mut self, message_id: u64, file_id: i32) -> bool {
+        let Some(message) = self.viewer_message(message_id as i64) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return false;
+        };
+        let MessageContent::Rich(rich) = &message.content else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return false;
+        };
+        let mut entries = Vec::new();
+        collect_rich_videos(message.id, &rich.blocks, None, &mut entries);
+        let Some(index) = entries.iter().position(|entry| entry.file_id == file_id) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return false;
+        };
+        let entry = entries[index].clone();
+        self.media_playlist = entries
+            .into_iter()
+            .map(MediaPlaylistEntry::RichVideo)
+            .collect();
+        self.media_playlist_index = index;
+        self.media_quality = 0;
+        if !self.start_rich_video_entry(&entry) {
+            self.media_playlist.clear();
+            self.media_playlist_index = 0;
+            return false;
+        }
+        true
+    }
+
+    /// 从富文本视频条目启动现有媒体查看器（保留已有 playlist 与 index）。
+    fn start_rich_video_entry(&mut self, entry: &RichVideoEntry) -> bool {
+        if !entry.playable() {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return false;
+        }
+        let Some(message) = self.viewer_message(entry.message_id) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return false;
+        };
+        let local = Self::local_media_path(entry.file_id, entry.local_path.as_deref());
+        if local.is_none() && entry.file_size <= 0 {
+            if entry.file_id > 0 {
+                self.queue
+                    .request_download(entry.file_id, Priority::High, self.clock);
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.downloading_video_please_wait",
+                ));
+            } else {
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.appdata.this_media_can_t_be_opened_right_now",
+                ));
+            }
+            return false;
+        }
+        let title = if entry.file_name.trim().is_empty() {
+            crate::i18n::tr_owned(if entry.animation {
+                "own.legacy.gif"
+            } else {
+                "AttachVideo"
+            })
+        } else {
+            entry.file_name.clone()
+        };
+        self.start_media(
+            SessionKind::Video,
+            &message,
+            title,
+            entry.file_id,
+            entry.file_size.max(0) as u64,
+            local.as_deref(),
+            true,
+        );
+        if !self.media_viewer_open {
+            return false;
+        }
+        if entry.width > 0 && entry.height > 0 {
+            if let Some(session) = self.media.as_mut() {
+                session.video_size = Some((entry.width, entry.height));
+            }
+        }
+        true
     }
 
     /// 地图缩略图：发 `getMapThumbnailFile`。
@@ -1595,20 +2146,39 @@ impl App {
 
     /// 富文本图片查看器：与消息图片查看器同一套 UI，只是图源来自块列表。
     fn tick_rich_image_viewer(&mut self, ui: &mut Ui) -> bool {
+        let total = self.rich_image_playlist.len();
         let Some(entry) = self.rich_image_playlist.get(self.rich_image_index).cloned() else {
             self.rich_image_playlist.clear();
             self.image_viewer_open = false;
+            self.profile_viewer_chat = None;
             return false;
         };
-        let candidates: Vec<&crate::store::models::AvatarPhoto> = entry.candidates.iter().collect();
-        let image = crate::ui::pages::message::media_cache::viewer_texture_best(
-            ui.ctx(),
-            &candidates,
-            entry.primary_file_id(),
-            crate::tdlib::queue::Priority::High,
-        );
-        let texture = image.texture;
-        let state = image.state;
+        let load_entry = |entry: &RichPhotoEntry, priority| {
+            let candidates: Vec<&crate::store::models::AvatarPhoto> =
+                entry.candidates.iter().collect();
+            crate::ui::pages::message::media_cache::viewer_texture_best(
+                ui.ctx(),
+                &candidates,
+                entry.primary_file_id(),
+                priority,
+            )
+        };
+        let current_image = load_entry(&entry, crate::tdlib::queue::Priority::High);
+        let previous_entry = (total > 1).then(|| {
+            self.rich_image_playlist
+                [(self.rich_image_index + total - 1) % total]
+                .clone()
+        });
+        let next_entry = (total > 1).then(|| {
+            self.rich_image_playlist[(self.rich_image_index + 1) % total].clone()
+        });
+        let previous_image = previous_entry
+            .as_ref()
+            .map(|entry| load_entry(entry, crate::tdlib::queue::Priority::Low));
+        let next_image = next_entry
+            .as_ref()
+            .map(|entry| load_entry(entry, crate::tdlib::queue::Priority::Low));
+        let state = current_image.state;
         if state == crate::ui::pages::message::media_cache::LoadState::Pending {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(80));
@@ -1618,11 +2188,19 @@ impl App {
         let title = crate::i18n::tr_owned("AttachPhoto");
         let view = crate::ui::overlays::media_viewer::ImageView {
             title: &title,
+            message_id: 0,
             caption: &entry.caption,
-            texture: texture.as_ref(),
+            texture: current_image.texture.as_ref(),
+            previous_texture: previous_image
+                .as_ref()
+                .and_then(|image| image.texture.as_ref()),
+            next_texture: next_image
+                .as_ref()
+                .and_then(|image| image.texture.as_ref()),
+            album: None,
             error,
             index: self.rich_image_index,
-            total: self.rich_image_playlist.len(),
+            total,
             loading_style: self.settings.loading_style,
         };
         let actions =
@@ -1634,6 +2212,7 @@ impl App {
                         set_viewer_fullscreen(ui.ctx(), false);
                     }
                     self.image_viewer_open = false;
+                    self.profile_viewer_chat = None;
                     self.rich_image_playlist.clear();
                     self.rich_image_index = 0;
                 }
@@ -1641,16 +2220,15 @@ impl App {
                     let total = self.rich_image_playlist.len();
                     if total > 0 {
                         self.rich_image_index = (self.rich_image_index + total - 1) % total;
-                        self.image_viewer_ui.open();
                     }
                 }
                 crate::ui::overlays::media_viewer::ImageAction::Next => {
                     let total = self.rich_image_playlist.len();
                     if total > 0 {
                         self.rich_image_index = (self.rich_image_index + 1) % total;
-                        self.image_viewer_ui.open();
                     }
                 }
+                crate::ui::overlays::media_viewer::ImageAction::SelectAlbumItem { .. } => {}
                 crate::ui::overlays::media_viewer::ImageAction::Retry => {
                     if let Some(photo) = entry
                         .candidates
@@ -1674,7 +2252,7 @@ impl App {
                 }
             }
         }
-        true
+        self.image_viewer_ui.is_animating()
     }
 
     /// 图片查看器每帧逻辑：大图解码走 media_cache（1024 上限），未下载时排 TDLib 下载。
@@ -1688,28 +2266,80 @@ impl App {
         }
         let Some(message_id) = self.image_playlist.get(self.image_playlist_index).copied() else {
             self.image_viewer_open = false;
+            self.profile_viewer_chat = None;
             return false;
         };
         let Some(message) = self.viewer_message(message_id) else {
             self.image_viewer_open = false;
+            self.profile_viewer_chat = None;
             return false;
         };
         let MessageContent::Media(media) = &message.content else {
             self.image_viewer_open = false;
+            self.profile_viewer_chat = None;
             return false;
         };
-        // 优先全尺寸；全尺寸还没下载时先用消息里已经下载好的尺寸顶上，
-        // 不再让查看器停在加载圈。
-        let candidates: Vec<&crate::store::models::AvatarPhoto> =
-            media.photo_full.iter().chain(media.photo.iter()).collect();
-        let image = crate::ui::pages::message::media_cache::viewer_texture_best(
-            ui.ctx(),
-            &candidates,
-            media.file_id,
-            crate::tdlib::queue::Priority::High,
-        );
-        let texture = image.texture;
-        let state = image.state;
+        let load_message = |message: &MessageView, priority| -> Option<_> {
+            let MessageContent::Media(media) = &message.content else {
+                return None;
+            };
+            // 测试素材 / 旧消息可能只留下 local_path 而没有 photo 候选档；这时直接走本地解码，
+            // 否则查看器会永远停在 loading。
+            if media.photo_full.is_none() && media.photo.is_none() {
+                if let Some(path) = media.local_path.as_deref() {
+                    let (texture, state) =
+                        crate::ui::pages::message::media_cache::viewer_texture_local(
+                            ui.ctx(),
+                            path,
+                        );
+                    return Some(
+                        crate::ui::pages::message::media_cache::ViewerImage {
+                            preferred_ready: texture.is_some(),
+                            texture,
+                            state,
+                        },
+                    );
+                }
+            }
+            let candidates: Vec<&crate::store::models::AvatarPhoto> =
+                media.photo_full.iter().chain(media.photo.iter()).collect();
+            Some(
+                crate::ui::pages::message::media_cache::viewer_texture_best(
+                    ui.ctx(),
+                    &candidates,
+                    media.file_id,
+                    priority,
+                ),
+            )
+        };
+        let total = self.image_playlist.len();
+        let Some(current_image) =
+            load_message(&message, crate::tdlib::queue::Priority::High)
+        else {
+            self.image_viewer_open = false;
+            self.profile_viewer_chat = None;
+            return false;
+        };
+        let previous_message = (total > 1)
+            .then(|| {
+                self.viewer_message(
+                    self.image_playlist[(self.image_playlist_index + total - 1) % total],
+                )
+            })
+            .flatten();
+        let next_message = (total > 1)
+            .then(|| {
+                self.viewer_message(
+                    self.image_playlist[(self.image_playlist_index + 1) % total],
+                )
+            })
+            .flatten();
+        let previous_image = previous_message.and_then(|message| {
+            load_message(&message, crate::tdlib::queue::Priority::Low)
+        });
+        let next_image = next_message
+            .and_then(|message| load_message(&message, crate::tdlib::queue::Priority::Low));
+        let state = current_image.state;
         if state == crate::ui::pages::message::media_cache::LoadState::Pending {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(80));
@@ -1721,13 +2351,44 @@ impl App {
         } else {
             media.file_name.as_str()
         };
+        let album_owned = self.album_snapshot_for_message(&message);
+        let album = album_owned.as_ref().and_then(|snapshot| {
+            let items: Vec<ImageAlbumItem<'_>> = snapshot
+                .items
+                .iter()
+                .map(|item| ImageAlbumItem {
+                    message_id: item.message_id,
+                    playlist_index: item.playlist_index,
+                    photo: item.photo.as_ref(),
+                    gradient: item.gradient,
+                    kind: item.kind,
+                    aspect_ratio: item.aspect_ratio,
+                })
+                .collect();
+            let current = items
+                .iter()
+                .position(|item| item.message_id == message.id)?;
+            (items.len() > 1).then(|| ImageAlbum {
+                group_id: snapshot.group_id,
+                items,
+                current,
+            })
+        });
         let view = crate::ui::overlays::media_viewer::ImageView {
             title,
+            message_id: message.id,
             caption: &media.caption,
-            texture: texture.as_ref(),
+            texture: current_image.texture.as_ref(),
+            previous_texture: previous_image
+                .as_ref()
+                .and_then(|image| image.texture.as_ref()),
+            next_texture: next_image
+                .as_ref()
+                .and_then(|image| image.texture.as_ref()),
+            album,
             error,
             index: self.image_playlist_index,
-            total: self.image_playlist.len(),
+            total,
             loading_style: self.settings.loading_style,
         };
         let actions =
@@ -1739,20 +2400,43 @@ impl App {
                         set_viewer_fullscreen(ui.ctx(), false);
                     }
                     self.image_viewer_open = false;
+                    self.profile_viewer_chat = None;
                 }
                 crate::ui::overlays::media_viewer::ImageAction::Previous => {
                     if !self.image_playlist.is_empty() {
                         self.image_playlist_index =
                             (self.image_playlist_index + self.image_playlist.len() - 1)
                                 % self.image_playlist.len();
-                        self.image_viewer_ui.open();
                     }
                 }
                 crate::ui::overlays::media_viewer::ImageAction::Next => {
                     if !self.image_playlist.is_empty() {
                         self.image_playlist_index =
                             (self.image_playlist_index + 1) % self.image_playlist.len();
-                        self.image_viewer_ui.open();
+                    }
+                }
+                crate::ui::overlays::media_viewer::ImageAction::SelectAlbumItem {
+                    message_id,
+                    playlist_index,
+                } => {
+                    if let Some(target_index) = playlist_index
+                        .filter(|index| *index < self.image_playlist.len())
+                        .or_else(|| {
+                            self.image_playlist
+                                .iter()
+                                .position(|id| *id == message_id)
+                        })
+                    {
+                        self.image_playlist_index = target_index;
+                    } else if self.profile_viewer_chat.is_some() {
+                        self.image_viewer_open = false;
+                        self.image_viewer_ui = Default::default();
+                        self.open_profile_album_item(message_id);
+                    } else {
+                        self.image_viewer_open = false;
+                        self.image_viewer_ui = Default::default();
+                        self.profile_viewer_chat = None;
+                        self.open_media_message_in_scope(message_id as u64);
                     }
                 }
                 crate::ui::overlays::media_viewer::ImageAction::Retry => {
@@ -1776,7 +2460,7 @@ impl App {
                 }
             }
         }
-        true
+        self.image_viewer_ui.is_animating()
     }
 
     /// 本地图片查看器：`TD_PHOTO_SMOKE` 调试钩子（截图用）与 `open_local_image`
@@ -1796,8 +2480,12 @@ impl App {
             .unwrap_or("AttachPhoto");
         let view = crate::ui::overlays::media_viewer::ImageView {
             title,
+            message_id: 0,
             caption: &self.image_smoke_caption,
             texture: texture.as_ref(),
+            previous_texture: None,
+            next_texture: None,
+            album: None,
             error,
             index: 0,
             total: 1,
@@ -1823,7 +2511,7 @@ impl App {
                 _ => {}
             }
         }
-        true
+        self.image_viewer_ui.is_animating()
     }
 
     /// 切换视频画质：保持播放位置/播放态/音量，整条 GStreamer 会话换源重建。
@@ -2082,6 +2770,74 @@ fn push_rich_photo(
         .unwrap_or_default();
     out.push(RichPhotoEntry {
         candidates,
+        caption,
+    });
+}
+
+/// 把一条富消息里的视频 / 动图块按显示顺序拍平成查看器播放列表。
+///
+/// 只收带可播放文件句柄或本地路径的块；拼贴 / 幻灯片里的视频同样算一组，
+/// 组内沿用整组说明，保证切换条目时说明与气泡一致。
+fn collect_rich_videos(
+    message_id: i64,
+    blocks: &[crate::store::rich::RichBlock],
+    group_caption: Option<&str>,
+    out: &mut Vec<RichVideoEntry>,
+) {
+    use crate::store::rich::RichBlock;
+    for block in blocks {
+        match block {
+            RichBlock::Video(video) | RichBlock::Animation(video) => {
+                push_rich_video(message_id, video, group_caption, out)
+            }
+            RichBlock::Collage { blocks, caption } | RichBlock::Slideshow { blocks, caption } => {
+                let caption = album_caption(blocks, caption, group_caption.unwrap_or_default());
+                collect_rich_videos(message_id, blocks, Some(&caption), out);
+            }
+            RichBlock::Cover(inner) => collect_rich_videos(
+                message_id,
+                std::slice::from_ref(inner.as_ref()),
+                group_caption,
+                out,
+            ),
+            RichBlock::Details { blocks, .. }
+            | RichBlock::BlockQuote { blocks, .. }
+            | RichBlock::EmbeddedPost { blocks, .. } => {
+                collect_rich_videos(message_id, blocks, group_caption, out)
+            }
+            RichBlock::List(list) => {
+                for item in &list.items {
+                    collect_rich_videos(message_id, &item.blocks, group_caption, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn push_rich_video(
+    message_id: i64,
+    video: &crate::store::rich::RichVideo,
+    group_caption: Option<&str>,
+    out: &mut Vec<RichVideoEntry>,
+) {
+    if video.file_id <= 0 && video.local_path.is_none() {
+        return;
+    }
+    let caption = group_caption
+        .filter(|caption| !caption.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| (!video.caption.text.is_empty()).then(|| video.caption.text.plain()))
+        .unwrap_or_default();
+    out.push(RichVideoEntry {
+        message_id,
+        file_id: video.file_id,
+        file_size: video.file_size.max(0),
+        local_path: video.local_path.clone(),
+        file_name: video.file_name.clone(),
+        width: video.width,
+        height: video.height,
+        animation: video.animation,
         caption,
     });
 }

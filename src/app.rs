@@ -772,6 +772,13 @@ pub struct App {
     /// 资料页对应的 chat id：群的直接用 data.chat_id，私聊要等 createPrivateChat
     /// 回来才有（共享媒体标签靠它查 searchChatMessages）。
     profile_media_chat: Option<i64>,
+    /// 资料页 `searchChatMessages` 回包解析出的消息快照：按 `(chat_id, message_id)`
+    /// 缓存，供媒体查看器在资料页内直接打开图片 / 视频而不切会话。切换资料页时可按
+    /// 会话键安全保留；关闭资料页或切换账户时清空。
+    profile_viewer_messages: HashMap<(i64, i64), MessageView>,
+    /// 当前打开的资料页媒体查看器所属 chat_id；`None` = 当前会话 / 评论线程作用域。
+    /// 设置后 `viewer_message` 只查该资料页的缓存，避免与当前聊天里的同名消息 id 串台。
+    profile_viewer_chat: Option<i64>,
     /// 故事（Stories）全局状态：活跃故事 / 未读 / 排序（列表环、标题栏叠加、横条都读它）。
     story_store: crate::store::stories::StoryStore,
     /// 故事播放器状态（全屏覆盖层）。
@@ -1056,13 +1063,13 @@ pub struct App {
     ai_takeover: ai_takeover::TakeoverRuntime,
     p0_ui: ui::overlays::p0::P0Ui,
     /// 删除前的 `getMessageProperties` 聚合状态：
-    /// `(chat_id, generation, 待删消息 id, 每条消息的 can_be_deleted_for_all_users)`。
+    /// `(chat_id, generation, 待删消息 id, 每条消息的 MessageProps)`。
     ///
     /// TDLib 的 `getMessageProperties` 一次只接受一个 message_id，所以多选删除要先
     /// 逐条问、收齐后再弹窗（`All()` 判定：
     /// 只有全部消息都允许为对方删除时才显示那个开关）。`generation` 保证新一轮
     /// 删除不会收到上一轮的迟到回包。
-    delete_properties_pending: Option<(i64, u64, Vec<i64>, std::collections::HashMap<i64, bool>)>,
+    delete_properties_pending: Option<chat_actions::DeletePropertiesPending>,
     /// 右键菜单权限快照：`(chat_id, message_id) → getMessageProperties` 结果。
     /// 点右键时预取，回包后写入；菜单在回包到达后重开以反映真实权限（V1）。
     message_menu_props:
@@ -1078,8 +1085,8 @@ pub struct App {
     /// 还能不能转，不用每次都等服务端回「额度用完」。
     speech_trial: speech::SpeechTrial,
     /// 每个会话的可用回应（TDLib `getMessageAvailableReactions` 的 top + recent + popular），
-    /// 右键菜单顶部回应栏与选择器共用；保留普通 emoji / 自定义标签两种 TDLib 回应类型。
-    /// 按 chat_id 缓存，`updateActiveEmojiReactions` 失效即可。
+    /// 右键菜单顶部回应栏用它代替「最近使用」——账号没点过 emoji 时列表为空，
+    /// 回应栏会整条消失（实际使用）。按 chat_id 缓存，`updateActiveEmojiReactions` 失效即可。
     message_reactions_available:
         std::collections::HashMap<i64, crate::store::permissions::AvailableReactions>,
     /// 回应胶囊的动态 emoji（TGS）：emoji 文本 → 动画文件状态。
@@ -1130,7 +1137,7 @@ pub struct App {
     media_frame_texture: Option<egui::TextureHandle>,
     /// ASS/SSA 原样渲染的叠加层纹理（FFmpegPlayer 渲染线程产出，随字幕事件更新）。
     media_ass_texture: Option<egui::TextureHandle>,
-    media_playlist: Vec<i64>,
+    media_playlist: Vec<media::MediaPlaylistEntry>,
     media_playlist_index: usize,
     media_viewer_ui: ui::overlays::media_viewer::ViewerState,
     /// 当前视频会话选中的画质 id（0 = 原画）。

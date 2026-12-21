@@ -16,16 +16,14 @@
 //! 因此 `Photo`、拼贴里的图片格、幻灯片当前页（是图片时）点击都会打开查看器；
 //! spoiler 首次点击只揭遮罩，不打开。
 //!
+//! 视频 / 动图走 [`crate::ui::pages::message::media::MediaUiEvent::OpenRichVideo`]
+//! （`App::open_rich_video` 按消息收集视频块，交给现有媒体查看器并从所点条目起播）；
+//! 音频走 [`crate::ui::pages::message::media::MediaUiEvent::OpenRichAudio`]
+//! （`App::open_rich_audio` 按消息收集音频块，交给统一音乐播放器并定位到所点条目）。
+//!
 //! 语音条与文件块已接真实动作：语音发 `AudioUiEvent::ToggleRichVoice`，由 App 建 / 切
 //! `MediaSession`，本模块只读 `playback::Snapshot`；文件发 `MediaActionEvent::Download` /
 //! `Retry` / `OpenFile`，进度来自统一下载快照，完成态来自 `media_files` 登记表。
-//!
-//! 仍待补：
-//! - 视频 / 动图 / 音频没有查看器支持（App 目前只收集富文本图片），点击保持纯视觉反馈
-//!   （手型 + 高亮）；
-//! - 若以后要做「按块路径取媒体」（
-//!   `PageBlockRenderer` → `DialogMessageDelegate.OpenPageBlockMedia(blocks, kind, target)`），
-//!   把事件扩成 `{ message_id, path: Vec<usize> }`，让拼贴 / 幻灯片按路径定位而不是按 file_id。
 //!
 //! # 视觉约定
 //!
@@ -155,7 +153,7 @@ fn video_block(ui: &mut Ui, video: &RichVideo, ctx: &BlockCtx) -> bool {
     let rect = Rect::from_center_size(slot.center(), size);
     let response = media_response(ui, rect, ctx, "video");
     paint_tile(ui, rect, TileRef::Video(video), response.hovered());
-    media_overlay(
+    let revealed = media_overlay(
         ui,
         ctx,
         &response,
@@ -165,6 +163,9 @@ fn video_block(ui: &mut Ui, video: &RichVideo, ctx: &BlockCtx) -> bool {
         false,
         video.cover.as_ref(),
     );
+    if revealed && response.clicked() {
+        open_video_viewer(ui, ctx, video);
+    }
     paint_meta_line(ui, &video.file_name, video.file_size, ctx.width);
     super::draw_caption(ui, &video.caption, ctx);
     true
@@ -215,9 +216,7 @@ fn collage(ui: &mut Ui, blocks: &[RichBlock], caption: &RichCaption, ctx: &Block
             tile.thumb(),
         );
         if revealed && response.clicked() {
-            if let TileRef::Photo(photo) = tile {
-                open_photo_viewer(ui, ctx, photo);
-            }
+            open_tile_viewer(ui, ctx, tile);
         }
         super::draw_caption(ui, caption, ctx);
         return true;
@@ -257,9 +256,7 @@ fn collage(ui: &mut Ui, blocks: &[RichBlock], caption: &RichCaption, ctx: &Block
             tile.thumb(),
         );
         if revealed && response.clicked() {
-            if let TileRef::Photo(photo) = tile {
-                open_photo_viewer(ui, &tile_ctx, photo);
-            }
+            open_tile_viewer(ui, &tile_ctx, tile);
         }
         if index + 1 == shown && extra > 0 {
             paint_more(ui, rect, extra, radii);
@@ -438,11 +435,9 @@ fn slideshow(ui: &mut Ui, blocks: &[RichBlock], caption: &RichCaption, ctx: &Blo
         }
     }
 
-    // 点图片本体打开富文本图片查看器；视频 / 动图幻灯片没有查看器支持，保持纯视觉。
+    // 点当前页本体：图片进图片查看器，视频 / 动图进视频查看器（都按所点条目定位）。
     if revealed && !over_arrow && area.clicked() {
-        if let TileRef::Photo(photo) = tile {
-            open_photo_viewer(ui, &slide_ctx, photo);
-        }
+        open_tile_viewer(ui, &slide_ctx, tile);
     }
 
     super::draw_caption(ui, caption, ctx);
@@ -496,6 +491,9 @@ fn audio_block(ui: &mut Ui, audio: &RichAudio, ctx: &BlockCtx) -> bool {
     let radii = CornerRadius::same(CARD_RADIUS);
     ui.painter().rect_filled(rect, radii, theme::brand_softer());
     paint_press_highlight(ui, &response, rect, radii);
+    if response.clicked() {
+        open_audio_player(ui, ctx, audio);
+    }
 
     let icon_rect = Rect::from_center_size(
         pos2(rect.left() + ROW_PAD_X + ICON_BOX * 0.5, rect.center().y),
@@ -1260,6 +1258,32 @@ fn open_photo_viewer(ui: &Ui, ctx: &BlockCtx, photo: &RichPhoto) {
         ui.ctx(),
         ctx.msg.id.max(0) as u64,
         file_id,
+    );
+}
+
+/// 富文本视频 / 动图块点击：App 按消息 id 收集视频块、用 file_id 定位并打开现有播放器。
+fn open_video_viewer(ui: &Ui, ctx: &BlockCtx, video: &RichVideo) {
+    crate::ui::pages::message::media::emit_open_rich_video(
+        ui.ctx(),
+        ctx.msg.id.max(0) as u64,
+        video.file_id,
+    );
+}
+
+/// 拼贴 / 幻灯片当前格点击：按格子的真实类型分到图片或视频查看器。
+fn open_tile_viewer(ui: &Ui, ctx: &BlockCtx, tile: TileRef<'_>) {
+    match tile {
+        TileRef::Photo(photo) => open_photo_viewer(ui, ctx, photo),
+        TileRef::Video(video) => open_video_viewer(ui, ctx, video),
+    }
+}
+
+/// 富文本音频块点击：交给统一音乐播放器，播放列表由 App 按块顺序收集。
+fn open_audio_player(ui: &Ui, ctx: &BlockCtx, audio: &RichAudio) {
+    crate::ui::pages::message::media::emit_open_rich_audio(
+        ui.ctx(),
+        ctx.msg.id.max(0) as u64,
+        audio.file_id,
     );
 }
 

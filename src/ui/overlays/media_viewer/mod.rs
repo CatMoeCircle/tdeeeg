@@ -21,6 +21,6 @@ mod toolbar;
 
 pub use paint::{show, show_image};
 pub use state::{
-    Action, ImageAction, ImageView, ImageViewerState, Quality, View, ViewerState, MAX_ZOOM,
-    MIN_ZOOM,
+    Action, AlbumMediaKind, ImageAction, ImageAlbum, ImageAlbumItem, ImageView, ImageViewerState,
+    Quality, View, ViewerState, MAX_ZOOM, MIN_ZOOM,
 };

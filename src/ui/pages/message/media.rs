@@ -77,6 +77,16 @@ pub enum MediaUiEvent {
         message_id: u64,
         file_id: i32,
     },
+    /// 富文本块里的视频 / 动图：与图片同理，播放列表由 App 从块树里现场收集。
+    OpenRichVideo {
+        message_id: u64,
+        file_id: i32,
+    },
+    /// 富文本块里的音频：交给统一音乐播放器，播放列表按块顺序收集。
+    OpenRichAudio {
+        message_id: u64,
+        file_id: i32,
+    },
 }
 
 /// Additional media actions exposed to App without changing the existing
@@ -153,14 +163,43 @@ pub(crate) fn emit_open(ctx: &egui::Context, message_id: u64) {
 
 /// 富文本图片块点击：让 App 按 `message_id` 现场收集该消息里的全部图片做播放列表。
 pub(crate) fn emit_open_rich_photo(ctx: &egui::Context, message_id: u64, file_id: i32) {
+    emit_open_rich(
+        ctx,
+        MediaUiEvent::OpenRichPhoto {
+            message_id,
+            file_id,
+        },
+    );
+}
+
+/// 富文本视频 / 动图块点击：App 按消息 id 收集可播放的视频条目并用 file_id 定位。
+pub(crate) fn emit_open_rich_video(ctx: &egui::Context, message_id: u64, file_id: i32) {
+    emit_open_rich(
+        ctx,
+        MediaUiEvent::OpenRichVideo {
+            message_id,
+            file_id,
+        },
+    );
+}
+
+/// 富文本音频块点击：App 按消息 id 收集音频条目并交给现有音乐播放器。
+pub(crate) fn emit_open_rich_audio(ctx: &egui::Context, message_id: u64, file_id: i32) {
+    emit_open_rich(
+        ctx,
+        MediaUiEvent::OpenRichAudio {
+            message_id,
+            file_id,
+        },
+    );
+}
+
+fn emit_open_rich(ctx: &egui::Context, event: MediaUiEvent) {
     ctx.data_mut(|data| {
         let mut events = data
             .get_temp::<Vec<MediaUiEvent>>(egui::Id::unique("tdeeeg-media-events"))
             .unwrap_or_default();
-        events.push(MediaUiEvent::OpenRichPhoto {
-            message_id,
-            file_id,
-        });
+        events.push(event);
         data.insert_temp(egui::Id::unique("tdeeeg-media-events"), events);
     });
 }

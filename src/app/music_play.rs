@@ -151,6 +151,72 @@ pub(crate) fn music_track_from_message(message: &MessageView, chat_id: i64) -> O
     Some(track)
 }
 
+/// 富文本音频块 → 播放器曲目；与聊天音频共用同一套 MusicTrack / 下载 / 播放状态。
+fn rich_audio_track(
+    audio: &crate::store::rich::RichAudio,
+    message_id: i64,
+    chat_id: i64,
+) -> MusicTrack {
+    let file_id = audio.file_id.max(0);
+    let title = if audio.title.trim().is_empty() {
+        crate::i18n::tr_owned("AttachMusic")
+    } else {
+        audio.title.clone()
+    };
+    let mut track = MusicTrack::new(
+        file_id,
+        message_id,
+        title,
+        audio.performer.clone(),
+        Duration::from_secs(audio.duration.max(0) as u64),
+        audio.file_size.max(0),
+    )
+    .with_chat(chat_id);
+    if let Some(path) = audio
+        .local_path
+        .clone()
+        .or_else(|| crate::store::media_files::get(file_id))
+    {
+        track = track.with_local_path(path);
+    }
+    if let Some(cover) = audio.cover.clone() {
+        track = track.with_cover(cover);
+    }
+    track
+}
+
+/// 把一条富消息里的音频块按显示顺序拍平成播放列表（含容器块里的嵌套音频）。
+fn collect_rich_audios(
+    blocks: &[crate::store::rich::RichBlock],
+    message_id: i64,
+    chat_id: i64,
+    out: &mut Vec<MusicTrack>,
+) {
+    use crate::store::rich::RichBlock;
+    for block in blocks {
+        match block {
+            RichBlock::Audio(audio) => out.push(rich_audio_track(audio, message_id, chat_id)),
+            RichBlock::BlockQuote { blocks, .. }
+            | RichBlock::Details { blocks, .. }
+            | RichBlock::EmbeddedPost { blocks, .. } => {
+                collect_rich_audios(blocks, message_id, chat_id, out)
+            }
+            RichBlock::Cover(inner) => collect_rich_audios(
+                std::slice::from_ref(inner.as_ref()),
+                message_id,
+                chat_id,
+                out,
+            ),
+            RichBlock::List(list) => {
+                for item in &list.items {
+                    collect_rich_audios(&item.blocks, message_id, chat_id, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// 聊天音频搜索请求的在飞身份；响应必须精确匹配 key 才能更新播放队列。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MusicQueueRequest {
@@ -403,6 +469,123 @@ impl App {
         }
     }
 
+    /// 富文本音频块点击：按块顺序收集音频进统一音乐播放器，并定位到所点条目。
+    ///
+    /// 当前已经是同一首时不重置进度，只打开播放器覆盖层；换条目时才重建队列。
+    /// 没有文件句柄 / 本地路径的块给出可见错误，不把空曲目交给播放器。
+    pub(crate) fn open_rich_audio(&mut self, message_id: u64, file_id: i32) {
+        let chat_id = self.selected_chat.unwrap_or(0);
+        let Some(message) = self.viewer_message(message_id as i64) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        let MessageContent::Rich(rich) = &message.content else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        let mut collected = Vec::new();
+        collect_rich_audios(&rich.blocks, message.id, chat_id, &mut collected);
+        let Some(clicked) = collected.iter().position(|track| track.file_id == file_id) else {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        };
+        if collected
+            .get(clicked)
+            .is_none_or(|track| track.file_id <= 0 && track.local_path.is_none())
+        {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
+            return;
+        }
+        let mut tracks = Vec::with_capacity(collected.len());
+        let mut index = None;
+        for (original, track) in collected.into_iter().enumerate() {
+            if track.file_id <= 0 && track.local_path.is_none() {
+                continue;
+            }
+            if original == clicked {
+                index = Some(tracks.len());
+            }
+            tracks.push(track);
+        }
+        let Some(index) = index else {
+            return;
+        };
+        let clicked_file_id = tracks
+            .get(index)
+            .map(|track| track.file_id)
+            .unwrap_or(file_id);
+        let already_current = self.music_player.as_ref().is_some_and(|player| {
+            player.current().is_some_and(|current| {
+                current.chat_id == chat_id
+                    && current.message_id == message.id
+                    && current.file_id == clicked_file_id
+            })
+        });
+        if already_current {
+            if let Some(player) = self.music_player.as_mut() {
+                player.open_overlay();
+            }
+            return;
+        }
+        // 与聊天音频一样：只替换当前媒体会话，不关闭图片查看器 / 清空图集。
+        self.media = None;
+        self.media_viewer_open = false;
+        self.media_frame_texture = None;
+        self.media_ass_texture = None;
+        self.start_music(tracks, index, true);
+    }
+
+    /// 投票顶部音乐 → 同一个音乐播放器。
+    ///
+    /// 投票音频没有自己的 `messageAudio`，但 `MusicTrack` 只认 `file_id` + 来源消息；
+    /// 用投票消息 id 作为稳定来源，播放快照即可同时驱动普通音频卡与投票顶部卡片。
+    pub(crate) fn play_poll_audio(
+        &mut self,
+        message_id: i64,
+        media: &crate::store::message::PollMediaItem,
+    ) {
+        let chat_id = self.selected_chat.unwrap_or(0);
+        let file_id = media.file_id.max(0);
+        let title = if media.file_name.trim().is_empty() {
+            crate::i18n::tr_owned("AttachMusic")
+        } else {
+            media.file_name.clone()
+        };
+        let mut track = MusicTrack::new(
+            file_id,
+            message_id,
+            title,
+            media.performer.clone(),
+            Duration::from_secs(media.duration.max(0) as u64),
+            media.file_size.max(0),
+        )
+        .with_chat(chat_id);
+        if let Some(path) = media
+            .local_path
+            .clone()
+            .or_else(|| crate::store::media_files::get(file_id))
+        {
+            track = track.with_local_path(path);
+        }
+        if let Some(cover) = media.photo.clone() {
+            track = track.with_cover(cover);
+        }
+        // 与普通聊天音频一致：若图片查看器 / 视频会话占着播放槽，先让出。
+        self.media = None;
+        self.media_viewer_open = false;
+        self.media_frame_texture = None;
+        self.media_ass_texture = None;
+        self.start_music(vec![track], 0, false);
+    }
+
     /// 直接用本地音频文件开播（投票创建弹窗的媒体方块「音乐」预览在用）。
     ///
     /// `play_inline` 不弹播放器覆盖层：预览只出声，界面仍留在投票弹窗上；
@@ -565,11 +748,30 @@ impl App {
             self.queue
                 .request_download(download.file_id, Priority::Normal, self.clock);
         }
-        let events = self
+        let mut events = self
             .music_player
             .as_mut()
             .map(|player| player.tick())
             .unwrap_or_default();
+        // 下载队列已把当前等待文件转入失败退避时，播放器不能继续显示「下载中」：
+        // 收掉等待态并给出错误事件，用户再次点播放可重新进入等待 / 自动续播。
+        if let Some(download) = self
+            .music_player
+            .as_ref()
+            .and_then(|player| player.download)
+        {
+            if self
+                .queue
+                .failed_download_snapshot()
+                .contains(&download.file_id)
+            {
+                if let Some(player) = self.music_player.as_mut() {
+                    if player.on_download_failed(download.file_id) {
+                        events.extend(player.drain_events());
+                    }
+                }
+            }
+        }
         for event in events {
             self.handle_music_player_event(event);
         }

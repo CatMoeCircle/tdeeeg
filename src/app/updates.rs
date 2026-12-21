@@ -842,6 +842,11 @@ impl App {
                 self.on_delete_properties_response(&extra, &update);
                 return;
             }
+            if extra.starts_with("delete_comm_chats:") {
+                // 只是删除弹窗里的辅助提示，查询失败不打断用户删除。
+                self.on_delete_community_chats_error(&extra);
+                return;
+            }
             if extra == "send_message"
                 || extra.starts_with("p0_")
                 || extra.starts_with("chat_menu:")
@@ -1524,8 +1529,12 @@ impl App {
                 if !self.profile_matches_chat(chat_id) {
                     return;
                 }
+                let profile_messages = update.get("messages").and_then(Value::as_array);
+                if let Some(messages) = profile_messages {
+                    self.remember_profile_viewer_messages(chat_id, messages);
+                }
                 if let Some(data) = self.profile_page.as_mut() {
-                    if let Some(messages) = update.get("messages").and_then(Value::as_array) {
+                    if let Some(messages) = profile_messages {
                         let (media, files, links, music, voice) =
                             media_tiles_from_messages(messages);
                         // 回来的旧条目会被整段丢掉——列表看起来「翻页了但没变」，

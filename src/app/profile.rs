@@ -40,6 +40,15 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
         .get("@type")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let album_id = message
+        .get("media_album_id")
+        .and_then(crate::store::models::int_of)
+        .or_else(|| {
+            content
+                .get("media_album_id")
+                .and_then(crate::store::models::int_of)
+        })
+        .unwrap_or(0);
     match kind {
         "messagePhoto" | "messageVideo" | "messageAnimation" => {
             let media_kind = match kind {
@@ -53,6 +62,21 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
                 .or_else(|| content.pointer("/animation/duration"))
                 .and_then(Value::as_i64)
                 .unwrap_or(0) as u32;
+            let source_file_id = match kind {
+                "messagePhoto" => photo.as_ref().map(|photo| photo.file_id),
+                "messageVideo" => content
+                    .pointer("/video/video/id")
+                    .and_then(crate::store::models::int_of)
+                    .filter(|id| *id <= i32::MAX as i64)
+                    .map(|id| id as i32),
+                "messageAnimation" => content
+                    .pointer("/animation/animation/id")
+                    .and_then(crate::store::models::int_of)
+                    .filter(|id| *id <= i32::MAX as i64)
+                    .map(|id| id as i32),
+                _ => None,
+            }
+            .filter(|id| *id > 0);
             media.push(MediaTile {
                 kind: media_kind,
                 photo,
@@ -60,6 +84,8 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
                 duration,
                 chat_id,
                 message_id,
+                album_id,
+                source_file_id,
             });
         }
         "messageDocument" => {
@@ -167,6 +193,7 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
                 &rich.blocks,
                 chat_id,
                 message.get("id").and_then(Value::as_i64),
+                album_id,
                 &mut extra,
             );
             let (extra_media, extra_files, extra_links, extra_music, extra_voice) = extra;
@@ -185,6 +212,7 @@ fn rich_profile_rows(
     blocks: &[crate::store::rich::RichBlock],
     chat_id: Option<i64>,
     message_id: Option<i64>,
+    album_id: i64,
     out: &mut ProfileTiles,
 ) {
     use crate::store::rich::RichBlock;
@@ -199,26 +227,40 @@ fn rich_profile_rows(
                         duration: 0,
                         chat_id,
                         message_id,
+                        album_id,
+                        source_file_id: photo
+                            .full
+                            .as_ref()
+                            .map(|photo| photo.file_id)
+                            .filter(|id| *id > 0)
+                            .or_else(|| {
+                                photo
+                                    .thumb
+                                    .as_ref()
+                                    .map(|photo| photo.file_id)
+                                    .filter(|id| *id > 0)
+                            }),
                     });
                 }
             }
             RichBlock::Collage { blocks, .. } | RichBlock::Slideshow { blocks, .. } => {
-                rich_profile_rows(blocks, chat_id, message_id, out);
+                rich_profile_rows(blocks, chat_id, message_id, album_id, out);
             }
             RichBlock::Cover(inner) => {
                 rich_profile_rows(
                     std::slice::from_ref(inner.as_ref()),
                     chat_id,
                     message_id,
+                    album_id,
                     out,
                 );
             }
             RichBlock::Details { blocks, .. } | RichBlock::BlockQuote { blocks, .. } => {
-                rich_profile_rows(blocks, chat_id, message_id, out);
+                rich_profile_rows(blocks, chat_id, message_id, album_id, out);
             }
             RichBlock::List(list) => {
                 for item in &list.items {
-                    rich_profile_rows(&item.blocks, chat_id, message_id, out);
+                    rich_profile_rows(&item.blocks, chat_id, message_id, album_id, out);
                 }
             }
             RichBlock::Video(video) | RichBlock::Animation(video) => {
@@ -233,6 +275,8 @@ fn rich_profile_rows(
                     duration: video.duration.max(0) as u32,
                     chat_id,
                     message_id,
+                    album_id,
+                    source_file_id: (video.file_id > 0).then_some(video.file_id),
                 });
             }
             RichBlock::Audio(audio) => out.3.push(MusicRow {
@@ -772,6 +816,37 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// 缓存资料页 `searchChatMessages` 回包里的完整消息，供查看器按来源直开。
+    ///
+    /// 分页响应是增量合入：同一 `(chat_id, message_id)` 覆盖旧快照，不因续页清掉前页。
+    pub(crate) fn remember_profile_viewer_messages(&mut self, chat_id: i64, messages: &[Value]) {
+        let parsed: Vec<((i64, i64), MessageView)> = messages
+            .iter()
+            .filter_map(|message| {
+                let message_id = message.get("id").and_then(crate::store::models::int_of)?;
+                if message_id == 0 {
+                    return None;
+                }
+                Some((
+                    (chat_id, message_id),
+                    crate::store::models::message_from_json(message, &self.users),
+                ))
+            })
+            .collect();
+        self.profile_viewer_messages.extend(parsed);
+    }
+
+    /// 按来源会话 + 消息 id 取资料页缓存快照；未命中返回 None，不触碰当前聊天消息表。
+    pub(crate) fn profile_viewer_message(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+    ) -> Option<MessageView> {
+        self.profile_viewer_messages
+            .get(&(chat_id, message_id))
+            .cloned()
+    }
+
     /// 成员 tab：users 表更新后按已拉到的 user id 重建行。
     pub(super) fn rebuild_profile_members(&mut self) {
         let users = &self.users;
@@ -1078,6 +1153,8 @@ impl App {
         self.profile_page = None;
         self.profile_backstack.clear();
         self.profile_root_tab = false;
+        self.profile_viewer_chat = None;
+        self.profile_viewer_messages.clear();
     }
 
     /// 资料页返回：栈里有上一页就弹回来，没有才关掉回聊天。
@@ -1461,14 +1538,17 @@ impl App {
     /// 资料页共享媒体：切到某个标签时按需向服务端要内容（`searchChatMessages`）。
     ///
     /// 资料页共享内容点击分流（模板里的 @click）：音乐 → 播放列表；链接 → 外部浏览器；
-    /// 媒体 / GIF / 文件 / 语音 → 「在聊天中查看」（open_chat + jump_to_message）。
-    /// 媒体 / GIF 的查看器需要「按消息 id 打开任意会话媒体」的新路径，这里先统一跳消息。
+    /// 文件 / 语音 → 「在聊天中查看」；媒体 / GIF → 直接打开查看器（由媒体模块承接）。
     pub(crate) fn open_profile_shared_item(
         &mut self,
         ctx: &eframe::egui::Context,
         tab: ProfileTabKey,
         index: usize,
     ) {
+        if matches!(tab, ProfileTabKey::Media | ProfileTabKey::Gifs) {
+            self.open_profile_media(tab, index);
+            return;
+        }
         let target = {
             let Some(data) = self.profile_page.as_ref() else {
                 return;

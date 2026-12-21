@@ -1,8 +1,12 @@
 //! 媒体查看器状态：视频/图片视图快照、动作枚举、交互状态与共享常量。
 
-use eframe::egui::{self, Vec2};
+use eframe::egui::{self, Pos2, Vec2};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+use super::gesture::{AlbumMotion, Motion, ZoomMotion};
+use crate::store::models::AvatarPhoto;
+use crate::ui::components::page_swipe::VelocityTracker;
 
 pub(super) const IDLE_TIMEOUT: Duration = Duration::from_secs(3);
 /// 视频画面缩放下限：1.0 = 适配窗口（不缩小，避免四周露出黑框）。
@@ -328,10 +332,18 @@ pub const MAX_ZOOM: f32 = 4.0;
 pub struct ImageView<'a> {
     /// File name / title shown at the top-left.
     pub title: &'a str,
+    /// 当前消息 id：相册缩略图带用它识别选中项与提交后的连续变形动画。
+    pub message_id: i64,
     /// Message caption shown in the bottom card (empty = no card).
     pub caption: &'a str,
     /// Decoded photo; `None` while loading.
     pub texture: Option<&'a egui::TextureHandle>,
+    /// 上一张 / 下一张的预览纹理。滑动手势与按钮切换时用来做两侧整页跟手；
+    /// 缺失时该侧只画背景，不影响当前页。
+    pub previous_texture: Option<&'a egui::TextureHandle>,
+    pub next_texture: Option<&'a egui::TextureHandle>,
+    /// 当前消息属于相册时，同一 album_id 的全部媒体缩略图（照片 + 视频）。
+    pub album: Option<ImageAlbum<'a>>,
     /// Last media error; `Some` replaces the spinner with a retry affordance.
     pub error: Option<&'a str>,
     pub index: usize,
@@ -341,12 +353,83 @@ pub struct ImageView<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumMediaKind {
+    Photo,
+    Video,
+}
+
+/// 相册缩略图带里的一项。除当前项外，其它项直接从消息缩略图缓存绘制。
+#[derive(Clone, Copy)]
+pub struct ImageAlbumItem<'a> {
+    pub message_id: i64,
+    /// 该媒体在图片播放列表里的位置；视频等非当前查看器类型为 `None`。
+    pub playlist_index: Option<usize>,
+    pub photo: Option<&'a AvatarPhoto>,
+    pub gradient: u8,
+    pub kind: AlbumMediaKind,
+    pub aspect_ratio: f32,
+}
+
+/// 官方 Android 风格的底部相册集快照（只读投影）。
+#[derive(Clone)]
+pub struct ImageAlbum<'a> {
+    pub group_id: i64,
+    pub items: Vec<ImageAlbumItem<'a>>,
+    /// 当前查看项在 `items` 里的下标。
+    pub current: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageAction {
     Close,
     Previous,
     Next,
+    /// 点击相册集里的某项：照片直接在当前查看器内切过去，视频交给 App 切换播放器。
+    SelectAlbumItem {
+        message_id: i64,
+        playlist_index: Option<usize>,
+    },
     Retry,
     Fullscreen(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ImageTouchAxis {
+    Undecided,
+    Page,
+    Pan,
+    Dismiss,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ImageTouch {
+    pub(super) id: egui::TouchId,
+    pub(super) start: Pos2,
+    pub(super) last: Pos2,
+    pub(super) axis: ImageTouchAxis,
+    pub(super) tracker: VelocityTracker,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ImageSwitch {
+    /// 主图拖到松手位置后提交：新当前页从 `new_page_start` 滑回 0。
+    Gesture {
+        new_page_start: f32,
+        duration: f32,
+        strip_start: f32,
+    },
+    /// 按钮 / 键盘 / 自动翻页：相邻页整页滑入。
+    Step { direction: i8, duration: f32 },
+    /// 相册集跳转等非相邻切换：短促淡入，不伪造一张不存在的中间页。
+    Fade { duration: f32, strip_start: f32 },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PendingImageSwitch {
+    pub(super) from_index: usize,
+    pub(super) target_index: usize,
+    pub(super) from_message_id: i64,
+    pub(super) switch: ImageSwitch,
 }
 
 /// Photo viewer interaction state. The 3-second idle auto-hide and the keyboard
@@ -360,6 +443,32 @@ pub struct ImageViewerState {
     /// Pan offset in points, clamped so the stage never shows an empty edge.
     pub offset: Vec2,
     pub(super) last_interaction: Option<Instant>,
+    /// 当前页的横向位移（左右切换）与纵向位移（下滑关闭）。
+    pub(super) page_offset: f32,
+    pub(super) dismiss_offset: f32,
+    pub(super) page_motion: Option<Motion>,
+    pub(super) dismiss_motion: Option<Motion>,
+    pub(super) close_after_dismiss: bool,
+    /// 当前确实在左右拖动主图（触摸或鼠标），供相册集做连续变形预览。
+    pub(super) page_drag_active: bool,
+    pub(super) zoom_motion: Option<ZoomMotion>,
+    pub(super) fade_motion: Option<Motion>,
+    pub(super) image_fade: f32,
+    pub(super) touch: Option<ImageTouch>,
+    pub(super) pinch_active: bool,
+    /// 双指抬起后，剩下那根手指不能再被当作单指翻页 / 点击。
+    pub(super) suppress_touch: bool,
+    /// 从第二根手指出现到全部触点抬起的整段时间都屏蔽 egui 合成的 clicked。
+    pub(super) suppress_click: bool,
+    pub(super) raw_touches: u8,
+    pub(super) pending_switch: Option<PendingImageSwitch>,
+    /// 底部相册集出现 / 随控制层隐藏的渐变进度。
+    pub(super) album_presence: f32,
+    pub(super) album_visible_target: bool,
+    pub(super) album_presence_motion: Option<Motion>,
+    pub(super) album_motion: Option<AlbumMotion>,
+    pub(super) album_seen_message: Option<i64>,
+    pub(super) album_seen_group: Option<i64>,
 }
 
 impl Default for ImageViewerState {
@@ -370,6 +479,27 @@ impl Default for ImageViewerState {
             zoom: MIN_ZOOM,
             offset: Vec2::ZERO,
             last_interaction: Some(Instant::now()),
+            page_offset: 0.0,
+            dismiss_offset: 0.0,
+            page_motion: None,
+            dismiss_motion: None,
+            close_after_dismiss: false,
+            page_drag_active: false,
+            zoom_motion: None,
+            fade_motion: None,
+            image_fade: 1.0,
+            touch: None,
+            pinch_active: false,
+            suppress_touch: false,
+            suppress_click: false,
+            raw_touches: 0,
+            pending_switch: None,
+            album_presence: 0.0,
+            album_visible_target: false,
+            album_presence_motion: None,
+            album_motion: None,
+            album_seen_message: None,
+            album_seen_group: None,
         }
     }
 }
@@ -382,5 +512,29 @@ impl ImageViewerState {
     pub(super) fn touch(&mut self) {
         self.ui_visible = true;
         self.last_interaction = Some(Instant::now());
+    }
+
+    /// 轻点图片：控制层干净可见时隐藏，隐藏时唤回；不影响缩放与播放状态。
+    pub(super) fn toggle_ui(&mut self, was_visible: bool) {
+        if was_visible {
+            self.ui_visible = false;
+            self.last_interaction = None;
+        } else {
+            self.touch();
+        }
+    }
+
+    /// 当前是否仍有跟手拖动 / 收尾动画 / 缩放动画 / 相册渐变，需要持续要帧。
+    pub fn is_animating(&self) -> bool {
+        self.touch.is_some()
+            || self.pinch_active
+            || self.page_motion.is_some()
+            || self.dismiss_motion.is_some()
+            || self.zoom_motion.is_some()
+            || self.fade_motion.is_some()
+            || self.album_motion.is_some()
+            || (self.album_presence - if self.album_visible_target { 1.0 } else { 0.0 }).abs()
+                > 0.001
+            || self.pending_switch.is_some()
     }
 }
