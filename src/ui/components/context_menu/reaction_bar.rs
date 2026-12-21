@@ -63,11 +63,10 @@ pub fn show(
     opacity: f32,
 ) -> Option<BarOutput> {
     let items = row.items.borrow().len();
-    let has_more = row.more.borrow().is_some();
-    let cells = items + usize::from(has_more);
-    if cells == 0 {
+    if items == 0 {
         return None;
     }
+    let has_more = row.more_visible.get() && row.more.borrow().is_some();
     // 胶囊宽度**由内容决定**（而且是独立的浮层，不是菜单面板的一行）：
     // 胶囊明显比菜单宽、且在菜单上方水平居中。
     let more_w = if has_more { MORE_GAP + MORE_SIZE } else { 0.0 };

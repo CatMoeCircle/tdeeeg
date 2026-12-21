@@ -175,6 +175,8 @@ pub struct ReactionRow {
     /// 不能整表 drain：菜单每帧重绘，第一帧 drain 掉之后后续帧就只剩空白
     pub items: std::rc::Rc<std::cell::RefCell<Vec<(String, Option<Box<dyn FnOnce()>>)>>>,
     pub more: std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce()>>>>,
+    /// 异步回包后决定是否显示展开按钮；回包前整个回应条不显示。
+    pub more_visible: std::rc::Rc<std::cell::Cell<bool>>,
     /// 动态 emoji（TGS）渲染器；返回 false 时胶囊回退到静态文字 emoji。
     ///
     /// 组件层不碰 TDLib / 纹理缓存，由 App 注入（`emoji::paint_reaction_anim`）。
@@ -191,6 +193,7 @@ impl ReactionRow {
                     .collect(),
             )),
             more: std::rc::Rc::new(std::cell::RefCell::new(more)),
+            more_visible: std::rc::Rc::new(std::cell::Cell::new(true)),
             renderer: None,
         }
     }
@@ -203,6 +206,23 @@ impl ReactionRow {
         self.renderer = Some(renderer);
         self
     }
+
+    /// 异步回包后原地替换格子；保留「更多」按钮与渲染器。
+    pub fn set_items(&self, items: Vec<(String, Box<dyn FnOnce()>)>) {
+        *self.items.borrow_mut() = items
+            .into_iter()
+            .map(|(emoji, action)| (emoji, Some(action)))
+            .collect();
+    }
+
+    pub fn with_more_visible(self, visible: bool) -> Self {
+        self.more_visible.set(visible);
+        self
+    }
+
+    pub fn set_more_visible(&self, visible: bool) {
+        self.more_visible.set(visible);
+    }
 }
 
 impl Clone for ReactionRow {
@@ -210,6 +230,7 @@ impl Clone for ReactionRow {
         Self {
             items: self.items.clone(),
             more: self.more.clone(),
+            more_visible: self.more_visible.clone(),
             renderer: self.renderer.clone(),
         }
     }

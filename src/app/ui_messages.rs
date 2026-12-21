@@ -860,6 +860,7 @@ impl App {
         let menu_props_source = self.message_menu_props.clone();
         let menu_emoji_source = self.message_reactions_available.clone();
         let menu_recent_emoji = self.settings.emoji.recent.clone();
+        let menu_mock = self.mock;
         // 开发者「复制消息 JSON」开关：闭包里还要读 self，先取成标量，别把整份 settings 借进去（H11）。
         let menu_copy_json = self.settings.debug_copy_json();
         // 陌生人操作栏 / 账号信息卡：必须在拆出 p0_ui 的可变借用之前做完只读投影。
@@ -877,38 +878,17 @@ impl App {
                         let props = selected_chat
                             .and_then(|cid| menu_props_source.get(&(cid, row.message_id)).copied())
                             .unwrap_or_else(crate::store::permissions::MessageProps::default);
-                        let mut recent_emoji: Vec<String> = selected_chat
-                            .and_then(|cid| {
-                                menu_emoji_source
-                                    .get(&cid)
-                                    .map(|available| available.emojis.clone())
-                            })
-                            .unwrap_or_default();
-                        if recent_emoji.is_empty() {
-                            recent_emoji = menu_recent_emoji
-                                .iter()
-                                .filter_map(|item| item.as_unicode().map(str::to_owned))
-                                .collect();
-                        }
-                        // TDLib 给的可用集可能很少（该频道 recent 只有 2 个）：
-                        // 回应栏要铺满一排，所以用内置常用集补齐到 6 个，
-                        // 保留 TDLib 的顺序在前（与 Telegram 在处理受限反应集时一致）。
-                        for value in crate::data::emoji::DEFAULT_QUICK_REACTIONS {
-                            if recent_emoji.len() >= 6 {
-                                break;
-                            }
-                            if !recent_emoji.iter().any(|existing| existing == value) {
-                                recent_emoji.push((*value).to_string());
-                            }
-                        }
-                        if let Some(allowed) = menu_reactions_allowed.as_ref() {
-                            recent_emoji.retain(|emoji| allowed.iter().any(|a| a == emoji));
-                        }
-                        recent_emoji.truncate(6);
+                        let (recent_emoji, reaction_expand) = Self::quick_reaction_bar(
+                            selected_chat.and_then(|cid| menu_emoji_source.get(&cid)),
+                            &menu_recent_emoji,
+                            menu_reactions_allowed.as_deref(),
+                            menu_mock,
+                        );
                         let rights = crate::ui::pages::message::actions::MessageMenuRights {
                             props,
                             can_react: menu_can_react,
                             recent_emoji,
+                            reaction_expand,
                             // 右键那一刻的正文选区：仅这一条消息里的选中片段会带过来。
                             selected_text:
                                 crate::ui::pages::message::text_selection::selected_text_for(

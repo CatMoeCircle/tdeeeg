@@ -194,12 +194,14 @@ pub(crate) fn poll_stop_entry(poll: &PollMsg, outgoing: bool) -> bool {
 /// 右键菜单规划所需的只读权限快照（UI 不自己判权限，见 AGENTS.md V1）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MessageMenuRights {
-    /// TDLib getMessageProperties 的结果；None = 未请求（按 web 的乐观规则处理）。
+    /// TDLib getMessageProperties 的结果；None = 尚未回包，先放行可逆操作。
     pub props: crate::store::permissions::MessageProps,
     /// 当前用户能否添加回应（由 store::permissions::SendRights::can_react 判定）。
     pub can_react: bool,
     /// 最近使用的 emoji（用于菜单顶部快捷回应栏）。
     pub recent_emoji: Vec<String>,
+    /// 快捷回应栏是否显示展开按钮。
+    pub reaction_expand: bool,
     /// 右键那一刻正文里的选中片段与 UTF-16 起点（None = 没有选中）。
     pub selected_text: Option<(String, usize)>,
 }
@@ -427,6 +429,7 @@ fn menu_entries_with_rights(
 pub struct MessageMenuController {
     menu: ContextMenu,
     pending: Rc<RefCell<Option<MessageAction>>>,
+    reaction_message_id: Option<i64>,
 }
 
 impl MessageMenuController {
@@ -437,6 +440,37 @@ impl MessageMenuController {
     pub fn close(&mut self) {
         self.menu.close();
         *self.pending.borrow_mut() = None;
+        self.reaction_message_id = None;
+    }
+
+    /// 可用回应异步回包后刷新当前消息右键菜单的快捷回应栏。
+    pub fn update_reaction_items(
+        &mut self,
+        message_id: i64,
+        recent_emoji: Vec<String>,
+        show_more: bool,
+    ) {
+        if self.reaction_message_id != Some(message_id) {
+            return;
+        }
+        let pending = self.pending.clone();
+        let items = recent_emoji
+            .into_iter()
+            .map(|value| {
+                let pending = pending.clone();
+                let action_value = crate::data::emoji::EmojiRef::Unicode(value.clone());
+                (
+                    value,
+                    Box::new(move || {
+                        *pending.borrow_mut() = Some(MessageAction::ReactQuick {
+                            id: message_id,
+                            emoji: action_value,
+                        });
+                    }) as Box<dyn FnOnce()>,
+                )
+            })
+            .collect();
+        self.menu.update_reaction_items(items, show_more);
     }
 
     pub fn open(
@@ -503,23 +537,29 @@ impl MessageMenuController {
                     .unwrap_or_else(|| egui::Rect::from_center_size(position, egui::Vec2::ZERO));
                 *pending_more.borrow_mut() = Some(MessageAction::Reaction { id, anchor: from });
             });
-            // 注入动态 emoji 渲染器：胶囊优先画 TGS（Telegram 就是这样）。
+            // 注入动态 emoji 渲染器：胶囊优先画 TGS。
             // 加载中由这里画同尺寸骨架并返回 true（不白闪静态字形、不空白）；
             // 只有 TDLib 明确没有该 emoji 的动画时才返回 false，让 reaction_bar
             // 回退静态字形。
-            menu = menu.reaction_row(ReactionRow::new(items, Some(more)).with_renderer(
-                std::rc::Rc::new(|ui: &egui::Ui, emoji: &str, rect: egui::Rect| {
-                    let paint = crate::ui::components::emoji::paint_reaction_anim(ui, emoji, rect);
-                    if paint {
-                        return true;
-                    }
-                    if crate::ui::components::emoji::reaction_anim_unavailable(emoji) {
-                        return false;
-                    }
-                    crate::ui::components::sticker::paint_placeholder(ui, rect, None);
-                    true
-                }),
-            ));
+            menu = menu.reaction_row(
+                ReactionRow::new(items, Some(more))
+                    .with_more_visible(rights.reaction_expand)
+                    .with_renderer(std::rc::Rc::new(
+                        |ui: &egui::Ui, emoji: &str, rect: egui::Rect| {
+                            let paint = crate::ui::components::emoji::paint_reaction_anim(
+                                ui, emoji, rect,
+                            );
+                            if paint {
+                                return true;
+                            }
+                            if crate::ui::components::emoji::reaction_anim_unavailable(emoji) {
+                                return false;
+                            }
+                            crate::ui::components::sticker::paint_placeholder(ui, rect, None);
+                            true
+                        },
+                    )),
+            );
         }
         for entry in entries {
             match entry {
@@ -551,6 +591,7 @@ impl MessageMenuController {
             }
         }
         self.pending = pending;
+        self.reaction_message_id = Some(msg.id);
         self.menu.open_at(ctx, menu, position);
     }
 
@@ -621,6 +662,7 @@ impl MessageMenuController {
             );
         }
         self.pending = pending;
+        self.reaction_message_id = None;
         self.menu.open_at(ctx, menu, position);
     }
 

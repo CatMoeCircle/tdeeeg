@@ -1018,6 +1018,66 @@ impl App {
             }
         })
     }
+
+    /// 快捷回应栏内容：服务端可用集到达后才显示，按 top 优先，
+    /// 不足时用 recent（为空则 popular）补齐；不先用本地默认值占位。
+    pub(crate) fn quick_reaction_bar(
+        available: Option<&crate::store::permissions::AvailableReactions>,
+        fallback_recent: &[crate::data::emoji::EmojiRef],
+        allowed: Option<&[String]>,
+        mock: bool,
+    ) -> (Vec<String>, bool) {
+        let Some(available) = available else {
+            if !mock {
+                return (Vec::new(), false);
+            }
+            let mut values: Vec<String> = fallback_recent
+                .iter()
+                .filter_map(|item| item.as_unicode().map(str::to_owned))
+                .collect();
+            for value in crate::data::emoji::DEFAULT_QUICK_REACTIONS {
+                if values.len() >= 6 {
+                    break;
+                }
+                if !values.iter().any(|existing| existing == value) {
+                    values.push((*value).to_string());
+                }
+            }
+            values.truncate(6);
+            return (values, true);
+        };
+
+        let sum = available.top.len() + available.recent.len() + available.popular.len();
+        let expand = available.allow_custom || sum > 7;
+        let count = if expand { 7 } else { sum };
+        let mut values: Vec<String> = available
+            .top
+            .iter()
+            .take(count)
+            .cloned()
+            .collect();
+        let additional = if available.recent.is_empty() {
+            &available.popular
+        } else {
+            &available.recent
+        };
+        if values.len() < count {
+            for value in additional {
+                if values.contains(value) {
+                    continue;
+                }
+                values.push(value.clone());
+                if values.len() == count {
+                    break;
+                }
+            }
+        }
+        if let Some(allowed) = allowed {
+            values.retain(|item| allowed.contains(item));
+        }
+        (values, expand)
+    }
+
     /// 预取会话的可用回应（`getMessageAvailableReactions` 的回包给回应栏用）。
     ///
     /// 每个会话只问一次：回包写进 `message_reactions_available` 后不再重复请求。
@@ -1032,7 +1092,7 @@ impl App {
         let _ = self.queue.push(
             extra.clone(),
             Priority::Low,
-            crate::tdlib::api::td_api::get_message_available_reactions(chat_id, message_id, 16)
+            crate::tdlib::api::td_api::get_message_available_reactions(chat_id, message_id, 8)
                 .with_extra(&extra),
         );
     }
@@ -2786,14 +2846,44 @@ impl App {
                 .unwrap_or_default()
                 .split(':');
             let chat_id = parts.next().and_then(|v| v.parse::<i64>().ok());
+            let message_id = parts.next().and_then(|v| v.parse::<i64>().ok());
             if let Some(chat_id) = chat_id {
                 self.message_reactions_requested.remove(&chat_id);
                 // 解析集中在 `AvailableReactions::from_json`（含 allow_custom_emoji）：
-                // 回应栏取前 6 个，选择器用完整集合与自定义权限。
-                self.message_reactions_available.insert(
-                    chat_id,
-                    crate::store::permissions::AvailableReactions::from_json(update),
+                // 回应栏与展开选择器共用同一份服务端可用集。
+                let available = crate::store::permissions::AvailableReactions::from_json(update);
+                let allowed = self.chat_reactions_allowed(Some(chat_id));
+                let (quick_reactions, reaction_expand) = Self::quick_reaction_bar(
+                    Some(&available),
+                    &self.settings.emoji.recent,
+                    allowed.as_deref(),
+                    false,
                 );
+                let allow_custom = available.allow_custom;
+                let top = available.top.clone();
+                let recent = available.recent.clone();
+                self.message_reactions_available.insert(chat_id, available);
+                // 回应选择器可能先于预取回包打开：同会话的 picker 要立即补上真实列表，
+                // 不能停留在打开瞬间的空快照。
+                if self.selected_chat == Some(chat_id) {
+                    if let Some(message_id) = message_id {
+                        self.p0_ui.message_menu.update_reaction_items(
+                            message_id,
+                            quick_reactions,
+                            reaction_expand,
+                        );
+                    }
+                    if let Some(picker) = self.emoji_picker.as_mut() {
+                        if matches!(
+                            picker.host,
+                            crate::ui::overlays::emoji_picker::Host::Reaction { .. }
+                        ) {
+                            picker.allow_custom_emoji = Some(allow_custom);
+                            picker.reaction_top = top;
+                            picker.reaction_recent = recent;
+                        }
+                    }
+                }
             }
             return true;
         }
