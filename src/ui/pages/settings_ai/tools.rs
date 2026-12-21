@@ -33,9 +33,12 @@ pub(super) fn card_head(
     let content_w = ui.available_width();
     let toggle_w = 38.0;
     let text_max = (content_w - toggle_w - 10.0).max(80.0);
+    // desc 有时是语言包 key（如 web_search 的说明），wrap_job 自己不走 tr_owned；
+    // 不先翻译的话卡片上会把 `own.common.…` 原样显示出来。
+    let desc = crate::i18n::tr_owned(desc);
     let desc_galley = ui
         .painter()
-        .layout_job(wrap_job(desc, 12.0, theme::text_muted(), text_max));
+        .layout_job(wrap_job(&desc, 12.0, theme::text_muted(), text_max));
     let title_h = title_size + 4.0;
     let row_h = (title_h + 2.0 + desc_galley.size().y).max(44.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(content_w, row_h), Sense::hover());
