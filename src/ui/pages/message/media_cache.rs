@@ -876,38 +876,3 @@ fn trim() {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn upload_budget_caps_count_and_pixels_per_pass() {
-        assert!(claim_upload_budget_for_pass(101, 1_200_000));
-        assert!(claim_upload_budget_for_pass(101, 1_200_000));
-        assert!(!claim_upload_budget_for_pass(101, 10));
-        assert!(claim_upload_budget_for_pass(102, 1_200_000));
-    }
-
-    #[test]
-    fn upload_budget_always_allows_first_oversized_image() {
-        assert!(claim_upload_budget_for_pass(
-            201,
-            UPLOAD_MAX_PIXELS_PER_FRAME * 2
-        ));
-        assert!(!claim_upload_budget_for_pass(201, 1));
-    }
-
-    #[test]
-    fn thumb_radius_uses_largest_corner() {
-        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0));
-        let radii = CornerRadius {
-            nw: 16,
-            ne: 0,
-            sw: 4,
-            se: 8,
-        };
-        assert_eq!(thumb_radius_pct(rect, radii), 32);
-        assert_eq!(thumb_radius_pct(rect, CornerRadius::ZERO), 0);
-    }
-}

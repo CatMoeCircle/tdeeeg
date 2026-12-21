@@ -186,7 +186,7 @@ fn paint_tgs(ui: &mut Ui, rect: Rect, path: &std::path::Path, looping: bool) -> 
             .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
     if looping {
-        // 投票选项的小贴纸是持续预览，跟随官方实时循环，不停在末帧。
+        // 投票选项的小贴纸是持续预览，循环播放而不停在末帧。
         crate::ui::components::sticker::asset(&mut child, &path.to_string_lossy(), side)
     } else {
         // 普通消息贴纸保持既有规则：进入视口播一遍，滚出再进入重播。

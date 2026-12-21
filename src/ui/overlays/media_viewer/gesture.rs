@@ -224,7 +224,7 @@ pub(super) struct AlbumLayoutItem {
 
 /// 计算以 `selected` 为中心时的缩略图带布局。
 ///
-/// 基准尺寸来自官方 Android `GroupedPhotosListView`：42×56、间距 1；当前项按原图比例
+/// 基准缩略图尺寸 42×56、间距 1；当前项按原图比例
 /// 展开，最大宽 84，并在左右各留 8pt 内边距。
 pub(super) fn album_layout(
     band: Rect,

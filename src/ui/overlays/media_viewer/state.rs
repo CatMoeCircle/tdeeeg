@@ -370,7 +370,7 @@ pub struct ImageAlbumItem<'a> {
     pub aspect_ratio: f32,
 }
 
-/// 官方 Android 风格的底部相册集快照（只读投影）。
+/// 底部相册集快照（只读投影）。
 #[derive(Clone)]
 pub struct ImageAlbum<'a> {
     pub group_id: i64,

@@ -1487,7 +1487,7 @@ impl App {
             return None;
         }
         if senders.len() != 1 {
-            // 社区封禁按单个发送者粒度展示（与 Unigram 一致）。
+            // 社区封禁仅对单个发送者展示。
             community = None;
         }
         Some(DeleteAdmin {
@@ -1498,14 +1498,14 @@ impl App {
         })
     }
 
-    /// 聚合选中消息里的其他发送者（排除自己与“以当前会话身份发送”的消息，规则同 Unigram）。
+    /// 聚合选中消息里的其他发送者（排除自己与“以当前会话身份发送”的消息）。
     fn delete_senders_for_chat(
         &self,
         chat_id: i64,
         ids: &[i64],
         props: &HashMap<i64, crate::store::permissions::MessageProps>,
     ) -> Vec<DeleteSender> {
-        // 按发送者聚合选中消息（排除自己与“以当前会话身份发送”的消息，规则同 Unigram）。
+        // 按发送者聚合选中消息（排除自己与“以当前会话身份发送”的消息）。
         let mut order: Vec<DeleteSenderKey> = Vec::new();
         let mut by_key: HashMap<DeleteSenderKey, DeleteSender> = HashMap::new();
         for id in ids {
