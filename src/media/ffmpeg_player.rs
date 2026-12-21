@@ -21,38 +21,36 @@
 //! - **位置时钟**由 UI 线程写（play/pause/seek 立即生效，进度条不等解码线程），
 //!   解码线程只读它做节流：帧的 pts 早于「时钟 + 5ms」就发布，落后太多就丢帧
 //!   （与视频壁纸 `layout/video_wallpaper.rs` 的丢旧帧策略一致）。
-//! - 音频不参与时钟：rodio 自己按设备时钟拉数据，`AudioQueue` 容量固定（约 2 秒），
+//! - 音频随播放时钟同倍率重采样：rodio 按设备时钟拉数据，`AudioSource` 每输出一帧
+//!   就按当前 `rate` 推进源 PCM 游标；`AudioQueue` 容量固定（约 2 秒源 PCM），
 //!   队列满时解码线程停手，天然形成背压。
 //! - 锁只保护小状态（clock / 帧槽 / 事件 / PCM 队列 / 字幕），所有 FFmpeg 调用都在
 //!   解码线程内完成，锁内不碰 FFI。
 //!
 //! # 当前实现的边界（TODO，按优先级）
 //!
-//! 1. **变速时音频静音**：rodio 按设备时钟 1× 播放，`set_rate` 只改变视频节流时钟，
-//!    rate != 1.0 时把音频音量压到 0，避免音画撕裂。TODO：接 rodio 的重采样，
-//!    或变速时彻底停掉音频支路。
-//! 2. **视频硬解未落地**：`ffmpeg_decoder::open_decoder` 可能返回
+//! 1. **视频硬解未落地**：`ffmpeg_decoder::open_decoder` 可能返回
 //!    d3d11va/vaapi/mediacodec 硬解上下文，其输出帧在 GPU 内存里，`sws_scale` 读不了。
 //!    这里探测到硬解就主动退回软解（软解永远可用）。TODO：
 //!    `av_hwframe_transfer_data` 拷回系统内存后再转 RGBA。
-//! 3. **字幕只有文本轨**：按 `avcodec_decode_subtitle2` 取
+//! 2. **字幕只有文本轨**：按 `avcodec_decode_subtitle2` 取
 //!    `AVSubtitleRect::text`（缺省时退到 `ass` 字段并剥掉样式前缀），不渲染 ASS
 //!    样式、不支持 PGS 图形字幕。TODO：ASS 渲染器 + 图形字幕。
-//! 4. **切轨要重定位**：切音轨 / 字幕轨会 flush 解码器并 seek 回当前位置，听觉上可能有
+//! 3. **切轨要重定位**：切音轨 / 字幕轨会 flush 解码器并 seek 回当前位置，听觉上可能有
 //!    几十毫秒的重复。TODO：切轨只 flush 对应解码器，不重定位容器。
-//! 5. **流式加载进度是近似值**：`buffered_ranges` / `load_percent` 用「demuxer
+//! 4. **流式加载进度是近似值**：`buffered_ranges` / `load_percent` 用「demuxer
 //!    已读到的最大 pts / 总时长」估算；真实字节进度在 `playback.rs` 的 TDLib 层
 //!    （本文件不持有 `ByteSource`）。本地文件直接报整段可用。
-//! 6. **循环播放的 seek 在解码线程内同步做**：短循环（2–6s）会有可感知的抖动。
-//! 7. **缩放走 CPU sws**：`set_output_size` 只影响 sws 的目标分辨率，没有 GPU 缩放。
-//! 8. **多音轨不同采样率**：`AudioQueue` 的采样率在打开时固定（rodio 音源声明后
+//! 5. **循环播放的 seek 在解码线程内同步做**：短循环（2–6s）会有可感知的抖动。
+//! 6. **缩放走 CPU sws**：`set_output_size` 只影响 sws 的目标分辨率，没有 GPU 缩放。
+//! 7. **多音轨不同采样率**：`AudioQueue` 的采样率在打开时固定（rodio 音源声明后
 //!    不能变），中途换到采样率不同的音轨时按原采样率硬播。TODO：换轨时重建 rodio 音源。
 
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
@@ -453,6 +451,8 @@ struct Shared {
     video_eos_done: AtomicBool,
     /// 视频是否走 MediaCodec 直出（帧直接进 Surface，UI 用外部纹理画）。
     surface_mode: AtomicBool,
+    /// 本次会话已确认没有可解码的视频链（无视频轨或视频解码器打开失败）。
+    video_unavailable: AtomicBool,
     /// 关闭中：给 FFmpeg 的 AVIOInterruptCB 用。置位后阻塞中的 avio 读 / 打开
     /// 以 AVERROR_EXIT 返回，Drop 里的线程 join 才有界（见 FFmpegPlayer::drop）。
     abort: AtomicBool,
@@ -466,6 +466,9 @@ struct Shared {
     presented_epoch: AtomicU32,
     /// 已经上屏的 Surface 帧数：UI 按它触发重绘 / 判断画面是否在动。
     surface_serial: std::sync::atomic::AtomicU64,
+    /// 当前视频时间原点：首帧实际发布时的 (epoch, pts_ms)。音频用它裁掉前导 PCM
+    /// 或补静音，保证首次起播与 seek 后都落在同一条内容时间轴上。
+    video_origin: Mutex<Option<(u32, i64)>>,
     /// ASS 原样渲染的输入/输出（选中轨、事件表、字体、叠加层位图）。
     ass: Mutex<AssRenderInput>,
     /// 后台暂停用：当前 rodio 播放器的弱引用（AudioOutput 创建后登记，停掉即失效）。
@@ -498,11 +501,13 @@ impl Shared {
             video_pts_ms: AtomicI64::new(0),
             video_eos_done: AtomicBool::new(false),
             surface_mode: AtomicBool::new(false),
+            video_unavailable: AtomicBool::new(false),
             abort: AtomicBool::new(false),
             video_epoch: AtomicU32::new(0),
             published_epoch: AtomicU32::new(0),
             presented_epoch: AtomicU32::new(u32::MAX),
             surface_serial: std::sync::atomic::AtomicU64::new(0),
+            video_origin: Mutex::new(None),
             ass: Mutex::new(AssRenderInput::new()),
             audio_player: Mutex::new(None),
             background_paused: AtomicBool::new(false),
@@ -519,6 +524,21 @@ impl Shared {
 
     fn clock_playing(&self) -> bool {
         lock_mutex(&self.clock).playing
+    }
+
+    fn note_video_origin(&self, epoch: u32, pts_ms: i64) {
+        let mut origin = lock_mutex(&self.video_origin);
+        if origin.map_or(true, |(stored, _)| stored != epoch) {
+            *origin = Some((epoch, pts_ms));
+        }
+    }
+
+    fn clear_video_origin(&self) {
+        *lock_mutex(&self.video_origin) = None;
+    }
+
+    fn video_origin(&self) -> Option<(u32, i64)> {
+        *lock_mutex(&self.video_origin)
     }
 
     /// 登记当前音频输出：后台暂停要直接对 rodio Player 调 pause（跨线程安全）。
@@ -968,17 +988,35 @@ pub fn pause_for_background() {
     }
 }
 
-/// 音频样本队列：解码线程 try_push，rodio 音源 pop。
+/// 音频队列每次最多交给音源的源帧数。
+const AUDIO_SOURCE_LOOKAHEAD_FRAMES: usize = 2_048;
+
+/// 音频样本队列：解码线程 try_push，AudioSource 按帧成批取走。
 ///
-/// 空队列不阻塞音频线程，直接补静音（见 AudioSource）；close 之后 pop 返回 None，
-/// rodio 才会认为音源结束。
+/// 空队列不阻塞音频线程，直接补静音（见 AudioSource）；close 丢弃缓存并保持静音，
+/// 等待下一次 reset 后继续复用同一个音源。
 struct AudioQueue {
     samples: Mutex<VecDeque<f32>>,
     /// 预留给「阻塞式写入」的唤醒（当前只做 try_push，保留字段便于后续换实现）。
     wake: Condvar,
     closed: AtomicBool,
     sample_rate: AtomicU32,
+    /// 当前播放倍速（f64 位模式）；AudioSource 在音频线程无锁读取。
+    playback_rate: AtomicU64,
+    /// clear / reset / close 时递增，让 AudioSource 丢掉旧位置的缓存与游标。
+    generation: AtomicU64,
+    /// 当前 generation 首个实际保留音频样本的有效 PTS（微秒）；MIN = 尚未写入。
+    first_pts_us: AtomicI64,
+    /// 本 generation 是否等待视频首帧 PTS 作为播放时间原点；切音轨 / 纯音频为 false。
+    anchor_to_video: AtomicBool,
     capacity: usize,
+}
+
+struct AudioBatch {
+    generation: u64,
+    skipped_frames: u64,
+    added_frames: usize,
+    closed: bool,
 }
 
 impl AudioQueue {
@@ -988,6 +1026,10 @@ impl AudioQueue {
             wake: Condvar::new(),
             closed: AtomicBool::new(false),
             sample_rate: AtomicU32::new(48_000),
+            playback_rate: AtomicU64::new(1.0_f64.to_bits()),
+            generation: AtomicU64::new(0),
+            first_pts_us: AtomicI64::new(i64::MIN),
+            anchor_to_video: AtomicBool::new(false),
             capacity: AUDIO_QUEUE_SECONDS as usize * 48_000 * 2,
         }
     }
@@ -1002,66 +1044,363 @@ impl AudioQueue {
         self.sample_rate.load(Ordering::Relaxed).max(8_000)
     }
 
-    /// 新会话开始：解除 close（同一个播放器对象会被反复 load）。
-    fn reset(&self) {
-        self.closed.store(false, Ordering::Relaxed);
-        lock_mutex(&self.samples).clear();
+    fn set_playback_rate(&self, rate: f64) {
+        let rate = if rate.is_finite() {
+            rate.clamp(MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE)
+        } else {
+            1.0
+        };
+        self.playback_rate.store(rate.to_bits(), Ordering::Release);
+    }
+
+    fn playback_rate(&self) -> f64 {
+        let rate = f64::from_bits(self.playback_rate.load(Ordering::Acquire));
+        if rate.is_finite() {
+            rate.clamp(MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE)
+        } else {
+            1.0
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    /// 新会话接管：清掉旧会话残留并解除 close；由解码线程收到 Attach 时调用，
+    /// 确保不会误删新会话刚解出的开头 PCM。
+    fn reset_with_anchor(&self, anchor_to_video: bool) {
+        let mut samples = lock_mutex(&self.samples);
+        samples.clear();
+        self.closed.store(false, Ordering::Release);
+        self.first_pts_us.store(i64::MIN, Ordering::Release);
+        self.anchor_to_video
+            .store(anchor_to_video, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
     /// 写入样本，返回实际写入的个数（队列满时可能少写，调用方下一轮续写）。
-    fn try_push(&self, samples: &[f32]) -> usize {
+    fn try_push(&self, samples: &[f32], first_pts_us: Option<i64>) -> usize {
         if samples.is_empty() {
             return 0;
         }
         let mut queue = lock_mutex(&self.samples);
+        if self.closed.load(Ordering::Acquire) {
+            return 0;
+        }
         let room = self.capacity.saturating_sub(queue.len());
         let written = room.min(samples.len());
         queue.extend(samples[..written].iter().copied());
+        if written > 0 {
+            if let Some(pts_us) = first_pts_us {
+                let _ = self.first_pts_us.compare_exchange(
+                    i64::MIN,
+                    pts_us,
+                    Ordering::AcqRel,
+                    Ordering::Relaxed,
+                );
+            }
+        }
         drop(queue);
         self.wake.notify_all();
         written
     }
 
-    fn pop(&self) -> Option<f32> {
-        if self.closed.load(Ordering::Relaxed) {
-            return None;
-        }
-        lock_mutex(&self.samples).pop_front()
+    fn first_pts_us(&self) -> Option<i64> {
+        let value = self.first_pts_us.load(Ordering::Acquire);
+        (value != i64::MIN).then_some(value)
     }
 
-    /// 丢掉已排队的样本（seek / 切轨之后旧位置的声音不该继续播）。
-    fn clear(&self) {
-        lock_mutex(&self.samples).clear();
+    fn anchor_to_video(&self) -> bool {
+        self.anchor_to_video.load(Ordering::Acquire)
+    }
+
+    /// 一次锁内跳过过时的旧帧，再把最多 `max_frames` 个立体声帧直接追加到 `output`。
+    ///
+    /// generation 与调用方不一致时不消费队列，交由 AudioSource 重置后重新取。
+    fn take_frames(
+        &self,
+        expected_generation: u64,
+        skip_frames: u64,
+        max_frames: usize,
+        output: &mut VecDeque<[f32; 2]>,
+    ) -> AudioBatch {
+        let mut samples = lock_mutex(&self.samples);
+        let generation = self.generation.load(Ordering::Acquire);
+        let closed = self.closed.load(Ordering::Acquire);
+        if generation != expected_generation {
+            return AudioBatch {
+                generation,
+                skipped_frames: 0,
+                added_frames: 0,
+                closed,
+            };
+        }
+        let available_frames = samples.len() / 2;
+        let skipped_frames = usize::try_from(skip_frames)
+            .unwrap_or(usize::MAX)
+            .min(available_frames);
+        if skipped_frames > 0 {
+            samples.drain(..skipped_frames * 2);
+        }
+        let take_frames = max_frames.min(samples.len() / 2);
+        let mut added_frames = 0;
+        for _ in 0..take_frames {
+            let Some(left) = samples.pop_front() else {
+                break;
+            };
+            let Some(right) = samples.pop_front() else {
+                samples.push_front(left);
+                break;
+            };
+            output.push_back([left, right]);
+            added_frames += 1;
+        }
+        AudioBatch {
+            generation,
+            skipped_frames: skipped_frames as u64,
+            added_frames,
+            closed,
+        }
+    }
+
+    /// 丢掉已排队的样本并开启新 generation（seek / 切轨 / 降级重启）。
+    fn clear_with_anchor(&self, anchor_to_video: bool) {
+        let mut samples = lock_mutex(&self.samples);
+        samples.clear();
+        self.first_pts_us.store(i64::MIN, Ordering::Release);
+        self.anchor_to_video
+            .store(anchor_to_video, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
     fn close(&self) {
-        self.closed.store(true, Ordering::Relaxed);
-        lock_mutex(&self.samples).clear();
+        let mut samples = lock_mutex(&self.samples);
+        samples.clear();
+        self.closed.store(true, Ordering::Release);
+        self.first_pts_us.store(i64::MIN, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        drop(samples);
         self.wake.notify_all();
     }
 }
 
-/// 解码线程 → rodio 的桥：把 PCM 队列包成一个 rodio::Source。
+/// 解码线程 → rodio 的桥：把 PCM 队列包成一个 rodio::Source，并在音频线程做连续
+/// 变速率重采样。
 ///
 /// 声道数锁定 2（解码线程已按标准矩阵下混，见 downmix_stereo）；采样率在打开时固定
-/// （rodio 的音源声明后不能改）。
+/// （rodio 的音源声明后不能改），因此由本类型保持对外采样率不变、内部按倍率决定每个
+/// 输出帧从源 PCM 取哪个位置。
+///
+/// 不能直接依赖 `Player::set_speed`：rodio mixer 的 `UniformSourceIterator` 在添加音源时
+/// 就固定了输入采样率，当前音源不报告 span 边界时，之后改播放器倍速不会改变实际消费率。
 struct AudioSource {
     queue: Arc<AudioQueue>,
+    shared: Weak<Shared>,
     sample_rate: SampleRate,
+    generation: u64,
+    /// 从 `buffer_start` 开始的连续源帧。
+    frames: VecDeque<[f32; 2]>,
+    /// `frames.front()` 对应的源帧下标；帧被取出或跳过时前移。
+    buffer_start: u64,
+    /// 下一输出帧对应的源 PCM 位置（单位：帧）。随播放倍速推进。
+    cursor: f64,
+    /// 本 generation 是否已用视频首帧 / 当前时钟完成音频起点对齐。
+    anchored: bool,
+    /// 一帧的两个声道分两次交给 rodio。
+    pending_right: Option<f32>,
+    /// 是否已经取到过源数据；初次解码等待期间不能推进游标，否则会吞掉开头。
+    started: bool,
+    closed: bool,
+}
+
+impl AudioSource {
+    fn new(queue: Arc<AudioQueue>, sample_rate: SampleRate, shared: Weak<Shared>) -> Self {
+        let generation = queue.generation();
+        let closed = queue.is_closed();
+        Self {
+            queue,
+            shared,
+            sample_rate,
+            generation,
+            frames: VecDeque::with_capacity(AUDIO_SOURCE_LOOKAHEAD_FRAMES),
+            buffer_start: 0,
+            cursor: 0.0,
+            anchored: false,
+            pending_right: None,
+            started: false,
+            closed,
+        }
+    }
+
+    fn reset_stream(&mut self, generation: u64, closed: bool) {
+        self.generation = generation;
+        self.frames.clear();
+        self.buffer_start = 0;
+        self.cursor = 0.0;
+        self.anchored = false;
+        self.pending_right = None;
+        self.started = false;
+        self.closed = closed;
+    }
+
+    fn discard_before(&mut self, index: u64) {
+        while self.buffer_start < index {
+            if self.frames.pop_front().is_none() {
+                break;
+            }
+            self.buffer_start = self.buffer_start.saturating_add(1);
+        }
+    }
+
+    /// 从队列补一批帧；返回实际新增的帧数。generation 变化时清空整条流并返回 0。
+    fn fetch_frames(&mut self, skip_frames: u64) -> usize {
+        let want = AUDIO_SOURCE_LOOKAHEAD_FRAMES.saturating_sub(self.frames.len());
+        if want == 0 {
+            return 0;
+        }
+        let batch = self
+            .queue
+            .take_frames(self.generation, skip_frames, want, &mut self.frames);
+        if batch.generation != self.generation {
+            self.reset_stream(batch.generation, batch.closed);
+            return 0;
+        }
+        self.closed = batch.closed;
+        self.buffer_start = self.buffer_start.saturating_add(batch.skipped_frames);
+        batch.added_frames
+    }
+
+    fn advance_after_underrun(&mut self, rate: f64) {
+        if self.started {
+            // 已开始播放后欠载：输出静音的同时仍按原倍速消耗源时间轴，恢复数据时跳过
+            // 已经过去的源帧，避免卡顿后音频永久落在画面后面。
+            self.cursor += rate;
+        }
+    }
+
+    fn try_anchor(&mut self) -> bool {
+        let Some(base_pts_us) = self.queue.first_pts_us() else {
+            return false;
+        };
+        let Some(shared) = self.shared.upgrade() else {
+            return false;
+        };
+        let origin_us = if self.queue.anchor_to_video() {
+            let current_epoch = shared.video_epoch.load(Ordering::Acquire);
+            let Some((origin_epoch, pts_ms)) = shared.video_origin() else {
+                return false;
+            };
+            if origin_epoch != current_epoch {
+                return false;
+            }
+            pts_ms.saturating_mul(1_000)
+        } else {
+            shared.position_ms().saturating_mul(1_000)
+        };
+        self.cursor = origin_us.saturating_sub(base_pts_us) as f64 * self.sample_rate.get() as f64
+            / 1_000_000.0;
+        self.anchored = true;
+        self.started = true;
+        true
+    }
+
+    fn next_stereo_frame(&mut self) -> [f32; 2] {
+        for _ in 0..4 {
+            if self.queue.generation() != self.generation {
+                self.reset_stream(self.queue.generation(), self.queue.is_closed());
+                continue;
+            }
+
+            if !self.anchored && !self.try_anchor() {
+                return [0.0, 0.0];
+            }
+            let rate = self.queue.playback_rate();
+            if self.cursor < -1e-9 {
+                // 音频内容起点晚于视频首帧：先按同一倍率走时钟，游标到 0 再出声。
+                self.cursor += rate;
+                return [0.0, 0.0];
+            }
+            let need_index = self.cursor.max(0.0).floor() as u64;
+            let fraction = self.cursor - need_index as f64;
+            self.discard_before(need_index);
+
+            // 非整数位置需要当前帧与下一帧做线性插值；整数位置只取当前帧。
+            let target_end = need_index.saturating_add(if fraction > 1e-9 { 2 } else { 1 });
+            while !self.closed
+                && self.buffer_start.saturating_add(self.frames.len() as u64) < target_end
+            {
+                let skip = if self.frames.is_empty() && self.buffer_start < need_index {
+                    need_index - self.buffer_start
+                } else {
+                    0
+                };
+                let added = self.fetch_frames(skip);
+                if self.queue.generation() != self.generation {
+                    break;
+                }
+                if added == 0 {
+                    break;
+                }
+            }
+
+            if self.queue.generation() != self.generation {
+                continue;
+            }
+            if self.buffer_start == need_index {
+                if let Some(current) = self.frames.front().copied() {
+                    self.started = true;
+                    let sample = if fraction > 1e-9 {
+                        if let Some(next) = self.frames.get(1).copied() {
+                            let fraction = fraction as f32;
+                            [
+                                current[0] + (next[0] - current[0]) * fraction,
+                                current[1] + (next[1] - current[1]) * fraction,
+                            ]
+                        } else if self.closed {
+                            let tail = (1.0 - fraction) as f32;
+                            [current[0] * tail, current[1] * tail]
+                        } else {
+                            self.advance_after_underrun(rate);
+                            return [0.0, 0.0];
+                        }
+                    } else {
+                        current
+                    };
+                    self.cursor += rate;
+                    return sample;
+                }
+            }
+            if self.closed {
+                // close 只发生在卸载；播放器对象会被下一次 load 复用，不能因暂时关闭
+                // 就让 rodio 永久判源结束。后续 Attach 会以新 generation 重新唤醒。
+                return [0.0, 0.0];
+            }
+            self.advance_after_underrun(rate);
+            return [0.0, 0.0];
+        }
+        [0.0, 0.0]
+    }
 }
 
 impl Iterator for AudioSource {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        // 队列空 → 补静音而不是结束音源：网络 / 解码抖动不该让 rodio 直接丢掉音源。
-        // 队列 close 之后 pop 返回 None，音源正常收尾。
-        Some(self.queue.pop().unwrap_or(0.0))
+        if let Some(right) = self.pending_right.take() {
+            return Some(right);
+        }
+        let frame = self.next_stereo_frame();
+        self.pending_right = Some(frame[1]);
+        Some(frame[0])
     }
 }
 
 impl Source for AudioSource {
-    /// 不报告跨度长度：rodio 会按跨度重建重采样器，跨度不保证落在声道帧边界上。
+    /// 保持单一无限 span：对外采样率不变，倍率变化全部由本类型连续处理。
     fn current_span_len(&self) -> Option<usize> {
         None
     }
@@ -1097,7 +1436,7 @@ struct AudioOutput {
 }
 
 impl AudioOutput {
-    fn open(queue: Arc<AudioQueue>, shared: &Shared) -> Result<Self, String> {
+    fn open(queue: Arc<AudioQueue>, shared: Arc<Shared>) -> Result<Self, String> {
         let mut device =
             DeviceSinkBuilder::open_default_sink().map_err(|error| error.to_string())?;
         device.log_on_drop(false);
@@ -1106,12 +1445,12 @@ impl AudioOutput {
             SampleRate::new(queue.sample_rate()).ok_or_else(|| "音频采样率无效".to_string())?;
         let (player, player_queue) = Player::new();
         let player = Arc::new(player);
+        // 新 Player 默认立即播放；视频预滚等首帧期间必须先保持暂停，由 start_playback
+        // 与播放时钟同刻放行。
+        player.pause();
         // 顺序与 RodioBackend 一致：先 append 音源再接 mixer。Mixer 只在 add 那一刻读一次
         // 声道数 / 采样率，空队列接进去会拿到默认值，整段 PCM 会错位。
-        player.append(AudioSource {
-            queue,
-            sample_rate: rate,
-        });
+        player.append(AudioSource::new(queue, rate, Arc::downgrade(&shared)));
         mixer.add(player_queue);
         shared.set_audio_player(&player);
         Ok(Self {
@@ -1144,6 +1483,9 @@ enum WorkerCommand {
     /// 定位到 ms（UI 线程已经把 clock 钉好了，这里只动 demuxer / 解码器）。
     /// `epoch` 是这次跳转的视频代次，随后的视频包 / Seek 消息都带着它。
     Seek { position_ms: i64, epoch: u32 },
+    /// 硬解已降级为软解：回到当前播放位置所在关键帧重启，避免旧 GOP 已被吃掉后
+    /// 软解从 P/B 帧起步永远出不了画面。epoch 不匹配时丢弃，防与 UI seek 竞态。
+    RecoverVideo { epoch: u32 },
     /// 切换音轨（参数是 AVFormatContext.streams 的下标）。
     SelectAudio(usize),
     /// 切换字幕轨（参数是字幕轨的 0 基序号；-1 = 关闭）。
@@ -1577,10 +1919,17 @@ impl DecodeSession {
     fn open_audio(&mut self, index: usize) -> Option<AudioDecoder> {
         let params = self.stream_parameters(index)?;
         match open_decoder_context(params) {
-            Ok(context) => Some(AudioDecoder {
-                context,
-                stream_index: index,
-            }),
+            Ok(context) => {
+                let time_base = session_time_base(self, index);
+                unsafe {
+                    (*context).pkt_timebase = time_base;
+                }
+                Some(AudioDecoder {
+                    context,
+                    stream_index: index,
+                    time_base,
+                })
+            }
             Err(error) => {
                 eprintln!("[ffmpeg] 音频解码器打开失败：{error}");
                 None
@@ -2178,6 +2527,7 @@ impl VideoDecoder {
 struct AudioDecoder {
     context: *mut sys::AVCodecContext,
     stream_index: usize,
+    time_base: sys::AVRational,
 }
 
 impl Drop for AudioDecoder {
@@ -2222,8 +2572,9 @@ const MAX_VIDEO_PACKETS: usize = 300;
 /// 视频解码位置落后播放时钟多少毫秒就判定「跟不上」：丢掉旧 GOP，从下一个关键帧
 /// 重新对齐。画面会跳一下，但播放位置和音频不再被它拖住（CPU 转换跟不上 4K 时用）。
 const VIDEO_RESYNC_LAG_MS: i64 = 2_000;
-/// 解封装最多领先播放位置多少毫秒：读得太靠前只会把视频包堆在内存里，而且一旦
-/// 需要「跳到下一个关键帧」会跳到比时钟还前面很远的位置。
+/// 解封装最多按**解码顺序 DTS** 领先播放位置多少毫秒。不能按显示顺序 PTS 判断：
+/// B 帧流的 PTS 会先跳到一秒以后、实际解码时间只到几百毫秒，提前停读会让解码器
+/// 凑不够重排所需输入，首帧永远出不来。
 const READ_AHEAD_LIMIT_MS: i64 = 1_000;
 /// Surface 直出时视频线程最多领先播放位置多少毫秒：解得太靠前会一次性把整段帧
 /// 交给 Surface 队列，画面就跑到声音前面（真机实测解码位置一度领先 2.5 秒）。
@@ -2460,10 +2811,14 @@ struct DemuxWorker {
     pending_audio_at: usize,
     /// 本轮已经吐过 EOS，避免每轮都重复报。
     eos_reported: bool,
+    /// 当前音频代次还没向 AudioQueue 写入首个有效 PTS。
+    audio_anchor_pending: bool,
+    /// `pending_audio` 首帧（即下一代次首个保留样本）的有效 PTS（微秒）。
+    pending_audio_pts_us: Option<i64>,
     /// 视频落后太多，正在丢旧 GOP 等关键帧。
     video_resync: bool,
-    /// 最近一次入队的视频包 pts（ms）；i64::MIN 表示这次装载还没有视频包。
-    video_read_pts: i64,
+    /// 最近一次入队的视频包解码时间 DTS（ms，钳到非负）；i64::MIN 表示还没有视频包。
+    video_read_dts_ms: i64,
     /// 当前视频代次（Attach / Seek 时更新），随视频消息一起交给视频线程。
     epoch: u32,
     /// 等视频线程吐完片尾延迟帧的起点。
@@ -2479,8 +2834,10 @@ impl DemuxWorker {
             pending_audio: Vec::new(),
             pending_audio_at: 0,
             eos_reported: false,
+            audio_anchor_pending: true,
+            pending_audio_pts_us: None,
             video_resync: false,
-            video_read_pts: i64::MIN,
+            video_read_dts_ms: i64::MIN,
             epoch: 0,
             eos_wait: None,
         }
@@ -2537,8 +2894,11 @@ impl DemuxWorker {
     fn apply_command(&mut self, command: WorkerCommand) -> bool {
         match command {
             WorkerCommand::Attach(session) => {
+                let anchor_to_video = session.video_stream.is_some()
+                    && !self.shared.video_unavailable.load(Ordering::Acquire);
                 self.session = Some(*session);
                 self.reset_pending();
+                self.shared.audio.reset_with_anchor(anchor_to_video);
                 // load 已经推进过代次：新会话的包从当前代次开始算。
                 self.epoch = self.shared.video_epoch.load(Ordering::Acquire);
                 self.shared.video_pts_ms.store(0, Ordering::Relaxed);
@@ -2546,34 +2906,27 @@ impl DemuxWorker {
                 true
             }
             WorkerCommand::Seek { position_ms, epoch } => {
-                self.epoch = epoch;
-                self.reset_pending();
-                self.shared.audio.clear();
-                lock_mutex(&self.shared.cues).clear();
-                {
-                    let mut ass = lock_mutex(&self.shared.ass);
-                    ass.events.clear();
-                    ass.revision = ass.revision.wrapping_add(1);
+                self.reset_for_seek(position_ms, epoch);
+                true
+            }
+            WorkerCommand::RecoverVideo { epoch } => {
+                if epoch != self.shared.video_epoch.load(Ordering::Acquire) {
+                    return true;
                 }
-                // 视频线程的 flush 与「解码位置」由它自己按 Seek 消息重置；这里先把
-                // 落后判定的基准钉到目标位置，免得刚 seek 完就被判成跟不上。
-                self.shared
-                    .video_pts_ms
-                    .store(position_ms, Ordering::Relaxed);
-                // 队列里的旧包属于旧位置，留着会被当成新帧解出来。
-                self.mailbox.clear_packets();
-                self.mailbox.send(VideoMsg::Seek { epoch });
-                if let Some(session) = self.session.as_mut() {
-                    if let Err(error) = session.seek(position_ms) {
-                        self.shared.push_event(PlayerEvent::Error(error));
-                    }
-                }
+                let duration = self.shared.duration_ms.load(Ordering::Relaxed);
+                let position_ms = clamp_seek_ms(
+                    self.shared.position_ms(),
+                    (duration > 0).then_some(duration),
+                );
+                self.reset_for_seek(position_ms, epoch);
                 true
             }
             WorkerCommand::SelectAudio(stream_index) => {
                 self.pending_audio.clear();
                 self.pending_audio_at = 0;
-                self.shared.audio.clear();
+                self.audio_anchor_pending = true;
+                self.pending_audio_pts_us = None;
+                self.shared.audio.clear_with_anchor(false);
                 if let Some(session) = self.session.as_mut() {
                     // 只换音频解码器，**不** seek 容器：容器重定位会把视频包拉回关键帧，
                     // 而视频线程没有一起 flush（旧包会重新灌进已经解到后面的解码器），
@@ -2638,9 +2991,42 @@ impl DemuxWorker {
         self.pending_audio.clear();
         self.pending_audio_at = 0;
         self.eos_reported = false;
+        self.audio_anchor_pending = true;
+        self.pending_audio_pts_us = None;
         self.eos_wait = None;
         self.video_resync = false;
-        self.video_read_pts = i64::MIN;
+        self.video_read_dts_ms = i64::MIN;
+    }
+
+    fn reset_for_seek(&mut self, position_ms: i64, epoch: u32) {
+        let anchor_to_video = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.video_stream.is_some())
+            && !self.shared.video_unavailable.load(Ordering::Acquire);
+        self.epoch = epoch;
+        self.reset_pending();
+        self.shared.audio.clear_with_anchor(anchor_to_video);
+        self.shared.clear_video_origin();
+        lock_mutex(&self.shared.cues).clear();
+        {
+            let mut ass = lock_mutex(&self.shared.ass);
+            ass.events.clear();
+            ass.revision = ass.revision.wrapping_add(1);
+        }
+        // 视频线程的 flush 与「解码位置」由它自己按 Seek 消息重置；这里先把
+        // 落后判定的基准钉到目标位置，免得刚 seek 完就被判成跟不上。
+        self.shared
+            .video_pts_ms
+            .store(position_ms, Ordering::Relaxed);
+        // 队列里的旧包属于旧位置，留着会被当成新帧解出来。
+        self.mailbox.clear_packets();
+        self.mailbox.send(VideoMsg::Seek { epoch });
+        if let Some(session) = self.session.as_mut() {
+            if let Err(error) = session.seek(position_ms) {
+                self.shared.push_event(PlayerEvent::Error(error));
+            }
+        }
     }
 
     /// 解一步：先消化待写音频，再看视频要不要重新对齐，最后读一个包分发。
@@ -2648,8 +3034,17 @@ impl DemuxWorker {
         // 1) 待写入的 PCM 先写完（队列满就下一轮再续）。
         if !self.pending_audio.is_empty() {
             let rest = &self.pending_audio[self.pending_audio_at..];
-            let written = self.shared.audio.try_push(rest);
+            let first_pts_us = if self.audio_anchor_pending {
+                self.pending_audio_pts_us
+            } else {
+                None
+            };
+            let written = self.shared.audio.try_push(rest, first_pts_us);
             self.pending_audio_at += written;
+            if written > 0 && self.audio_anchor_pending {
+                self.audio_anchor_pending = false;
+                self.pending_audio_pts_us = None;
+            }
             if self.pending_audio_at < self.pending_audio.len() {
                 return Step::Idle;
             }
@@ -2663,9 +3058,9 @@ impl DemuxWorker {
         }
 
         // 3) 领先量有界：只读到播放位置前 1 秒。停手的时间由 PCM 队列顶着，不会断音频。
-        if self.has_video() && self.video_read_pts != i64::MIN {
+        if self.has_video() && self.video_read_dts_ms != i64::MIN {
             let ahead = self
-                .video_read_pts
+                .video_read_dts_ms
                 .saturating_sub(self.shared.position_ms());
             if ahead > READ_AHEAD_LIMIT_MS {
                 return Step::Idle;
@@ -2712,9 +3107,10 @@ impl DemuxWorker {
             }
         }
 
+        let dts_ms = self.packet_dts_ms(stream_index, packet, pts_ms);
         // 按流的类型分发（同一时刻只有一条链持有该 stream_index）。
         let step = match self.stream_kind(stream_index) {
-            0 => self.dispatch_video_packet(packet, pts_ms),
+            0 => self.dispatch_video_packet(packet, pts_ms, dts_ms),
             1 => self.decode_audio_packet(),
             2 => self.decode_subtitle_packet(stream_index, pts_ms),
             _ => Step::Progress,
@@ -2749,7 +3145,6 @@ impl DemuxWorker {
     }
 
     /// 包 dts → 毫秒（解码顺序，负值夹到 0）；流没有有效 dts 时退回 pts。
-    #[cfg(target_os = "android")]
     fn packet_dts_ms(
         &self,
         stream_index: usize,
@@ -2813,7 +3208,12 @@ impl DemuxWorker {
     }
 
     /// 视频包交给视频线程：按关键帧重新对齐，按 pts 控制读入量。
-    fn dispatch_video_packet(&mut self, packet: *mut sys::AVPacket, pts_ms: i64) -> Step {
+    fn dispatch_video_packet(
+        &mut self,
+        packet: *mut sys::AVPacket,
+        pts_ms: i64,
+        dts_ms: i64,
+    ) -> Step {
         if packet.is_null() {
             return Step::Progress;
         }
@@ -2837,11 +3237,7 @@ impl DemuxWorker {
         if cloned.is_null() {
             return Step::Progress;
         }
-        self.video_read_pts = pts_ms;
-        #[cfg(target_os = "android")]
-        let stream_index = unsafe { (*packet).stream_index } as usize;
-        #[cfg(target_os = "android")]
-        let dts_ms = self.packet_dts_ms(stream_index, packet, pts_ms);
+        self.video_read_dts_ms = self.video_read_dts_ms.max(dts_ms);
         self.mailbox.send(VideoMsg::Packet(Box::new(VideoPacket {
             packet: cloned,
             pts_ms,
@@ -2882,7 +3278,7 @@ impl DemuxWorker {
             self.mailbox.packet_count(),
         );
         self.video_resync = true;
-        self.video_read_pts = i64::MIN;
+        self.video_read_dts_ms = i64::MIN;
         self.mailbox.clear_packets();
     }
 
@@ -2896,19 +3292,53 @@ impl DemuxWorker {
         let Some(audio) = session.audio.as_mut() else {
             return Step::Progress;
         };
-        if unsafe { sys::avcodec_send_packet(audio.context, packet) } < 0 {
+        let context = audio.context;
+        let stream_time_base = audio.time_base;
+        if unsafe { sys::avcodec_send_packet(context, packet) } < 0 {
             return Step::Progress;
         }
         loop {
-            let received = unsafe { sys::avcodec_receive_frame(audio.context, frame) };
+            let received = unsafe { sys::avcodec_receive_frame(context, frame) };
             if received < 0 {
                 break;
             }
             if let Some((samples, sample_rate)) = frame_to_stereo_f32(frame) {
+                if self.audio_anchor_pending
+                    && self.pending_audio.is_empty()
+                    && self.pending_audio_pts_us.is_none()
+                {
+                    let packet_pts = unsafe { (*packet).pts };
+                    self.pending_audio_pts_us = Some(effective_audio_pts_us(
+                        frame,
+                        packet_pts,
+                        stream_time_base,
+                        sample_rate,
+                    ));
+                    if std::env::var_os("TD_TRACE").is_some() {
+                        eprintln!(
+                            "[ffmpeg] audio origin pts={}us sample_rate={sample_rate}",
+                            self.pending_audio_pts_us.unwrap_or_default()
+                        );
+                    }
+                }
                 self.shared.audio.set_sample_rate(sample_rate);
                 // 上一轮的 PCM 一定已经写完才会走到这里（见 step 第 1 步），所以直接续写。
                 self.pending_audio.extend_from_slice(&samples);
                 self.pending_audio_at = 0;
+            } else if std::env::var_os("TD_TRACE").is_some() {
+                static UNSUPPORTED: std::sync::atomic::AtomicUsize =
+                    std::sync::atomic::AtomicUsize::new(0);
+                if UNSUPPORTED.fetch_add(1, Ordering::Relaxed) < 3 {
+                    unsafe {
+                        eprintln!(
+                            "[ffmpeg] 音频帧无法转换：format={} channels={} rate={} samples={}",
+                            (*frame).format,
+                            (*frame).ch_layout.nb_channels,
+                            (*frame).sample_rate,
+                            (*frame).nb_samples
+                        );
+                    }
+                }
             }
             unsafe { sys::av_frame_unref(frame) };
         }
@@ -2976,12 +3406,18 @@ impl DemuxWorker {
         let duration = self.shared.duration_ms.load(Ordering::Relaxed);
         if self.shared.looping.load(Ordering::Relaxed) {
             if let Some(session) = self.session.as_mut() {
+                let anchor_to_video = session.video_stream.is_some()
+                    && !self.shared.video_unavailable.load(Ordering::Acquire);
                 match session.seek(0) {
                     Ok(()) => {
+                        let Some(next_epoch) = self.reserve_loop_epoch() else {
+                            return Step::Progress;
+                        };
                         self.reset_pending();
+                        self.shared.clear_video_origin();
                         // 循环时音频源必须继续拉流：reset 会清空队列并保持未关闭，
                         // 再确保 rodio Player 处于播放态（防止上一次 EOS 让输出停在暂停）。
-                        self.shared.audio.reset();
+                        self.shared.audio.reset_with_anchor(anchor_to_video);
                         if let Some(player) = lock_mutex(&self.shared.audio_player)
                             .as_ref()
                             .and_then(Weak::upgrade)
@@ -2991,7 +3427,7 @@ impl DemuxWorker {
                         self.shared.read_ahead_ms.store(0, Ordering::Relaxed);
                         self.shared.video_pts_ms.store(0, Ordering::Relaxed);
                         self.shared.video_eos_done.store(false, Ordering::Relaxed);
-                        self.mailbox.send(VideoMsg::Seek { epoch: self.epoch });
+                        self.mailbox.send(VideoMsg::Seek { epoch: next_epoch });
                         lock_mutex(&self.shared.clock).set_position(0);
                         lock_mutex(&self.shared.cues).clear();
                         {
@@ -3014,6 +3450,19 @@ impl DemuxWorker {
         self.shared.push_event(PlayerEvent::EndOfStream);
         Step::EndOfStream
     }
+
+    /// 循环回片头时独占推进视频代次；若 UI 同时发起了 seek，则让命令先在下一轮处理。
+    fn reserve_loop_epoch(&mut self) -> Option<u32> {
+        let next = self.epoch.wrapping_add(1);
+        self.shared
+            .video_epoch
+            .compare_exchange(self.epoch, next, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| {
+                self.epoch = next;
+                next
+            })
+    }
 }
 
 /// 视频线程解出但还没到发布时机的帧：图像 + pts + 解码时的视频代次。
@@ -3033,6 +3482,8 @@ struct PendingFrame {
 struct VideoWorker {
     shared: Arc<Shared>,
     mailbox: Arc<VideoMailbox>,
+    /// 降级成功后向解封装线程请求回关键帧重启。
+    commands: Sender<WorkerCommand>,
     task: Option<VideoTask>,
     /// 已解出但还没到点的视频帧（图像 + pts）。
     pending_video: Option<PendingFrame>,
@@ -3110,10 +3561,15 @@ impl Drop for VideoWorker {
 }
 
 impl VideoWorker {
-    fn new(shared: Arc<Shared>, mailbox: Arc<VideoMailbox>) -> Self {
+    fn new(
+        shared: Arc<Shared>,
+        mailbox: Arc<VideoMailbox>,
+        commands: Sender<WorkerCommand>,
+    ) -> Self {
         Self {
             shared,
             mailbox,
+            commands,
             task: None,
             pending_video: None,
             first_publish: false,
@@ -3138,6 +3594,19 @@ impl VideoWorker {
             self.publish_due();
             #[cfg(target_os = "android")]
             self.release_due_surface_frames();
+            if self.hardware_stall_expired() {
+                let packets = self
+                    .task
+                    .as_ref()
+                    .map(|task| task.decoder.empty_runs)
+                    .unwrap_or(0);
+                eprintln!(
+                    "[ffmpeg] 硬解 {packets} 包 / {:.1}s 无可用输出，降级软解",
+                    HARDWARE_FRAME_TIMEOUT.as_secs_f32()
+                );
+                self.rebuild_as_software();
+                continue;
+            }
             // Surface 直出：解码位置不能超前播放位置太多，否则整段帧一次性交给
             // Surface 队列，画面会跑到声音前面。解码节流期间照样响应控制消息。
             if self.shared.surface_mode.load(Ordering::Relaxed)
@@ -3273,6 +3742,30 @@ impl VideoWorker {
         true
     }
 
+    /// 硬解已积压足够数据却持续没有可用输出时，解封装线程早已因预读上限停手，
+    /// 不再有新包触发 decode_packet 里的超时检查；这里补一个独立的空闲检查。
+    fn hardware_stall_expired(&self) -> bool {
+        let Some(task) = self.task.as_ref() else {
+            return false;
+        };
+        if !task.decoder.hardware {
+            return false;
+        }
+        let Some(since) = task.decoder.stall_since else {
+            return false;
+        };
+        if since.elapsed() < HARDWARE_FRAME_TIMEOUT {
+            return false;
+        }
+        let position = self.shared.position_ms();
+        let buffered_ahead = self
+            .shared
+            .read_ahead_ms
+            .load(Ordering::Relaxed)
+            .saturating_sub(position);
+        buffered_ahead >= READ_AHEAD_LIMIT_MS.saturating_sub(100)
+    }
+
     /// 把到点的直出帧按 pts 顺序交给 Surface。调用点在视频线程主循环每轮开头。
     #[cfg(target_os = "android")]
     fn release_due_surface_frames(&mut self) {
@@ -3397,6 +3890,7 @@ impl VideoWorker {
             lock_mutex(&self.shared.clock).set_position(pts_ms);
             if self.shared.publish_decoded(frame, epoch) {
                 self.first_publish = true;
+                self.shared.note_video_origin(epoch, pts_ms);
             }
             return;
         }
@@ -3480,6 +3974,7 @@ impl VideoWorker {
         }
 
         let mut got_frame = false;
+        let mut hardware_output_ok = false;
         loop {
             let received = unsafe { sys::avcodec_receive_frame(context, frame) };
             if received < 0 {
@@ -3508,7 +4003,7 @@ impl VideoWorker {
             // 的帧也照发——直出的背压由 BufferQueue 自己控制，不需要我们在 CPU 侧丢帧。
             #[cfg(target_os = "android")]
             if is_mediacodec_frame(frame) {
-                if let Err(error) = queue_surface_frame(
+                match queue_surface_frame(
                     frame,
                     pts_ms,
                     epoch,
@@ -3516,19 +4011,22 @@ impl VideoWorker {
                     &mut self.first_publish,
                     &mut self.pending_surface,
                 ) {
-                    self.shared.push_event(PlayerEvent::Notice(error));
+                    Ok(()) => hardware_output_ok = true,
+                    Err(error) => self.shared.push_event(PlayerEvent::Notice(error)),
                 }
                 unsafe { sys::av_frame_unref(frame) };
                 continue;
             }
             // 解码过程中 UI 又发起了新的 seek：这一帧作废（直出帧上面已按代次 render=0 归还）。
             if epoch != self.shared.video_epoch.load(Ordering::Relaxed) {
+                hardware_output_ok = true;
                 unsafe { sys::av_frame_unref(frame) };
                 continue;
             }
             let lag_ms = self.shared.position_ms() - pts_ms;
             if self.first_publish && lag_ms > MAX_FRAME_LAG_MS && !publish_starved() {
                 HDR_LAG_DROPS.fetch_add(1, Ordering::Relaxed);
+                hardware_output_ok = true;
                 unsafe { sys::av_frame_unref(frame) };
                 continue;
             }
@@ -3550,6 +4048,7 @@ impl VideoWorker {
             }
             match decoded {
                 Ok(image) => {
+                    hardware_output_ok = true;
                     // MediaCodec 一次 receive 可能连吐多帧；单槽直接覆盖会把还没发布的帧
                     // 整批丢掉（真机 480 帧只发布 7 帧）。覆盖前先把到点的旧帧发出去。
                     if let Some(old) = self.pending_video.take() {
@@ -3564,6 +4063,7 @@ impl VideoWorker {
                                 lock_mutex(&self.shared.clock).set_position(old_pts);
                                 if self.shared.publish_decoded(old_image, old_epoch) {
                                     self.first_publish = true;
+                                    self.shared.note_video_origin(old_epoch, old_pts);
                                 }
                             } else if old_pts >= now - MAX_FRAME_LAG_MS || publish_starved() {
                                 // 一次 receive 连吐多帧（B 帧重排 / MediaCodec 输出突发）时，
@@ -3595,7 +4095,13 @@ impl VideoWorker {
                         epoch,
                     });
                 }
-                Err(error) => self.shared.push_event(PlayerEvent::Notice(error)),
+                Err(error) => {
+                    static ERRORS: std::sync::atomic::AtomicUsize =
+                        std::sync::atomic::AtomicUsize::new(0);
+                    if ERRORS.fetch_add(1, Ordering::Relaxed) < 3 {
+                        self.shared.push_event(PlayerEvent::Notice(error));
+                    }
+                }
             }
             unsafe { sys::av_frame_unref(frame) };
         }
@@ -3603,17 +4109,18 @@ impl VideoWorker {
         // 硬解自动降级：某些 GPU 会「送包成功但一帧都收不到」（例如本机 AV1 硬解、
         // 或 12bit 内容走硬解），限时无输出就换软解重建，否则整段视频黑屏。
         if task.decoder.hardware {
-            if got_frame {
+            if hardware_output_ok {
                 task.decoder.empty_runs = 0;
                 task.decoder.stall_since = None;
             } else {
                 task.decoder.empty_runs += 1;
-                // 限时无帧才判定硬解不可用。MediaCodec 预滚期持续 EAGAIN 是正常的，
-                // 按包数会在首帧到达前就误降级。
+                // 连续收到帧却都转换失败，说明硬解输出路径不可用，3 帧即可降级；
+                // 纯 EAGAIN / 无帧仍按时长兜底，避免误伤 MediaCodec 预滚。
                 let since = *task.decoder.stall_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= HARDWARE_FRAME_TIMEOUT {
+                let output_failed = got_frame && task.decoder.empty_runs >= 3;
+                if output_failed || since.elapsed() >= HARDWARE_FRAME_TIMEOUT {
                     eprintln!(
-                        "[ffmpeg] 硬解 {} 包 / {:.1}s 无帧，降级软解",
+                        "[ffmpeg] 硬解 {} 包 / {:.1}s 无可用输出，降级软解",
                         task.decoder.empty_runs,
                         since.elapsed().as_secs_f32()
                     );
@@ -3706,7 +4213,15 @@ impl VideoWorker {
         // 片尾剩下的最后一帧直接发掉（不再等时钟，反正后面不会再有新帧）。
         if let Some(frame) = self.pending_video.take() {
             if frame.epoch == self.shared.video_epoch.load(Ordering::Relaxed) {
-                let _ = self.shared.publish_decoded(frame.frame, frame.epoch);
+                if !self.first_publish {
+                    lock_mutex(&self.shared.clock).set_position(frame.pts_ms);
+                }
+                if self.shared.publish_decoded(frame.frame, frame.epoch) {
+                    if !self.first_publish {
+                        self.first_publish = true;
+                        self.shared.note_video_origin(frame.epoch, frame.pts_ms);
+                    }
+                }
             }
         }
         // 直出：drain 出的帧可能还在等时钟到点，等队列释放完由
@@ -3777,6 +4292,19 @@ impl VideoWorker {
         self.shared.push_event(PlayerEvent::Notice(
             "硬解不可用，已切换到软件解码".to_string(),
         ));
+        self.pending_video = None;
+        self.drained = false;
+        self.first_publish = false;
+        #[cfg(target_os = "android")]
+        {
+            self.surface_next = None;
+            self.surface_preroll_sent = 0;
+        }
+        // 已喂给失败硬解的关键帧不会自动回来；让解封装线程回到当前播放位置所在
+        // 关键帧重新喂给新软解，否则队列里只剩 P/B 帧，会永久停在「正在解码」。
+        let _ = self
+            .commands
+            .send(WorkerCommand::RecoverVideo { epoch: self.epoch });
     }
 }
 
@@ -3849,6 +4377,7 @@ impl FFmpegPlayer {
         register_live_player(&shared);
         let mailbox = Arc::new(VideoMailbox::new());
         let (sender, receiver) = mpsc::channel();
+        let video_commands = sender.clone();
         // 解封装 / 音频一条线程，视频解码另一条：4K 硬解的一次收帧 + 缩放要几十毫秒，
         // 放在同一条线程里音频包读不及时，PCM 队列被抽空就是持续爆音（真机实测）。
         let worker = {
@@ -3864,7 +4393,7 @@ impl FFmpegPlayer {
             let mailbox = Arc::clone(&mailbox);
             thread::Builder::new()
                 .name("ffmpeg-video".to_string())
-                .spawn(move || VideoWorker::new(shared, mailbox).run())
+                .spawn(move || VideoWorker::new(shared, mailbox, video_commands).run())
                 .map_err(|error| format!("启动视频解码线程失败：{error}"))?
         };
         let ass_worker = {
@@ -3957,6 +4486,7 @@ impl FFmpegPlayer {
             clock.pause();
             clock.rate = self.rate;
         }
+        self.shared.audio.set_playback_rate(self.rate);
 
         // 后台线程打开容器 —— **不能**在这里同步打开。
         //
@@ -3967,6 +4497,9 @@ impl FFmpegPlayer {
         // 打开结果通过 `Attach` 交给解码线程；轨道表 / 采样率 / 时长写进 `Shared`，
         // UI 在 `poll` 里接手（填字段、建 rodio 输出、选字幕）。
         self.shared.surface_mode.store(false, Ordering::Relaxed);
+        self.shared
+            .video_unavailable
+            .store(false, Ordering::Release);
         // Android：全屏查看器会先请求一次直出令牌，这里取走对应的 Surface。
         #[cfg(target_os = "android")]
         let wgpu_hdr_requested = {
@@ -4007,8 +4540,27 @@ impl FFmpegPlayer {
                 shared.push_event(PlayerEvent::Error("文件里没有可播放的音频轨".into()));
                 return;
             }
-            if kind == MediaKind::Video && session.video.is_none() {
-                shared.push_event(PlayerEvent::Notice("这个媒体没有视频轨，只有声音".into()));
+            if kind == MediaKind::Video {
+                let has_video = session.video.is_some();
+                shared
+                    .video_unavailable
+                    .store(!has_video, Ordering::Release);
+                if !has_video {
+                    if session.audio.is_none() {
+                        shared.push_event(PlayerEvent::Error("文件里没有可播放的音视频轨".into()));
+                        return;
+                    }
+                    let message = if session.video_stream.is_some() {
+                        "视频解码器不可用，仅播放声音"
+                    } else {
+                        "这个媒体没有视频轨，只有声音"
+                    };
+                    shared.push_event(PlayerEvent::Notice(message.into()));
+                } else if !session.audio_tracks.is_empty() && session.audio.is_none() {
+                    shared.push_event(PlayerEvent::Notice(
+                        "音轨解码器不可用，本次播放没有声音".into(),
+                    ));
+                }
             }
             if session.surface {
                 // 直出：帧进 Surface，UI 不再走 CPU 帧/纹理上传这条路。
@@ -4110,7 +4662,10 @@ impl FFmpegPlayer {
         // 视频会话必须等首帧真正上屏再起播：解码出帧只代表帧槽里有数据，UI 还要
         // 取走、缩放 / 上传纹理并提交绘制。提前走时钟会让「正在解码」期间进度先跑，
         // 也会让首帧因为落后时钟被丢弃。首帧尚未解码时打开 preroll 让解码线程先跑。
-        if self.kind == MediaKind::Video && !self.has_presented_frame {
+        if self.kind == MediaKind::Video
+            && !self.has_presented_frame
+            && !self.shared.video_unavailable.load(Ordering::Acquire)
+        {
             self.pending_start = true;
             if !self.shared.first_frame.load(Ordering::Relaxed) {
                 self.shared.preroll.store(true, Ordering::Relaxed);
@@ -4130,7 +4685,7 @@ impl FFmpegPlayer {
         lock_mutex(&self.shared.clock).play();
         if let Some(output) = &self.audio_output {
             output.play();
-            output.set_gain(self.audio_gain());
+            output.set_gain(self.volume);
         }
         self.state = PlayerState::Playing;
     }
@@ -4228,10 +4783,14 @@ impl FFmpegPlayer {
 
     /// 推进视频代次并返回新代次（每次 seek / 装载一次）。
     fn bump_video_epoch(&self) -> u32 {
-        self.shared
+        let epoch = self
+            .shared
             .video_epoch
             .fetch_add(1, Ordering::AcqRel)
-            .wrapping_add(1)
+            .wrapping_add(1);
+        // 先递增再清旧原点：旧视频线程即使在这个间隙回写，也会因代次不匹配被音频忽略。
+        self.shared.clear_video_origin();
+        epoch
     }
 
     /// 停止并卸载：保留播放器对象，下一次 load 重新建会话。
@@ -4258,9 +4817,6 @@ impl FFmpegPlayer {
                 // 之前正等着目标帧自动续播：普通跳转仍保持「在播」的意图。
                 self.state = PlayerState::Playing;
                 lock_mutex(&self.shared.clock).play();
-                if let Some(output) = &self.audio_output {
-                    output.play();
-                }
             }
         }
         lock_mutex(&self.shared.clock).set_position(target);
@@ -4268,8 +4824,12 @@ impl FFmpegPlayer {
         self.shared.read_ahead_ms.store(target, Ordering::Relaxed);
         self.subtitle_text_cache = None;
         if let Some(output) = &self.audio_output {
-            output.play();
-            output.set_gain(self.audio_gain());
+            if self.shared.clock_playing() {
+                output.play();
+            } else {
+                output.pause();
+            }
+            output.set_gain(self.volume);
         }
         self.commands
             .send(WorkerCommand::Seek {
@@ -4346,17 +4906,15 @@ impl FFmpegPlayer {
         Ok(())
     }
 
-    /// 倍速。见文件头 TODO 1：rate != 1.0 时音频静音。
+    /// 倍速：播放时钟与音频源重采样同步改速，音量保持不变。
     pub fn set_rate(&mut self, rate: f64) -> Result<(), String> {
         let rate = clamp_rate(rate)?;
         if self.uri.is_none() {
             return Err("还没有装载媒体".into());
         }
         lock_mutex(&self.shared.clock).set_rate(rate);
+        self.shared.audio.set_playback_rate(rate);
         self.rate = rate;
-        if let Some(output) = &self.audio_output {
-            output.set_gain(self.audio_gain());
-        }
         Ok(())
     }
 
@@ -4370,7 +4928,7 @@ impl FFmpegPlayer {
         }
         self.volume = clamp_volume(volume);
         if let Some(output) = &self.audio_output {
-            output.set_gain(self.audio_gain());
+            output.set_gain(self.volume);
         }
         Ok(())
     }
@@ -4411,17 +4969,20 @@ impl FFmpegPlayer {
         }
 
         let opened = lock_mutex(&self.shared.tracks).take();
+        let tracks_opened = opened.is_some();
         if let Some((audio_tracks, subtitle_tracks)) = opened {
             self.audio_index = if audio_tracks.is_empty() { -1 } else { 0 };
             self.audio_tracks = audio_tracks;
             self.subtitle_tracks = subtitle_tracks;
             if self.audio_output.is_none() && !self.audio_tracks.is_empty() {
                 let queue = Arc::clone(&self.shared.audio);
-                queue.reset();
                 queue.set_sample_rate(self.shared.sample_rate.load(Ordering::Relaxed));
-                match AudioOutput::open(Arc::clone(&queue), &self.shared) {
+                match AudioOutput::open(Arc::clone(&queue), Arc::clone(&self.shared)) {
                     Ok(output) => {
-                        output.set_gain(self.audio_gain());
+                        output.set_gain(self.volume);
+                        if self.state == PlayerState::Playing && self.shared.clock_playing() {
+                            output.play();
+                        }
                         self.audio_output = Some(output);
                     }
                     Err(error) => events.push(PlayerEvent::Notice(format!(
@@ -4438,6 +4999,29 @@ impl FFmpegPlayer {
             };
         }
 
+        if self.kind == MediaKind::Video
+            && self.pending_start
+            && !self.has_presented_frame
+            && self.shared.video_unavailable.load(Ordering::Acquire)
+        {
+            if self.audio_output.is_some() {
+                // 没有可解码的视频链但有音轨：不必等永远不存在的首帧，直接走纯音频。
+                self.start_playback();
+            } else if tracks_opened {
+                self.pending_start = false;
+                self.shared.preroll.store(false, Ordering::Relaxed);
+                if !self.audio_tracks.is_empty()
+                    && !events
+                        .iter()
+                        .any(|event| matches!(event, PlayerEvent::Error(_)))
+                {
+                    events.push(PlayerEvent::Error(
+                        "音频输出不可用，无法播放这个媒体".into(),
+                    ));
+                }
+            }
+        }
+
         let duration = self.shared.duration_ms.load(Ordering::Relaxed);
         if duration > 0 && self.duration_cache != Some(duration) {
             self.duration_cache = Some(duration);
@@ -4448,10 +5032,20 @@ impl FFmpegPlayer {
             self.position_cache = Some(position);
             events.push(PlayerEvent::PositionMs(position));
         }
-        if self.shared.ended.load(Ordering::Relaxed) && self.state == PlayerState::Playing {
-            self.state = PlayerState::Ended;
-            if let Some(output) = &self.audio_output {
-                output.pause();
+        if self.shared.ended.load(Ordering::Relaxed) {
+            if self.state == PlayerState::Playing {
+                self.state = PlayerState::Ended;
+                if let Some(output) = &self.audio_output {
+                    output.pause();
+                }
+            } else if self.pending_start
+                && !self.has_presented_frame
+                && !self.shared.video_unavailable.load(Ordering::Acquire)
+            {
+                // 视频解码到 EOF 仍未产出任何可上屏帧：不能把 UI 永远挂在「正在解码」。
+                self.pending_start = false;
+                self.shared.preroll.store(false, Ordering::Relaxed);
+                events.push(PlayerEvent::Error("视频解码没有产生可显示的画面".into()));
             }
         }
         if events
@@ -4754,13 +5348,13 @@ impl FFmpegPlayer {
         self.shared.surface_serial.load(Ordering::Relaxed) as u64
     }
 
-    /// 本机可用的硬件解码器。FFmpeg 的硬解帧当前还没接回系统内存（见 TODO 2），
+    /// 本机可用的硬件解码器。FFmpeg 的硬解帧当前还没接回系统内存（见 TODO 1），
     /// 所以按「无可用的硬解元素」上报，接线同事据此走软解日志分支。
     pub fn hardware_decoders(&self) -> Vec<(&'static str, &'static str)> {
         Vec::new()
     }
 
-    /// 运行时能力清单（迁移期先只报软解能力；硬解见 TODO 2）。
+    /// 运行时能力清单（迁移期先只报软解能力；硬解见 TODO 1）。
     pub fn capability_report(&self) -> Vec<(&'static str, bool)> {
         vec![
             ("h264 (software)", true),
@@ -4772,7 +5366,7 @@ impl FFmpegPlayer {
         ]
     }
 
-    /// 循环 seek 统计。本实现没有常驻 loop worker（TODO 6），固定返回 None。
+    /// 循环 seek 统计。本实现没有常驻 loop worker（TODO 5），固定返回 None。
     pub fn take_loop_stats(&mut self) -> Option<(u32, Duration, Duration)> {
         None
     }
@@ -4825,15 +5419,6 @@ impl FFmpegPlayer {
         self.subtitle_text_cache = None;
         self.video_size_cache = None;
         self.state = PlayerState::Null;
-    }
-
-    /// rodio 增益：变速时静音（TODO 1），否则用用户音量。
-    fn audio_gain(&self) -> f32 {
-        if (self.rate - 1.0).abs() > f64::EPSILON {
-            0.0
-        } else {
-            self.volume
-        }
     }
 
     fn is_streaming(&self) -> bool {
@@ -4938,6 +5523,7 @@ fn release_surface_frame(
         // 首帧把时钟对齐到它的 pts（与 CPU 路径 publish_due 的首帧语义一致）。
         lock_mutex(&shared.clock).set_position(pts_ms);
         *first_publish = true;
+        shared.note_video_origin(epoch, pts_ms);
         eprintln!("[ffmpeg] 直出首帧 pts={pts_ms}ms");
     }
     shared.note_surface_frame(epoch);
@@ -4972,6 +5558,64 @@ fn pts_to_ms(pts: i64, time_base: sys::AVRational) -> i64 {
         .saturating_mul(time_base.num as i64)
         .saturating_mul(1000);
     numerator / time_base.den as i64
+}
+
+fn ticks_to_us(ticks: i64, time_base: sys::AVRational) -> Option<i64> {
+    if time_base.den <= 0 || time_base.num <= 0 {
+        return None;
+    }
+    let value = i128::from(ticks)
+        .saturating_mul(i128::from(time_base.num))
+        .saturating_mul(1_000_000)
+        / i128::from(time_base.den);
+    i64::try_from(value).ok()
+}
+
+/// 解码器可能已裁掉编码器 priming，但 `AVFrame.pts` 仍指向未裁剪的起点；
+/// `duration - nb_samples` 才是首个实际保留样本的偏移。结果按微秒返回。
+fn effective_audio_pts_us(
+    frame: *mut sys::AVFrame,
+    packet_pts: i64,
+    stream_time_base: sys::AVRational,
+    sample_rate: u32,
+) -> i64 {
+    if frame.is_null() {
+        return 0;
+    }
+    unsafe {
+        let frame_tb = (*frame).time_base;
+        let time_base = if frame_tb.num > 0 && frame_tb.den > 0 {
+            frame_tb
+        } else if stream_time_base.num > 0 && stream_time_base.den > 0 {
+            stream_time_base
+        } else {
+            sys::AVRational {
+                num: 1,
+                den: sample_rate.max(1) as c_int,
+            }
+        };
+        let pts_ticks = if (*frame).best_effort_timestamp != sys::AV_NOPTS_VALUE {
+            (*frame).best_effort_timestamp
+        } else if (*frame).pts != sys::AV_NOPTS_VALUE {
+            (*frame).pts
+        } else if packet_pts != sys::AV_NOPTS_VALUE {
+            packet_pts
+        } else {
+            0
+        };
+        let pts_us = ticks_to_us(pts_ticks, time_base).unwrap_or(0);
+        let samples_us = if sample_rate > 0 {
+            i64::from((*frame).nb_samples.max(0)).saturating_mul(1_000_000) / i64::from(sample_rate)
+        } else {
+            0
+        };
+        let duration_us = if (*frame).duration > 0 {
+            ticks_to_us((*frame).duration, time_base).unwrap_or(samples_us)
+        } else {
+            samples_us
+        };
+        pts_us.saturating_add(duration_us.saturating_sub(samples_us).max(0))
+    }
 }
 
 /// 打开软解视频上下文（硬解上下文不可用时用）。
@@ -5027,8 +5671,7 @@ fn open_decoder_context(
 
 /// 解出一帧音频并下混成 f32 立体声（交错）。
 ///
-/// 返回 (samples, 源采样率)；不支持的采样格式返回 None（TODO：用 swr_convert 统一转换，
-/// 现在只覆盖 FLT/FLTP/S16/S16P/S32/S32P/U8/U8P）。
+/// 返回 (samples, 源采样率)；覆盖 FFmpeg 的全部标量采样格式。
 fn frame_to_stereo_f32(frame: *mut sys::AVFrame) -> Option<(Vec<f32>, u32)> {
     if frame.is_null() {
         return None;
@@ -5044,6 +5687,8 @@ fn frame_to_stereo_f32(frame: *mut sys::AVFrame) -> Option<(Vec<f32>, u32)> {
         let planar = matches!(
             format,
             sys::AVSampleFormat::AV_SAMPLE_FMT_FLTP
+                | sys::AVSampleFormat::AV_SAMPLE_FMT_DBLP
+                | sys::AVSampleFormat::AV_SAMPLE_FMT_S64P
                 | sys::AVSampleFormat::AV_SAMPLE_FMT_S16P
                 | sys::AVSampleFormat::AV_SAMPLE_FMT_S32P
                 | sys::AVSampleFormat::AV_SAMPLE_FMT_U8P
@@ -5095,6 +5740,14 @@ unsafe fn read_sample(
             let ptr = base as *const f32;
             Some(ptr.add(element).read_unaligned())
         }
+        sys::AVSampleFormat::AV_SAMPLE_FMT_DBL | sys::AVSampleFormat::AV_SAMPLE_FMT_DBLP => {
+            let ptr = base as *const f64;
+            Some(ptr.add(element).read_unaligned() as f32)
+        }
+        sys::AVSampleFormat::AV_SAMPLE_FMT_S64 | sys::AVSampleFormat::AV_SAMPLE_FMT_S64P => {
+            let ptr = base as *const i64;
+            Some((ptr.add(element).read_unaligned() as f64 / 9_223_372_036_854_775_808.0) as f32)
+        }
         sys::AVSampleFormat::AV_SAMPLE_FMT_S16 | sys::AVSampleFormat::AV_SAMPLE_FMT_S16P => {
             let ptr = base as *const i16;
             Some(ptr.add(element).read_unaligned() as f32 / 32_768.0)
@@ -5107,7 +5760,6 @@ unsafe fn read_sample(
             let value = *base.add(element);
             Some((value as f32 - 128.0) / 128.0)
         }
-        // TODO：DOUBLE / S64 等格式（用 swr_convert 统一转更省事）。
         _ => None,
     }
 }
@@ -5191,7 +5843,7 @@ struct AssRawEvent {
 /// 解一个字幕包。
 ///
 /// 纯文本 cue 覆盖文本型字幕（SubRip / ASS / mov_text 等）；图形字幕（PGS / DVD Sub）没有
-/// 可读文本，直接跳过（见文件头 TODO 3）。`collect_ass` 为真时额外保留 ASS 原始行。
+/// 可读文本，直接跳过（见文件头 TODO 2）。`collect_ass` 为真时额外保留 ASS 原始行。
 unsafe fn decode_subtitle_packet(
     context: *mut sys::AVCodecContext,
     packet: *mut sys::AVPacket,
