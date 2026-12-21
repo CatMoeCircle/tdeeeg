@@ -26,6 +26,7 @@ pub mod gram_receive;
 #[cfg(debug_assertions)]
 pub mod i18n_debug;
 pub mod icons;
+pub mod image_decode;
 pub mod loaders;
 pub mod mini_thumb;
 pub mod music_cover;

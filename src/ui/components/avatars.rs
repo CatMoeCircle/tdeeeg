@@ -331,7 +331,7 @@ fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
 
 /// 图片字节 → 128×128 RGBA（等比缩放到短边 128 后居中裁切，等价 CSS `cover`）。
 pub fn decode_to_rgba(bytes: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let (width, height) = (image.width(), image.height());
     if width == 0 || height == 0 {
         return None;
@@ -340,9 +340,8 @@ pub fn decode_to_rgba(bytes: &[u8]) -> Option<Vec<u8>> {
     let scale = TEX as f32 / side;
     let new_w = ((width as f32 * scale).round() as u32).max(1);
     let new_h = ((height as f32 * scale).round() as u32).max(1);
-    let resized = image.to_rgba8();
     let resized = image::imageops::resize(
-        &resized,
+        &image,
         new_w,
         new_h,
         image::imageops::FilterType::Triangle,

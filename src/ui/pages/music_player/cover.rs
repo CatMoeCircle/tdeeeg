@@ -50,12 +50,11 @@ pub(super) fn decode_cover(cover: &crate::store::models::AvatarPhoto) -> Option<
         .or_else(|| crate::store::media_files::get(cover.file_id));
     if let Some(path) = downloaded {
         // TDLib caches may have no extension; sniff bytes, as the media cache does.
-        if let Some(image) = image::ImageReader::open(path)
-            .and_then(|reader| reader.with_guessed_format())
+        if let Some(image) = std::fs::read(path)
             .ok()
-            .and_then(|reader| reader.decode().ok())
+            .and_then(|bytes| crate::ui::components::image_decode::decode_rgba(&bytes).ok())
         {
-            return Some(image.to_rgba8());
+            return Some(image);
         }
     }
     // 只剩 minithumbnail：先糊成磨砂面再交给播放器放大铺满（封面小图与整块面板

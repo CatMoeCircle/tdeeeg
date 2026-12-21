@@ -1233,7 +1233,7 @@ fn next_story_download(item: &StoryItem, has_pixels: bool) -> Option<i32> {
 
 /// 解码图片字节为 RGBA（长边压到 1080 以内，够 9:16 手机框 2x 显示）。
 pub(crate) fn decode_story_image(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let image = crate::ui::components::image_decode::decode(bytes).ok()?;
     let width = image.width();
     let height = image.height();
     if width == 0 || height == 0 {

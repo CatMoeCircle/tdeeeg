@@ -181,8 +181,7 @@ fn fetch_once(artist: &str, title: &str) -> Result<Option<FetchedCover>, ()> {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut response.into_reader(), &mut bytes).map_err(|_| ())?;
     let format = image::guess_format(&bytes).map_err(|_| ())?;
-    let image = image::load_from_memory_with_format(&bytes, format).map_err(|_| ())?;
-    let rgba = image.to_rgba8();
+    let rgba = crate::ui::components::image_decode::decode_rgba(&bytes).map_err(|_| ())?;
     Ok(Some(FetchedCover {
         image: egui::ColorImage::from_rgba_unmultiplied(
             [rgba.width() as usize, rgba.height() as usize],

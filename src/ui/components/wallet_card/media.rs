@@ -80,8 +80,7 @@ fn load(ctx: &egui::Context, path: &Path, size: u32, tint: Tint) -> Option<Textu
     let image = match classify_media_bytes(&bytes)? {
         MediaKind::Tgs => tgs_image(&bytes, size)?,
         MediaKind::Image => {
-            let decoded = image::load_from_memory(&bytes).ok()?;
-            let rgba = decoded.to_rgba8();
+            let rgba = crate::ui::components::image_decode::decode_rgba(&bytes).ok()?;
             egui::ColorImage::from_rgba_unmultiplied(
                 [rgba.width() as usize, rgba.height() as usize],
                 rgba.as_raw(),

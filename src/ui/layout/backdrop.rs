@@ -905,12 +905,9 @@ fn base_image(path: &std::path::Path) -> Result<Arc<image::RgbaImage>, String> {
 /// 解码 + 按长边 2560 缩放（壁纸铺在内容区上，再大也看不出来）。
 fn decode_base(path: &std::path::Path) -> Result<image::RgbaImage, String> {
     // 按内容嗅探格式，不信扩展名：用户给的这张就是「.png 后缀的 JPEG」
-    let img = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let img =
+        crate::ui::components::image_decode::decode_rgba(&bytes).map_err(|e| e.to_string())?;
     let (w, h) = (img.width(), img.height());
     let scale = (2560.0 / w.max(h) as f32).min(1.0);
     let (tw, th) = (

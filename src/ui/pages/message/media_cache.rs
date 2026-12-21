@@ -1,18 +1,17 @@
 //! Shared message-media preview cache.
 //!
 //! The avatar pipeline remains the single owner of TDLib download scheduling. This
-//! module adds aspect-preserving media textures, local-file previews, rounded
-//! variants, and a small per-file state machine for retry presentation.
+//! module adds aspect-preserving media textures, local-file previews, display-time
+//! rounded clipping, and a small per-file state machine for retry presentation.
 //!
-//! The frozen Cargo.toml enables image's PNG/JPEG decoders only. Callers keep
-//! GIF/WebP/WebM on thumbnail or placeholder paths instead of reporting a
-//! permanent decode error for a format this build cannot decode.
+//! Decodable formats follow the `image` features enabled in Cargo.toml; callers keep
+//! unsupported formats on thumbnail or placeholder paths instead of reporting a
+//! permanent decode error.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -27,11 +26,6 @@ const MAX_ENTRIES: usize = 256;
 const READ_RETRY: Duration = Duration::from_secs(2);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// 小图同步烘焙上限：≤ 128×128（头像尺寸上限附近）的圆角遮罩只有一万多次 SDF，
-/// UI 线程上做完直接出图，比「先画占位、下一帧再换真图」更稳（不会闪一下）。
-const SYNC_BAKE_MAX_PIXELS: usize = 128 * 128;
-/// 后台同时在跑的烘焙任务上限；排满时调用方继续画占位，下一帧再排。
-const MAX_INFLIGHT_BAKES: usize = 8;
 /// 每帧上传预算：张数与像素数都卡。上传是 GPU 侧拷贝（1024×768 一张约 3 MB），
 /// 一屏新进入四五张一起传，同样会把这一帧的预算吃掉。
 const UPLOAD_MAX_PER_FRAME: usize = 2;
@@ -71,63 +65,35 @@ impl Preview {
     }
 }
 
-/// 把屏幕上的目标圆角（pt）按显示矩形的短边换算成贴图四角的百分比档位。
-///
-/// 贴图烘焙用的圆角是「相对短边的百分比」，而屏幕上的圆角是 pt：两者必须按
-/// 当前显示矩形反算，屏幕上的 10pt 内圆角才不会被旧的 5% 粗档压小。
-///
-/// 逐角独立换算：相册宫格只有外侧四角是圆的，格子之间是方角；媒体格的方角必须保持不透明。
-pub fn corner_pcts(rect: Rect, radii: CornerRadius) -> Corners {
+/// 头像缩略图旧管线只吃单值圆角：按显示矩形的最大圆角兜底。
+fn thumb_radius_pct(rect: Rect, radii: CornerRadius) -> u8 {
     let short = rect.width().min(rect.height()).max(1.0);
-    // 向上取整：烘焙半径宁可略大于几何圆角（多出来的那一圈由气泡/相册底色的
-    // 角遮罩补掉），不能略小——小一点就会在圆角里侧露出一道占位渐变的月牙。
-    let pct = |radius: u8| {
-        if radius == 0 {
-            0
-        } else {
-            ((radius as f32 * 200.0 / short).ceil() as u8).clamp(1, 100)
-        }
-    };
-    [pct(radii.nw), pct(radii.ne), pct(radii.sw), pct(radii.se)]
+    let radius = radii.nw.max(radii.ne).max(radii.sw).max(radii.se);
+    if radius == 0 {
+        0
+    } else {
+        ((radius as f32 * 200.0 / short).ceil() as u8).clamp(1, 100)
+    }
 }
-
-/// 四角里最大的百分比：只能吃单值的旧管线（头像缩略图）按它兜底。
-fn max_pct(corners: Corners) -> u8 {
-    corners.iter().copied().max().unwrap_or(0)
-}
-
-/// 四角全方：不做圆角遮罩，直接用原始像素上传。
-fn is_square(corners: Corners) -> bool {
-    corners.iter().all(|pct| *pct == 0)
-}
-
-/// 四个角的圆角档位（NW, NE, SW, SE），相对贴图短边的百分比。
-///
-/// 媒体格的圆角是逐角决定的（宫格内部方角、气泡内侧四角圆），所以贴图必须能
-/// **逐角**烘焙：整图统一圆角会把本该是图像的方角也抠成透明，透出下面的占位渐变。
-pub type Corners = [u8; 4];
 
 #[derive(Default)]
 struct Entry {
-    textures: HashMap<Corners, TextureHandle>,
+    texture: Option<TextureHandle>,
     rgba: Option<DecodedImage>,
+    /// 解码后的原始像素尺寸：上传后 `rgba` 会被释放，但 cover/UV 仍需用它。
+    size: Option<(usize, usize)>,
     source: Option<PathBuf>,
     pending: Option<PathBuf>,
     failed_at: Option<Instant>,
     decode_failed: bool,
-    /// 已经排进后台烘焙、还没回结果的圆角档位（同一档位只投递一次）。
-    baking: HashSet<Corners>,
-    /// 解码代次：像素一换就 +1，用来丢掉旧像素的在途烘焙结果。
-    generation: u64,
     used: u64,
 }
 
 struct DecodedImage {
     width: usize,
     height: usize,
-    /// RGBA 像素。`Arc` 共享：后台烘焙线程要拿同一份快照，UI 线程不能为每张图
-    /// 再整块拷一次（1024×768 一张就是 3 MB）。
-    pixels: Arc<Vec<u8>>,
+    /// 上传前临时持有的 RGBA；贴图进缓存后立即释放。
+    pixels: Vec<u8>,
 }
 
 struct DecodeResult {
@@ -136,38 +102,11 @@ struct DecodeResult {
     image: Option<DecodedImage>,
 }
 
-/// 投递给烘焙线程的任务：整图圆角遮罩不能在 UI 线程上跑。
-struct BakeJob {
-    key: i64,
-    corners: Corners,
-    source: PathBuf,
-    generation: u64,
-    width: usize,
-    height: usize,
-    /// 已解码的 RGBA 快照（与 `Entry::rgba` 共享同一块内存，不做像素拷贝）。
-    pixels: Arc<Vec<u8>>,
-}
-
-/// 烘焙线程的产出：已经预乘 alpha 的 RGBA，UI 线程只负责 `load_texture` 上传。
-struct BakeResult {
-    key: i64,
-    corners: Corners,
-    source: PathBuf,
-    generation: u64,
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
-}
-
 thread_local! {
     static ENTRIES: RefCell<HashMap<i64, Entry>> = RefCell::new(HashMap::new());
     static DECODING: RefCell<HashSet<i64>> = RefCell::new(HashSet::new());
     static DECODE_TX: RefCell<Option<Sender<(i64, PathBuf, Vec<u8>)>>> = RefCell::new(None);
     static DECODE_RX: RefCell<Option<Receiver<DecodeResult>>> = RefCell::new(None);
-    static BAKE_TX: RefCell<Option<Sender<BakeJob>>> = RefCell::new(None);
-    static BAKE_RX: RefCell<Option<Receiver<BakeResult>>> = RefCell::new(None);
-    static BAKE_PENDING: RefCell<VecDeque<BakeResult>> = RefCell::new(VecDeque::new());
-    static BAKE_INFLIGHT: Cell<usize> = Cell::new(0);
     /// 上传预算按帧（egui pass）计，不按 `pump()` 调用次数：一屏多个媒体格时
     /// 一帧会调很多次 `pump()`，按调用次数算等于没有预算。
     static UPLOAD_PASS: Cell<u64> = Cell::new(u64::MAX);
@@ -346,7 +285,7 @@ pub fn viewer_texture_best(
         }
         let key = key_for(*file_id, path);
         // 消息格子可能已经解码好同一张图：直接复用，不重新读盘。
-        if let Some(texture) = texture_handle(ctx, key, path, [0; 4]) {
+        if let Some(texture) = texture_handle(ctx, key, path, false) {
             return ViewerImage {
                 texture: Some(texture),
                 state: LoadState::Ready,
@@ -355,7 +294,7 @@ pub fn viewer_texture_best(
         }
         // 本地文件已就绪却还没解码：第一帧同步解码，保证打开即出图。
         if sync_decode_ready(key, path) && decode_sync(key, path) {
-            if let Some(texture) = texture_handle(ctx, key, path, [0; 4]) {
+            if let Some(texture) = texture_handle(ctx, key, path, false) {
                 return ViewerImage {
                     texture: Some(texture),
                     state: LoadState::Ready,
@@ -399,16 +338,82 @@ pub fn viewer_texture_local(ctx: &Context, path: &Path) -> (Option<TextureHandle
     (image.texture, image.state)
 }
 
-fn texture_handle(ctx: &Context, key: i64, path: &Path, corners: Corners) -> Option<TextureHandle> {
-    texture(ctx, key, path, corners)?;
-    // 媒体格需要按显示矩形反算圆角百分比，5% 粗档会把同心圆角算得过小；
-    // 这里按 1% 粒度缓存，牺牲少量纹理档位换取几何准确。
+/// 取（必要时按每帧预算上传）一张图的唯一贴图。
+///
+/// 圆角不再烘进贴图：同一张图在气泡、宫格、查看器里复用同一张原始纹理，圆角由
+/// [rounded_image::paint] 按当前显示矩形裁剪。查看器首帧传 `false` 立即上传，
+/// 消息流传 `true` 服从每帧张数 / 像素预算；超预算时下一帧再试。
+fn texture_handle(
+    ctx: &Context,
+    key: i64,
+    path: &Path,
+    respect_upload_budget: bool,
+) -> Option<TextureHandle> {
+    let frame = FRAME.with(|frame| *frame.borrow());
+    let (texture, pending) = ENTRIES.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        let entry = entries.entry(key).or_default();
+        entry.used = frame;
+        if entry.source.as_deref() != Some(path) || entry.decode_failed {
+            return (None, None);
+        }
+        let pending = entry.rgba.as_ref().map(|image| (image.width, image.height));
+        (entry.texture.clone(), pending)
+    });
+    if let Some(texture) = texture {
+        return Some(texture);
+    }
+    let (width, height) = pending?;
+    if respect_upload_budget && !claim_upload_budget(ctx, width.saturating_mul(height)) {
+        ctx.request_repaint();
+        return None;
+    }
+    let image = ENTRIES.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        let entry = entries.get_mut(&key)?;
+        if entry.source.as_deref() != Some(path) || entry.decode_failed {
+            return None;
+        }
+        entry.rgba.take()
+    })?;
+    let texture = ctx.load_texture(
+        format!("message-media-{key}"),
+        ColorImage::from_rgba_unmultiplied([image.width, image.height], &image.pixels),
+        TextureOptions::LINEAR,
+    );
     ENTRIES.with(|entries| {
-        entries
-            .borrow()
-            .get(&key)
-            .and_then(|entry| entry.textures.get(&corners))
-            .cloned()
+        let mut entries = entries.borrow_mut();
+        if let Some(entry) = entries.get_mut(&key) {
+            if entry.source.as_deref() == Some(path) && entry.rgba.is_none() {
+                entry.texture = Some(texture.clone());
+            }
+        }
+    });
+    Some(texture)
+}
+
+/// 按 egui pass 扣减上传预算；第一张永远放行，避免超大图把队列永久堵死。
+fn claim_upload_budget(ctx: &Context, pixels: usize) -> bool {
+    claim_upload_budget_for_pass(ctx.cumulative_pass_nr(), pixels)
+}
+
+fn claim_upload_budget_for_pass(pass: u64, pixels: usize) -> bool {
+    UPLOAD_USED.with(|used| {
+        UPLOAD_PASS.with(|last| {
+            if last.get() != pass {
+                last.set(pass);
+                used.set((0, 0));
+            }
+            let (uploaded, sent_pixels) = used.get();
+            if uploaded >= UPLOAD_MAX_PER_FRAME {
+                return false;
+            }
+            if uploaded > 0 && sent_pixels.saturating_add(pixels) > UPLOAD_MAX_PIXELS_PER_FRAME {
+                return false;
+            }
+            used.set((uploaded + 1, sent_pixels.saturating_add(pixels)));
+            true
+        })
     })
 }
 
@@ -448,10 +453,8 @@ pub fn paint_fit(
     fit: Fit,
 ) -> Preview {
     pump(ui.ctx());
-    // 贴图按四角分别烘焙：媒体可能有方角，方角必须保住像素。
-    let corners = corner_pcts(rect, radii);
     // 头像缩略图管线只能吃单值百分比，按最大的角兜底。
-    let thumb_pct = max_pct(corners);
+    let thumb_pct = thumb_radius_pct(rect, radii);
     trim();
     if rect.width() < 1.0 || rect.height() < 1.0 || !ui.is_rect_visible(rect) {
         return Preview::none(LoadState::Unavailable);
@@ -464,8 +467,8 @@ pub fn paint_fit(
                 crate::ui::components::avatars::note_file(file_id, path);
             }
             let key = key_for(file_id, path);
-            if let Some(texture) = texture(ui.ctx(), key, path, corners) {
-                draw_cover(ui, rect, texture, key, fit, radii);
+            if let Some(texture) = texture_handle(ui.ctx(), key, path, true) {
+                draw_cover(ui, rect, texture.id(), key, fit, radii);
                 return Preview {
                     state: LoadState::Ready,
                     painted: true,
@@ -504,8 +507,8 @@ pub fn paint_fit(
                 crate::ui::components::avatars::note_file(photo.file_id, &path);
             }
             let key = key_for(photo.file_id, &path);
-            if let Some(texture) = texture(ui.ctx(), key, &path, corners) {
-                draw_cover(ui, rect, texture, key, fit, radii);
+            if let Some(texture) = texture_handle(ui.ctx(), key, &path, true) {
+                draw_cover(ui, rect, texture.id(), key, fit, radii);
                 return Preview {
                     state: LoadState::Ready,
                     painted: true,
@@ -591,223 +594,26 @@ pub fn pump(ctx: &Context) {
                 entry.pending = None;
                 match result.image {
                     Some(image) => {
+                        entry.size = Some((image.width, image.height));
                         entry.rgba = Some(image);
                         entry.source = Some(result.source);
                         entry.failed_at = None;
                         entry.decode_failed = false;
-                        // 像素换了：旧贴图和还在路上的圆角烘焙结果一起作废（代次 +1，
-                        // 结果回来时校验不过就丢，绝不会把旧像素贴到新图上）。
-                        entry.textures.clear();
-                        entry.baking.clear();
-                        entry.generation += 1;
+                        entry.texture = None;
                     }
                     None => {
+                        entry.rgba = None;
+                        entry.size = None;
+                        entry.texture = None;
                         entry.source = Some(result.source);
                         entry.decode_failed = true;
                         entry.failed_at = Some(Instant::now());
-                        entry.baking.clear();
-                        entry.generation += 1;
                     }
                 }
             }
         });
         ctx.request_repaint();
     }
-    // 圆角烘焙的结果先全部收下（后台线程不受帧约束），再按「每帧上传预算」逐张
-    // 上传——上传本身是 GPU 侧拷贝，一屏四五张 1024×768 一起传同样会拉长这一帧。
-    let received = collect_bake_results();
-    let uploaded = upload_pending_bakes(ctx);
-    let waiting = BAKE_PENDING.with(|pending| !pending.borrow().is_empty());
-    if received || uploaded || waiting {
-        // 预算用尽 / 还有排队的结果：继续要帧，否则剩下的会一直卡在队列里。
-        ctx.request_repaint();
-    }
-}
-
-/// 后台烘焙线程：与解码线程同一套模型（每线程一对 channel，UI 线程只收发）。
-///
-/// 线程随 UI 线程的 thread-local 存活：`BAKE_TX` 被 drop 后 `recv()` 出错，线程退出，
-/// 不需要额外清理逻辑。
-fn ensure_bake_worker() {
-    BAKE_RX.with(|rx| {
-        if rx.borrow().is_some() {
-            return;
-        }
-        let (result_tx, result_rx) = channel::<BakeResult>();
-        let (work_tx, work_rx) = channel::<BakeJob>();
-        BAKE_TX.with(|slot| *slot.borrow_mut() = Some(work_tx));
-        let spawned = std::thread::Builder::new()
-            .name("message-media-bake".to_string())
-            .spawn(move || {
-                while let Ok(job) = work_rx.recv() {
-                    let pixels = rounded_mask_pixels(
-                        job.width,
-                        job.height,
-                        job.corners,
-                        job.pixels.as_slice(),
-                    );
-                    let result = BakeResult {
-                        key: job.key,
-                        corners: job.corners,
-                        source: job.source,
-                        generation: job.generation,
-                        width: job.width,
-                        height: job.height,
-                        pixels,
-                    };
-                    if result_tx.send(result).is_err() {
-                        break;
-                    }
-                }
-            });
-        if spawned.is_ok() {
-            *rx.borrow_mut() = Some(result_rx);
-        }
-    });
-}
-
-fn bake_inflight() -> usize {
-    BAKE_INFLIGHT.with(|inflight| inflight.get())
-}
-
-/// 把一张大图的圆角遮罩排给烘焙线程。
-///
-/// 同一 `(key, 圆角档位)` 只投递一次（`Entry::baking` 去重），投递成功后本帧直接返回，
-/// UI 线程继续画占位，不在这里做任何逐像素运算。
-fn queue_bake(
-    key: i64,
-    corners: Corners,
-    source: &Path,
-    generation: u64,
-    pixels: Arc<Vec<u8>>,
-    width: usize,
-    height: usize,
-) -> bool {
-    if bake_inflight() >= MAX_INFLIGHT_BAKES {
-        return false;
-    }
-    ensure_bake_worker();
-    let accepted = ENTRIES.with(|entries| {
-        let mut entries = entries.borrow_mut();
-        let entry = entries.entry(key).or_default();
-        entry.generation == generation && entry.baking.insert(corners)
-    });
-    if !accepted {
-        return false;
-    }
-    let job = BakeJob {
-        key,
-        corners,
-        source: source.to_path_buf(),
-        generation,
-        width,
-        height,
-        pixels,
-    };
-    let sent = BAKE_TX.with(|tx| {
-        tx.borrow()
-            .as_ref()
-            .map(|tx| tx.send(job).is_ok())
-            .unwrap_or(false)
-    });
-    if !sent {
-        ENTRIES.with(|entries| {
-            entries
-                .borrow_mut()
-                .entry(key)
-                .or_default()
-                .baking
-                .remove(&corners);
-        });
-        return false;
-    }
-    BAKE_INFLIGHT.with(|inflight| inflight.set(inflight.get() + 1));
-    true
-}
-
-/// 收下后台已完成的烘焙结果（只收不上传，上传预算由 [upload_pending_bakes] 管）。
-fn collect_bake_results() -> bool {
-    let results: Vec<BakeResult> = BAKE_RX.with(|rx| {
-        let borrowed = rx.borrow();
-        let Some(rx) = borrowed.as_ref() else {
-            return Vec::new();
-        };
-        std::iter::from_fn(|| rx.try_recv().ok()).collect()
-    });
-    if results.is_empty() {
-        return false;
-    }
-    let count = results.len();
-    BAKE_INFLIGHT.with(|inflight| inflight.set(inflight.get().saturating_sub(count)));
-    BAKE_PENDING.with(|pending| pending.borrow_mut().extend(results));
-    true
-}
-
-/// 按每帧预算上传烘焙结果；超预算的留在 [BAKE_PENDING]，下一帧继续（不丢结果）。
-///
-/// 预算是**按帧**算的（`cumulative_pass_nr`），不是按 [pump] 调用次数：一个相册页
-/// 一帧会调很多次 `paint` → `pump`，按调用次数算等于没有预算。
-fn upload_pending_bakes(ctx: &Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    let (mut uploaded, mut pixels) = UPLOAD_USED.with(|used| {
-        UPLOAD_PASS.with(|last| {
-            if last.get() == pass {
-                used.get()
-            } else {
-                last.set(pass);
-                used.set((0, 0));
-                (0, 0)
-            }
-        })
-    });
-    let start = uploaded;
-    while uploaded < UPLOAD_MAX_PER_FRAME {
-        let next = BAKE_PENDING.with(|pending| pending.borrow_mut().pop_front());
-        let Some(result) = next else {
-            break;
-        };
-        let size = result.width * result.height;
-        // 第一张永远放行：再大的图也不能把队列永久堵死。
-        if uploaded > start && pixels + size > UPLOAD_MAX_PIXELS_PER_FRAME {
-            BAKE_PENDING.with(|pending| pending.borrow_mut().push_front(result));
-            break;
-        }
-        pixels += size;
-        uploaded += 1;
-        merge_bake_result(ctx, result);
-    }
-    UPLOAD_USED.with(|used| used.set((uploaded, pixels)));
-    uploaded > start
-}
-
-/// 把一张烘焙好的贴图交给 egui，并校验它仍然属于当前像素。
-///
-/// 三道校验：条目还在（没被 [trim] 淘汰）、代次没变（没重新解码）、来源路径一致
-/// （`invalidate` / 换图后不会把 A 的像素贴到 B 上）。
-fn merge_bake_result(ctx: &Context, result: BakeResult) -> bool {
-    ENTRIES.with(|entries| {
-        let mut entries = entries.borrow_mut();
-        let Some(entry) = entries.get_mut(&result.key) else {
-            return false;
-        };
-        if entry.generation != result.generation
-            || entry.source.as_deref() != Some(result.source.as_path())
-            || entry.rgba.is_none()
-        {
-            return false;
-        }
-        entry.baking.remove(&result.corners);
-        let texture = ctx.load_texture(
-            texture_name(result.key, result.corners),
-            ColorImage::from_rgba_premultiplied(
-                [result.width, result.height],
-                result.pixels.as_slice(),
-            ),
-            TextureOptions::LINEAR,
-        );
-        entry.textures.insert(result.corners, texture);
-        true
-    })
 }
 
 /// 这一帧能不能同步解码：没有正在后台解码、也没被判过永久失败。
@@ -845,25 +651,23 @@ fn decode_sync(key: i64, path: &Path) -> bool {
         let entry = entries.entry(key).or_default();
         match decoded {
             Some(image) => {
+                entry.size = Some((image.width, image.height));
                 entry.rgba = Some(image);
                 entry.source = Some(path.to_path_buf());
                 entry.pending = None;
                 entry.failed_at = None;
                 entry.decode_failed = false;
-                entry.textures.clear();
-                entry.baking.clear();
-                entry.generation += 1;
+                entry.texture = None;
                 true
             }
             None => {
                 entry.rgba = None;
+                entry.size = None;
+                entry.texture = None;
                 entry.source = Some(path.to_path_buf());
                 entry.pending = None;
                 entry.decode_failed = true;
                 entry.failed_at = Some(Instant::now());
-                entry.textures.clear();
-                entry.baking.clear();
-                entry.generation += 1;
                 false
             }
         }
@@ -876,7 +680,9 @@ fn schedule_decode(key: i64, path: &Path) -> LoadState {
         let mut entries = entries.borrow_mut();
         let entry = entries.entry(key).or_default();
         entry.used = frame;
-        if entry.rgba.is_some() && entry.source.as_deref() == Some(path) {
+        if (entry.rgba.is_some() || entry.texture.is_some())
+            && entry.source.as_deref() == Some(path)
+        {
             return false;
         }
         if entry.pending.as_deref() == Some(path) {
@@ -890,11 +696,12 @@ fn schedule_decode(key: i64, path: &Path) -> LoadState {
         }
         if entry.source.as_deref() != Some(path) {
             entry.rgba = None;
+            entry.size = None;
+            entry.texture = None;
             entry.source = None;
             entry.pending = None;
             entry.failed_at = None;
             entry.decode_failed = false;
-            entry.textures.clear();
         }
         true
     });
@@ -929,87 +736,10 @@ fn schedule_decode(key: i64, path: &Path) -> LoadState {
     }
 }
 
-/// 一次 [texture] 的处置结果。
-enum TexturePlan {
-    /// 这一帧就能画：四角全方（查看器）和小图都是同步烘焙出来的。
-    Ready(egui::TextureId),
-    /// 还没解码好 / 解码失败：使用静态占位。
-    Missing,
-    /// 已排进后台烘焙（或排队已满）：这一帧画占位，结果回来后下一帧换上。
-    Baking,
-    /// 需要把像素快照交给烘焙线程。
-    Queue {
-        pixels: Arc<Vec<u8>>,
-        width: usize,
-        height: usize,
-        generation: u64,
-    },
-}
-
-/// 取某个圆角档位组合的贴图。
-///
-/// 大图的整图圆角遮罩**不再在 UI 线程上跑**：排进烘焙线程后本帧返回 `None`，调用方
-/// 继续画现有占位（低清缩略图 / 骨架），[pump] 收回结果再上传。四角全方（查看器专用）
-/// 和小图（[SYNC_BAKE_MAX_PIXELS] 以内）仍然同步，保证「打开即出图」不闪占位。
-fn texture(ctx: &Context, key: i64, path: &Path, corners: Corners) -> Option<egui::TextureId> {
-    let frame = FRAME.with(|frame| *frame.borrow());
-    let plan = ENTRIES.with(|entries| {
-        let mut entries = entries.borrow_mut();
-        let entry = entries.entry(key).or_default();
-        entry.used = frame;
-        if entry.source.as_deref() != Some(path) || entry.decode_failed {
-            return TexturePlan::Missing;
-        }
-        if let Some(texture) = entry.textures.get(&corners) {
-            return TexturePlan::Ready(texture.id());
-        }
-        let Some(image) = entry.rgba.take() else {
-            return TexturePlan::Missing;
-        };
-        let plan = if is_square(corners) || image.width * image.height <= SYNC_BAKE_MAX_PIXELS {
-            let texture = bake(ctx, key, corners, &image);
-            let id = texture.id();
-            entry.textures.insert(corners, texture);
-            TexturePlan::Ready(id)
-        } else if entry.baking.contains(&corners) || bake_inflight() >= MAX_INFLIGHT_BAKES {
-            TexturePlan::Baking
-        } else {
-            TexturePlan::Queue {
-                pixels: Arc::clone(&image.pixels),
-                width: image.width,
-                height: image.height,
-                generation: entry.generation,
-            }
-        };
-        // `rgba` 是这块像素的唯一样本：同步烘焙时临时取出来，结束必须放回去。
-        entry.rgba = Some(image);
-        plan
-    });
-    match plan {
-        TexturePlan::Ready(id) => Some(id),
-        TexturePlan::Missing => None,
-        TexturePlan::Baking => {
-            // 等后台结果 / 等排队位置：下一帧再看一眼，别等用户再操作才换图。
-            ctx.request_repaint();
-            None
-        }
-        TexturePlan::Queue {
-            pixels,
-            width,
-            height,
-            generation,
-        } => {
-            queue_bake(key, corners, path, generation, pixels, width, height);
-            ctx.request_repaint();
-            None
-        }
-    }
-}
-
 /// 铺贴图，并按当前显示矩形裁成圆角。
 ///
-/// 圆角由几何决定（[rounded_image::paint]），不吃贴图里烘焙好的 alpha 圆角：
-/// cover 裁切会把贴图角落的圆弧切掉，只剩方角，圆角外侧就会漏出图像像素。
+/// 圆角只由显示矩形决定（[rounded_image::paint]）：同一张原始贴图可以在气泡、
+/// 宫格、查看器里复用，不会再为不同圆角组合烘出多张贴图。
 fn draw_cover(
     ui: &Ui,
     rect: Rect,
@@ -1018,100 +748,12 @@ fn draw_cover(
     fit: Fit,
     radii: CornerRadius,
 ) {
-    let size = ENTRIES.with(|entries| {
-        let entries = entries.borrow();
-        let entry = entries.get(&key)?;
-        let image = entry.rgba.as_ref()?;
-        Some((image.width as f32, image.height as f32))
-    });
+    let size = ENTRIES.with(|entries| entries.borrow().get(&key).and_then(|entry| entry.size));
     let Some((width, height)) = size else {
         return;
     };
-    let uv = cover_uv_fit(width, height, rect, fit);
+    let uv = cover_uv_fit(width as f32, height as f32, rect, fit);
     crate::ui::components::rounded_image::paint(ui, rect, texture, uv, radii);
-}
-
-/// 圆角矩形覆盖率（0..=255，1px 抗锯齿），按 IQ 的 box SDF 计算。
-///
-/// `radius = 0` 时就是普通矩形：内部必须是不透明（旧公式漏了
-/// `min(max(qx,qy),0)` 项，radius 很小时内部覆盖率只有 0.5，整张图发灰）。
-fn rounded_coverage(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> u8 {
-    let qx = px.abs() - (half_w - radius);
-    let qy = py.abs() - (half_h - radius);
-    let d = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt() + qx.max(qy).min(0.0)
-        - radius;
-    (((0.5 - d).clamp(0.0, 1.0)) * 255.0).round() as u8
-}
-
-/// 整图圆角遮罩的逐像素结果（**预乘 alpha** 的 RGBA 字节）。
-///
-/// 纯 CPU、不碰 egui：[bake] 只在 UI 线程上用它在小图上直接出贴图，大图交给后台
-/// 烘焙线程——逐像素 SDF 在 1024×768 上是七十多万次计算，放在 UI 线程就是掉帧尖峰。
-/// 四角各自取自己的半径（宫格内部是方角）；`pixels` 必须是
-/// `width * height * 4` 的 RGBA。
-fn rounded_mask_pixels(width: usize, height: usize, corners: Corners, pixels: &[u8]) -> Vec<u8> {
-    let width_f = width as f32;
-    let height_f = height as f32;
-    let half = width_f.min(height_f) * 0.5;
-    let radii = corners.map(|pct| half * (pct.min(100) as f32 / 100.0));
-    let mut out = Vec::with_capacity(pixels.len());
-    for y in 0..height {
-        let py = (y as f32 + 0.5) - height_f * 0.5;
-        for x in 0..width {
-            let px = (x as f32 + 0.5) - width_f * 0.5;
-            let radius = corner_radius(px, py, &radii);
-            let alpha = rounded_coverage(px, py, width_f * 0.5, height_f * 0.5, radius) as u32;
-            let src = (y * width + x) * 4;
-            let r = pixels[src] as u32;
-            let g = pixels[src + 1] as u32;
-            let b = pixels[src + 2] as u32;
-            let a = pixels[src + 3] as u32;
-            out.push(((r * alpha) / 255) as u8);
-            out.push(((g * alpha) / 255) as u8);
-            out.push(((b * alpha) / 255) as u8);
-            out.push(((a * alpha) / 255) as u8);
-        }
-    }
-    out
-}
-
-/// 贴图名带上四角档位：同一张图在气泡（上圆下方）与宫格（四角圆）里是两张贴图。
-fn texture_name(key: i64, corners: Corners) -> String {
-    format!(
-        "message-media-{key}-{}-{}-{}-{}",
-        corners[0], corners[1], corners[2], corners[3]
-    )
-}
-
-/// 像素所在象限对应角的半径（NW / NE / SW / SE）。
-fn corner_radius(px: f32, py: f32, radii: &[f32; 4]) -> f32 {
-    match (px >= 0.0, py >= 0.0) {
-        (false, false) => radii[0],
-        (true, false) => radii[1],
-        (false, true) => radii[2],
-        (true, true) => radii[3],
-    }
-}
-
-fn bake(ctx: &Context, key: i64, corners: Corners, image: &DecodedImage) -> TextureHandle {
-    // 而旧公式在 radius=0 时把内部像素算成 0.5 覆盖率，整张图半透明——压在深色
-    // 遮罩上就是用户看到的「打开图片发灰」。顺带省掉整张图的逐像素运算。
-    if is_square(corners) {
-        return ctx.load_texture(
-            texture_name(key, corners),
-            ColorImage::from_rgba_unmultiplied(
-                [image.width, image.height],
-                image.pixels.as_slice(),
-            ),
-            TextureOptions::LINEAR,
-        );
-    }
-    let out = rounded_mask_pixels(image.width, image.height, corners, image.pixels.as_slice());
-    ctx.load_texture(
-        texture_name(key, corners),
-        ColorImage::from_rgba_premultiplied([image.width, image.height], &out),
-        TextureOptions::LINEAR,
-    )
 }
 
 fn cover_uv_fit(texture_w: f32, texture_h: f32, rect: Rect, fit: Fit) -> Rect {
@@ -1197,8 +839,7 @@ fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
 }
 
 fn decode_bytes(bytes: &[u8]) -> Option<DecodedImage> {
-    let image = image::load_from_memory(bytes).ok()?;
-    let rgba = image.to_rgba8();
+    let rgba = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let (width, height) = rgba.dimensions();
     if width == 0 || height == 0 {
         return None;
@@ -1214,7 +855,7 @@ fn decode_bytes(bytes: &[u8]) -> Option<DecodedImage> {
     Some(DecodedImage {
         width: resized.width() as usize,
         height: resized.height() as usize,
-        pixels: Arc::new(resized.into_raw()),
+        pixels: resized.into_raw(),
     })
 }
 
@@ -1234,4 +875,39 @@ fn trim() {
             entries.remove(&key);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_budget_caps_count_and_pixels_per_pass() {
+        assert!(claim_upload_budget_for_pass(101, 1_200_000));
+        assert!(claim_upload_budget_for_pass(101, 1_200_000));
+        assert!(!claim_upload_budget_for_pass(101, 10));
+        assert!(claim_upload_budget_for_pass(102, 1_200_000));
+    }
+
+    #[test]
+    fn upload_budget_always_allows_first_oversized_image() {
+        assert!(claim_upload_budget_for_pass(
+            201,
+            UPLOAD_MAX_PIXELS_PER_FRAME * 2
+        ));
+        assert!(!claim_upload_budget_for_pass(201, 1));
+    }
+
+    #[test]
+    fn thumb_radius_uses_largest_corner() {
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0));
+        let radii = CornerRadius {
+            nw: 16,
+            ne: 0,
+            sw: 4,
+            se: 8,
+        };
+        assert_eq!(thumb_radius_pct(rect, radii), 32);
+        assert_eq!(thumb_radius_pct(rect, CornerRadius::ZERO), 0);
+    }
 }

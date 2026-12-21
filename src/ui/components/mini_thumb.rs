@@ -30,7 +30,7 @@ pub fn frosted_square(bytes: &[u8], side: usize) -> Option<Vec<u8>> {
     if side == 0 {
         return None;
     }
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let frosted = frost(&cover_square(&image));
     let side = side.min(u32::MAX as usize) as u32;
     Some(image::imageops::resize(&frosted, side, side, FilterType::Triangle).into_raw())
@@ -41,7 +41,7 @@ pub fn frosted_square(bytes: &[u8], side: usize) -> Option<Vec<u8>> {
 /// 故事封面 / 故事查看器 / 播放器封面这类要按比例铺的贴图用它：模糊只在低分辨率上发生，
 /// 返回的尺寸比原图小，但对着一片平滑色场放大本来就看不出差别。
 pub fn frosted_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let frosted = frost(&image);
     let (width, height) = frosted.dimensions();
     Some((width, height, frosted.into_raw()))

@@ -1412,7 +1412,7 @@ pub fn evict_stale_textures(ctx: &egui::Context) {
 /// 壁纸原图动辄 2560×1440 以上，整张上传是十几 MB 显存；缩略图与壁纸页格子
 /// 走 [document::DocKind::Thumbnail] + 更小的 `max_side`，原图只在大尺寸视图里解。
 fn decode_image(bytes: &[u8], max_side: u32) -> Option<egui::ColorImage> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         return None;
@@ -1440,7 +1440,7 @@ fn decode_image(bytes: &[u8], max_side: u32) -> Option<egui::ColorImage> {
 /// 图案位图（PNG）→ 显示尺寸：和 TGV 一样按「文档 × 1/4 × 像素比」缩放
 /// （`pattern_01.png` 也是 1440×2960，不缩就比 TGV 图案大 4 倍）。
 fn decode_raster_scaled(bytes: &[u8], scale: f32) -> Option<egui::ColorImage> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         return None;
