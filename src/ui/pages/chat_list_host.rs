@@ -505,8 +505,9 @@ pub fn show(
                 data,
                 panel_chat,
                 panel_anim,
-                top_safe + title_h + story_h + header_h,
-                top_safe + title_h + story_h,
+                // 状态栏安全区不参与顶部铬条收起，由 topics_transition 自己从 data.top_safe 读取。
+                title_h + story_h + header_h,
+                title_h + story_h,
                 &mut actions,
             );
             return ChatListHostOutput {
@@ -1529,8 +1530,10 @@ fn topics_transition(
     let area = ui.available_rect_before_wrap();
     // 占满整栏宽度：面板宽度由内容撑开时不能因为话题布局变窄而缩水。
     ui.set_min_width(area.width());
-    // 内容上沿：铬条收掉多少就上移多少，收完贴到栏顶。
-    let content_top = area.top() + (1.0 - e) * chrome_h;
+    // 内容上沿：铬条收掉多少就上移多少，但 Android 竖屏的状态栏安全区固定留在顶部、
+    // 不参与收起（否则话题面板页头 / 返回钮会被状态栏压住，见 `data.top_safe`）。
+    let top_safe = data.top_safe.max(0.0);
+    let content_top = area.top() + top_safe + (1.0 - e) * chrome_h;
     let content = Rect::from_min_max(egui::pos2(area.left(), content_top), area.max);
     let rail_right = (area.left() + RAIL_W).min(area.right());
     let rail_rect = Rect::from_min_max(content.min, egui::pos2(rail_right, content.bottom()));
@@ -1664,18 +1667,22 @@ fn topics_transition(
             crate::ui::card_top_corners(ui.ctx()),
             theme::card_bg(),
         );
-        let shifted_top = area.top() + story_h - chrome_h * e;
-        let mut band_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    egui::pos2(area.left(), shifted_top),
-                    egui::pos2(area.right(), shifted_top + chrome_h),
-                ))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        band_ui.set_clip_rect(band.intersect(ui.clip_rect()));
-        let mut query = String::new();
-        crate::ui::pages::chat_list::search_bar(&mut band_ui, &mut query);
+        // 收完后 band 只剩固定的安全区（Android 竖屏 top_safe 非零时 band 不再是零高），
+        // 已经滑出 content_top 的搜索行不能再被裁进这段安全区里画。
+        if content_top > area.top() + top_safe + 0.5 {
+            let shifted_top = area.top() + top_safe + story_h - chrome_h * e;
+            let mut band_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_min_max(
+                        egui::pos2(area.left(), shifted_top),
+                        egui::pos2(area.right(), shifted_top + chrome_h),
+                    ))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            band_ui.set_clip_rect(band.intersect(ui.clip_rect()));
+            let mut query = String::new();
+            crate::ui::pages::chat_list::search_bar(&mut band_ui, &mut query);
+        }
     }
 }
 
