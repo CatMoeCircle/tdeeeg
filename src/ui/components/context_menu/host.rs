@@ -6,7 +6,9 @@ use eframe::egui::{Context, Event, Id, Key, LayerId, Modifiers, Pos2, Rect, Vec2
 
 use super::model::{Menu, MenuAction, MenuAnchor, MenuEntry, MenuItem};
 use super::paint::{animation_progress, pop_freeze, render_panel, PanelEvent};
-use super::placement::{resolve_placement, resolve_submenu, MenuCorner, Placement};
+use super::placement::{
+    resolve_placement, resolve_submenu, MenuCorner, Placement, SCREEN_MARGIN,
+};
 
 pub(super) struct PanelState {
     pub(super) menu: Menu,
@@ -152,20 +154,42 @@ impl ContextMenu {
         }
         let viewport = ctx.viewport_rect();
         let panel_size = menu.panel_size(viewport);
-        // 带快捷回应胶囊的菜单要把「胶囊 + 间隙 + 面板」当成一个整体来定位，
-        // 否则单独给面板加高会让它在视口下缘放不下而翻转，胶囊和菜单就错位了。
-        let bar_extra = if menu.reaction_row.is_some() {
-            super::reaction_bar::BAR_H + super::reaction_bar::GAP
-        } else {
-            0.0
-        };
-        let total_size = Vec2::new(panel_size.x, panel_size.y + bar_extra);
-        let total = resolve_placement(anchor, total_size, viewport);
-        // 面板放在整体矩形下方（胶囊占上面那条）。
-        let placement = Placement {
-            pos: Pos2::new(total.pos.x, total.pos.y + bar_extra),
-            corner: total.corner,
-        };
+        // 菜单列表本身贴着锚点（右键位置）展开；快捷回应胶囊只悬在菜单上方。
+        // 不能把整块菜单按胶囊高度向下推，否则右键点会落到胶囊右上角、
+        // 菜单跑到鼠标左下角。
+        let has_reaction_row = menu.reaction_row.is_some();
+        let bar_visible = menu
+            .reaction_row
+            .as_ref()
+            .is_some_and(|row| !row.items.borrow().is_empty());
+        let mut placement = resolve_placement(anchor, panel_size, viewport);
+        if has_reaction_row {
+            if let MenuAnchor::Point(point) = anchor {
+                // 回应菜单固定用菜单左边缘贴住右键点，内容向右展开；
+                // 靠右边缘只夹取到视口内，不把整个菜单翻到鼠标左侧。
+                let min_x = viewport.left() + SCREEN_MARGIN;
+                let max_x =
+                    (viewport.right() - SCREEN_MARGIN - panel_size.x).max(min_x);
+                placement.pos.x = point.x.clamp(min_x, max_x);
+                placement.corner = match placement.corner {
+                    MenuCorner::TopLeft | MenuCorner::TopRight => MenuCorner::TopLeft,
+                    MenuCorner::BottomLeft | MenuCorner::BottomRight => MenuCorner::BottomLeft,
+                };
+            }
+        }
+        if bar_visible {
+            // 视口上缘放不下胶囊时，只把菜单整体往下让出胶囊高度；
+            // 其余情况保持菜单左上角就在右键位置。
+            let min_y = viewport.top()
+                + SCREEN_MARGIN
+                + super::reaction_bar::BAR_H
+                + super::reaction_bar::GAP;
+            let max_y = (viewport.bottom() - SCREEN_MARGIN - panel_size.y)
+                .max(viewport.top() + SCREEN_MARGIN);
+            if placement.pos.y < min_y {
+                placement.pos.y = min_y.min(max_y);
+            }
+        }
         self.open = Some(OpenMenu {
             panels: vec![PanelState::new(menu, placement, Instant::now(), None)],
             suppress_outside_click: true,
