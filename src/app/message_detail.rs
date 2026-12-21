@@ -137,24 +137,17 @@ impl App {
             .is_some_and(|chat| matches!(chat.kind, crate::store::models::ChatKind::Channel));
         let available = self
             .selected_chat
-            .and_then(|id| self.message_reactions_available.get(&id))
-            .cloned();
+            .and_then(|id| self.message_reactions_available.get(&id));
         state.allow_custom_emoji = Some(
             available
-                .as_ref()
                 .map(|available| available.allow_custom)
                 .unwrap_or(!is_channel),
         );
         // 展开面板内容取自 TDLib 的 top / recent 两组：不列普通 unicode emoji，
         // 每个格子都是 getEmojiReaction 的 TGS 动画。
-        if let Some(available) = available.as_ref() {
+        if let Some(available) = available {
             state.reaction_top = available.top.clone();
             state.reaction_recent = available.recent.clone();
-            state.reaction_popular = available.popular.clone();
-            let custom_ids = available.custom_emoji_ids();
-            if !custom_ids.is_empty() {
-                self.ensure_custom_emojis(custom_ids);
-            }
         }
         // 选择器可能先于右键预取被打开：这里补一次请求，回包后 allow_custom 才准确。
         if let Some(cid) = self.selected_chat {

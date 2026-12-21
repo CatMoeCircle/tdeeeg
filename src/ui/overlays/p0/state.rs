@@ -6,12 +6,13 @@ use eframe::egui::{Rect, Vec2};
 
 use crate::data::poll_media::PollMediaTarget;
 use crate::store::message::MessageView;
-use crate::store::models::{ChatItem, ContactItem};
+use crate::store::models::{AvatarPhoto, ChatItem, ContactItem};
 use crate::ui::pages::message::actions::MessageAction;
 use crate::ui::pages::message::poll_dialog::PollDraft;
 use crate::ui::pages::message::schedule_dialog::{
     ScheduleDraft, ScheduleRequest, ScheduledMessageView,
 };
+use crate::ui::pages::profile_edit::GroupPermissions;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewChatDraft {
@@ -417,6 +418,363 @@ pub struct ReportDraft {
     pub comment: String,
 }
 
+/// 删除弹窗里“可按发送者执行”的动作分组。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteActionGroup {
+    ReportSpam,
+    DeleteAllMessages,
+    DeleteAllReactions,
+    BanOrRestrict,
+}
+
+/// 删除弹窗里的发送者标识（用户 id 为正；以群 / 频道身份发言时 `is_chat = true`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DeleteSenderKey {
+    pub id: i64,
+    pub is_chat: bool,
+}
+
+impl DeleteSenderKey {
+    pub fn user(id: i64) -> Self {
+        Self { id, is_chat: false }
+    }
+
+    pub fn chat(id: i64) -> Self {
+        Self { id, is_chat: true }
+    }
+}
+
+/// 删除弹窗里的一位发送者（在打开弹窗时从选中消息快照，避免列表滚动后漂移）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteSender {
+    pub key: DeleteSenderKey,
+    pub name: String,
+    pub accent: u8,
+    pub photo: Option<AvatarPhoto>,
+    /// 本次选中的、由该发送者发出的消息 id。
+    pub message_ids: Vec<i64>,
+    /// 其中允许走 `reportSupergroupSpam` 的消息 id（按消息属性过滤）。
+    pub report_message_ids: Vec<i64>,
+}
+
+/// 删除弹窗里的“在社区中封禁”选项（只在会话属于社区且当前用户有权限时出现）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteCommunity {
+    pub community_id: i64,
+    pub can_ban: bool,
+    /// `getCommunityMemberChats` 回包；`None` = 尚未返回 / 请求失败。
+    pub owned_chat_ids: Option<Vec<i64>>,
+    pub joined_chat_ids: Option<Vec<i64>>,
+}
+
+/// 超级群管理员删除消息时可用的附加动作快照。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteAdmin {
+    pub can_delete_messages: bool,
+    pub can_restrict_members: bool,
+    pub senders: Vec<DeleteSender>,
+    pub community: Option<DeleteCommunity>,
+}
+
+impl DeleteAdmin {
+    pub fn can_report_spam(&self) -> bool {
+        self.senders
+            .iter()
+            .any(|sender| !sender.report_message_ids.is_empty())
+    }
+
+    /// 某个动作分组可选的发送者 key（举报只列有可举报消息的发送者）。
+    pub fn eligible_keys(&self, group: DeleteActionGroup) -> Vec<DeleteSenderKey> {
+        self.senders
+            .iter()
+            .filter(|sender| {
+                group != DeleteActionGroup::ReportSpam
+                    || !sender.report_message_ids.is_empty()
+            })
+            .map(|sender| sender.key)
+            .collect()
+    }
+}
+
+/// 删除弹窗的完整草稿（在打开时绑定会话与选中消息，切账户 / 换会话即废弃）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteDraft {
+    /// 弹窗绑定的会话 id：提交时 App 会再次核对当前会话，避免切会话后误删。
+    pub chat_id: i64,
+    pub ids: Vec<i64>,
+    pub revoke: bool,
+    /// 所有选中消息都可为所有人删除（决定“也为对方删除”开关是否显示）。
+    pub can_revoke: bool,
+    pub admin: Option<DeleteAdmin>,
+    /// “只限制权限”模式下的允许权限（默认取群默认成员权限）。
+    pub permissions: GroupPermissions,
+    /// 群默认允许的权限上限：限制成员时不能给出超过群默认值的权限。
+    pub max_permissions: GroupPermissions,
+    pub restrict_mode: bool,
+    pub community_ban: bool,
+    pub selected_report: BTreeSet<DeleteSenderKey>,
+    pub selected_delete_all_messages: BTreeSet<DeleteSenderKey>,
+    pub selected_delete_all_reactions: BTreeSet<DeleteSenderKey>,
+    pub selected_ban: BTreeSet<DeleteSenderKey>,
+    pub expanded_report: bool,
+    pub expanded_messages: bool,
+    pub expanded_reactions: bool,
+    pub expanded_ban: bool,
+    /// 社区封禁会移除该用户拥有的社区聊天时的二次确认态。
+    pub community_confirm: bool,
+}
+
+impl DeleteDraft {
+    pub fn new(
+        chat_id: i64,
+        ids: Vec<i64>,
+        revoke: bool,
+        can_revoke: bool,
+        admin: Option<DeleteAdmin>,
+        permissions: GroupPermissions,
+    ) -> Self {
+        Self {
+            chat_id,
+            ids,
+            revoke,
+            can_revoke,
+            admin,
+            max_permissions: permissions.clone(),
+            permissions,
+            restrict_mode: false,
+            community_ban: false,
+            selected_report: BTreeSet::new(),
+            selected_delete_all_messages: BTreeSet::new(),
+            selected_delete_all_reactions: BTreeSet::new(),
+            selected_ban: BTreeSet::new(),
+            expanded_report: false,
+            expanded_messages: false,
+            expanded_reactions: false,
+            expanded_ban: false,
+            community_confirm: false,
+        }
+    }
+
+    /// 群默认成员权限 → 限制成员面板的初始勾选（勾选 = 允许）。
+    pub fn permissions_from_chat(
+        permissions: &crate::store::permissions::ChatPermissions,
+    ) -> GroupPermissions {
+        use crate::store::permissions::ChatPermissions as P;
+        let allowed = P::allowed;
+        GroupPermissions {
+            can_send_basic_messages: allowed(permissions.can_send_basic_messages),
+            can_send_photos: allowed(permissions.can_send_photos),
+            can_send_videos: allowed(permissions.can_send_videos),
+            can_send_files: allowed(permissions.can_send_documents),
+            can_send_music: allowed(permissions.can_send_audios),
+            can_send_voices: allowed(permissions.can_send_voice_notes),
+            can_send_round: allowed(permissions.can_send_video_notes),
+            can_send_stickers: allowed(permissions.can_send_other_messages),
+            can_send_gifs: allowed(permissions.can_send_other_messages),
+            can_send_polls: allowed(permissions.can_send_polls),
+            can_embed_links: allowed(permissions.can_add_link_previews),
+            can_invite_users: allowed(permissions.can_invite_users),
+            can_pin_messages: allowed(permissions.can_pin_messages),
+            can_send_reactions: allowed(permissions.can_react_to_messages),
+            can_edit_tag: allowed(permissions.can_edit_tag),
+            can_change_info: allowed(permissions.can_change_info),
+            ..GroupPermissions::default()
+        }
+    }
+
+    pub fn selected_set(&self, group: DeleteActionGroup) -> &BTreeSet<DeleteSenderKey> {
+        match group {
+            DeleteActionGroup::ReportSpam => &self.selected_report,
+            DeleteActionGroup::DeleteAllMessages => &self.selected_delete_all_messages,
+            DeleteActionGroup::DeleteAllReactions => &self.selected_delete_all_reactions,
+            DeleteActionGroup::BanOrRestrict => &self.selected_ban,
+        }
+    }
+
+    pub fn selected_set_mut(&mut self, group: DeleteActionGroup) -> &mut BTreeSet<DeleteSenderKey> {
+        match group {
+            DeleteActionGroup::ReportSpam => &mut self.selected_report,
+            DeleteActionGroup::DeleteAllMessages => &mut self.selected_delete_all_messages,
+            DeleteActionGroup::DeleteAllReactions => &mut self.selected_delete_all_reactions,
+            DeleteActionGroup::BanOrRestrict => &mut self.selected_ban,
+        }
+    }
+
+    /// 分组的选中态：0 个 / 部分 / 全部。
+    pub fn group_state(&self, group: DeleteActionGroup) -> (usize, usize) {
+        let Some(admin) = self.admin.as_ref() else {
+            return (0, 0);
+        };
+        let eligible = admin.eligible_keys(group);
+        let selected = self.selected_set(group);
+        let count = eligible
+            .iter()
+            .filter(|key| selected.contains(key))
+            .count();
+        (count, eligible.len())
+    }
+
+    pub fn group_all_selected(&self, group: DeleteActionGroup) -> bool {
+        let (selected, total) = self.group_state(group);
+        total > 0 && selected == total
+    }
+
+    pub fn group_partial(&self, group: DeleteActionGroup) -> bool {
+        let (selected, total) = self.group_state(group);
+        selected > 0 && selected < total
+    }
+
+    /// 组级复选框：未全选 → 全选；已全选 → 全不选。
+    pub fn toggle_group_all(&mut self, group: DeleteActionGroup) {
+        let Some(admin) = self.admin.as_ref() else {
+            return;
+        };
+        let eligible = admin.eligible_keys(group);
+        if eligible.is_empty() {
+            return;
+        }
+        let all = self.group_all_selected(group);
+        let selected = self.selected_set_mut(group);
+        for key in eligible {
+            if all {
+                selected.remove(&key);
+            } else {
+                selected.insert(key);
+            }
+        }
+    }
+
+    pub fn toggle_group_sender(&mut self, group: DeleteActionGroup, key: DeleteSenderKey) {
+        let selected = self.selected_set_mut(group);
+        if !selected.remove(&key) {
+            selected.insert(key);
+        }
+    }
+
+    pub fn is_group_expanded(&self, group: DeleteActionGroup) -> bool {
+        match group {
+            DeleteActionGroup::ReportSpam => self.expanded_report,
+            DeleteActionGroup::DeleteAllMessages => self.expanded_messages,
+            DeleteActionGroup::DeleteAllReactions => self.expanded_reactions,
+            DeleteActionGroup::BanOrRestrict => self.expanded_ban,
+        }
+    }
+
+    pub fn set_group_expanded(&mut self, group: DeleteActionGroup, expanded: bool) {
+        match group {
+            DeleteActionGroup::ReportSpam => self.expanded_report = expanded,
+            DeleteActionGroup::DeleteAllMessages => self.expanded_messages = expanded,
+            DeleteActionGroup::DeleteAllReactions => self.expanded_reactions = expanded,
+            DeleteActionGroup::BanOrRestrict => self.expanded_ban = expanded,
+        }
+    }
+
+    /// 组装提交给 App 的删除请求；管理员附加动作只带上真正选中且仍有权限的项。
+    pub fn request(&self) -> DeleteRequest {
+        let mut request = DeleteRequest {
+            chat_id: self.chat_id,
+            message_ids: self.ids.clone(),
+            revoke: self.revoke,
+            report_spam: Vec::new(),
+            delete_all_messages: Vec::new(),
+            delete_all_reactions: Vec::new(),
+            ban: Vec::new(),
+            restrict: None,
+            community_ban: None,
+        };
+        let Some(admin) = self.admin.as_ref() else {
+            return request;
+        };
+        if admin.can_report_spam() {
+            for sender in &admin.senders {
+                if self.selected_report.contains(&sender.key)
+                    && !sender.report_message_ids.is_empty()
+                {
+                    request
+                        .report_spam
+                        .push((sender.key, sender.report_message_ids.clone()));
+                }
+            }
+        }
+        if admin.can_delete_messages {
+            request.delete_all_messages = admin
+                .eligible_keys(DeleteActionGroup::DeleteAllMessages)
+                .into_iter()
+                .filter(|key| self.selected_delete_all_messages.contains(key))
+                .collect();
+            request.delete_all_reactions = admin
+                .eligible_keys(DeleteActionGroup::DeleteAllReactions)
+                .into_iter()
+                .filter(|key| self.selected_delete_all_reactions.contains(key))
+                .collect();
+        }
+        if admin.can_restrict_members {
+            let selected: Vec<DeleteSenderKey> = admin
+                .eligible_keys(DeleteActionGroup::BanOrRestrict)
+                .into_iter()
+                .filter(|key| self.selected_ban.contains(key))
+                .collect();
+            if self.restrict_mode {
+                if !selected.is_empty() {
+                    let mut permissions = self.permissions.clone();
+                    clamp_permissions(&mut permissions, &self.max_permissions);
+                    request.restrict = Some((selected, permissions));
+                }
+            } else {
+                request.ban = selected;
+            }
+        }
+        if self.community_ban {
+            if let Some(community) = admin.community.as_ref().filter(|community| community.can_ban)
+            {
+                let keys = admin
+                    .senders
+                    .iter()
+                    .map(|sender| sender.key)
+                    .collect::<Vec<_>>();
+                if !keys.is_empty() {
+                    request.community_ban = Some((community.community_id, keys));
+                }
+            }
+        }
+        request
+    }
+}
+
+/// 逐位取交集：限制成员时最多给出群默认允许的权限。
+pub fn clamp_permissions(permissions: &mut GroupPermissions, max: &GroupPermissions) {
+    permissions.can_send_basic_messages &= max.can_send_basic_messages;
+    permissions.can_send_photos &= max.can_send_photos;
+    permissions.can_send_videos &= max.can_send_videos;
+    permissions.can_send_files &= max.can_send_files;
+    permissions.can_send_music &= max.can_send_music;
+    permissions.can_send_voices &= max.can_send_voices;
+    permissions.can_send_round &= max.can_send_round;
+    permissions.can_send_stickers &= max.can_send_stickers;
+    permissions.can_send_gifs &= max.can_send_gifs;
+    permissions.can_send_polls &= max.can_send_polls;
+    permissions.can_embed_links &= max.can_embed_links;
+    permissions.can_invite_users &= max.can_invite_users;
+    permissions.can_pin_messages &= max.can_pin_messages;
+    permissions.can_send_reactions &= max.can_send_reactions;
+    permissions.can_edit_tag &= max.can_edit_tag;
+    permissions.can_change_info &= max.can_change_info;
+}
+
+/// 删除弹窗确认后提交给 App 的一次性请求（普通删除 + 管理员附加动作）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteRequest {
+    pub chat_id: i64,
+    pub message_ids: Vec<i64>,
+    pub revoke: bool,
+    pub report_spam: Vec<(DeleteSenderKey, Vec<i64>)>,
+    pub delete_all_messages: Vec<DeleteSenderKey>,
+    pub delete_all_reactions: Vec<DeleteSenderKey>,
+    pub ban: Vec<DeleteSenderKey>,
+    pub restrict: Option<(Vec<DeleteSenderKey>, GroupPermissions)>,
+    pub community_ban: Option<(i64, Vec<DeleteSenderKey>)>,
+}
+
 /// 渲染所需的只读数据。root 可从现有 store 映射，不需要在本模块发请求。
 #[derive(Clone, Default)]
 pub struct P0Data<'a> {
@@ -482,13 +840,8 @@ pub enum P0Dialog {
         comment: String,
         options: ForwardOptions,
     },
-    Delete {
-        ids: Vec<i64>,
-        revoke: bool,
-        /// 是否允许「也为对方删除」：由业务层查 `getMessageProperties` 后决定，
-        /// （仅私聊 / 普通群且消息可 revoke 时为真）。
-        can_revoke: bool,
-    },
+    /// 删除弹窗：绑定会话、选中消息、管理员附加动作与限制权限草稿。
+    Delete(DeleteDraft),
     Pin {
         id: i64,
         disable_notification: bool,
@@ -619,10 +972,7 @@ pub enum P0Action {
         comment: String,
         options: ForwardOptions,
     },
-    Delete {
-        message_ids: Vec<i64>,
-        revoke: bool,
-    },
+    Delete(DeleteRequest),
     Pin {
         id: i64,
         disable_notification: bool,

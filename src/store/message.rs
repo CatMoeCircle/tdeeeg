@@ -842,8 +842,13 @@ pub struct PollMediaItem {
     pub description: String,
     /// 位置 / 地点的标题或坐标文案。
     pub location_text: String,
+    /// 位置 / 地点坐标：投票位置缩略图与顶部位置行点击后跳转地图。
+    pub latitude: f64,
+    pub longitude: f64,
     /// 文件 / 音频的显示名与时长。
     pub file_name: String,
+    /// 音频表演者（TDLib `audio.performer`）；空 = 没有元数据。
+    pub performer: String,
     pub duration: i32,
     /// 完整媒体的 TDLib file_id（视频 / 动图 / 音频 / 文件本身，不是封面）。
     /// 0 = 没有可播放 / 可下载的文件。
@@ -859,6 +864,8 @@ pub struct PollMediaItem {
     pub local_path: Option<std::path::PathBuf>,
     /// 贴纸 / 动图是不是可播放动画（决定要不要走 TGS 播放器）。
     pub animated: bool,
+    /// 贴纸文件格式；选项右侧缩略图据此选择 TGS / 动画 WebP / WebM 渲染管线。
+    pub sticker_format: StickerFormat,
 }
 
 /// 通话结束消息。
@@ -2525,25 +2532,34 @@ fn poll_media_from_json(value: Option<&Value>) -> Option<PollMediaItem> {
             item.animated = true;
         }
         PollMediaKind::Sticker => {
-            item.photo = media
-                .get("sticker")
-                .and_then(|sticker| thumbnail_cover(sticker, "/thumbnail", "/minithumbnail/data"));
-            item.width = int_at("/sticker/width");
-            item.height = int_at("/sticker/height");
-            item.animated = media
-                .pointer("/sticker/is_animated")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            if let Some(sticker) = media.get("sticker") {
+                let parsed = sticker_item_from_json(sticker);
+                item.photo = parsed.thumbnail.clone();
+                item.width = parsed.width;
+                item.height = parsed.height;
+                item.file_id = parsed.file_id;
+                item.file_size = super::models::int_at(sticker, "/sticker/size").unwrap_or(0);
+                item.local_path = parsed.local_path;
+                item.sticker_format = parsed.format;
+                item.animated = matches!(
+                    parsed.format,
+                    StickerFormat::Tgs | StickerFormat::Webp | StickerFormat::Webm
+                );
+            }
         }
         PollMediaKind::Audio => {
-            item.photo = media
-                .get("audio")
-                .and_then(|audio| thumbnail_cover(audio, "/album_cover_thumbnail", ""));
+            item.photo = audio_cover_from_content(media);
             item.duration = int_at("/audio/duration");
             item.file_name = str_at("/audio/title");
             if item.file_name.is_empty() {
                 item.file_name = str_at("/audio/file_name");
             }
+            item.performer = str_at("/audio/performer");
+            item.file_id = int_at("/audio/audio/id");
+            item.file_size = int_at("/audio/audio/size") as i64;
+            item.local_path = media
+                .pointer("/audio/audio")
+                .and_then(crate::store::models::local_path_from_file);
         }
         PollMediaKind::Document => {
             item.photo = media
@@ -2567,18 +2583,22 @@ fn poll_media_from_json(value: Option<&Value>) -> Option<PollMediaItem> {
         }
         PollMediaKind::Location => {
             let title = str_at("/venue/title");
+            let location = media
+                .get("venue")
+                .and_then(|venue| venue.get("location"))
+                .or_else(|| media.get("location"));
+            item.latitude = location
+                .and_then(|location| location.get("latitude"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            item.longitude = location
+                .and_then(|location| location.get("longitude"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
             if !title.is_empty() {
                 item.location_text = title;
             } else {
-                let lat = media
-                    .pointer("/location/latitude")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
-                let lon = media
-                    .pointer("/location/longitude")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
-                item.location_text = format!("{lat:.4}, {lon:.4}");
+                item.location_text = format!("{:.4}, {:.4}", item.latitude, item.longitude);
             }
         }
     }
@@ -3726,6 +3746,21 @@ fn message_from_json_legacy(
         .get("guest_bot_caller_id")
         .and_then(sender_id_of)
         .unwrap_or(0);
+    let guest_bot_sender = if guest_bot_caller_id == 0 {
+        None
+    } else if sender_chat {
+        if channel_post {
+            chat_title
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        }
+    } else {
+        users.get(&sender_id).map(UserInfo::short_display)
+    };
+    let guest_bot_caller = users.get(&guest_bot_caller_id).map(UserInfo::short_display);
 
     MessageView {
         id,
@@ -3805,7 +3840,8 @@ fn message_from_json_legacy(
         via_bot_user_id,
         via_bot_username,
         guest_bot_caller_id,
-        guest_bot_caller: None,
+        guest_bot_caller,
+        guest_bot_sender,
         // AI 摘要可用性：TDLib 只对足够长的文本消息下发语言标签，空串 = 不提供摘要。
         summary_language_code: message
             .get("summary_language_code")

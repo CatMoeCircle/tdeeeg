@@ -195,6 +195,12 @@ impl App {
         self.draft.clear();
         self.clear_draft_entities();
         self.chat_actions = Default::default();
+        // 删除弹窗 / 右键权限 / 待收回包都绑定当前账户：切账户立即丢弃，
+        // 否则新账户的队列可能收到旧账户的 chat_id，或在另一个账户执行删除与封禁。
+        self.p0_ui = Default::default();
+        self.delete_properties_pending = None;
+        self.message_menu_props.clear();
+        self.message_reactions_available.clear();
         self.profile_bot_targets.clear();
         self.sender_picker = Default::default();
         self.summaries = Default::default();

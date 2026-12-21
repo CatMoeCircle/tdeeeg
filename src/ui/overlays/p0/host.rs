@@ -20,8 +20,8 @@ use super::compose::{
 use super::dialog::{render_delete, render_pin, render_report};
 use super::forward::{close_send_menu, render_forward};
 use super::state::{
-    ChecklistDraft, ContactPickerDraft, CreateDraft, ForwardDraft, ForwardOptions, LocationDraft,
-    NewChatDraft, P0Action, P0Data, P0Dialog, ReportDraft,
+    ChecklistDraft, ContactPickerDraft, CreateDraft, DeleteDraft, DeleteSenderKey, ForwardDraft,
+    ForwardOptions, LocationDraft, NewChatDraft, P0Action, P0Data, P0Dialog, ReportDraft,
 };
 
 #[derive(Default)]
@@ -182,15 +182,66 @@ impl P0Ui {
         });
     }
 
-    pub fn open_delete(&mut self, ids: Vec<i64>, can_revoke: bool) {
+    pub fn open_delete(&mut self, draft: DeleteDraft) {
         self.message_menu.close();
         self.form_submitted = false;
-        self.dialog = Some(P0Dialog::Delete {
-            ids: normalize_ids(ids),
-            // 可 revoke 时默认勾选（IsChecked = true）。
-            revoke: can_revoke,
-            can_revoke,
-        });
+        self.dialog = Some(P0Dialog::Delete(draft));
+    }
+
+    /// 示例构建截图钩子：直接切到「只限制权限」面板。
+    #[cfg(feature = "demo")]
+    pub fn demo_set_delete_restrict(&mut self) {
+        if let Some(P0Dialog::Delete(draft)) = self.dialog.as_mut() {
+            draft.restrict_mode = true;
+            draft.toggle_group_all(super::state::DeleteActionGroup::BanOrRestrict);
+        }
+    }
+
+    /// 示例构建截图钩子：隐藏附加动作，复现改造前的普通删除弹窗（改前对照）。
+    #[cfg(feature = "demo")]
+    pub fn demo_set_delete_simple(&mut self) {
+        if let Some(P0Dialog::Delete(draft)) = self.dialog.as_mut() {
+            draft.admin = None;
+        }
+    }
+
+    /// 删除弹窗里的 `getCommunityMemberChats` 回包：更新社区封禁提示 / 二次确认数据。
+    pub fn set_delete_community_chats(
+        &mut self,
+        sender: DeleteSenderKey,
+        owned_chat_ids: Vec<i64>,
+        joined_chat_ids: Vec<i64>,
+    ) {
+        let Some(P0Dialog::Delete(draft)) = self.dialog.as_mut() else {
+            return;
+        };
+        let Some(admin) = draft.admin.as_mut() else {
+            return;
+        };
+        if admin.senders.len() != 1 || admin.senders[0].key != sender {
+            return;
+        }
+        if let Some(community) = admin.community.as_mut() {
+            community.owned_chat_ids = Some(owned_chat_ids);
+            community.joined_chat_ids = Some(joined_chat_ids);
+        }
+    }
+
+    /// 社区成员聊天查询失败 / 超时：记成空列表，避免界面停在“加载中”。
+    pub fn fail_delete_community_chats(&mut self, sender: DeleteSenderKey) {
+        let Some(P0Dialog::Delete(draft)) = self.dialog.as_mut() else {
+            return;
+        };
+        let Some(admin) = draft.admin.as_mut() else {
+            return;
+        };
+        if admin.senders.len() != 1 || admin.senders[0].key != sender {
+            return;
+        }
+        if let Some(community) = admin.community.as_mut() {
+            community.owned_chat_ids = Some(Vec::new());
+            community.joined_chat_ids = Some(Vec::new());
+        }
     }
 
     pub fn open_pin(&mut self, id: i64, disable_notification: bool) {
@@ -432,17 +483,9 @@ impl P0Ui {
                 });
                 result
             }
-            P0Dialog::Delete {
-                ids,
-                mut revoke,
-                can_revoke,
-            } => {
-                let result = render_delete(ctx, &ids, &mut revoke, can_revoke, data, &mut actions);
-                self.dialog = Some(P0Dialog::Delete {
-                    ids,
-                    revoke,
-                    can_revoke,
-                });
+            P0Dialog::Delete(mut draft) => {
+                let result = render_delete(ctx, &mut draft, data, &mut actions);
+                self.dialog = Some(P0Dialog::Delete(draft));
                 result
             }
             P0Dialog::Pin {

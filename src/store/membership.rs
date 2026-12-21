@@ -29,6 +29,10 @@ pub enum MemberStatus {
         can_promote_members: bool,
         /// rights.can_invite_users：能不能邀请成员（机器人以成员身份进群的前提）。
         can_invite_users: bool,
+        /// rights.can_delete_messages：管理员删除他人消息 / 按发送者批量删除的权限。
+        can_delete_messages: bool,
+        /// rights.can_restrict_members：管理员封禁 / 限制成员的权限。
+        can_restrict_members: bool,
     },
     Member,
     Restricted {
@@ -62,6 +66,30 @@ impl MemberStatus {
 
     pub fn is_banned(self) -> bool {
         matches!(self, MemberStatus::Banned)
+    }
+
+    /// 当前用户能否删除他人的消息 / 按发送者批量删除（创建者恒有）。
+    pub fn can_delete_messages(self) -> bool {
+        match self {
+            MemberStatus::Creator { .. } => true,
+            MemberStatus::Administrator {
+                can_delete_messages,
+                ..
+            } => can_delete_messages,
+            _ => false,
+        }
+    }
+
+    /// 当前用户能否封禁 / 限制成员（创建者恒有）。
+    pub fn can_restrict_members(self) -> bool {
+        match self {
+            MemberStatus::Creator { .. } => true,
+            MemberStatus::Administrator {
+                can_restrict_members,
+                ..
+            } => can_restrict_members,
+            _ => false,
+        }
     }
 
     /// 受限成员的发送权限（非受限返回 `None`）。
@@ -112,6 +140,8 @@ pub struct SupergroupInfo {
     pub can_send_gift: bool,
     /// `supergroupFullInfo` 是否已经拉到（决定侧边按钮要不要等）。
     pub full_loaded: bool,
+    /// `supergroupFullInfo.community_id`：所属社区（0 = 不在任何社区）。
+    pub community_id: i64,
     /// 当前用户是受限成员时，成员对象上自带的 `permissions`（比 `chat.permissions` 精确）。
     ///
     /// 只在 `status` 为 `Restricted` 时有意义；其余状态为 `None`，判定回落 `chat.permissions`。
@@ -332,6 +362,7 @@ impl MembershipStore {
     pub fn apply_supergroup_full(&mut self, supergroup_id: i64, value: &Value) {
         let entry = self.supergroups.entry(supergroup_id).or_default();
         entry.full_loaded = true;
+        entry.community_id = super::models::int_field(value, "community_id").unwrap_or(0);
         entry.linked_chat_id = super::models::int_field(value, "linked_chat_id").unwrap_or(0);
         entry.direct_messages_chat_id =
             super::models::int_field(value, "direct_messages_chat_id").unwrap_or(0);
@@ -612,6 +643,14 @@ fn status_from_json(value: Option<&Value>) -> MemberStatus {
                 .unwrap_or(false),
             can_invite_users: value
                 .pointer("/rights/can_invite_users")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_delete_messages: value
+                .pointer("/rights/can_delete_messages")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_restrict_members: value
+                .pointer("/rights/can_restrict_members")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         },

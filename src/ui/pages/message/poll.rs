@@ -24,8 +24,8 @@ use eframe::egui::{
 };
 
 use crate::store::message::{
-    MessageContent, MessageView, PollMediaItem, PollMediaKind, PollMsg, PollOption, PollVoter,
-    TextEntity,
+    FileItem, MessageContent, MessageView, PollMediaItem, PollMediaKind, PollMsg, PollOption,
+    PollVoter, StickerItem, TextEntity,
 };
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
@@ -849,13 +849,11 @@ pub(super) fn consumed_option_menu(ctx: &egui::Context) -> bool {
 /// - 图片类按**原始宽高比**收进卡片宽度，最高不超过 `POLL_MEDIA_MAX_H`；
 /// - 视频封面右上角叠一个播放角标；
 /// - 链接画成「站点名 + 标题」两行小卡片，位置画成「定位图标 + 文案」一行；
-/// - 贴纸 / 文件 / 音频退化成「图标 + 名字」一行，保持卡片高度稳定。
+/// - 贴纸复用消息贴纸的实时 TGS / WebP / WebM 渲染，文件退化成一行图标；
+/// - 音频复用普通音乐消息卡；链接与位置整块可点并走各自的跳转入口。
 fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, bleed: f32) {
     match media.kind {
-        PollMediaKind::Photo
-        | PollMediaKind::Video
-        | PollMediaKind::Animation
-        | PollMediaKind::Sticker => {
+        PollMediaKind::Photo | PollMediaKind::Video | PollMediaKind::Animation => {
             // 出血：媒体区左右各外扩 `bleed`（气泡正文内边距 8 - 气泡媒体内缘 2），
             // 贴合气泡边缘，和图片 / 视频消息的出血方式一致（见 mod.rs 的
             // media_bubble_block）。文字部分仍然保持 8pt 内缩，不受影响。
@@ -899,9 +897,39 @@ fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, b
                 emit_poll_media_click(ui, msg_id, media);
             }
         }
+        PollMediaKind::Sticker => {
+            let max_side = 96.0_f32.min(width + bleed * 2.0).max(48.0);
+            let (sw, sh) = if media.width > 0 && media.height > 0 {
+                (media.width as f32, media.height as f32)
+            } else {
+                (1.0, 1.0)
+            };
+            let scale = (max_side / sw).min(max_side / sh);
+            let size = Vec2::new((sw * scale).max(1.0), (sh * scale).max(1.0));
+            let (slot, _) = ui.allocate_exact_size(Vec2::new(width, size.y), Sense::hover());
+            let rect = Rect::from_min_size(slot.left_top() - Vec2::new(bleed, 0.0), size);
+            let response = ui.interact(
+                rect,
+                ui.scope_id().with(("poll-media", msg_id)),
+                Sense::click(),
+            );
+            let item = poll_sticker_item(media);
+            let _ = super::sticker::paint_sticker_art(
+                ui,
+                rect,
+                &item,
+                crate::tdlib::queue::Priority::High,
+                true,
+            );
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() {
+                emit_poll_media_click(ui, msg_id, media);
+            }
+        }
         PollMediaKind::Link => {
-            // 链接：标题一行 + 描述一行，整块可点由上层气泡的链接处理接管，
-            // 这里只画静态信息（点击目标在 text.rs 的连接实体里）。
+            let top_left = ui.cursor().min;
             let title = if media.title.trim().is_empty() {
                 media.url.as_str()
             } else {
@@ -925,41 +953,58 @@ fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, b
                     false,
                 );
             }
-            let _ = height;
+            let bottom = ui.cursor().min.y;
+            if !media.url.trim().is_empty() && height > 0.0 {
+                let rect = Rect::from_min_max(
+                    top_left,
+                    Pos2::new(top_left.x + width, bottom.max(top_left.y + 16.0)),
+                );
+                let response = ui.interact(
+                    rect,
+                    ui.scope_id().with(("poll-link", msg_id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if response.clicked() {
+                    emit_poll_media_click(ui, msg_id, media);
+                }
+            }
         }
         PollMediaKind::Location => {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let icon = Rect::from_min_size(ui.cursor().min, Vec2::splat(14.0));
-                icons::paint(ui, Icon::MapPin, icon, theme::error());
-                ui.add_space(14.0);
-                let text = if media.location_text.trim().is_empty() {
-                    crate::i18n::tr("AttachLocation", "ChatLocation")
-                } else {
-                    media.location_text.clone()
-                };
-                paragraph(
-                    ui,
-                    0.0,
-                    (width - 18.0).max(40.0),
-                    &text,
-                    13.0,
-                    theme::text_primary(),
-                    false,
-                );
-            });
+            let top_left = ui.cursor().min;
+            let text = if media.location_text.trim().is_empty() {
+                crate::i18n::tr_owned("AttachLocation")
+            } else {
+                media.location_text.clone()
+            };
+            let text_h = paragraph(ui, 18.0, width, &text, 13.0, theme::text_primary(), false);
+            let row_h = text_h.max(18.0);
+            let rect = Rect::from_min_size(top_left, Vec2::new(width, row_h));
+            let icon = Rect::from_center_size(
+                Pos2::new(rect.left() + 7.0, rect.center().y),
+                Vec2::splat(14.0),
+            );
+            icons::paint(ui, Icon::MapPin, icon, theme::error());
+            let response = ui.interact(
+                rect,
+                ui.scope_id().with(("poll-location", msg_id)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() {
+                emit_poll_media_click(ui, msg_id, media);
+            }
         }
-        // 音频 / 文件：一行「图标 + 名字」（卡片顶部不画完整文件行，避免比问题还高）。
-        PollMediaKind::Audio | PollMediaKind::Document => {
+        PollMediaKind::Audio => poll_music_top(ui, msg_id, media, width),
+        PollMediaKind::Document => {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let icon = Rect::from_min_size(ui.cursor().min, Vec2::splat(14.0));
-                let kind = if matches!(media.kind, PollMediaKind::Audio) {
-                    Icon::Music
-                } else {
-                    Icon::FileText
-                };
-                icons::paint(ui, kind, icon, theme::link());
+                icons::paint(ui, Icon::FileText, icon, theme::link());
                 ui.add_space(14.0);
                 let name = if media.file_name.trim().is_empty() {
                     crate::i18n::tr("AttachFile", "FilesDataUsage")
@@ -980,10 +1025,69 @@ fn poll_media_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32, b
     }
 }
 
+/// 投票顶部音乐：直接复用普通音乐消息的音频卡与 `AudioUiEvent`。
+///
+/// 投票没有独立的音频消息 content，这里用同一对 `message id + file id` 构造一个只填
+/// `id` 的临时 `MessageView`。音频卡只读取 `msg.id`，播放状态与点击事件因此沿用
+/// `toggle_audio_message → music_player` 的完整链路，不再维护第二套播放器。
+fn poll_music_top(ui: &mut Ui, msg_id: i64, media: &PollMediaItem, width: f32) {
+    let title = if media.file_name.trim().is_empty() {
+        crate::i18n::tr_owned("AttachMusic")
+    } else {
+        media.file_name.clone()
+    };
+    let item = FileItem {
+        name: title.clone(),
+        size: media.file_size.max(0),
+        audio: true,
+        duration: media.duration,
+        performer: media.performer.clone(),
+        title,
+        thumb: media.photo.clone(),
+        local_path: media.local_path.clone().or_else(|| {
+            (media.file_id > 0)
+                .then(|| crate::store::media_files::get(media.file_id))
+                .flatten()
+        }),
+        file_id: media.file_id.max(0),
+        ..Default::default()
+    };
+    let mut message = MessageView::default();
+    message.id = msg_id;
+    let _ = super::file::audio(ui, &message, &item, Some(width));
+}
+
 /// 点击投票媒体：交给 App 打开查看器 / 播放器。
 ///
 /// 视频与动图要打开的是**视频文件**（`file_id`），不是封面缩略图；其余用缩略图句柄。
 fn emit_poll_media_click(ui: &mut Ui, msg_id: i64, media: &PollMediaItem) {
+    match media.kind {
+        PollMediaKind::Link => {
+            let url = media.url.trim();
+            if url.is_empty() {
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.this_media_can_t_be_opened_right_now",
+                ));
+                return;
+            }
+            super::emit_message_event(ui.ctx(), super::MessageUiEvent::OpenLink(url.to_string()));
+            return;
+        }
+        PollMediaKind::Location => {
+            if !media.latitude.is_finite()
+                || !media.longitude.is_finite()
+                || (media.latitude == 0.0 && media.longitude == 0.0)
+            {
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.this_media_can_t_be_opened_right_now",
+                ));
+                return;
+            }
+            super::map_view::open_in_maps(ui.ctx(), media.latitude, media.longitude);
+            return;
+        }
+        _ => {}
+    }
     let playable = matches!(media.kind, PollMediaKind::Video | PollMediaKind::Animation);
     let file_id = if playable && media.file_id > 0 {
         media.file_id
@@ -1088,10 +1192,7 @@ fn paint_play_badge(ui: &Ui, rect: Rect) {
 fn poll_media_thumb(ui: &mut Ui, media: &PollMediaItem) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(POLL_THUMB), Sense::hover());
     match media.kind {
-        PollMediaKind::Photo
-        | PollMediaKind::Video
-        | PollMediaKind::Animation
-        | PollMediaKind::Sticker => {
+        PollMediaKind::Photo | PollMediaKind::Video | PollMediaKind::Animation => {
             let photo = media.photo.as_ref();
             let _ = crate::ui::pages::message::media_cache::paint(
                 ui,
@@ -1106,6 +1207,16 @@ fn poll_media_thumb(ui: &mut Ui, media: &PollMediaItem) {
             if matches!(media.kind, PollMediaKind::Video) {
                 paint_play_badge(ui, rect);
             }
+        }
+        PollMediaKind::Sticker => {
+            let item = poll_sticker_item(media);
+            let _ = super::sticker::paint_sticker_art(
+                ui,
+                rect,
+                &item,
+                crate::tdlib::queue::Priority::High,
+                true,
+            );
         }
         PollMediaKind::Link => {
             ui.painter().rect_filled(
@@ -1143,6 +1254,19 @@ fn poll_media_thumb(ui: &mut Ui, media: &PollMediaItem) {
                 theme::link(),
             );
         }
+    }
+}
+
+fn poll_sticker_item(media: &PollMediaItem) -> StickerItem {
+    StickerItem {
+        width: media.width,
+        height: media.height,
+        animated: media.animated,
+        format: media.sticker_format,
+        file_id: media.file_id,
+        local_path: media.local_path.clone(),
+        thumbnail: media.photo.clone(),
+        ..Default::default()
     }
 }
 

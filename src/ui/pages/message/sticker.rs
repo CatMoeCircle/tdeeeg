@@ -40,88 +40,15 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
 /// 下载未完成时优先显示 TDLib 缩略图，再退回闪烁轮廓 / 正方形骨架。
 fn sticker(ui: &mut Ui, msg: &MessageView, item: &StickerItem) {
     use super::media::{
-        download_state, emit_action, emit_open, paint, request, resolve_local, LoadState,
-        MediaActionEvent,
+        download_state, emit_action, emit_open, request, LoadState, MediaActionEvent,
     };
-    use crate::store::message::StickerFormat;
 
     let size = sticker_size(item);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     // 父级消息列表用这个矩形把时间 / 观看数胶囊叠到贴纸右下角。
     ui.ctx()
         .data_mut(|data| data.insert_temp(super::media_rect_id(msg.id), rect));
-    let path = resolve_local(item.file_id, item.local_path.as_deref());
-    let mut painted = false;
-
-    if let Some(path) = path.as_deref() {
-        match item.format {
-            StickerFormat::Tgs => painted = paint_tgs(ui, rect, path),
-            StickerFormat::Webp | StickerFormat::Unknown => {
-                // 动画 WebP（Telegram 绝大多数贴纸）按帧时间戳播放；静态 WebP /
-                // 其他格式返回 false，继续走静态媒体缓存（首帧缩略图）路径。
-                painted = crate::ui::components::sticker::paint_animated_webp(ui, path, rect);
-                if !painted {
-                    let preview = paint(
-                        ui,
-                        rect,
-                        item.file_id,
-                        Some(path),
-                        item.thumbnail.as_ref(),
-                        CornerRadius::ZERO,
-                        item.format != StickerFormat::Webp,
-                        crate::tdlib::queue::Priority::Normal,
-                    );
-                    painted = preview.painted;
-                }
-            }
-            // WebM 视频贴纸：进程内 FFmpeg 预解码图集（画布上限随平台：桌面 512 / Android 256），
-            // 在视口内无限循环、离屏暂停；解不出来返回 false，继续走缩略图兜底。
-            StickerFormat::Webm => {
-                painted =
-                    crate::tdlib::media::sticker_video::paint(ui, path, rect, egui::Color32::WHITE);
-            }
-        }
-    }
-
-    if !painted {
-        if let Some(thumbnail) = item.thumbnail.as_ref() {
-            let preview = paint(
-                ui,
-                rect,
-                item.file_id,
-                item.local_path.as_deref(),
-                Some(thumbnail),
-                CornerRadius::ZERO,
-                false,
-                crate::tdlib::queue::Priority::Normal,
-            );
-            painted = preview.painted;
-        }
-    }
-
-    // WebM 贴纸本体也要下：能播就播，播不了（链接的 FFmpeg 没有 libvpx-vp9）才停在缩略图，
-    // 免得白下一份几 MB 的视频。动画 WebP 已由 paint_animated_webp 负责。
-    let wants_body = !matches!(item.format, StickerFormat::Webp | StickerFormat::Webm)
-        || (item.format == StickerFormat::Webm && crate::tdlib::media::sticker_video::supported());
-    if !painted && wants_body {
-        // Reuse the avatar queue for the full sticker file. Once updateFile
-        // registers a completed path, the next frame switches to TGS/static image.
-        let preview = paint(
-            ui,
-            rect,
-            item.file_id,
-            item.local_path.as_deref(),
-            None,
-            CornerRadius::ZERO,
-            true,
-            crate::tdlib::queue::Priority::Normal,
-        );
-        painted = preview.painted;
-    }
-
-    if !painted {
-        crate::ui::components::sticker::paint_placeholder(ui, rect, Some(item.file_id));
-    }
+    let _ = paint_sticker_art(ui, rect, item, crate::tdlib::queue::Priority::Normal, false);
 
     if response.hovered() {
         ui.painter().rect_filled(
@@ -166,11 +93,87 @@ fn sticker(ui: &mut Ui, msg: &MessageView, item: &StickerItem) {
     }
 }
 
+/// 在任意矩形里画真实贴纸：TGS 走 lottie、动画 WebP 按帧、WebM 走进程内 FFmpeg。
+///
+/// 消息贴纸和投票选项共用这一份渲染；本体未落盘时先画缩略图并排队下载，仍没有像素
+/// 才退回共享骨架。返回本帧是否已画出真实帧。
+pub(super) fn paint_sticker_art(
+    ui: &mut Ui,
+    rect: Rect,
+    item: &StickerItem,
+    priority: crate::tdlib::queue::Priority,
+    loop_tgs: bool,
+) -> bool {
+    use super::media::{paint, resolve_local};
+    use crate::store::message::StickerFormat;
+
+    let path = resolve_local(item.file_id, item.local_path.as_deref());
+    let mut painted = false;
+    if let Some(path) = path.as_deref() {
+        match item.format {
+            StickerFormat::Tgs => painted = paint_tgs(ui, rect, path, loop_tgs),
+            StickerFormat::Webp | StickerFormat::Unknown => {
+                painted = crate::ui::components::sticker::paint_animated_webp(ui, path, rect);
+                if !painted {
+                    let preview = paint(
+                        ui,
+                        rect,
+                        item.file_id,
+                        Some(path),
+                        item.thumbnail.as_ref(),
+                        CornerRadius::ZERO,
+                        item.format != StickerFormat::Webp,
+                        priority,
+                    );
+                    painted = preview.painted;
+                }
+            }
+            StickerFormat::Webm => {
+                painted = crate::tdlib::media::sticker_video::paint(ui, path, rect, Color32::WHITE);
+            }
+        }
+    }
+    if !painted {
+        if let Some(thumbnail) = item.thumbnail.as_ref() {
+            painted = paint(
+                ui,
+                rect,
+                item.file_id,
+                item.local_path.as_deref(),
+                Some(thumbnail),
+                CornerRadius::ZERO,
+                false,
+                priority,
+            )
+            .painted;
+        }
+    }
+    let wants_body = !matches!(item.format, StickerFormat::Webp | StickerFormat::Webm)
+        || (item.format == StickerFormat::Webm && crate::tdlib::media::sticker_video::supported());
+    if !painted && wants_body {
+        painted = paint(
+            ui,
+            rect,
+            item.file_id,
+            item.local_path.as_deref(),
+            None,
+            CornerRadius::ZERO,
+            true,
+            priority,
+        )
+        .painted;
+    }
+    if !painted {
+        crate::ui::components::sticker::paint_placeholder(ui, rect, Some(item.file_id));
+    }
+    painted
+}
+
 /// TGS 运行时按正方形绘制；把孩子 Ui 限制在贴纸矩形中央，保持消息布局尺寸不变。
 ///
 /// 生命周期是「进入视口播一遍」（[crate::ui::components::sticker::asset_enter_once]），
 /// 不是对话框插图的无限循环：这是 TGS 贴纸与 WebM / 动画 WebP 贴纸的规则差异。
-fn paint_tgs(ui: &mut Ui, rect: Rect, path: &std::path::Path) -> bool {
+fn paint_tgs(ui: &mut Ui, rect: Rect, path: &std::path::Path, looping: bool) -> bool {
     // Missing message assets fall back through the file-id-aware outline placeholder.
     if !path.is_file() {
         return false;
@@ -182,8 +185,13 @@ fn paint_tgs(ui: &mut Ui, rect: Rect, path: &std::path::Path) -> bool {
             .max_rect(square)
             .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
-    // TGS 贴纸规则：进入视口只播一遍、播完停在末帧；滚出视口再进入重播。
-    crate::ui::components::sticker::asset_enter_once(&mut child, &path.to_string_lossy(), side)
+    if looping {
+        // 投票选项的小贴纸是持续预览，跟随官方实时循环，不停在末帧。
+        crate::ui::components::sticker::asset(&mut child, &path.to_string_lossy(), side)
+    } else {
+        // 普通消息贴纸保持既有规则：进入视口播一遍，滚出再进入重播。
+        crate::ui::components::sticker::asset_enter_once(&mut child, &path.to_string_lossy(), side)
+    }
 }
 
 /// 贴纸显示尺寸：按 width/height 等比缩放到最长边 160；尺寸缺失时按正方形。

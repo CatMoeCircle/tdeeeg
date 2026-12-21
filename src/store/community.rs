@@ -28,7 +28,14 @@ pub enum CommunityMemberStatus {
     Creator,
     /// 管理员：`can_be_edited` 表示自己能否调整该管理员权限（对当前用户自己的身份无意义，
     /// 但服务端会回填，保留以便未来成员管理页使用）。
-    Administrator { can_be_edited: bool },
+    Administrator {
+        can_be_edited: bool,
+        /// `communityAdministratorRights.can_ban_members`：能否封禁 / 解封社区成员。
+        can_ban_members: bool,
+        /// `communityAdministratorRights.can_edit_chat_list`：能否增删社区聊天。
+        /// 封禁拥有社区聊天的成员时，TDLib 同时要求这一位。
+        can_edit_chat_list: bool,
+    },
     /// 普通成员。
     Member,
     /// 受限成员（本端目前不会收到，兜底）。
@@ -54,6 +61,29 @@ impl CommunityMemberStatus {
     /// 创建者：只有 owner 能删除社区（`deleteCommunity` 需要 owner 权限）。
     pub fn is_owner(self) -> bool {
         matches!(self, CommunityMemberStatus::Creator)
+    }
+
+    /// 能否在社区中封禁成员（创建者恒有；管理员看 `can_ban_members`）。
+    pub fn can_ban_members(self) -> bool {
+        match self {
+            CommunityMemberStatus::Creator => true,
+            CommunityMemberStatus::Administrator {
+                can_ban_members, ..
+            } => can_ban_members,
+            _ => false,
+        }
+    }
+
+    /// 能否增删社区聊天（封禁拥有社区聊天的成员时还需要这一位）。
+    pub fn can_edit_chat_list(self) -> bool {
+        match self {
+            CommunityMemberStatus::Creator => true,
+            CommunityMemberStatus::Administrator {
+                can_edit_chat_list,
+                ..
+            } => can_edit_chat_list,
+            _ => false,
+        }
     }
 
     /// 是否算「社区成员」（详情弹窗「已加入」分段的判据之一）。
@@ -400,6 +430,14 @@ fn parse_status(value: Option<&Value>) -> CommunityMemberStatus {
         Some("communityMemberStatusAdministrator") => CommunityMemberStatus::Administrator {
             can_be_edited: value
                 .get("can_be_edited")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_ban_members: value
+                .pointer("/rights/can_ban_members")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_edit_chat_list: value
+                .pointer("/rights/can_edit_chat_list")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         },

@@ -11,7 +11,10 @@ use crate::store::attachment::{AttachmentItem, AttachmentKind, CoverThumbnail};
 use crate::store::message::{MessageContent, TextContent};
 use crate::store::models::{ChatKind, MessageView};
 use crate::tdlib::api::td_api as td;
-use crate::ui::overlays::p0::ForwardOptions;
+use crate::ui::overlays::p0::{
+    DeleteAdmin, DeleteCommunity, DeleteDraft, DeleteRequest, DeleteSender, DeleteSenderKey,
+    ForwardOptions,
+};
 use crate::ui::pages::message::schedule_dialog::ScheduleRequest;
 
 #[derive(Default)]
@@ -176,6 +179,7 @@ fn draft_format_kind(td_kind: &str) -> Option<crate::store::draft_format::Format
         "textEntityTypeBlockQuote" | "textEntityTypeExpandableBlockQuote" => {
             Some(FormatKind::Quote)
         }
+        "textEntityTypeDateTime" => Some(FormatKind::Date),
         _ => None,
     }
 }
@@ -203,7 +207,11 @@ fn seed_draft_formats(
             continue;
         };
         if start < end {
-            formats.toggle(text, start..end, kind);
+            if kind == crate::store::draft_format::FormatKind::Date {
+                formats.insert_date(text, start..end, entity.unix_time, entity.date_formatting);
+            } else {
+                formats.toggle(text, start..end, kind);
+            }
         }
     }
 }
@@ -222,7 +230,7 @@ fn restore_draft_formats(
                 text,
                 format.start..format.end,
                 format.unix_time,
-                format.has_time,
+                format.formatting,
             );
         } else {
             formats.toggle(text, format.start..format.end, format.kind);
@@ -232,8 +240,8 @@ fn restore_draft_formats(
 
 /// store 层实体 → TDLib `formattedText.entities` 的 JSON 形状（交给 `text_entities` 消费）。
 ///
-/// 只保留 `text_entities` 认识的类型：草稿格式表达不了、本客户端也发不出去的实体
-/// （例如 dateTime）直接丢掉，不发越界 / 未知实体让 TDLib 拒绝整次编辑。
+/// 只保留 `text_entities` 认识的类型：基础格式 / 日期与 custom emoji 已由草稿模型重建，
+/// 这里只带回链接、提及等无法在草稿里编辑的实体。
 fn store_entity_json(entity: &crate::store::message::TextEntity) -> Option<Value> {
     use serde_json::json;
     if entity.length <= 0 || entity.offset < 0 {
@@ -350,6 +358,13 @@ fn text_entities(values: Vec<Value>) -> Vec<td::TextEntity> {
                         .get("custom_emoji_id")
                         .and_then(crate::store::models::int_of)?,
                 },
+                "textEntityTypeDateTime" => td::TextEntityType::textEntityTypeDateTime {
+                    unix_time: ty
+                        .get("unix_time")
+                        .and_then(crate::store::models::int_of)
+                        .unwrap_or(0) as i32,
+                    formatting_type: date_time_formatting(ty.get("formatting_type")),
+                },
                 _ => return None,
             };
             Some(td::TextEntity::textEntity {
@@ -359,6 +374,37 @@ fn text_entities(values: Vec<Value>) -> Vec<td::TextEntity> {
             })
         })
         .collect()
+}
+
+fn date_time_formatting(value: Option<&Value>) -> Option<td::DateTimeFormattingType> {
+    let value = value?;
+    match value.get("@type").and_then(Value::as_str)? {
+        "dateTimeFormattingTypeRelative" => {
+            Some(td::DateTimeFormattingType::dateTimeFormattingTypeRelative)
+        }
+        "dateTimeFormattingTypeAbsolute" => {
+            Some(td::DateTimeFormattingType::dateTimeFormattingTypeAbsolute {
+                time_precision: date_time_part(value.get("time_precision")),
+                date_precision: date_time_part(value.get("date_precision")),
+                show_day_of_week: value
+                    .get("show_day_of_week")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn date_time_part(value: Option<&Value>) -> td::DateTimePartPrecision {
+    match value
+        .and_then(|part| part.get("@type"))
+        .and_then(Value::as_str)
+    {
+        Some("dateTimePartPrecisionLong") => td::DateTimePartPrecision::dateTimePartPrecisionLong,
+        Some("dateTimePartPrecisionShort") => td::DateTimePartPrecision::dateTimePartPrecisionShort,
+        _ => td::DateTimePartPrecision::dateTimePartPrecisionNone,
+    }
 }
 
 pub(super) fn local_file(path: &Path) -> td::InputFile {
@@ -387,11 +433,10 @@ fn input_thumbnail(thumb: &CoverThumbnail) -> td::InputThumbnail {
 /// `force_document`：相册里「文件组」的音乐要按文档发（TDLib 只允许同类型入册）。
 fn attachment_content(
     item: &AttachmentItem,
-    caption: &str,
+    caption: td::FormattedText,
     force_document: bool,
 ) -> td::InputMessageContent {
     let file = local_file(&item.path);
-    let caption = formatted(caption, Vec::new());
     let spoiler = item.spoiler && item.kind.can_spoil();
     let kind = if force_document {
         AttachmentKind::Document
@@ -513,7 +558,12 @@ struct SendChunk {
 ///
 /// 覆盖兜底（防御性冗余）：发送路径绝不能丢文件，所以对 `batches` 没覆盖到的下标补一条
 /// 单条批次（顺序排在后面）。`store::attachment::batches` 的「动图夹在两张图片之间被跳过」
-fn build_send_plan(items: &[AttachmentItem], text: &str) -> Vec<SendChunk> {
+fn build_send_plan(
+    items: &[AttachmentItem],
+    text: &str,
+    entities: &[td::TextEntity],
+) -> Vec<SendChunk> {
+    let draft_caption = trim_draft_caption(text, entities);
     let mut indexes: Vec<Vec<usize>> = crate::store::attachment::batches(items)
         .into_iter()
         .map(|batch| batch.indexes)
@@ -531,18 +581,119 @@ fn build_send_plan(items: &[AttachmentItem], text: &str) -> Vec<SendChunk> {
             indexes.push(vec![index]);
         }
     }
+    let empty_caption = DraftCaption::default();
     indexes
         .iter()
         .enumerate()
-        .map(|(order, batch)| build_chunk(items, batch, if order == 0 { text } else { "" }, order))
+        .map(|(order, batch)| {
+            build_chunk(
+                items,
+                batch,
+                if order == 0 {
+                    &draft_caption
+                } else {
+                    &empty_caption
+                },
+                order,
+            )
+        })
         .collect()
+}
+
+#[derive(Clone, Default)]
+struct DraftCaption {
+    text: String,
+    entities: Vec<td::TextEntity>,
+}
+
+/// 草稿说明去掉首尾空白，并把 entities 的 UTF-16 offset 同步裁到 trim 后的文本。
+fn trim_draft_caption(text: &str, entities: &[td::TextEntity]) -> DraftCaption {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return DraftCaption::default();
+    }
+    let start = text.len() - text.trim_start().len();
+    let end = text.trim_end().len();
+    let mut shifted = Vec::new();
+    for entity in entities {
+        let td::TextEntity::textEntity {
+            offset,
+            length,
+            r#type,
+        } = entity;
+        let Some(old_start) =
+            crate::store::message::utf16_offset_to_byte(text, *offset)
+        else {
+            continue;
+        };
+        let Some(old_end) = crate::store::message::utf16_offset_to_byte(
+            text,
+            offset.saturating_add(*length),
+        ) else {
+            continue;
+        };
+        let new_start = old_start.max(start);
+        let new_end = old_end.min(end);
+        if new_start >= new_end {
+            continue;
+        }
+        shifted.push(td::TextEntity::textEntity {
+            offset: crate::store::draft_format::utf16_len(&text[start..new_start]),
+            length: crate::store::draft_format::utf16_len(&text[new_start..new_end]),
+            r#type: r#type.clone(),
+        });
+    }
+    DraftCaption {
+        text: trimmed.to_string(),
+        entities: shifted,
+    }
+}
+
+/// 附件自己的描述 + 草稿正文（含实体）→ 最终 caption。
+fn join_formatted_caption(own: &str, draft: &DraftCaption) -> DraftCaption {
+    let own = own.trim();
+    match (own.is_empty(), draft.text.is_empty()) {
+        (true, false) => draft.clone(),
+        (false, true) => DraftCaption {
+            text: own.to_string(),
+            entities: Vec::new(),
+        },
+        (true, true) => DraftCaption::default(),
+        (false, false) => {
+            let shift = crate::store::draft_format::utf16_len(own).saturating_add(1);
+            let entities = draft
+                .entities
+                .iter()
+                .map(|entity| match entity {
+                    td::TextEntity::textEntity {
+                        offset,
+                        length,
+                        r#type,
+                    } => td::TextEntity::textEntity {
+                        offset: offset.saturating_add(shift),
+                        length: *length,
+                        r#type: r#type.clone(),
+                    },
+                })
+                .collect();
+            DraftCaption {
+                text: format!("{own}\n{}", draft.text),
+                entities,
+            }
+        }
+    }
 }
 
 /// 一批附件 → 一个发送动作。
 ///
 /// 描述规则：本批正文挂到**第一条有描述的附件**上；
 /// 都没有描述时挂到第一条。其余附件只带自己的描述。
-fn build_chunk(items: &[AttachmentItem], batch: &[usize], text: &str, order: usize) -> SendChunk {
+fn build_chunk(
+    items: &[AttachmentItem],
+    batch: &[usize],
+    draft: &DraftCaption,
+    order: usize,
+) -> SendChunk {
     let caption_index = batch
         .iter()
         .copied()
@@ -553,9 +704,12 @@ fn build_chunk(items: &[AttachmentItem], batch: &[usize], text: &str, order: usi
     for index in batch {
         let own = items[*index].caption.trim();
         let caption = if Some(*index) == caption_index {
-            join_caption(own, text.trim())
+            join_formatted_caption(own, draft)
         } else {
-            own.to_string()
+            DraftCaption {
+                text: own.to_string(),
+                entities: Vec::new(),
+            }
         };
         let item = &items[*index];
         // 相册「文件组」里的音乐改按文档发。
@@ -565,22 +719,16 @@ fn build_chunk(items: &[AttachmentItem], batch: &[usize], text: &str, order: usi
         let send_as_document = album
             && item.kind.needs_document_in_album()
             && crate::store::attachment::album_must_send_as_document(items, batch);
-        contents.push(attachment_content(item, &caption, send_as_document));
+        contents.push(attachment_content(
+            item,
+            formatted(&caption.text, caption.entities),
+            send_as_document,
+        ));
     }
     SendChunk {
         key: order.to_string(),
         album,
         contents,
-    }
-}
-
-/// 附件自己的描述 + 草稿正文 → 最终 caption（空的不留空行）。
-fn join_caption(own: &str, text: &str) -> String {
-    match (own.is_empty(), text.is_empty()) {
-        (true, false) => text.to_string(),
-        (false, true) => own.to_string(),
-        (false, false) => format!("{own}\n{text}"),
-        (true, true) => String::new(),
     }
 }
 
@@ -673,6 +821,26 @@ pub(crate) struct ReactionAnimState {
     pub file_id: i32,
     /// 已请求下载（避免每帧重复 request_download）。
     pub download_requested: bool,
+}
+
+/// 批量删除前 `getMessageProperties` 的聚合状态。
+pub(crate) struct DeletePropertiesPending {
+    pub chat_id: i64,
+    pub generation: u64,
+    pub ids: Vec<i64>,
+    pub results: HashMap<i64, crate::store::permissions::MessageProps>,
+}
+
+fn delete_td_sender(sender: DeleteSenderKey) -> td::MessageSender {
+    if sender.is_chat {
+        td::MessageSender::messageSenderChat { chat_id: sender.id }
+    } else {
+        td::MessageSender::messageSenderUser { user_id: sender.id }
+    }
+}
+
+fn delete_sender_key_tag(sender: DeleteSenderKey) -> String {
+    format!("{}:{}", if sender.is_chat { "c" } else { "u" }, sender.id)
 }
 
 impl App {
@@ -887,6 +1055,14 @@ impl App {
         // 切会话会清空草稿附件，所以 TD_COMPOSER_ATTACH 的调试导入必须放在清理**之后**（只导一次）。
         self.seed_debug_composer_attachments();
         self.chat_actions.selection.clear();
+        // 删除弹窗与待收回包绑定原会话：切会话后立即作废，避免在新会话里继续提交。
+        self.delete_properties_pending = None;
+        if matches!(
+            self.p0_ui.dialog.as_ref(),
+            Some(crate::ui::overlays::p0::P0Dialog::Delete(_))
+        ) {
+            self.p0_ui.close_dialog();
+        }
         self.pending_poll_option_requests.clear();
         self.pending_poll_option_menu = None;
         self.chat_actions.search = SearchState {
@@ -1046,10 +1222,13 @@ impl App {
             });
         }
         self.draft_formats.clear();
-        // 2) 预填正文 / 说明，并把基础格式（粗体 / 链接样式等）种回草稿格式状态。
-        //    正文要同时留在草稿与 seed 里：提交时按两者差异平移实体，各持有一份。
+        // 2) 预填正文 / 说明，并把基础格式与 custom emoji 种回草稿模型。
+        //    custom emoji 必须进入 `draft_emoji_entities` 才能显示、按完整簇选中/删除；
+        //    其余无法在草稿表达的实体（链接等）继续留在 editing_seed 里平移。
         self.draft = text.clone();
         seed_draft_formats(&mut self.draft_formats, &self.draft, &entities);
+        let draft_for_emoji = self.draft.clone();
+        self.seed_draft_emoji_entities(&draft_for_emoji, &entities);
         self.chat_actions.composer.editing = Some(message_id);
         self.chat_actions.composer.editing_target = Some(target);
         self.chat_actions.composer.editing_seed = Some(ComposerEditSeed { text, entities });
@@ -1097,16 +1276,18 @@ impl App {
         restore_draft_formats(&mut self.draft_formats, &self.draft, &backup.formats);
     }
 
-    /// 编辑提交时的实体：草稿格式（用户改过的）+ 原消息里草稿表达不了的实体
-    /// （链接 / 自定义 emoji），后者按正文差异平移后原样带回。
+    /// 编辑提交时的实体：草稿格式 / custom emoji（用户改过的）+ 原消息里草稿表达不了
+    /// 的实体（链接等），后者按正文差异平移后原样带回。
     fn edit_entities_json(&self) -> Vec<Value> {
         let mut entities = self.draft_entities_json();
         if let Some(seed) = &self.chat_actions.composer.editing_seed {
             for entity in
                 crate::store::message::shift_entities(&seed.entities, &seed.text, &self.draft)
             {
-                // 基础格式已由草稿格式重建，不重复添加。
-                if draft_format_kind(&entity.kind).is_some() {
+                // 基础格式与 custom emoji 已由草稿模型重建，不重复添加。
+                if draft_format_kind(&entity.kind).is_some()
+                    || entity.kind == "textEntityTypeCustomEmoji"
+                {
                     continue;
                 }
                 let Some(json) = store_entity_json(&entity) else {
@@ -1115,7 +1296,7 @@ impl App {
                 let duplicate = entities.iter().any(|existing| {
                     existing.get("offset") == json.get("offset")
                         && existing.get("length") == json.get("length")
-                        && existing.pointer("/type/@type") == json.pointer("/type/@type")
+                        && existing.pointer("/type") == json.pointer("/type")
                 });
                 if !duplicate {
                     entities.push(json);
@@ -1146,8 +1327,9 @@ impl App {
     }
 
     /// 删除前先查 `getMessageProperties`。
-    /// 属性决定弹窗里是否显示「也为对方删除」开关；请求失败或超时也照常弹删除框，
-    /// 只是不显示该开关，不会卡住用户操作。
+    /// 属性决定弹窗里是否显示「也为对方删除」开关、可举报垃圾消息的消息，
+    /// 以及哪些消息可以连带执行管理员附加动作。请求失败或超时也照常弹删除框，
+    /// 只是不显示对应选项，不会卡住用户操作。
     pub(crate) fn request_delete_properties(&mut self, ids: Vec<i64>) {
         let mut ids = ids;
         ids.sort_unstable();
@@ -1155,30 +1337,36 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        if self.mock {
-            // demo / 测试构建没有 TDLib：私聊默认允许 revoke，方便界面验收。
-            let can_revoke = self
-                .chat_by_id(self.selected_chat.unwrap_or(0))
-                .is_some_and(|chat| matches!(chat.kind, crate::store::models::ChatKind::Private));
-            self.p0_ui.open_delete(ids, can_revoke);
-            return;
-        }
         let Some(chat_id) = self.selected_chat else {
             return;
         };
+        if self.mock {
+            let kind = self.chat_by_id(chat_id).map(|chat| chat.kind);
+            let can_revoke = matches!(kind, Some(crate::store::models::ChatKind::Private));
+            let can_report = matches!(kind, Some(crate::store::models::ChatKind::Group));
+            let mut props = HashMap::new();
+            for &id in &ids {
+                props.insert(
+                    id,
+                    crate::store::permissions::MessageProps {
+                        can_be_deleted_only_for_self: Some(true),
+                        can_be_deleted_for_all_users: Some(can_revoke || can_report),
+                        can_report_supergroup_spam: Some(can_report),
+                        ..Default::default()
+                    },
+                );
+            }
+            self.open_delete_dialog(chat_id, ids, &props);
+            return;
+        }
         let generation = self
             .delete_properties_pending
             .as_ref()
-            .map(|(_, generation, _, _)| generation.wrapping_add(1))
+            .map(|pending| pending.generation.wrapping_add(1))
             .unwrap_or(1);
-        self.delete_properties_pending = Some((
-            chat_id,
-            generation,
-            ids.clone(),
-            std::collections::HashMap::new(),
-        ));
         // 逐条请求（TDLib getMessageProperties 只接受单个 message_id），带同一 generation 前缀。
-        let mut queued = 0;
+        let mut results = HashMap::new();
+        let mut queued = 0usize;
         for id in &ids {
             let extra = format!("delete_props:{chat_id}:{generation}:{id}");
             if self.queue.push(
@@ -1187,41 +1375,490 @@ impl App {
                 td::get_message_properties(chat_id, *id).with_extra(&extra),
             ) {
                 queued += 1;
+            } else {
+                // 入队失败的条目按属性未知处理，不能让整张弹窗永远等它。
+                results.insert(*id, crate::store::permissions::MessageProps::default());
             }
         }
         if queued == 0 {
             // 队列满 / 全部入队失败：不能让删除操作卡死，按不可 revoke 直接弹窗。
-            self.delete_properties_pending = None;
-            self.p0_ui.open_delete(ids, false);
-        }
-    }
-
-    pub(crate) fn delete_message(&mut self, message_id: i64, revoke: bool) {
-        self.delete_message_ids(vec![message_id], revoke);
-    }
-
-    fn delete_message_ids(&mut self, ids: Vec<i64>, revoke: bool) {
-        if ids.is_empty() {
+            self.open_delete_dialog(chat_id, ids, &results);
             return;
         }
+        self.delete_properties_pending = Some(DeletePropertiesPending {
+            chat_id,
+            generation,
+            ids,
+            results,
+        });
+    }
+
+    /// 属性收齐后组装删除弹窗：普通删除 +（超级群管理员）按发送者的附加动作。
+    fn open_delete_dialog(
+        &mut self,
+        chat_id: i64,
+        ids: Vec<i64>,
+        props: &HashMap<i64, crate::store::permissions::MessageProps>,
+    ) {
+        let Some((kind, permissions)) = self
+            .chat_by_id(chat_id)
+            .map(|chat| (chat.kind, chat.permissions))
+        else {
+            return;
+        };
+        let all_can_revoke = !ids.is_empty()
+            && ids.iter().all(|id| {
+                props
+                    .get(id)
+                    .and_then(|props| props.can_be_deleted_for_all_users)
+                    .unwrap_or(false)
+            });
+        let can_revoke = Self::delete_revoke_allowed(kind, all_can_revoke);
+        let admin = self.delete_admin_options(chat_id, &ids, props);
+        let permissions_draft = DeleteDraft::permissions_from_chat(&permissions);
+        let draft = DeleteDraft::new(
+            chat_id,
+            ids,
+            can_revoke,
+            can_revoke,
+            admin,
+            permissions_draft,
+        );
+        let community_request = draft.admin.as_ref().and_then(|admin| {
+            if admin.senders.len() == 1 {
+                admin
+                    .community
+                    .as_ref()
+                    .filter(|community| community.can_ban)
+                    .map(|community| (community.community_id, admin.senders[0].key))
+            } else {
+                None
+            }
+        });
+        self.p0_ui.open_delete(draft);
+        if let Some((community_id, sender)) = community_request {
+            self.request_delete_community_chats(community_id, sender);
+        }
+    }
+
+    /// 超级群管理员删除他人消息时的附加动作快照（权限一律来自 TDLib，见 V1）。
+    fn delete_admin_options(
+        &mut self,
+        chat_id: i64,
+        ids: &[i64],
+        props: &HashMap<i64, crate::store::permissions::MessageProps>,
+    ) -> Option<DeleteAdmin> {
+        let (kind, supergroup_id) = self
+            .chat_by_id(chat_id)
+            .map(|chat| (chat.kind, chat.supergroup_id))?;
+        if kind != ChatKind::Group {
+            return None;
+        }
+        let supergroup_id = supergroup_id?;
         if self.mock {
-            self.messages.retain(|message| !ids.contains(&message.id));
+            #[cfg(feature = "demo")]
+            {
+                return self.demo_delete_admin_options(chat_id, ids, props);
+            }
+            #[cfg(not(feature = "demo"))]
+            {
+                return None;
+            }
+        }
+        let info = self.membership.supergroup(supergroup_id)?;
+        if info.is_channel || info.is_direct_messages_group {
+            return None;
+        }
+        let status = info.status;
+        if !status.is_admin() {
+            return None;
+        }
+        let can_delete_messages = status.can_delete_messages();
+        let can_restrict_members = status.can_restrict_members();
+        let mut community = self.delete_community_option(chat_id, info.community_id);
+        let senders = self.delete_senders_for_chat(chat_id, ids, props);
+        if senders.is_empty() {
+            return None;
+        }
+        let can_report_spam = senders
+            .iter()
+            .any(|sender| !sender.report_message_ids.is_empty());
+        if !can_delete_messages && !can_restrict_members && !can_report_spam && community.is_none() {
+            return None;
+        }
+        if senders.len() != 1 {
+            // 社区封禁按单个发送者粒度展示（与 Unigram 一致）。
+            community = None;
+        }
+        Some(DeleteAdmin {
+            can_delete_messages,
+            can_restrict_members,
+            senders,
+            community,
+        })
+    }
+
+    /// 聚合选中消息里的其他发送者（排除自己与“以当前会话身份发送”的消息，规则同 Unigram）。
+    fn delete_senders_for_chat(
+        &self,
+        chat_id: i64,
+        ids: &[i64],
+        props: &HashMap<i64, crate::store::permissions::MessageProps>,
+    ) -> Vec<DeleteSender> {
+        // 按发送者聚合选中消息（排除自己与“以当前会话身份发送”的消息，规则同 Unigram）。
+        let mut order: Vec<DeleteSenderKey> = Vec::new();
+        let mut by_key: HashMap<DeleteSenderKey, DeleteSender> = HashMap::new();
+        for id in ids {
+            let Some(message) = self.messages.iter().find(|message| message.id == *id) else {
+                continue;
+            };
+            if message.outgoing || message.sender_id == 0 {
+                continue;
+            }
+            if message.sender_chat && message.sender_id == chat_id {
+                continue;
+            }
+            let key = if message.sender_chat {
+                DeleteSenderKey::chat(message.sender_id)
+            } else {
+                DeleteSenderKey::user(message.sender_id)
+            };
+            let sender = by_key.entry(key).or_insert_with(|| {
+                order.push(key);
+                let (name, accent, photo) = self.delete_sender_display(message);
+                DeleteSender {
+                    key,
+                    name,
+                    accent,
+                    photo,
+                    message_ids: Vec::new(),
+                    report_message_ids: Vec::new(),
+                }
+            });
+            sender.message_ids.push(*id);
+            if props
+                .get(id)
+                .is_some_and(|props| props.can_report_supergroup_spam())
+            {
+                sender.report_message_ids.push(*id);
+            }
+        }
+        let senders: Vec<DeleteSender> = order
+            .into_iter()
+            .filter_map(|key| by_key.remove(&key))
+            .collect();
+        senders
+    }
+
+    /// 示例构建（仅 UI 截图）：给演示超级群提供一位有全套管理权限的管理员视角。
+    #[cfg(feature = "demo")]
+    fn demo_delete_admin_options(
+        &self,
+        chat_id: i64,
+        ids: &[i64],
+        props: &HashMap<i64, crate::store::permissions::MessageProps>,
+    ) -> Option<DeleteAdmin> {
+        let senders = self.delete_senders_for_chat(chat_id, ids, props);
+        if senders.is_empty() {
+            return None;
+        }
+        let community = (senders.len() == 1).then(|| DeleteCommunity {
+            community_id: 7001,
+            can_ban: true,
+            owned_chat_ids: Some(Vec::new()),
+            joined_chat_ids: Some(vec![2201, 2202, 2203]),
+        });
+        Some(DeleteAdmin {
+            can_delete_messages: true,
+            can_restrict_members: true,
+            senders,
+            community,
+        })
+    }
+
+    fn delete_sender_display(
+        &self,
+        message: &MessageView,
+    ) -> (String, u8, Option<crate::store::models::AvatarPhoto>) {
+        let (mut name, accent, photo) = if message.sender_chat {
+            if let Some(chat) = self.chat_by_id(message.sender_id) {
+                (chat.title.clone(), chat.accent, chat.photo.clone())
+            } else {
+                (
+                    message.sender.clone(),
+                    message.sender_id.rem_euclid(8) as u8,
+                    message.sender_photo.clone(),
+                )
+            }
+        } else if let Some(user) = self.users.get(&message.sender_id) {
+            (user.display(), user.accent, user.photo.clone())
+        } else {
+            (
+                message.sender.clone(),
+                message.sender_id.rem_euclid(8) as u8,
+                message.sender_photo.clone(),
+            )
+        };
+        if name.trim().is_empty() {
+            name = crate::i18n::tr_owned("own.common.them");
+        }
+        (name, accent, photo)
+    }
+
+    fn delete_community_option(
+        &self,
+        chat_id: i64,
+        supergroup_community_id: i64,
+    ) -> Option<DeleteCommunity> {
+        let community_id = if supergroup_community_id != 0 {
+            supergroup_community_id
+        } else {
+            crate::store::community::community_for_chat(chat_id).unwrap_or(0)
+        };
+        if community_id <= 0 {
+            return None;
+        }
+        let Some(info) = crate::store::community::info(community_id) else {
+            crate::store::community::want(community_id);
+            return None;
+        };
+        if !info.status.can_ban_members() || !info.status.can_edit_chat_list() {
+            return None;
+        }
+        Some(DeleteCommunity {
+            community_id,
+            can_ban: true,
+            owned_chat_ids: None,
+            joined_chat_ids: None,
+        })
+    }
+
+    fn request_delete_community_chats(&mut self, community_id: i64, sender: DeleteSenderKey) {
+        if self.mock {
+            return;
+        }
+        let extra = format!(
+            "delete_comm_chats:{community_id}:{}:{}",
+            if sender.is_chat { "c" } else { "u" },
+            sender.id
+        );
+        let queued = self.queue.push(
+            extra,
+            Priority::Low,
+            td::get_community_member_chats(community_id, delete_td_sender(sender)),
+        );
+        if !queued {
+            self.p0_ui.fail_delete_community_chats(sender);
+        }
+    }
+
+    /// 删除弹窗确认：普通删除 + 管理员附加动作（每个动作独立入队，失败可单独提示）。
+    pub(crate) fn submit_delete(&mut self, request: DeleteRequest) {
+        if request.message_ids.is_empty() {
             return;
         }
         let Some(chat_id) = self.selected_chat else {
+            crate::ui::components::toast::error("没有打开的会话，无法删除消息");
             return;
         };
-        let _ = self.queue.push(
-            format!(
-                "p0_delete:{chat_id}:{revoke}:{}",
-                ids.iter()
-                    .map(|id| id.to_string())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
-            Priority::High,
-            td::delete_messages(chat_id, ids, revoke),
+        if request.chat_id != chat_id {
+            crate::ui::components::toast::error("会话已切换，已取消本次删除");
+            eprintln!(
+                "[delete] 取消删除：弹窗绑定会话 {}，当前会话 {chat_id}",
+                request.chat_id
+            );
+            return;
+        }
+        if self.mock {
+            self.messages
+                .retain(|message| !request.message_ids.contains(&message.id));
+            return;
+        }
+        let key = format!(
+            "p0_delete:{chat_id}:{}:{}",
+            request.revoke,
+            request
+                .message_ids
+                .iter()
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
         );
+        if !self.queue.push(
+            key.clone(),
+            Priority::High,
+            td::delete_messages(chat_id, request.message_ids.clone(), request.revoke),
+        ) {
+            report_queue_rejected(&key);
+        }
+        let supergroup_id = self
+            .chat_by_id(chat_id)
+            .and_then(|chat| chat.supergroup_id);
+        // 第二层防御（V1）：弹窗打开后管理员权限可能被别的端改掉，执行前按最新成员状态再判一次。
+        let (manageable_group, can_delete_messages, can_restrict_members) = self
+            .chat_by_id(chat_id)
+            .and_then(|chat| chat.supergroup_id)
+            .and_then(|id| self.membership.supergroup(id))
+            .map(|info| {
+                let manageable = !info.is_channel
+                    && !info.is_direct_messages_group
+                    && info.status.is_admin();
+                (
+                    manageable,
+                    info.status.can_delete_messages(),
+                    info.status.can_restrict_members(),
+                )
+            })
+            .unwrap_or((false, false, false));
+        let mut denied = false;
+        if !request.report_spam.is_empty() {
+            if manageable_group {
+                for (sender, ids) in &request.report_spam {
+                    let Some(supergroup_id) = supergroup_id else {
+                        denied = true;
+                        continue;
+                    };
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let key = format!(
+                        "p0_report_spam:{chat_id}:{}",
+                        delete_sender_key_tag(*sender)
+                    );
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::report_supergroup_spam(supergroup_id, ids.clone()),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if !request.delete_all_messages.is_empty() {
+            if can_delete_messages {
+                for sender in &request.delete_all_messages {
+                    let key = format!(
+                        "p0_del_all_messages:{chat_id}:{}",
+                        delete_sender_key_tag(*sender)
+                    );
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::delete_chat_messages_by_sender(chat_id, delete_td_sender(*sender)),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if !request.delete_all_reactions.is_empty() {
+            if can_delete_messages {
+                for sender in &request.delete_all_reactions {
+                    let key = format!(
+                        "p0_del_all_reactions:{chat_id}:{}",
+                        delete_sender_key_tag(*sender)
+                    );
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::delete_all_recent_message_reactions_from_sender(
+                            chat_id,
+                            delete_td_sender(*sender),
+                        ),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if !request.ban.is_empty() {
+            if can_restrict_members {
+                for sender in &request.ban {
+                    let key =
+                        format!("p0_ban_member:{chat_id}:{}", delete_sender_key_tag(*sender));
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::set_chat_member_status(
+                            chat_id,
+                            delete_td_sender(*sender),
+                            td::ChatMemberStatus::chatMemberStatusBanned {
+                                banned_until_date: 0,
+                            },
+                        ),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if let Some((senders, permissions)) = &request.restrict {
+            if can_restrict_members {
+                let permissions = super::group_edit::group_edit_td_permissions(permissions);
+                for sender in senders {
+                    let key = format!(
+                        "p0_restrict_member:{chat_id}:{}",
+                        delete_sender_key_tag(*sender)
+                    );
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::set_chat_member_status(
+                            chat_id,
+                            delete_td_sender(*sender),
+                            td::ChatMemberStatus::chatMemberStatusRestricted {
+                                is_member: true,
+                                restricted_until_date: 0,
+                                permissions: permissions.clone(),
+                            },
+                        ),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if let Some((community_id, senders)) = &request.community_ban {
+            let can_ban = crate::store::community::info(*community_id).is_some_and(|info| {
+                info.status.can_ban_members() && info.status.can_edit_chat_list()
+            });
+            if can_ban {
+                for sender in senders {
+                    let key = format!(
+                        "p0_community_ban:{community_id}:{}",
+                        delete_sender_key_tag(*sender)
+                    );
+                    if !self.queue.push(
+                        key.clone(),
+                        Priority::High,
+                        td::toggle_community_member_is_banned(
+                            *community_id,
+                            delete_td_sender(*sender),
+                            true,
+                        ),
+                    ) {
+                        report_queue_rejected(&key);
+                    }
+                }
+            } else {
+                denied = true;
+            }
+        }
+        if denied {
+            crate::ui::components::toast::error("权限已变化，部分管理操作未执行");
+            eprintln!("[delete] 权限复核未通过，已跳过部分管理操作 chat={chat_id}");
+        }
     }
 
     pub(crate) fn edit_message_text(
@@ -1229,7 +1866,7 @@ impl App {
         message_id: i64,
         text: String,
         entities: Vec<td::TextEntity>,
-    ) {
+    ) -> bool {
         if self.mock {
             if let Some(message) = self
                 .messages
@@ -1244,12 +1881,12 @@ impl App {
                 });
                 message.edited = true;
             }
-            return;
+            return true;
         }
         let Some(chat_id) = self.selected_chat else {
-            return;
+            return false;
         };
-        let _ = self.queue.push(
+        self.queue.push(
             format!("p0_edit:{chat_id}:{message_id}"),
             Priority::High,
             td::edit_message_text(
@@ -1261,7 +1898,7 @@ impl App {
                     clear_draft: false,
                 },
             ),
-        );
+        )
     }
 
     /// 编辑媒体 / 文件的说明文字（TDLib `editMessageCaption`）。
@@ -1275,7 +1912,7 @@ impl App {
         caption: String,
         entities: Vec<td::TextEntity>,
         show_caption_above_media: bool,
-    ) {
+    ) -> bool {
         if self.mock {
             if let Some(message) = self.messages.iter_mut().find(|m| m.id == message_id) {
                 match &mut message.content {
@@ -1286,21 +1923,21 @@ impl App {
                 message.text = caption;
                 message.edited = true;
             }
-            return;
+            return true;
         }
         let Some(chat_id) = self.selected_chat else {
-            return;
+            return false;
         };
         let mut request = td::edit_message_caption(chat_id, message_id, show_caption_above_media);
         // 空说明 = 移除说明：不设 caption 字段（TDLib 默认 null）。
         if !caption.trim().is_empty() {
             request = request.caption(formatted(&caption, entities));
         }
-        let _ = self.queue.push(
+        self.queue.push(
             format!("p0_edit_caption:{chat_id}:{message_id}"),
             Priority::High,
             request,
-        );
+        )
     }
 
     pub(crate) fn pin_message(&mut self, message_id: i64, disable_notification: bool) {
@@ -1752,7 +2389,8 @@ impl App {
                     return;
                 } else if self.composer_check_send_allowed(chat_id, std::slice::from_ref(item)) {
                     // 换媒体也是发送动作：第二层防御同样复核（V1）。caption 用这条附件自己的
-                    let caption = join_caption(item.caption.trim(), text.trim());
+                    let draft_caption = trim_draft_caption(&text, &entities);
+                    let caption = join_formatted_caption(item.caption.trim(), &draft_caption);
                     let key = format!("p0_edit_media:{chat_id}:{message_id}");
                     if !self.queue.push(
                         key.clone(),
@@ -1760,7 +2398,11 @@ impl App {
                         td::edit_message_media(
                             chat_id,
                             message_id,
-                            attachment_content(item, &caption, false),
+                            attachment_content(
+                                item,
+                                formatted(&caption.text, caption.entities),
+                                false,
+                            ),
                         ),
                     ) {
                         rejected = Some(key);
@@ -1778,7 +2420,10 @@ impl App {
                     crate::store::message::EditTarget::Caption { show_above } => show_above,
                     crate::store::message::EditTarget::Text => false,
                 };
-                self.edit_message_caption(message_id, text, entities, show_above);
+                if !self.edit_message_caption(message_id, text, entities, show_above) {
+                    report_queue_rejected(&format!("p0_edit_caption:{chat_id}:{message_id}"));
+                    return;
+                }
             } else if text.trim().is_empty() {
                 // 正文不能为空，这里不替用户删消息。
                 crate::ui::components::toast::warning(crate::i18n::tr(
@@ -1787,7 +2432,10 @@ impl App {
                 ));
                 return;
             } else {
-                self.edit_message_text(message_id, text, entities);
+                if !self.edit_message_text(message_id, text, entities) {
+                    report_queue_rejected(&format!("p0_edit:{chat_id}:{message_id}"));
+                    return;
+                }
             }
             // 入队失败：消息没改成，保留草稿与附件让用户重试（V3 不许静默）。
             if let Some(key) = rejected {
@@ -1896,7 +2544,10 @@ impl App {
             // 分批规则全部在 build_send_plan（store::attachment::batches）：图片 + 视频同组、
             // 音频 / 文档各自成组、动图单独一条、每组最多 10 条。
             let mut rejected = None;
-            for (order, chunk) in build_send_plan(&items, &text).into_iter().enumerate() {
+            for (order, chunk) in build_send_plan(&items, &text, &entities)
+                .into_iter()
+                .enumerate()
+            {
                 // key 必须唯一：同一秒内连点发送、或一次发送分出多批，秒级时间戳会撞 key
                 // 被 RequestQueue 当成重复请求丢掉（消息静默丢失）。
                 let extra = send_album_queue_key(chat_id, &chunk.key);
@@ -1965,34 +2616,85 @@ impl App {
         let matches = self
             .delete_properties_pending
             .as_ref()
-            .is_some_and(|(c, g, _, _)| *c == chat_id && *g == generation);
+            .is_some_and(|pending| {
+                pending.chat_id == chat_id && pending.generation == generation
+            });
         if !matches {
             return;
         }
-        let can_delete_for_all = update
-            .get("can_be_deleted_for_all_users")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if let Some((_, _, _, results)) = self.delete_properties_pending.as_mut() {
-            results.insert(message_id, can_delete_for_all);
+        let props = crate::store::permissions::MessageProps::from_json(update);
+        let ready = {
+            let Some(pending) = self.delete_properties_pending.as_mut() else {
+                return;
+            };
+            pending.results.insert(message_id, props);
+            pending.results.len() >= pending.ids.len()
+        };
+        if !ready {
+            return;
         }
-        // 上面用 as_mut() 判过 pending 存在：拿不到就直接返回（H12）。
-        let Some((_, _, ids, results)) = self.delete_properties_pending.take() else {
+        let Some(pending) = self.delete_properties_pending.take() else {
             return;
         };
-        // 只有全部消息都能 revoke 时才显示开关（`All()` 判定）。
-        let all_can_revoke = !ids.is_empty()
-            && ids
-                .iter()
-                .all(|id| results.get(id).copied().unwrap_or(false));
-        let chat_kind = self
-            .chat_by_id(chat_id)
-            .map(|chat| chat.kind)
-            .unwrap_or(crate::store::models::ChatKind::Private);
-        // 只有私聊 / 普通群（含超级群）显示 revoke
-        // 频道与「我的收藏」（Saved）永不显示。
-        let can_revoke = Self::delete_revoke_allowed(chat_kind, all_can_revoke);
-        self.p0_ui.open_delete(ids, can_revoke);
+        self.open_delete_dialog(chat_id, pending.ids, &pending.results);
+    }
+
+    /// `getCommunityMemberChats` 回包：更新删除弹窗里的社区封禁提示 / 二次确认。
+    fn on_delete_community_chats_response(&mut self, extra: &str, update: &Value) -> bool {
+        let Some(rest) = extra.strip_prefix("delete_comm_chats:") else {
+            return false;
+        };
+        let parts: Vec<&str> = rest.split(':').collect();
+        let (Some(_community_id), Some(kind), Some(id)) = (
+            parts.first().and_then(|v| v.parse::<i64>().ok()),
+            parts.get(1).copied(),
+            parts.get(2).and_then(|v| v.parse::<i64>().ok()),
+        ) else {
+            return true;
+        };
+        let sender = if kind == "c" {
+            DeleteSenderKey::chat(id)
+        } else {
+            DeleteSenderKey::user(id)
+        };
+        let ids = |field: &str| -> Vec<i64> {
+            update
+                .get(field)
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(crate::store::models::int_of)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        self.p0_ui.set_delete_community_chats(
+            sender,
+            ids("owned_chat_ids"),
+            ids("joined_chat_ids"),
+        );
+        true
+    }
+
+    /// `getCommunityMemberChats` 失败 / 超时：只收起辅助提示，不打断删除流程。
+    pub(crate) fn on_delete_community_chats_error(&mut self, extra: &str) {
+        let Some(rest) = extra.strip_prefix("delete_comm_chats:") else {
+            return;
+        };
+        let parts: Vec<&str> = rest.split(':').collect();
+        let (Some(kind), Some(id)) = (
+            parts.get(1).copied(),
+            parts.get(2).and_then(|v| v.parse::<i64>().ok()),
+        ) else {
+            return;
+        };
+        let sender = if kind == "c" {
+            DeleteSenderKey::chat(id)
+        } else {
+            DeleteSenderKey::user(id)
+        };
+        self.p0_ui.fail_delete_community_chats(sender);
     }
 
     pub(crate) fn on_p0_response(&mut self, kind: &str, extra: &str, update: &Value) -> bool {
@@ -2035,6 +2737,9 @@ impl App {
         if extra.starts_with("delete_props:") {
             self.on_delete_properties_response(extra, update);
             return true;
+        }
+        if extra.starts_with("delete_comm_chats:") {
+            return self.on_delete_community_chats_response(extra, update);
         }
         if extra.starts_with("msg_link:") && kind == "messageLink" {
             // "复制链接"必须真的写剪贴板（V2：按钮做它名字说的事）。
@@ -2079,31 +2784,10 @@ impl App {
                 self.message_reactions_requested.remove(&chat_id);
                 // 解析集中在 `AvailableReactions::from_json`（含 allow_custom_emoji）：
                 // 回应栏取前 6 个，选择器用完整集合与自定义权限。
-                let available = crate::store::permissions::AvailableReactions::from_json(update);
-                let custom_ids = available.custom_emoji_ids();
-                let allow_custom = available.allow_custom;
-                let top = available.top.clone();
-                let recent = available.recent.clone();
-                let popular = available.popular.clone();
-                self.message_reactions_available.insert(chat_id, available);
-                if !custom_ids.is_empty() {
-                    self.ensure_custom_emojis(custom_ids);
-                }
-                // 回应选择器可能先于预取回包打开：同会话的 picker 要立即补上真实列表，
-                // 不能停留在打开瞬间的空快照。
-                if self.selected_chat == Some(chat_id) {
-                    if let Some(picker) = self.emoji_picker.as_mut() {
-                        if matches!(
-                            picker.host,
-                            crate::ui::overlays::emoji_picker::Host::Reaction { .. }
-                        ) {
-                            picker.allow_custom_emoji = Some(allow_custom);
-                            picker.reaction_top = top;
-                            picker.reaction_recent = recent;
-                            picker.reaction_popular = popular;
-                        }
-                    }
-                }
+                self.message_reactions_available.insert(
+                    chat_id,
+                    crate::store::permissions::AvailableReactions::from_json(update),
+                );
             }
             return true;
         }

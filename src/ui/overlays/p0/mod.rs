@@ -12,9 +12,10 @@ mod state;
 
 pub use host::P0Ui;
 pub use state::{
-    ChecklistDraft, ContactPickerDraft, CreateDraft, ForwardDraft, ForwardOptions, LocationDraft,
-    NewChatDraft, P0Action, P0Data, P0Dialog, PollMediaPick, PollPreviewKind, ReportDraft,
-    ReportReason,
+    ChecklistDraft, ContactPickerDraft, CreateDraft, DeleteActionGroup, DeleteAdmin,
+    DeleteCommunity, DeleteDraft, DeleteRequest, DeleteSender, DeleteSenderKey, ForwardDraft,
+    ForwardOptions, LocationDraft, NewChatDraft, P0Action, P0Data, P0Dialog, PollMediaPick,
+    PollPreviewKind, ReportDraft, ReportReason,
 };
 
 pub use compose::map_rect;

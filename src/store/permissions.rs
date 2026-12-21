@@ -13,8 +13,6 @@
 
 use serde_json::Value;
 
-use crate::data::emoji::EmojiRef;
-
 use super::membership::{MemberStatus, MembershipStore};
 use super::models::{ChatItem, ChatKind};
 
@@ -28,13 +26,23 @@ pub struct ChatPermissions {
     pub can_send_videos: Option<bool>,
     pub can_send_documents: Option<bool>,
     pub can_send_audios: Option<bool>,
+    pub can_send_voice_notes: Option<bool>,
+    pub can_send_video_notes: Option<bool>,
     pub can_send_polls: Option<bool>,
     pub can_send_other_messages: Option<bool>,
+    pub can_add_link_previews: Option<bool>,
     /// TDLib `chatPermissions.can_react_to_messages`：能否对消息添加回应。
     ///
     /// 回应入口（右键顶部回应条 / 气泡回应按钮）的唯一数据来源（V1）。
     /// `None` = 未知（老版本 TDLib 未下发），按允许处理。
     pub can_react_to_messages: Option<bool>,
+    /// 以下权限不参与输入条附件菜单，但“限制成员”面板要按群默认权限给出初值。
+    /// 缺省一律按允许处理，与旧 TDLib 字段缺失时的规则一致。
+    pub can_change_info: Option<bool>,
+    pub can_invite_users: Option<bool>,
+    pub can_pin_messages: Option<bool>,
+    pub can_edit_tag: Option<bool>,
+    pub can_create_topics: Option<bool>,
 }
 
 impl ChatPermissions {
@@ -50,14 +58,22 @@ impl ChatPermissions {
             can_send_videos: Self::bit(value, "can_send_videos"),
             can_send_documents: Self::bit(value, "can_send_documents"),
             can_send_audios: Self::bit(value, "can_send_audios"),
+            can_send_voice_notes: Self::bit(value, "can_send_voice_notes"),
+            can_send_video_notes: Self::bit(value, "can_send_video_notes"),
             can_send_polls: Self::bit(value, "can_send_polls"),
             can_send_other_messages: Self::bit(value, "can_send_other_messages"),
+            can_add_link_previews: Self::bit(value, "can_add_link_previews"),
             can_react_to_messages: Self::bit(value, "can_react_to_messages"),
+            can_change_info: Self::bit(value, "can_change_info"),
+            can_invite_users: Self::bit(value, "can_invite_users"),
+            can_pin_messages: Self::bit(value, "can_pin_messages"),
+            can_edit_tag: Self::bit(value, "can_edit_tag"),
+            can_create_topics: Self::bit(value, "can_create_topics"),
         }
     }
 
     /// 未知放开：没有该位时按允许处理。
-    fn allowed(bit: Option<bool>) -> bool {
+    pub fn allowed(bit: Option<bool>) -> bool {
         bit != Some(false)
     }
 }
@@ -268,65 +284,30 @@ impl<'a> SendRights<'a> {
 /// （频道永远 false —— TDLib 明确「频道聊天排除自定义反应」）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AvailableReactions {
-    /// top -> recent -> popular 合并去重后的回应（回应胶囊用）。
-    pub emojis: Vec<AvailableReactionChoice>,
+    /// top -> recent -> popular 合并去重后的 emoji（回应胶囊用）。
+    pub emojis: Vec<String>,
     /// `top_reactions`：该会话最常用的回应（展开面板第一组）。
-    pub top: Vec<AvailableReactionChoice>,
+    pub top: Vec<String>,
     /// `recent_reactions`：本人最近用过（展开面板第二组；受限会话不用）。
-    pub recent: Vec<AvailableReactionChoice>,
+    pub recent: Vec<String>,
     /// `popular_reactions`：全局热门。
-    pub popular: Vec<AvailableReactionChoice>,
+    pub popular: Vec<String>,
     /// 是否允许自定义（TGS 动态）emoji 反应。频道恒为 false。
     pub allow_custom: bool,
-    /// `are_tags`：这些回应实际是“我的收藏”的标签；服务端可以只下发
-    /// `reactionTypeCustomEmoji`，即使 `allow_custom_emoji` 为 false 也可使用。
-    pub are_tags: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AvailableReactionChoice {
-    pub value: EmojiRef,
-    pub needs_premium: bool,
 }
 
 impl AvailableReactions {
     /// 从 `availableReactions` JSON 解析。
     pub fn from_json(value: &Value) -> Self {
-        fn collect(value: &Value, key: &str) -> Vec<AvailableReactionChoice> {
+        fn collect(value: &Value, key: &str) -> Vec<String> {
             let Some(list) = value.get(key).and_then(Value::as_array) else {
                 return Vec::new();
             };
             let mut out = Vec::new();
             for reaction in list {
-                let reaction_type = reaction.get("type");
-                let parsed = match reaction_type
-                    .and_then(|value| value.get("@type"))
-                    .and_then(Value::as_str)
-                {
-                    Some("reactionTypeEmoji") => reaction_type
-                        .and_then(|value| value.get("emoji"))
-                        .and_then(Value::as_str)
-                        .filter(|emoji| !emoji.is_empty())
-                        .map(|emoji| EmojiRef::Unicode(emoji.to_owned())),
-                    Some("reactionTypeCustomEmoji") => reaction_type
-                        .and_then(|value| super::models::int_field(value, "custom_emoji_id"))
-                        .filter(|id| *id > 0)
-                        .map(EmojiRef::Custom),
-                    _ => None,
-                };
-                if let Some(value) = parsed {
-                    let option = AvailableReactionChoice {
-                        value,
-                        needs_premium: reaction
-                            .get("needs_premium")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                    };
-                    if !out
-                        .iter()
-                        .any(|existing: &AvailableReactionChoice| existing.value == option.value)
-                    {
-                        out.push(option);
+                if let Some(emoji) = reaction.pointer("/type/emoji").and_then(Value::as_str) {
+                    if !out.iter().any(|existing| existing == emoji) {
+                        out.push(emoji.to_string());
                     }
                 }
             }
@@ -336,10 +317,10 @@ impl AvailableReactions {
         let recent = collect(value, "recent_reactions");
         let popular = collect(value, "popular_reactions");
         // 胶囊用的合并集：top -> recent -> popular 去重。
-        let mut emojis: Vec<AvailableReactionChoice> = Vec::new();
-        for option in top.iter().chain(recent.iter()).chain(popular.iter()) {
-            if !emojis.iter().any(|existing| existing.value == option.value) {
-                emojis.push(option.clone());
+        let mut emojis: Vec<String> = Vec::new();
+        for emoji in top.iter().chain(recent.iter()).chain(popular.iter()) {
+            if !emojis.iter().any(|existing| existing == emoji) {
+                emojis.push(emoji.clone());
             }
         }
         Self {
@@ -351,28 +332,7 @@ impl AvailableReactions {
                 .get("allow_custom_emoji")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            are_tags: value
-                .get("are_tags")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
         }
-    }
-
-    /// 服务端为该消息明确给出的回应；标签场景用它确认自定义 emoji 可发送。
-    pub fn contains(&self, reaction: &EmojiRef) -> bool {
-        self.option(reaction).is_some()
-    }
-
-    pub fn option(&self, reaction: &EmojiRef) -> Option<&AvailableReactionChoice> {
-        self.emojis.iter().find(|item| &item.value == reaction)
-    }
-
-    /// 回应展示所需的自定义 emoji id（与普通 Unicode emoji 分开取）。
-    pub fn custom_emoji_ids(&self) -> Vec<i64> {
-        self.emojis
-            .iter()
-            .filter_map(|item| item.value.as_custom())
-            .collect()
     }
 }
 
@@ -551,6 +511,14 @@ impl MessageProps {
     }
     pub fn can_report(self) -> bool {
         self.can_report_chat == Some(true) || self.can_report_supergroup_spam == Some(true)
+    }
+
+    /// 管理员对超级群垃圾消息的举报权限（`reportSupergroupSpam` 唯一判定，见 V1）。
+    ///
+    /// 与 [MessageProps::can_report] 区分：后者把面向 Telegram 审核的 `reportChat`
+    /// 也算进来，而管理员删除弹窗里的“举报垃圾信息”只能走 `reportSupergroupSpam`。
+    pub fn can_report_supergroup_spam(self) -> bool {
+        self.can_report_supergroup_spam == Some(true)
     }
 }
 

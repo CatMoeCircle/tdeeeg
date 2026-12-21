@@ -417,7 +417,12 @@ fn audio_badge_icon(state: super::media::LoadState) -> Option<Icon> {
 }
 
 /// messageAudio：真实圆形封面 + 标题 + 表演者 / GStreamer 进度 + 下载状态。
-fn audio(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option<f32>) -> f32 {
+pub(super) fn audio(
+    ui: &mut Ui,
+    msg: &MessageView,
+    item: &FileItem,
+    fixed_width: Option<f32>,
+) -> f32 {
     use super::media::{download_state, emit_action, paint, request, LoadState, MediaActionEvent};
 
     let msg_id = msg.id.max(0) as u64;

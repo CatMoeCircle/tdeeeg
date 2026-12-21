@@ -617,6 +617,20 @@ impl App {
                 self.group_edit_request_timeout(&key);
             } else if key.starts_with("callback_query:") {
                 self.on_bot_callback_timeout(&key);
+            } else if key.starts_with("delete_props:") {
+                // 属性查询超时也要收齐当前这一条，否则删除弹窗会一直不出现。
+                self.on_delete_properties_response(&key, &serde_json::Value::Null);
+            } else if key.starts_with("delete_comm_chats:") {
+                self.on_delete_community_chats_error(&key);
+            } else if key.starts_with("p0_del_all_")
+                || key.starts_with("p0_ban_member:")
+                || key.starts_with("p0_restrict_member:")
+                || key.starts_with("p0_community_ban:")
+                || key.starts_with("p0_report_spam:")
+                || key.starts_with("p0_delete:")
+            {
+                eprintln!("[tdlib] 删除 / 管理操作超时：{key}");
+                crate::ui::components::toast::error("操作超时，请重试");
             }
         }
         // 历史补页到点就再要一页：TDLib 的 getChatHistory 先只回本地缓存，其余异步补齐。
