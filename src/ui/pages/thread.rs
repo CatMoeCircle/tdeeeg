@@ -321,6 +321,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
         egui::pos2(pane.left(), band_bottom - composer_h),
         egui::pos2(pane.right(), band_bottom),
     );
+    crate::ui::components::toast::set_bottom_chrome(ui.ctx(), band);
     let mut band_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(band)

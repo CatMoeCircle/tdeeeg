@@ -665,7 +665,7 @@ impl App {
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
             self.show_bot_callback_alert(ui.ctx());
-            crate::ui::components::toast::render(ui.ctx());
+            crate::ui::components::toast::render(ui.ctx(), body_rect);
             return;
         }
         // 登录流程页面（手机号 / 验证码 / 两步验证）：整窗居中，不带侧边导航
@@ -680,7 +680,7 @@ impl App {
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
             self.show_bot_callback_alert(ui.ctx());
-            crate::ui::components::toast::render(ui.ctx());
+            crate::ui::components::toast::render(ui.ctx(), body_rect);
             return;
         }
 
@@ -868,6 +868,7 @@ impl App {
                 egui::pos2(area.right(), area.bottom()),
             );
             let layout = crate::ui::layout::bottom_nav::layout(strip, safe_for_nav);
+            crate::ui::components::toast::set_bottom_chrome(ui.ctx(), layout.bar);
             // 账号切换浮层会自己画当前「个人资料」胶囊并复用这组底栏几何；
             // 菜单打开时不再叠画四项底栏，只保留当前项的收起状态。
             if !self.account_menu_open {
@@ -1199,7 +1200,7 @@ impl App {
         // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
         self.show_confirm_gate(ui.ctx());
         self.show_bot_callback_alert(ui.ctx());
-        crate::ui::components::toast::render(ui.ctx());
+        crate::ui::components::toast::render(ui.ctx(), body_rect);
 
         if std::env::var_os("TD_PROFILE_DEBUG").is_some() {
             eprintln!("[profile-debug] root toast stage");

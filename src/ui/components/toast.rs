@@ -9,6 +9,8 @@
 //! - 底部燃烧线 2px（h-0.5）：语义色横向渐变、两端透明、origin-left scaleX 1→0；
 //! - 进场：translateY(100%) → 0，400ms cubic-bezier(.23,1,.32,1)，透明度 240ms；
 //! - 关闭：下滑 + 淡出 280ms，再折叠高度 200ms；悬停/拖动暂停倒计时；下滑超过 40 关闭。
+//! - 窄屏（<640pt）：宽度收进安全区（左右至少 16pt），各位置档统一水平居中；垂直位置
+//!   使用避开输入条 / 底部导航后的内容区；进场从左侧滑入、关闭向右滑出，保持下滑关闭。
 
 use std::sync::Mutex;
 
@@ -93,6 +95,9 @@ const WIDTH: f32 = 356.0;
 const MARGIN_SIDE: f32 = 32.0;
 const MARGIN_TOP: f32 = 16.0;
 const MARGIN_BOTTOM: f32 = 32.0;
+const NARROW_EDGE_MARGIN: f32 = 16.0;
+const NARROW_CHROME_GAP: f32 = 12.0;
+const SLIDE_CLEARANCE: f32 = 16.0;
 const GAP: f32 = 10.0;
 const PAD: f32 = 16.0;
 const RADIUS: f32 = 12.0;
@@ -163,6 +168,44 @@ pub fn info(content: impl Into<String>) {
     show(Kind::Info, content);
 }
 
+fn bottom_chrome_id() -> Id {
+    Id::unique("toast_bottom_chrome")
+}
+
+/// 登记本帧底部交互区（输入条 / 底部导航条），窄屏 Toast 会停在它的上方。
+///
+/// 存 pass 号而不是“每帧清零”，页面切换或走冻结路径时不会沿用上一帧的旧坐标。
+pub(crate) fn set_bottom_chrome(ctx: &egui::Context, rect: Rect) {
+    if !rect.top().is_finite() {
+        return;
+    }
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        let top = data
+            .get_temp::<(u64, f32)>(bottom_chrome_id())
+            .filter(|(stored_pass, _)| *stored_pass == pass)
+            .map(|(_, top)| top.min(rect.top()))
+            .unwrap_or(rect.top());
+        data.insert_temp(bottom_chrome_id(), (pass, top));
+    });
+}
+
+fn bottom_chrome_top(ctx: &egui::Context) -> Option<f32> {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp::<(u64, f32)>(bottom_chrome_id()))
+        .filter(|(stored_pass, _)| *stored_pass == pass)
+        .map(|(_, top)| top)
+}
+
+fn safe_toast_bounds(ctx: &egui::Context, bounds: Rect) -> Rect {
+    let top = bounds.top() + crate::ui::top_safe_inset(ctx).max(0.0);
+    let bottom = bounds.bottom();
+    let mut safe = Rect::from_min_max(Pos2::new(bounds.left(), top), bounds.max);
+    let bottom_inset = crate::ui::bottom_safe_inset(ctx, bottom).max(0.0);
+    safe.max.y = (safe.bottom() - bottom_inset).max(safe.top());
+    safe
+}
+
 fn ease_out_quint(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(5)
@@ -227,6 +270,9 @@ fn paint_fuse(ui: &egui::Ui, card: Rect, color: Color32, progress: f32, alpha: f
     let corner_inset = 6.0;
     let x_min = card.left() + corner_inset;
     let x_max = card.right() - corner_inset;
+    if x_max <= x_min {
+        return;
+    }
     let y0 = card.bottom() - 2.0;
     let y1 = card.bottom();
     let mut mesh = egui::Mesh::default();
@@ -247,7 +293,10 @@ fn paint_fuse(ui: &egui::Ui, card: Rect, color: Color32, progress: f32, alpha: f
 }
 
 /// 每帧调用（App::ui 末尾）：布局 + 绘制 + 动效 + 交互。
-pub fn render(ctx: &egui::Context) {
+///
+/// `bounds` 是标题栏与系统安全区面板之后、输入法 / 表情抽屉之上留给页面的区域；
+/// 窄屏在其安全区里排布，宽屏仅用它同步收紧输入法 / 抽屉打开后的底边。
+pub fn render(ctx: &egui::Context, bounds: Rect) {
     let now = ctx.input(|i| i.time);
     let pointer = ctx.pointer_hover_pos();
     let mut st = match STATE.lock() {
@@ -265,6 +314,22 @@ pub fn render(ctx: &egui::Context) {
     st.last_frame = now;
     let dt = dt as f32;
     let nowf = now;
+    let narrow = crate::ui::narrow_full_bleed(ctx);
+    let screen = if narrow {
+        safe_toast_bounds(ctx, bounds)
+    } else {
+        let mut screen = ctx.viewport_rect();
+        screen.max.y = screen.bottom().min(bounds.bottom()).max(screen.top());
+        screen
+    };
+    let card_w = if narrow {
+        WIDTH.min((screen.width() - NARROW_EDGE_MARGIN * 2.0).max(1.0))
+    } else {
+        WIDTH
+    };
+    let target_x = screen.center().x - card_w * 0.5;
+    let entry_x = target_x - (screen.left() - card_w - SLIDE_CLEARANCE);
+    let exit_x = screen.right() + SLIDE_CLEARANCE - target_x;
 
     // 首次（born < 0）补出生时间
     for item in &mut st.items {
@@ -278,7 +343,7 @@ pub fn render(ctx: &egui::Context) {
         Id::unique("toast_measure"),
     ));
     let ink = toast_ink();
-    let content_wrap = WIDTH - PAD * 2.0 - 18.0 - 8.0 - 24.0 - 8.0;
+    let content_wrap = (card_w - PAD * 2.0 - 18.0 - 8.0 - 24.0 - 8.0).max(1.0);
 
     // 悬停判断（上一帧的矩形），悬停暂停倒计时
     for item in &mut st.items {
@@ -294,7 +359,7 @@ pub fn render(ctx: &egui::Context) {
         kind: Kind,
         height: f32,
         card_h: f32,
-        draw_offset: f32,
+        offset: Vec2,
         alpha: f32,
         galley: std::sync::Arc<egui::Galley>,
         close_start: Option<f64>,
@@ -327,35 +392,51 @@ pub fn render(ctx: &egui::Context) {
         }
 
         let age = (nowf - item.born) as f32;
-        let (height, draw_offset, alpha) = if let Some(start) = item.close_start {
+        let (height, offset, alpha) = if let Some(start) = item.close_start {
             let t = ((nowf - start) as f32 / EXIT as f32).clamp(0.0, 1.0);
-            let e = ease_out_cubic(t);
-            if t >= 1.0 {
-                let t2 = ((nowf - start) as f32 - EXIT as f32) / COLLAPSE as f32;
-                if t2 >= 1.0 {
-                    remove.push(item.id);
-                    continue;
+            if narrow {
+                let e = ease_out_cubic(t);
+                if t >= 1.0 {
+                    let t2 = ((nowf - start) as f32 - EXIT as f32) / COLLAPSE as f32;
+                    if t2 >= 1.0 {
+                        remove.push(item.id);
+                        continue;
+                    }
+                    let c = ease_out_cubic(t2.clamp(0.0, 1.0));
+                    (card_h * (1.0 - c), Vec2::new(exit_x, 0.0), 0.0)
+                } else {
+                    (card_h, Vec2::new(exit_x * e, 0.0), 1.0 - e)
                 }
-                let c = ease_out_cubic(t2.clamp(0.0, 1.0));
-                (card_h * (1.0 - c), e * card_h, 0.0)
             } else {
-                (card_h, e * card_h, 1.0 - e)
+                let e = ease_out_cubic(t);
+                if t >= 1.0 {
+                    let t2 = ((nowf - start) as f32 - EXIT as f32) / COLLAPSE as f32;
+                    if t2 >= 1.0 {
+                        remove.push(item.id);
+                        continue;
+                    }
+                    let c = ease_out_cubic(t2.clamp(0.0, 1.0));
+                    (card_h * (1.0 - c), Vec2::new(0.0, e * card_h), 0.0)
+                } else {
+                    (card_h, Vec2::new(0.0, e * card_h), 1.0 - e)
+                }
             }
         } else {
             let t = (age / SLIDE as f32).clamp(0.0, 1.0);
             let e = ease_out_quint(t);
-            (
-                (card_h),
-                (1.0 - e) * (card_h + GAP),
-                (age / 0.24).clamp(0.0, 1.0),
-            )
+            let alpha = (age / 0.24).clamp(0.0, 1.0);
+            if narrow {
+                (card_h, Vec2::new(-entry_x * (1.0 - e), 0.0), alpha)
+            } else {
+                (card_h, Vec2::new(0.0, (1.0 - e) * (card_h + GAP)), alpha)
+            }
         };
         draws.push(DrawItem {
             id: item.id,
             kind: item.kind,
             height,
             card_h,
-            draw_offset,
+            offset,
             alpha,
             galley,
             close_start: item.close_start,
@@ -373,27 +454,66 @@ pub fn render(ctx: &egui::Context) {
         return;
     }
 
-    let screen = ctx.viewport_rect();
     let total: f32 =
         draws.iter().map(|d| d.height).sum::<f32>() + GAP * (draws.len().saturating_sub(1)) as f32;
     let placement = st.placement.min(PLACEMENTS.len() - 1);
     let x = match placement {
-        0 | 4 => screen.left() + MARGIN_SIDE,
-        2 | 6 => screen.right() - MARGIN_SIDE - WIDTH,
-        _ => screen.center().x - WIDTH * 0.5,
+        0 | 4 if !narrow => screen.left() + MARGIN_SIDE,
+        2 | 6 if !narrow => screen.right() - MARGIN_SIDE - WIDTH,
+        _ => target_x,
+    };
+    let narrow_region = if narrow {
+        let top = screen.top() + NARROW_EDGE_MARGIN;
+        let bottom = bottom_chrome_top(ctx)
+            .map(|chrome_top| chrome_top - NARROW_CHROME_GAP)
+            .unwrap_or(screen.bottom() - NARROW_EDGE_MARGIN)
+            .min(screen.bottom() - NARROW_EDGE_MARGIN)
+            .max(top);
+        Rect::from_min_max(
+            Pos2::new(screen.left(), top),
+            Pos2::new(screen.right(), bottom),
+        )
+    } else {
+        screen
     };
     let mut y = match placement {
-        0..=2 => screen.top() + MARGIN_TOP,
-        3 => screen.center().y - total * 0.5,
-        _ => screen.bottom() - MARGIN_BOTTOM - total,
+        0..=2 => {
+            if narrow {
+                narrow_region.top()
+            } else {
+                screen.top() + MARGIN_TOP
+            }
+        }
+        3 => {
+            if narrow {
+                narrow_region.center().y - total * 0.5
+            } else {
+                screen.center().y - total * 0.5
+            }
+        }
+        _ => {
+            if narrow {
+                narrow_region.bottom() - total
+            } else {
+                screen.bottom() - MARGIN_BOTTOM - total
+            }
+        }
     };
+    if narrow {
+        let max_y = narrow_region.bottom() - total;
+        y = if max_y >= narrow_region.top() {
+            y.clamp(narrow_region.top(), max_y)
+        } else {
+            narrow_region.top()
+        };
+    }
 
     let mut closed_ids: Vec<u64> = Vec::new();
     let mut hover_rects: Vec<(u64, Rect)> = Vec::new();
     let mut drag_updates: Vec<(u64, f32)> = Vec::new();
     for d in &draws {
-        // 下滑拖动位移（0.55 阻尼近似 的橡皮筋），从上一帧状态起画
-        let card_top = y + d.draw_offset + d.drag.max(0.0) * 0.55;
+        // 下滑拖动位移（0.55 阻尼近似的橡皮筋），从上一帧状态起画
+        let card_pos = Pos2::new(x + d.offset.x, y + d.offset.y + d.drag.max(0.0) * 0.55);
         let alpha = d.alpha;
         let id = d.id;
         let kind = d.kind;
@@ -405,11 +525,11 @@ pub fn render(ctx: &egui::Context) {
 
         egui::Area::new(Id::unique(("toast", id)))
             .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(x, card_top))
+            .fixed_pos(card_pos)
             .interactable(true)
             .show(ctx, |ui| {
                 let (rect, resp) =
-                    ui.allocate_exact_size(Vec2::new(WIDTH, d.card_h), Sense::click_and_drag());
+                    ui.allocate_exact_size(Vec2::new(card_w, d.card_h), Sense::click_and_drag());
                 hover_rects.push((id, rect));
                 let p = ui.painter();
                 // shadow + 卡片底：阴影也必须跟着 alpha 淡出。折叠阶段 alpha=0 时

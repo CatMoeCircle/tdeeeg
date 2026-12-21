@@ -367,6 +367,13 @@ pub fn show(
     // 键盘 / 表情抽屉已经把整个页面抬起时 bottom_safe 为 0（不重复留白）。
     let bottom_safe = crate::ui::bottom_safe_inset(ui.ctx(), pane.bottom());
     let bottom_inset = bar_height + tag_bottom_h + bottom_safe;
+    crate::ui::components::toast::set_bottom_chrome(
+        ui.ctx(),
+        egui::Rect::from_min_max(
+            egui::pos2(pane.left(), pane.bottom() - bottom_inset),
+            pane.max,
+        ),
+    );
     // 消息容器铺满整页：页头 / 置顶卡 / 输入条浮在上面，消息从它们背后滚过。
     let scroll_rect = pane;
     let scroll_height = scroll_rect.height().max(80.0);
