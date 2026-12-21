@@ -1685,7 +1685,7 @@ impl App {
                     }
                 }
             }
-            // 名称行后缀：via bot 显示「通过 @bot」，guest bot 调用者显示「给 调用者」。
+            // 名称行后缀：via bot 取活跃用户名；guest bot 的发送者和调用者都取短名。
             message.via_bot_username = if message.via_bot_user_id > 0 {
                 if let Some(user) = self.users.get(&message.via_bot_user_id) {
                     user.username
@@ -1703,7 +1703,7 @@ impl App {
             };
             message.guest_bot_caller = match message.guest_bot_caller_id {
                 id if id > 0 => match self.users.get(&id) {
-                    Some(user) => Some(user.display()),
+                    Some(user) => Some(user.short_display()),
                     None => {
                         if !missing_users.contains(&id) {
                             missing_users.push(id);
@@ -1726,6 +1726,15 @@ impl App {
                 },
                 _ => None,
             };
+            if message.guest_bot_caller_id != 0 {
+                if message.sender_chat {
+                    if let Some((name, ..)) = chat_meta.get(&message.sender_id) {
+                        message.guest_bot_sender = Some(name.trim().to_owned());
+                    }
+                } else if let Some(user) = self.users.get(&message.sender_id) {
+                    message.guest_bot_sender = Some(user.short_display());
+                }
+            }
             if let Some(kind) = selected_kind {
                 super::member_tags::apply_member_tag(message, selected_chat_id, kind, member_tags);
             } else {

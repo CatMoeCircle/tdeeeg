@@ -34,6 +34,8 @@ pub fn mock_chats() -> Vec<ChatItem> {
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(0)
         - 2 * 86_400;
+    let custom_preview = "🤖 新版客户端 12.1 已发布：话题分组、AI 摘要";
+    let custom_preview_emoji = (0, "🤖".len(), 900_006);
     let mut items = vec![
         // 0a. 本地视频：demo 里直接读系统「视频」目录，点开就播。
         ChatItem {
@@ -100,7 +102,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 1003,
             title: "Telegram 中文频道".to_owned(),
-            last_message: "新版客户端 12.1 已发布：话题分组、AI 摘要。".to_owned(),
+            last_message: custom_preview.to_owned(),
             unread: 12,
             order: 998_000,
             kind: ChatKind::Channel,
@@ -108,6 +110,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
             accent: 5,
             time_text: "14:05".to_owned(),
             media: Some(MediaKind::Link),
+            last_text_custom_emojis: vec![custom_preview_emoji],
             ..Default::default()
         },
         // 4. 私聊：在线 + 正在输入
@@ -132,7 +135,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 1005,
             title: "前端摸鱼群".to_owned(),
-            last_message: "own.legacy.sticker".to_owned(),
+            last_message: format!("😀{}", crate::i18n::tr_owned("own.legacy.sticker")),
             unread: 128,
             order: 996_000,
             kind: ChatKind::Group,
@@ -283,6 +286,18 @@ pub fn mock_chats() -> Vec<ChatItem> {
             },
             ..Default::default()
         },
+        // 14c. 发送者名称显示规则样例（超级群）。
+        ChatItem {
+            id: 1016,
+            title: "名称规则样例群".to_owned(),
+            last_message: "普通媒体不显示名称，频道身份媒体显示名称。".to_owned(),
+            order: 986_400,
+            kind: ChatKind::Group,
+            supergroup_id: Some(1016_900),
+            accent: 2,
+            time_text: "11:43".to_owned(),
+            ..Default::default()
+        },
         // 15. 本项目的官方频道示例（「官方频道」文件夹）：只有软件的官方频道。
         // 数据取自旧 web 版 README 截图里的四个会话（TDEEEG / CatMoeCircle /
         // CatMoeCircle Group / XiaoQvan的杂货铺）。
@@ -329,7 +344,10 @@ pub fn mock_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 2204,
             title: "XiaoQvan的杂货铺".to_owned(),
-            last_message: "xiaoyvan: [贴纸]".to_owned(),
+            last_message: format!(
+                "xiaoyvan: 😀{}",
+                crate::i18n::tr_owned("own.legacy.sticker")
+            ),
             unread: 3,
             order: 983_000,
             kind: ChatKind::Channel,
@@ -474,7 +492,7 @@ pub fn mock_archived_chats() -> Vec<ChatItem> {
         ChatItem {
             id: 2008,
             title: "Node.js 旧项目讨论".to_owned(),
-            last_message: "own.legacy.sticker".to_owned(),
+            last_message: format!("😀{}", crate::i18n::tr_owned("own.legacy.sticker")),
             order: 793_000,
             kind: ChatKind::Group,
             is_forum: true,
@@ -656,6 +674,7 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
     users.push(UserInfo {
         id: 3999,
         first_name: "Helper".to_owned(),
+        last_name: "Bot".to_owned(),
         username: Some("helper_bot".to_owned()),
         accent: 5,
         is_bot: true,
@@ -1042,6 +1061,80 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             // `MessageService` 模板第 1 行的 `ReactionsPanel`）。
             service_with_reaction(138, base + 420),
         ],
+        1016 => {
+            let mut via_bot = message(
+                10161,
+                false,
+                "Kevin",
+                "普通文本显示发送者名称与 via 后缀。",
+                base,
+            );
+            via_bot.sender_id = 3005;
+            via_bot.accent = 4;
+            via_bot.via_bot_user_id = 3999;
+            via_bot.via_bot_username = Some("helper_bot".to_owned());
+
+            let mut via_continue = message(
+                10165,
+                false,
+                "Kevin",
+                "同一分组的 via 续条只显示通过后缀。",
+                base + 10,
+            );
+            via_continue.sender_id = 3005;
+            via_continue.accent = 4;
+            via_continue.via_bot_user_id = 3999;
+            via_continue.via_bot_username = Some("helper_bot".to_owned());
+
+            let mut via_photo = photo_msg(
+                10166,
+                false,
+                "阿泽",
+                "带说明图片的 via 只显示通过后缀。",
+                640,
+                360,
+                0,
+                base + 20,
+            );
+            via_photo.sender_id = 3003;
+            via_photo.accent = 1;
+            via_photo.via_bot_user_id = 3999;
+            via_photo.via_bot_username = Some("helper_bot".to_owned());
+
+            let mut user_photo = photo_msg(10162, false, "阿泽", "", 640, 360, 0, base + 30);
+            user_photo.sender_id = 3003;
+            user_photo.accent = 1;
+
+            let mut identity_photo =
+                photo_msg(10163, false, "XiaoQvan的杂货铺", "", 640, 360, 0, base + 60);
+            identity_photo.sender_chat = true;
+            identity_photo.sender_id = 2204;
+            identity_photo.accent = 6;
+
+            let mut guest_bot = message(
+                10164,
+                false,
+                "Helper Bot",
+                "guest bot 优先于 via bot，并使用短名。",
+                base + 90,
+            );
+            guest_bot.sender_id = 3999;
+            guest_bot.accent = 5;
+            guest_bot.guest_bot_caller_id = 3004;
+            guest_bot.guest_bot_caller = Some("栗子".to_owned());
+            guest_bot.guest_bot_sender = Some("Helper".to_owned());
+            guest_bot.via_bot_user_id = 3999;
+            guest_bot.via_bot_username = Some("helper_bot".to_owned());
+
+            vec![
+                via_bot,
+                via_continue,
+                via_photo,
+                user_photo,
+                identity_photo,
+                guest_bot,
+            ]
+        }
         2201 => {
             let mut messages = vec![
                 message(
@@ -1109,8 +1202,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             messages
         }
         2204 => {
-            // 显示规则样例：频道身份转发图片（含来源头像 / 名称 / 署名）、
-            // 无说明视频（Shape::Media）、via bot + guest bot 调用者后缀。
+            // 显示规则样例：频道媒体不显示名称；频道文字贴文显示名称；guest bot 优先于 via bot。
             let mut forwarded_photo =
                 photo_msg(22041, false, "XiaoQvan的杂货铺", "妈呀", 640, 420, 0, base);
             forwarded_photo.channel_post = true;
@@ -1138,12 +1230,15 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             video.sender_chat = true;
             video.sender_id = 2204;
             video.views = 3;
-            let mut ghost = message(22043, false, "XiaoQvan的杂货铺", "幽灵消息", base + 120);
+            let mut ghost = message(22043, false, "Helper Bot", "幽灵消息", base + 120);
             ghost.channel_post = true;
-            ghost.sender_chat = true;
-            ghost.sender_id = 2204;
+            ghost.sender_id = 3999;
+            ghost.accent = 5;
             ghost.via_bot_user_id = 3999;
+            ghost.via_bot_username = Some("helper_bot".to_owned());
             ghost.guest_bot_caller_id = 3004;
+            ghost.guest_bot_caller = Some("栗子".to_owned());
+            ghost.guest_bot_sender = Some("Helper".to_owned());
             let mut pure_photo = photo_msg(
                 22044,
                 false,
@@ -1172,7 +1267,25 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             sticker.sender_chat = true;
             sticker.sender_id = 2204;
             sticker.views = 5;
-            let mut messages = vec![forwarded_photo, video, ghost, pure_photo, sticker];
+            let mut channel_text = message(
+                22046,
+                false,
+                "XiaoQvan的杂货铺",
+                "频道文字贴文显示频道名称。",
+                base + 300,
+            );
+            channel_text.channel_post = true;
+            channel_text.sender_chat = true;
+            channel_text.sender_id = 2204;
+            channel_text.views = 9;
+            let mut messages = vec![
+                forwarded_photo,
+                video,
+                ghost,
+                pure_photo,
+                sticker,
+                channel_text,
+            ];
             for msg in &mut messages {
                 msg.channel_post = true;
             }
@@ -3775,6 +3888,21 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         today + 2500,
     );
     if let MessageContent::Poll(poll) = &mut selection_poll.content {
+        poll.media = Some(PollMediaItem {
+            kind: PollMediaKind::Audio,
+            photo: Some(crate::store::models::AvatarPhoto {
+                file_id: 0,
+                local_path: Some(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("assets/app/icon-512.png"),
+                ),
+                ..Default::default()
+            }),
+            file_name: "You Get Me".to_string(),
+            performer: "CJX7816".to_string(),
+            duration: 125,
+            ..Default::default()
+        });
         poll.options[0].media = Some(PollMediaItem {
             kind: PollMediaKind::Photo,
             photo: Some(crate::store::models::AvatarPhoto {
@@ -3792,6 +3920,8 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         poll.options[1].media = Some(PollMediaItem {
             kind: PollMediaKind::Location,
             location_text: "杭州 · 西湖".to_string(),
+            latitude: 30.2741,
+            longitude: 120.1551,
             ..Default::default()
         });
         poll.options[2].media = Some(PollMediaItem {

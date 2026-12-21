@@ -553,7 +553,7 @@ pub fn chat_row(
         remaining = (remaining - w - 6.0).max(20.0);
     }
     if let Some(kind) = item.media {
-        if kind != MediaKind::Link {
+        if !matches!(kind, MediaKind::Link | MediaKind::Sticker) {
             if item.last_media_spoiler || item.last_media_thumb.is_some() {
                 let chip = Rect::from_min_size(Pos2::new(x, preview_y + 1.0), Vec2::splat(18.0));
                 if item.last_media_spoiler {
@@ -598,7 +598,7 @@ pub fn chat_row(
     };
     if !text.is_empty() {
         // 预览正文是 text-gray-500（比时间/发送者的 gray-400 深一档）
-        if item.last_text_spoilers.is_empty() {
+        if item.last_text_spoilers.is_empty() && item.last_text_custom_emojis.is_empty() {
             paint_text(
                 ui,
                 Pos2::new(x, preview_y),
@@ -616,6 +616,7 @@ pub fn chat_row(
                 theme::text_muted(),
                 remaining,
                 &item.last_text_spoilers,
+                &item.last_text_custom_emojis,
                 preview_spoiler_seed(item),
             );
         }
@@ -651,7 +652,7 @@ fn preview_spoiler_seed(item: &ChatItem) -> u64 {
         ^ (item.last_message_id as u64).rotate_left(17)
 }
 
-/// 预览行文本：spoiler 区间画成透明字形，再复用正文同一套粒子遮罩。
+/// 预览行文本：自定义 emoji 画真实贴图；spoiler 区间画成透明字形，再复用正文同一套粒子遮罩。
 fn paint_preview_text(
     ui: &Ui,
     pos: Pos2,
@@ -660,6 +661,7 @@ fn paint_preview_text(
     color: Color32,
     max_w: f32,
     spoilers: &[(usize, usize)],
+    custom_emojis: &[(usize, usize, i64)],
     seed: u64,
 ) -> f32 {
     let mut job = egui::text::LayoutJob::default();
@@ -678,16 +680,27 @@ fn paint_preview_text(
         color: Color32::TRANSPARENT,
         ..normal.clone()
     };
-    let mut cursor = 0usize;
-    for &(start, end) in spoilers {
-        if start < cursor
-            || end <= start
-            || end > text.len()
-            || !text.is_char_boundary(start)
-            || !text.is_char_boundary(end)
-        {
-            continue;
+    let mut hidden_ranges: Vec<(usize, usize)> = spoilers
+        .iter()
+        .copied()
+        .chain(custom_emojis.iter().map(|&(start, end, _)| (start, end)))
+        .filter(|&(start, end)| {
+            start < end
+                && end <= text.len()
+                && text.is_char_boundary(start)
+                && text.is_char_boundary(end)
+        })
+        .collect();
+    hidden_ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(hidden_ranges.len());
+    for (start, end) in hidden_ranges {
+        match merged.last_mut() {
+            Some((_, last_end)) if start <= *last_end => *last_end = (*last_end).max(end),
+            _ => merged.push((start, end)),
         }
+    }
+    let mut cursor = 0usize;
+    for (start, end) in merged {
         if cursor < start {
             job.append(&text[cursor..start], 0.0, normal.clone());
         }
@@ -700,6 +713,27 @@ fn paint_preview_text(
     let galley = ui.painter().layout_job(job);
     let width = galley.size().x;
     ui.painter().galley(pos, galley.clone(), color);
+    if !custom_emojis.is_empty() {
+        let spans: Vec<(usize, usize, i64)> = custom_emojis
+            .iter()
+            .filter_map(|&(start, end, id)| {
+                if id <= 0
+                    || start >= end
+                    || end > text.len()
+                    || !text.is_char_boundary(start)
+                    || !text.is_char_boundary(end)
+                {
+                    return None;
+                }
+                let from = text[..start].chars().count();
+                let to = text[..end].chars().count();
+                (from < to).then_some((from, to, id))
+            })
+            .collect();
+        if !spans.is_empty() {
+            crate::ui::components::emoji::paint_custom_emoji_spans(ui, pos, &galley, 0, &spans);
+        }
+    }
     let clip_w = if max_w.is_finite() {
         max_w.min(width)
     } else {

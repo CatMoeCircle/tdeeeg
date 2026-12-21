@@ -1137,6 +1137,7 @@ impl ChatStore {
                     item.last_media_thumb = preview.thumb;
                     item.last_media_spoiler = preview.media_spoiler;
                     item.last_text_spoilers = preview.text_spoilers;
+                    item.last_text_custom_emojis = preview.custom_emojis;
                     item.media = preview.media;
                     item.time_text.clear();
                     for (folder_id, folder_order, folder_pinned) in folder_updates {

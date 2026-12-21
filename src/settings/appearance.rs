@@ -114,7 +114,7 @@ pub struct AppearanceExtra {
     // ── 聊天页面 · 消息气泡 / 字体 / 缩放 ───────────────────
     /// 消息气泡圆角 0..=24px；None = 默认 12px
     pub message_corner_radius: Option<u8>,
-    /// 4 角对称（默认 false：朝向头像的一侧用小圆角）
+    /// 4 角对称（默认 false：入站左侧 / 出站右侧按分组与尾部收小圆角）
     pub message_corner_symmetrical: bool,
     /// 字体大小 11..=20px；None = 默认 14px
     pub message_font_size: Option<u8>,

@@ -31,8 +31,8 @@ use super::jump::{self, UnreadMarker};
 use super::motion::{self, EnterAnim};
 use super::ton_transfer;
 use super::{
-    album_row, context_pos, day_index, is_group_start, row, set_avatar_radius, text_selection,
-    Neighbors, RowOpts,
+    album_group_id, album_row, context_pos, day_index, is_group_start, row, set_avatar_radius,
+    text_selection, Neighbors, RowOpts,
 };
 
 /// 视口上下各留的缓冲高度：滚动时提前画好下一屏，减少快速滑动时的露白。
@@ -948,9 +948,11 @@ impl RowWindow {
                 .checked_sub(1)
                 .and_then(|index| messages.get(index));
             let next = messages.get(unit.end);
-            let break_after = unread
-                .map(|marker| next.map(|m| m.id) == Some(marker.before_message_id))
-                .unwrap_or(false);
+            let break_before = unit.unread || prev.is_some_and(|m| album_group_id(m) != 0);
+            let break_after = next.is_some_and(|m| {
+                unread.map(|marker| marker.before_message_id) == Some(m.id)
+                    || album_group_id(m) != 0
+            });
             if unit.album {
                 let album: Vec<&MessageView> = messages[unit.start..unit.end].iter().collect();
                 album_row(&mut row_ui, &album, prev, opts);
@@ -962,7 +964,7 @@ impl RowWindow {
                     Neighbors {
                         prev,
                         next,
-                        break_before: unit.unread,
+                        break_before,
                         break_after,
                     },
                     opts,
@@ -1349,6 +1351,7 @@ fn neighbor_stamp(prev: Option<&MessageView>, next: Option<&MessageView>) -> u64
             message.outgoing.hash(&mut hasher);
             message.sender.hash(&mut hasher);
             message.sender_id.hash(&mut hasher);
+            message.sender_chat.hash(&mut hasher);
             message.channel_post.hash(&mut hasher);
             message.text.len().hash(&mut hasher);
             message.sender_tag.hash(&mut hasher);
@@ -1419,6 +1422,11 @@ fn shape_fingerprint(
         message.outgoing.hash(&mut hasher);
         message.channel_post.hash(&mut hasher);
         message.sender_id.hash(&mut hasher);
+        message.sender_chat.hash(&mut hasher);
+        message.sender.hash(&mut hasher);
+        message.via_bot_username.hash(&mut hasher);
+        message.guest_bot_caller.hash(&mut hasher);
+        message.guest_bot_sender.hash(&mut hasher);
         message.album_id.hash(&mut hasher);
         message.reactions.len().hash(&mut hasher);
         message.reply_to.is_some().hash(&mut hasher);
@@ -1477,6 +1485,14 @@ fn unit_signature(
         message.inline_keyboard.len().hash(&mut hasher);
         message.album_id.hash(&mut hasher);
         message.outgoing.hash(&mut hasher);
+        message.sender.hash(&mut hasher);
+        message.sender_id.hash(&mut hasher);
+        message.sender_chat.hash(&mut hasher);
+        message.channel_post.hash(&mut hasher);
+        message.via_bot_username.hash(&mut hasher);
+        message.guest_bot_caller_id.hash(&mut hasher);
+        message.guest_bot_caller.hash(&mut hasher);
+        message.guest_bot_sender.hash(&mut hasher);
     }
     group_start.hash(&mut hasher);
     day.hash(&mut hasher);

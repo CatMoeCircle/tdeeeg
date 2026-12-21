@@ -826,7 +826,9 @@ impl App {
             .collect();
         let users = &self.users;
         let chats = &self.chats;
+        let archived_chats = &self.archived_chats;
         let mut missing_users = Vec::new();
+        let mut missing_chats = Vec::new();
         let mut missing_replies = Vec::new();
         if let Some(thread) = self.thread.as_mut() {
             thread.meta_dirty = false;
@@ -838,6 +840,8 @@ impl App {
                             message.sender_photo = chat.photo.clone();
                             message.accent = chat.accent;
                             message.background_emoji = chat.background_emoji;
+                        } else if !missing_chats.contains(&message.sender_id) {
+                            missing_chats.push(message.sender_id);
                         }
                     } else if let Some(user) = users.get(&message.sender_id) {
                         message.sender = user.display();
@@ -847,6 +851,58 @@ impl App {
                         message.background_emoji = user.background_emoji;
                     } else if !missing_users.contains(&message.sender_id) {
                         missing_users.push(message.sender_id);
+                    }
+                }
+                message.via_bot_username = if message.via_bot_user_id > 0 {
+                    if let Some(user) = users.get(&message.via_bot_user_id) {
+                        user.username
+                            .as_deref()
+                            .map(|name| name.trim().trim_start_matches('@').to_owned())
+                            .filter(|name| !name.is_empty())
+                    } else {
+                        if !missing_users.contains(&message.via_bot_user_id) {
+                            missing_users.push(message.via_bot_user_id);
+                        }
+                        None
+                    }
+                } else {
+                    None
+                };
+                message.guest_bot_caller = match message.guest_bot_caller_id {
+                    id if id > 0 => match users.get(&id) {
+                        Some(user) => Some(user.short_display()),
+                        None => {
+                            if !missing_users.contains(&id) {
+                                missing_users.push(id);
+                            }
+                            None
+                        }
+                    },
+                    id if id < 0 => match chats
+                        .get(id)
+                        .or_else(|| archived_chats.iter().find(|chat| chat.id == id))
+                    {
+                        Some(chat) => Some(chat.title.clone()),
+                        None => {
+                            if !missing_chats.contains(&id) {
+                                missing_chats.push(id);
+                            }
+                            None
+                        }
+                    },
+                    _ => None,
+                };
+                if message.guest_bot_caller_id != 0 {
+                    if message.sender_chat {
+                        if let Some(chat) = chats.get(message.sender_id).or_else(|| {
+                            archived_chats
+                                .iter()
+                                .find(|chat| chat.id == message.sender_id)
+                        }) {
+                            message.guest_bot_sender = Some(chat.title.trim().to_owned());
+                        }
+                    } else if let Some(user) = users.get(&message.sender_id) {
+                        message.guest_bot_sender = Some(user.short_display());
                     }
                 }
                 super::member_tags::apply_member_tag(
@@ -898,6 +954,9 @@ impl App {
         }
         for id in missing_users {
             self.request_user(id, "thread_user");
+        }
+        for id in missing_chats {
+            self.request_sender_chat(id);
         }
         // 回应者名字 / 头像统一由这里补（含频道身份的负 chat id 与缺失实体请求）。
         self.refresh_reaction_senders();

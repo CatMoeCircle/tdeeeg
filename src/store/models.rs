@@ -591,6 +591,18 @@ impl UserInfo {
             .unwrap_or_else(|| format!("用户 {}", self.id))
     }
 
+    /// 消息头等紧凑场景使用的短名：优先 first name，缺失时退回完整显示名。
+    pub fn short_display(&self) -> String {
+        if self.deleted {
+            return self.display();
+        }
+        let first = self.first_name.trim();
+        if !first.is_empty() {
+            return first.to_owned();
+        }
+        self.display()
+    }
+
     /// 是否为普通用户账号（对应TDLib /）。
     ///
     /// bot、已注销账号、官方支持账号（`user.is_support`）都不是可以展示「在线」的
@@ -954,6 +966,8 @@ pub struct ChatItem {
     pub last_media_spoiler: bool,
     /// `last_message` 里剧透文本的 UTF-8 byte 区间（UTF-16 实体偏移已换算）。
     pub last_text_spoilers: Vec<(usize, usize)>,
+    /// `last_message` 里要画成 custom emoji 贴图的 UTF-8 byte 区间与对应 id。
+    pub last_text_custom_emojis: Vec<(usize, usize, i64)>,
     /// 头像渐变下标：TDLib `profile_accent_color_id` / `accent_color_id` 映射
     /// （`avatar_accent_index`；无效时按标题哈希）。
     pub accent: u8,
@@ -1319,12 +1333,14 @@ pub struct MessageView {
     /// Mini App 内联按钮的 `openWebApp.bot_user_id` 需要它：群组里消息的发送者可能
     /// 不是机器人，真正提供 Web App 的是 via bot。
     pub via_bot_user_id: i64,
-    /// via bot 的当前活跃用户名（App 从 users 表补）：名称行显示「名称 通过 @bot」。
+    /// via bot 的当前活跃用户名（App 从 users 表补），不含 `@`。
     pub via_bot_username: Option<String>,
     /// 使用 guest bot 发消息的调用者（用户为正 / 频道为负），0 = 非 guest bot 消息。
     pub guest_bot_caller_id: i64,
-    /// guest bot 调用者显示名（App 从 users / chats 表补）：名称行显示「名称 给 调用者」。
+    /// guest bot 调用者短名（用户取 first name，频道取标题）。
     pub guest_bot_caller: Option<String>,
+    /// guest bot 发送者短名（用户取 first name，频道取标题）。
+    pub guest_bot_sender: Option<String>,
     /// 可做 AI 摘要的语言标签（TDLib `summary_language_code`）。
     /// 空 = 服务端不提供摘要（消息太短 / 自己发出的 / 不支持的语言）。
     pub summary_language_code: String,
@@ -1518,6 +1534,7 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
         last_media_thumb: preview.thumb,
         last_media_spoiler: preview.media_spoiler,
         last_text_spoilers: preview.text_spoilers,
+        last_text_custom_emojis: preview.custom_emojis,
         // avatarColorId：TDLib 强调色优先（profile_* 优先），都没有才按标题哈希。
         accent: chat_accent_from_json(chat),
         background_emoji: int_field(chat, "background_custom_emoji_id")
@@ -1854,6 +1871,7 @@ pub(crate) struct ChatPreviewParts {
     pub thumb: Option<AvatarPhoto>,
     pub media_spoiler: bool,
     pub text_spoilers: Vec<(usize, usize)>,
+    pub custom_emojis: Vec<(usize, usize, i64)>,
 }
 
 /// 解析 `last_message.content` 为列表预览。
@@ -1869,20 +1887,32 @@ pub(crate) fn chat_preview_parts(content: &Value) -> ChatPreviewParts {
     let media = media_kind(content);
     let text = preview_text(content, kind);
     let thumb = media
-        .filter(|media| *media != MediaKind::Link)
+        .filter(|media| !matches!(media, MediaKind::Link | MediaKind::Sticker))
         .and_then(|_| super::message::media_thumbnail_of(content, kind, 64));
     let text_spoilers = preview_spoiler_ranges(content, kind, &text);
+    let custom_emojis = preview_custom_emoji_ranges(content, kind, &text);
     ChatPreviewParts {
         text,
         media,
         thumb,
         media_spoiler: content_has_spoiler(content),
         text_spoilers,
+        custom_emojis,
     }
 }
 
 /// 列表 / 置顶预览正文：媒体 caption 优先，其余沿用 [content_text]。
 fn preview_text(content: &Value, kind: &str) -> String {
+    if kind == "messageSticker" {
+        let label = crate::i18n::tr_owned("own.legacy.sticker");
+        return content
+            .pointer("/sticker/emoji")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|emoji| !emoji.is_empty())
+            .map(|emoji| format!("{emoji}{label}"))
+            .unwrap_or(label);
+    }
     if matches!(
         kind,
         "messagePhoto"
@@ -1923,12 +1953,7 @@ fn content_has_spoiler(content: &Value) -> bool {
 
 /// 预览正文里的 spoiler 实体 → UTF-8 byte 区间。
 fn preview_spoiler_ranges(content: &Value, kind: &str, text: &str) -> Vec<(usize, usize)> {
-    let entities = if kind == "messageText" {
-        content.pointer("/text/entities")
-    } else {
-        content.pointer("/caption/entities")
-    };
-    let Some(entities) = entities.and_then(Value::as_array) else {
+    let Some(entities) = preview_formatted_entities(content, kind).and_then(Value::as_array) else {
         return Vec::new();
     };
     let offsets = utf16_byte_offsets(text);
@@ -1961,6 +1986,95 @@ fn preview_spoiler_ranges(content: &Value, kind: &str, text: &str) -> Vec<(usize
         }
     }
     merged
+}
+
+/// 预览正文里 `textEntityTypeCustomEmoji` 实体 → `(UTF-8 byte 起点, 终点, id)`。
+///
+/// 只对真正来自 formattedText 的预览取实体：无 caption 的媒体正文是 `[视频]` 这类
+/// 占位词，不能拿空 caption 的实体偏移去硬套。独立自定义 emoji 消息
+/// （`messageAnimatedEmoji`）则整段 fallback 字符都由它的 sticker 贴图替换。
+fn preview_custom_emoji_ranges(
+    content: &Value,
+    kind: &str,
+    text: &str,
+) -> Vec<(usize, usize, i64)> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    if let Some(entities) = preview_formatted_entities(content, kind)
+        .and_then(Value::as_array)
+        .filter(|_| preview_uses_formatted_text(content, kind, text))
+    {
+        let offsets = utf16_byte_offsets(text);
+        for entity in entities {
+            if entity.pointer("/type/@type").and_then(Value::as_str)
+                != Some("textEntityTypeCustomEmoji")
+            {
+                continue;
+            }
+            let Some(id) = entity
+                .pointer("/type/custom_emoji_id")
+                .and_then(int_of)
+                .or_else(|| entity.get("custom_emoji_id").and_then(int_of))
+                .filter(|id| *id > 0)
+            else {
+                continue;
+            };
+            let (Some(offset), Some(length)) = (
+                entity.get("offset").and_then(Value::as_i64),
+                entity.get("length").and_then(Value::as_i64),
+            ) else {
+                continue;
+            };
+            let start = offset.max(0) as usize;
+            let end = offset.saturating_add(length).max(0) as usize;
+            let (Some(&start_byte), Some(&end_byte)) = (offsets.get(start), offsets.get(end))
+            else {
+                continue;
+            };
+            if start_byte < end_byte && end_byte <= text.len() {
+                ranges.push((start_byte, end_byte, id));
+            }
+        }
+    }
+    if kind == "messageAnimatedEmoji"
+        && ranges.is_empty()
+        && content.get("emoji").and_then(Value::as_str) == Some(text)
+    {
+        if let Some(id) = int_at(content, "/animated_emoji/sticker/full_type/custom_emoji_id")
+            .filter(|id| *id > 0)
+        {
+            ranges.push((0, text.len(), id));
+        }
+    }
+    ranges.sort_unstable_by_key(|&(start, _, _)| start);
+    ranges
+}
+
+fn preview_formatted_entities<'a>(content: &'a Value, kind: &str) -> Option<&'a Value> {
+    if kind == "messageText" {
+        return content.pointer("/text/entities");
+    }
+    if matches!(
+        kind,
+        "messagePhoto"
+            | "messageVideo"
+            | "messageAnimation"
+            | "messageAudio"
+            | "messageDocument"
+            | "messageVoiceNote"
+    ) {
+        return content.pointer("/caption/entities");
+    }
+    None
+}
+
+fn preview_uses_formatted_text(content: &Value, kind: &str, text: &str) -> bool {
+    if kind == "messageText" {
+        return content.pointer("/text/text").and_then(Value::as_str) == Some(text);
+    }
+    content.pointer("/caption/text").and_then(Value::as_str) == Some(text)
 }
 
 /// TDLib 实体 offset / length 以 UTF-16 code unit 计；这里建 UTF-16 → byte 下标映射。

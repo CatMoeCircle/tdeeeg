@@ -76,16 +76,16 @@ use crate::ui::components::{emoji, peer_accent};
 pub const BUBBLE_MAX: f32 = 460.0;
 /// 普通气泡圆角默认值（设置 → 外观 → 聊天页面 → 消息气泡圆角，0..=24）。
 pub(crate) const BUBBLE_RADIUS: u8 = 12;
-/// 非对称圆角时「跟着头像」那一角用的小圆角（入站左下，头像贴分组末行气泡底）。
+/// 非对称圆角时分组末行 / 单条消息的尾部小圆角（入站左下、出站右下）。
 pub(crate) const BUBBLE_TAIL_RADIUS: u8 = 4;
-/// 本行头像列右缘在 egui 临时数据里的 key：
-/// 气泡圆角要跟着头像走（见 [`bubble_corner`]），而头像由外层行按分组判定画不画
-/// （私聊不画、频道未署名不画、分组只在末行画），内层气泡拿不到这些条件，
-/// 也不能整份复制 `RowOpts`（H11）。行入口先清空、真占列时写回，气泡帧再读一次比对。
-const ROW_AVATAR_RIGHT_ID: &str = "message_row_avatar_right";
+/// 非对称圆角时连续消息之间的小圆角（分组首行底角 / 分组末行顶角 / 中间行上下角）。
+pub(crate) const BUBBLE_JOIN_RADIUS: u8 = 6;
 /// 本帧气泡圆角 / 对称开关在 egui 临时数据里的 key（与头像圆角同一套办法）。
 const BUBBLE_RADIUS_ID: &str = "message_bubble_radius";
 const BUBBLE_SYMMETRICAL_ID: &str = "message_bubble_symmetrical";
+/// 本帧气泡在连续消息分组里的首 / 末状态（供 [`bubble_corner`] 选择四角）。
+const BUBBLE_GROUP_START_ID: &str = "message_bubble_group_start";
+const BUBBLE_GROUP_END_ID: &str = "message_bubble_group_end";
 /// 气泡内媒体与左右边缘的留白（用户指定约 2pt）。
 pub(crate) const BUBBLE_MEDIA_INSET_X: f32 = 2.0;
 /// 气泡里文字 / 状态行相对气泡外缘的左右内缩；媒体左右各让 2pt。
@@ -297,54 +297,74 @@ fn bubble_symmetrical(ui: &Ui) -> bool {
         .unwrap_or(false)
 }
 
-/// 开始画一条消息行：先清掉上一行留下的头像列位置。
-fn clear_row_avatar(ui: &Ui) {
+/// 记录本帧气泡在连续消息分组里的首 / 末状态。
+fn set_bubble_group(ui: &Ui, group_start: bool, group_end: bool) {
     ui.ctx().data_mut(|d| {
-        d.remove_temp::<f32>(egui::Id::unique(ROW_AVATAR_RIGHT_ID));
+        d.insert_temp(egui::Id::unique(BUBBLE_GROUP_START_ID), group_start);
+        d.insert_temp(egui::Id::unique(BUBBLE_GROUP_END_ID), group_end);
     });
 }
 
-/// 记下本行真正占出来的头像列（由 `row` / `album_row` 在 `allocate_exact_size` 之后写）。
-fn note_row_avatar_slot(ui: &Ui, slot: egui::Rect) {
-    ui.ctx().data_mut(|d| {
-        d.insert_temp(egui::Id::unique(ROW_AVATAR_RIGHT_ID), slot.right());
-    });
-}
-
-/// 本帧气泡左边是否紧贴着本行头像（入站消息、头像列真的占了出来）。
-///
-/// 头像挂在分组末行气泡的左下角，所以只有「气泡左缘 = 头像列右缘」才算有头像：
-/// 出站（气泡贴右）、居中（整行卡片）、私聊 / 频道未署名（根本没有头像列）都不成立。
-fn row_has_avatar(ui: &Ui) -> bool {
+/// 本帧气泡是否位于分组首 / 末行（没有写入时按单条消息处理）。
+fn bubble_group(ui: &Ui) -> (bool, bool) {
     let ctx = ui.ctx();
-    let Some(right) = ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(ROW_AVATAR_RIGHT_ID))) else {
-        return false;
-    };
-    // 头像列右缘 + 列间距 = 入站气泡左缘。
-    (ui.max_rect().left() - right - AVATAR_GAP).abs() < 0.5
+    let start = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(BUBBLE_GROUP_START_ID)))
+        .unwrap_or(true);
+    let end = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(BUBBLE_GROUP_END_ID)))
+        .unwrap_or(true);
+    (start, end)
 }
 
-/// 气泡圆角：对称 = 四角同值；非对称时「跟随头像」的那一角收成小圆角。
+/// 按 Telegram / Unigram 的分组规则计算气泡四角。
 ///
-/// 三种气泡（相册 / 文本 / 媒体）都走这一个函数，保证「外观 → 聊天页面 → 消息气泡圆角」
-/// 与「四角对称」两个开关在任何气泡上都立刻生效。
+/// - 对称开关打开：四角同值；
+/// - 非对称：入站消息只在左侧、出站消息只在右侧变化——分组首行不削上角，
+///   分组末行收成尾部小圆角，中间行上下都收小；相邻消息之间小圆角为 6。
+/// - 单条消息（首尾同一行）：朝向气泡外侧的底角为尾部小圆角（4），其余三角保持大圆角。
 ///
-/// 头像挂在分组**末行**气泡的左下角（见 [`row`] 的几何），所以非对称的那一角：
-/// - 入站且本行左缘真有头像 → `sw`（左下）；
-/// - 入站但没有头像（私聊不设头像列、频道未署名贴文）→ 不削角，四角同值；
-/// - 出站（自己发的，没有头像）→ 不削角。竖排相册的卡片气泡同理。
-pub(crate) fn bubble_corner(ui: &Ui, outgoing: bool) -> egui::CornerRadius {
-    let r = bubble_radius(ui);
-    if bubble_symmetrical(ui) || outgoing || !row_has_avatar(ui) {
+/// 与头像是否绘制无关：私聊 / 频道未署名也应有同样的气泡轮廓。
+pub(crate) fn bubble_corners(
+    radius: u8,
+    symmetrical: bool,
+    outgoing: bool,
+    group_start: bool,
+    group_end: bool,
+) -> egui::CornerRadius {
+    let r = radius.min(24);
+    if symmetrical || r == 0 {
         return egui::CornerRadius::same(r);
     }
+    let join = BUBBLE_JOIN_RADIUS.min(r);
     let tail = BUBBLE_TAIL_RADIUS.min(r);
-    egui::CornerRadius {
-        nw: r,
-        ne: r,
-        sw: tail,
-        se: r,
+    if outgoing {
+        egui::CornerRadius {
+            nw: r,
+            ne: if group_start { r } else { join },
+            sw: r,
+            se: if group_end { tail } else { join },
+        }
+    } else {
+        egui::CornerRadius {
+            nw: if group_start { r } else { join },
+            ne: r,
+            sw: if group_end { tail } else { join },
+            se: r,
+        }
     }
+}
+
+/// 本帧气泡圆角：文本 / 媒体 / 相册三种气泡共用 [`bubble_corners`]。
+pub(crate) fn bubble_corner(ui: &Ui, outgoing: bool) -> egui::CornerRadius {
+    let (group_start, group_end) = bubble_group(ui);
+    bubble_corners(
+        bubble_radius(ui),
+        bubble_symmetrical(ui),
+        outgoing,
+        group_start,
+        group_end,
+    )
 }
 
 /// 消息部件产生的交互事件，由 App 统一映射到 TDLib / 导航动作。
@@ -479,25 +499,6 @@ pub(crate) fn emit_checklist_task(ctx: &egui::Context, message_id: i64, task_id:
     );
 }
 
-/// 点击消息里的 bot 命令（普通文本实体 / 富文本 inline 共用）。
-pub(crate) fn emit_bot_command(ctx: &egui::Context, command: String) {
-    ctx.data_mut(|data| {
-        let mut commands = data
-            .get_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
-            .unwrap_or_default();
-        commands.push(command);
-        data.insert_temp(egui::Id::unique("tdeeeg-bot-command-events"), commands);
-    });
-}
-
-/// 取走本帧点击过的 bot 命令，由 App 统一执行设置分支与草稿更新。
-pub(crate) fn take_bot_commands(ctx: &egui::Context) -> Vec<String> {
-    ctx.data_mut(|data| {
-        data.remove_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
-            .unwrap_or_default()
-    })
-}
-
 pub fn take_events(ctx: &egui::Context) -> Vec<MessageUiEvent> {
     ctx.data_mut(|data| {
         data.remove_temp::<Vec<MessageUiEvent>>(egui::Id::unique("tdeeeg-message-events"))
@@ -545,9 +546,6 @@ pub struct Neighbors<'a> {
 pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
     set_avatar_radius(ui, opts.avatar_radius);
     set_metrics(ui, opts.metrics);
-    // 清掉上一行的头像列位置；本行真占了头像列时由 `note_row_avatar_slot` 再写回。
-    // 气泡圆角据此决定有没有「跟随头像」的那一角（见 `bubble_corner`）。
-    clear_row_avatar(ui);
     set_bubble_style(ui, opts.bubble_radius, opts.bubble_symmetrical);
     // 富文本里的文内按钮点击要带当前消息 id：富文本排版是自绘的，拿不到控件上下文。
     rich::inline::set_current_message_id(ui, msg.id);
@@ -560,6 +558,7 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
     }
     let group_start = is_group_start(msg, nbrs.prev, nbrs.break_before);
     let group_end = is_group_end(msg, nbrs.next, nbrs.break_after);
+    set_bubble_group(ui, group_start, group_end);
     // 日期分隔：跨天时插一条居中的日期标签（天分组；首条消息前没有分隔条）
     if nbrs
         .prev
@@ -618,23 +617,13 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
                 let (slot, _) =
                     ui.allocate_exact_size(egui::vec2(AVATAR, AVATAR), egui::Sense::hover());
                 ui.add_space(AVATAR_GAP);
-                // 头像列实际排在这一行：气泡左缘会紧贴它，气泡左下角跟着收小圆角。
-                note_row_avatar_slot(ui, slot);
                 slot
             });
             let cache_key = bubble_cache_key(ui, msg, opts, group_start);
             let bubble =
                 measured_bubble(ui, bubble_max, cache_key, false, Align::Min, |ui, width| {
-                    // 发送者名在气泡内（.msg-sender-name）；媒体/贴纸默认不显示名字。
-                    let show_name = shows_sender_name(msg, opts, group_start);
-                    bubble_block(
-                        ui,
-                        msg,
-                        width,
-                        show_name.then_some(msg.sender.as_str()),
-                        opts.comments_allowed,
-                        opts,
-                    );
+                    let sender_name = sender_header(msg, opts, group_start);
+                    bubble_block(ui, msg, width, sender_name, opts.comments_allowed, opts);
                 });
             motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
             if summarizable {
@@ -853,6 +842,9 @@ fn align_cache_key(msg: &MessageView) -> u64 {
     msg.content.kind().hash(&mut hasher);
     msg.content.plain_text().hash(&mut hasher);
     msg.date.hash(&mut hasher);
+    msg.outgoing.hash(&mut hasher);
+    msg.sender_chat.hash(&mut hasher);
+    msg.channel_post.hash(&mut hasher);
     msg.album_id.hash(&mut hasher);
     msg.reactions.len().hash(&mut hasher);
     msg.reactions_are_tags.hash(&mut hasher);
@@ -892,10 +884,12 @@ fn align_cache_key(msg: &MessageView) -> u64 {
         forward.from.hash(&mut hasher);
         forward.original_author.hash(&mut hasher);
     }
-    // 发送者名后缀（via bot / guest bot 调用者）会改名称行宽度。
+    // 发送者名及其 via / guest bot 后缀会改名称行宽度。
     msg.sender.hash(&mut hasher);
     msg.via_bot_username.hash(&mut hasher);
+    msg.guest_bot_caller_id.hash(&mut hasher);
     msg.guest_bot_caller.hash(&mut hasher);
+    msg.guest_bot_sender.hash(&mut hasher);
     // 成员标签会改发送者名行的宽度（尤其是气泡原本由短名字撑宽时）。
     if let Some(tag) = &msg.member_tag {
         tag.text.hash(&mut hasher);
@@ -1161,9 +1155,9 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
     // 所以相册行永远自成一组：名字 / 头像都挂在这一行上，既不继承上一条的分组，
     // 也不让下一条并进来。
     let group_start = true;
-    // 同 `row`：先清掉上一行的头像列位置，本条真占列时在下面写回。
-    clear_row_avatar(ui);
     set_bubble_style(ui, opts.bubble_radius, opts.bubble_symmetrical);
+    // 相册永远独立成组：单条相册气泡使用单条消息的尾部圆角。
+    set_bubble_group(ui, true, true);
     if prev.map(|p| day_index(p.date)) != Some(day_index(first.date)) {
         day_separator(ui, first.date);
     }
@@ -1204,14 +1198,9 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
                 let (slot, _) =
                     ui.allocate_exact_size(egui::vec2(AVATAR, AVATAR), egui::Sense::hover());
                 ui.add_space(AVATAR_GAP);
-                // 同 `row`：相册气泡左缘紧贴头像列，左下角跟着收小圆角。
-                note_row_avatar_slot(ui, slot);
                 slot
             });
-            // 相册 / 频道媒体和普通气泡共用同一套名称资格（频道身份、媒体、转发都要显示）。
-            let album_name = shows_sender_name(first, opts, group_start);
-            let name =
-                (album_name && !first.sender.trim().is_empty()).then_some(first.sender.as_str());
+            let name = sender_header(first, opts, group_start);
             let bubble =
                 measured_bubble(ui, BUBBLE_MAX, album_key, false, Align::Min, |ui, width| {
                     album_bubble_block(ui, album, width, name, opts);
@@ -1860,32 +1849,266 @@ fn indented(ui: &mut Ui, pad: f32, add: impl FnOnce(&mut Ui)) -> egui::Rect {
     .inner
 }
 
-/// 气泡内发送者名（.msg-sender-name：text-xs font-semibold，点名字开资料）。
-///
-/// 取色走 [`theme::peer_accent_color`]（发送者 accent；无 accent 才回退链接蓝）。
-/// 群组消息的成员标签挂在同一行右端（16 高、
-/// 圆角 8、11 号字、左右 4pt 内边距，与名字隔 8pt）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SenderLabelAction {
+    Sender,
+    ViaBot,
+}
+
+/// 发送者名称行的分段排版与点击区间。
+struct SenderLabelSpec {
+    job: egui::text::LayoutJob,
+    sender_chars: usize,
+    via_start_chars: Option<usize>,
+    via_username: Option<String>,
+}
+
+impl SenderLabelSpec {
+    fn for_message(msg: &MessageView, name: &str) -> Self {
+        let accent = theme::peer_accent_color(Some(msg.accent));
+        let link = theme::link();
+        let bold = theme::bold_font(12.0);
+        let regular = egui::FontId::proportional(12.0);
+        let mut job = egui::text::LayoutJob::default();
+
+        if guest_bot_active(msg) {
+            let sender = if name.trim().is_empty() {
+                msg.guest_bot_sender
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or_else(|| msg.sender.trim())
+            } else {
+                name.trim()
+            };
+            if !sender.is_empty() {
+                job.append(
+                    sender,
+                    0.0,
+                    egui::TextFormat {
+                        font_id: bold,
+                        color: link,
+                        ..Default::default()
+                    },
+                );
+            }
+            let sender_chars = sender.chars().count();
+            let caller = msg
+                .guest_bot_caller
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty());
+            if let Some(caller) = caller {
+                let connector = crate::i18n::tr("GuestBotFor", "for");
+                let connector = connector.trim();
+                let gap = if sender.is_empty() { "" } else { " " };
+                let suffix = if connector.is_empty() {
+                    format!("{gap}{caller}")
+                } else {
+                    format!("{gap}{connector} {caller}")
+                };
+                job.append(
+                    &suffix,
+                    0.0,
+                    egui::TextFormat {
+                        font_id: regular,
+                        color: link,
+                        ..Default::default()
+                    },
+                );
+            }
+            return Self {
+                job,
+                sender_chars,
+                via_start_chars: None,
+                via_username: None,
+            };
+        }
+
+        let sender = name.trim();
+        let mut sender_chars = 0;
+        if !sender.is_empty() {
+            job.append(
+                sender,
+                0.0,
+                egui::TextFormat {
+                    font_id: bold.clone(),
+                    color: accent,
+                    ..Default::default()
+                },
+            );
+            sender_chars = sender.chars().count();
+        }
+
+        let Some(username) = via_bot_handle(msg) else {
+            return Self {
+                job,
+                sender_chars,
+                via_start_chars: None,
+                via_username: None,
+            };
+        };
+        let via_start_chars = if sender_chars == 0 {
+            Some(0)
+        } else {
+            Some(sender_chars)
+        };
+        let connector = crate::i18n::tr("ViaBot", "via");
+        let connector = connector.trim();
+        if sender_chars > 0 {
+            if connector.is_empty() {
+                job.append(
+                    " ",
+                    0.0,
+                    egui::TextFormat {
+                        font_id: regular.clone(),
+                        color: link,
+                        ..Default::default()
+                    },
+                );
+            } else {
+                job.append(
+                    &format!(" {connector} "),
+                    0.0,
+                    egui::TextFormat {
+                        font_id: regular,
+                        color: link,
+                        ..Default::default()
+                    },
+                );
+            }
+        } else if !connector.is_empty() {
+            job.append(
+                &format!("{connector} "),
+                0.0,
+                egui::TextFormat {
+                    font_id: regular,
+                    color: link,
+                    ..Default::default()
+                },
+            );
+        }
+        job.append(
+            &format!("@{username}"),
+            0.0,
+            egui::TextFormat {
+                font_id: bold,
+                color: link,
+                ..Default::default()
+            },
+        );
+        Self {
+            job,
+            sender_chars,
+            via_start_chars,
+            via_username: Some(username.to_owned()),
+        }
+    }
+
+    fn layout(&self, ui: &Ui, max_width: f32) -> std::sync::Arc<egui::Galley> {
+        let mut job = self.job.clone();
+        job.wrap.max_width = max_width.max(1.0);
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        job.wrap.overflow_character = Some('…');
+        ui.painter().layout_job(job)
+    }
+
+    fn action_at(&self, galley: &egui::Galley, pos: egui::Vec2) -> SenderLabelAction {
+        let cursor = galley.cursor_from_pos(pos).index.0;
+        if self
+            .via_start_chars
+            .is_some_and(|via_start| cursor >= via_start)
+        {
+            SenderLabelAction::ViaBot
+        } else {
+            SenderLabelAction::Sender
+        }
+    }
+
+    fn default_action(&self) -> SenderLabelAction {
+        if self.sender_chars == 0 && self.via_start_chars.is_some() {
+            SenderLabelAction::ViaBot
+        } else {
+            SenderLabelAction::Sender
+        }
+    }
+
+    fn clickable(&self, msg: &MessageView) -> bool {
+        self.via_username.is_some() || msg.sender_id != 0
+    }
+}
+
+fn activate_sender_label(
+    ui: &Ui,
+    msg: &MessageView,
+    spec: &SenderLabelSpec,
+    galley: &egui::Galley,
+    response: &egui::Response,
+    origin: egui::Pos2,
+) {
+    if !response.clicked() {
+        return;
+    }
+    let action = ui
+        .input(|input| input.pointer.interact_pos())
+        .map(|pos| spec.action_at(galley, pos - origin))
+        .unwrap_or_else(|| spec.default_action());
+    match action {
+        SenderLabelAction::Sender => {
+            if msg.sender_id != 0 {
+                emit_message_event(
+                    ui.ctx(),
+                    MessageUiEvent::SenderProfile {
+                        sender_id: msg.sender_id,
+                    },
+                );
+            }
+        }
+        SenderLabelAction::ViaBot => {
+            if msg.via_bot_user_id > 0 {
+                emit_message_event(
+                    ui.ctx(),
+                    MessageUiEvent::SenderProfile {
+                        sender_id: msg.via_bot_user_id,
+                    },
+                );
+            } else if let Some(username) = spec.via_username.as_deref() {
+                emit_message_event(ui.ctx(), MessageUiEvent::OpenLink(format!("@{username}")));
+            }
+        }
+    }
+}
+
+/// 气泡内发送者名：普通名称用发送者色，via 后缀用链接色，成员标签挂在同行右端。
 fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
-    let name_color = theme::peer_accent_color(Some(msg.accent));
-    let rich = RichText::new(sender_display_label(msg, name))
-        .size(12.0)
-        .strong()
-        .color(name_color);
+    let spec = SenderLabelSpec::for_message(msg, name);
+    if spec.job.text.is_empty() {
+        return;
+    }
+    let sense = if spec.clickable(msg) {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+
     let Some(tag) = msg
         .member_tag
         .as_ref()
         .filter(|tag| !tag.text.trim().is_empty())
     else {
-        let response = ui.add(egui::Label::new(rich).sense(egui::Sense::click()));
+        let available = ui.available_width();
+        let max_width = if available.is_finite() {
+            available.max(1.0)
+        } else {
+            f32::INFINITY
+        };
+        let galley = spec.layout(ui, max_width);
+        let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
+        ui.painter()
+            .galley(rect.min, galley.clone(), theme::text_primary());
+        activate_sender_label(ui, msg, &spec, &galley, &response, rect.min);
         ui.add_space(1.0);
-        if response.clicked() && msg.sender_id != 0 {
-            emit_message_event(
-                ui.ctx(),
-                MessageUiEvent::SenderProfile {
-                    sender_id: msg.sender_id,
-                },
-            );
-        }
         return;
     };
 
@@ -1915,15 +2138,7 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
     let tag_w = (tag_galley.size().x + TAG_PAD_X * 2.0)
         .min(max_tag_w)
         .max(TAG_HEIGHT);
-    let natural_name = egui::WidgetText::from(rich.clone())
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::FontId::proportional(12.0),
-        )
-        .size()
-        .x;
+    let natural_name = spec.layout(ui, f32::INFINITY).size().x;
     let natural = natural_name + TAG_GAP + tag_w;
     let row_w = if ui.is_sizing_pass() {
         natural
@@ -1934,18 +2149,21 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
     };
     let (row, _) = ui.allocate_exact_size(egui::vec2(row_w, ROW_HEIGHT), egui::Sense::hover());
     let name_w = (row.width() - tag_w - TAG_GAP).max(0.0);
-    let name_rect = egui::Rect::from_min_size(row.min, egui::vec2(name_w, row.height()));
-    let mut name_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("msg-sender-name", msg.id))
-            .max_rect(name_rect)
-            .layout(Layout::left_to_right(Align::Center)),
+    let galley = spec.layout(ui, name_w);
+    let label_w = galley.size().x.min(name_w);
+    let label_origin = egui::pos2(row.left(), row.center().y - galley.size().y * 0.5);
+    let label_rect = egui::Rect::from_min_size(
+        egui::pos2(row.left(), label_origin.y),
+        egui::vec2(label_w, galley.size().y),
     );
-    let response = name_ui.add(
-        egui::Label::new(rich)
-            .truncate()
-            .sense(egui::Sense::click()),
+    let response = ui.interact(
+        label_rect,
+        ui.make_persistent_id(("msg-sender-name", msg.id)),
+        sense,
     );
+    ui.painter()
+        .galley(label_origin, galley.clone(), theme::text_primary());
+    activate_sender_label(ui, msg, &spec, &galley, &response, label_origin);
     let badge = egui::Rect::from_min_size(
         egui::pos2(row.right() - tag_w, row.center().y - TAG_HEIGHT * 0.5),
         egui::vec2(tag_w, TAG_HEIGHT),
@@ -1957,46 +2175,6 @@ fn draw_sender_name(ui: &mut Ui, msg: &MessageView, name: &str) {
     let tag_pos = badge.center() - tag_galley.size() * 0.5;
     ui.painter().galley(tag_pos, tag_galley, tag_fg);
     ui.add_space(1.0);
-    if response.clicked() && msg.sender_id != 0 {
-        emit_message_event(
-            ui.ctx(),
-            MessageUiEvent::SenderProfile {
-                sender_id: msg.sender_id,
-            },
-        );
-    }
-}
-
-/// 发送者名附加 Unigram 的 via bot / guest bot 调用者后缀：
-/// 「名称 给 调用者 通过 @bot」（没有对应字段时保持原名）。
-fn sender_display_label(msg: &MessageView, name: &str) -> String {
-    let mut label = name.to_owned();
-    if let Some(caller) = msg
-        .guest_bot_caller
-        .as_deref()
-        .map(str::trim)
-        .filter(|caller| !caller.is_empty())
-    {
-        let connector = crate::i18n::tr("GuestBotFor", "给");
-        let connector = connector.trim();
-        if !connector.is_empty() {
-            label.push_str(&format!(" {connector} {caller}"));
-        }
-    }
-    if let Some(bot) = msg
-        .via_bot_username
-        .as_deref()
-        .map(str::trim)
-        .map(|bot| bot.trim_start_matches('@'))
-        .filter(|bot| !bot.is_empty())
-    {
-        let connector = crate::i18n::tr("ViaBot", "StarsTransactionSource");
-        let connector = connector.trim();
-        if !connector.is_empty() {
-            label.push_str(&format!(" {connector} @{bot}"));
-        }
-    }
-    label
 }
 
 /// 成员标签的胶囊底色 / 文字色（普通成员无底色）。
@@ -2872,6 +3050,10 @@ pub fn is_group_start(msg: &MessageView, prev: Option<&MessageView>, break_befor
     if prev.outgoing != msg.outgoing || prev.sender != msg.sender {
         return true;
     }
+    // 同一发送者的不同内容类型独立成组，避免带说明图片与文本互相吞掉名称行。
+    if prev.content.kind() != msg.content.kind() {
+        return true;
+    }
     if msg.date - prev.date > GROUP_GAP_SECS {
         return true;
     }
@@ -2900,6 +3082,9 @@ pub fn is_group_end(msg: &MessageView, next: Option<&MessageView>, break_after: 
     if next.outgoing != msg.outgoing || next.sender != msg.sender {
         return true;
     }
+    if next.content.kind() != msg.content.kind() {
+        return true;
+    }
     if next.date - msg.date > GROUP_GAP_SECS {
         return true;
     }
@@ -2909,36 +3094,66 @@ pub fn is_group_end(msg: &MessageView, next: Option<&MessageView>, break_after: 
     msg.shape() == Shape::Centered
 }
 
-/// Unigram `light` 内容：贴纸 / 骰子 / 圆形视频消息不画发送者名字行。
-///
-/// 图片、视频、文件、语音、相册和转发都不属于 light，必须保留名称行。
-fn sender_name_is_light(msg: &MessageView) -> bool {
-    matches!(
+fn guest_bot_active(msg: &MessageView) -> bool {
+    msg.guest_bot_caller_id != 0 || msg.guest_bot_caller.is_some()
+}
+
+fn is_music_message(msg: &MessageView) -> bool {
+    matches!(&msg.content, MessageContent::File(file) if file.audio)
+}
+
+fn via_bot_handle(msg: &MessageView) -> Option<&str> {
+    if msg.forward.is_some() && !is_music_message(msg) {
+        return None;
+    }
+    let username = msg.via_bot_username.as_deref()?.trim();
+    let username = username.trim_start_matches('@');
+    (!username.is_empty()).then_some(username)
+}
+
+/// 普通发送者名是否显示：文本类消息按会话规则显示；媒体消息在超级群里只有
+/// 以频道 / 群组身份发送时才显示，广播频道只显示文本贴文的作者或频道名。
+fn shows_author_name(msg: &MessageView, opts: RowOpts) -> bool {
+    if msg.outgoing {
+        return false;
+    }
+    let text_like = matches!(
         &msg.content,
-        MessageContent::Sticker(_) | MessageContent::Dice(_)
-    ) || matches!(&msg.content, MessageContent::Voice(voice) if voice.video_note)
+        MessageContent::Text(_) | MessageContent::Rich(_)
+    );
+    if opts.channel_chat {
+        return opts.show_sender_name && msg.channel_post && text_like;
+    }
+    if !opts.show_sender_name {
+        return false;
+    }
+    text_like || (msg.sender_chat && opts.supergroup_chat)
 }
 
-/// 气泡上方是否显示发送者名（对齐 Unigram `MessageBubble.UpdateMessageHeader`）。
+/// 当前行名称区域的作者名参数。
 ///
-/// - 入站分组首行显示（自己的消息不重复自己的名字）；
-/// - 频道贴文（频道身份）无论图片、视频、转发还是频道本身的转发，都显示名称；
-///   群组里以频道身份发送同样显示；
-/// - 贴纸 / 骰子 / 圆形视频这些 light 内容不显示名字行；
-/// - 普通群组媒体消息也按 Unigram 保留名称行；私聊 / 收藏夹由 `show_sender_name` 关掉。
-fn shows_sender_name(msg: &MessageView, opts: RowOpts, group_start: bool) -> bool {
-    group_start
-        && !msg.outgoing
-        && sender_name_allowed(msg, opts)
-        && !sender_name_is_light(msg)
-        && !matches!(msg.shape(), Shape::Standalone)
-}
-
-/// 发送者名本身是否有资格显示（不含分组 / 出站 / light 规则）。
+/// `None` = 不显示名称行；`Some("")` = 只显示 via bot 后缀；`Some(name)` = 显示作者名，
+/// 若同时有 via bot 则在名称后追加链接色后缀。guest bot 优先于 via bot。
 ///
-/// 相册行也走这里；广播频道只要求是频道贴文，不再按内容形态或转发排除。
-fn sender_name_allowed(msg: &MessageView, opts: RowOpts) -> bool {
-    opts.show_sender_name && (!opts.channel_chat || msg.channel_post)
+/// 作者名只在分组首行显示；via bot / guest bot 本身强制保留名称行，所以同一分组的
+/// 后续消息仍会显示仅 via 或 guest 的身份行。
+fn sender_header<'a>(msg: &'a MessageView, opts: RowOpts, group_start: bool) -> Option<&'a str> {
+    if matches!(msg.shape(), Shape::Standalone | Shape::FullWidth) {
+        return None;
+    }
+    if guest_bot_active(msg) {
+        let short = msg
+            .guest_bot_sender
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| msg.sender.trim());
+        return Some(short);
+    }
+    if group_start && shows_author_name(msg, opts) && !msg.sender.trim().is_empty() {
+        return Some(msg.sender.as_str());
+    }
+    via_bot_handle(msg).is_some().then_some("")
 }
 
 /// 相册分组 id（0 = 不是相册成员）。

@@ -7,8 +7,7 @@
 //! （不弹浮动窗口，方便截图验收）；本地图片与壁纸通过系统文件选择器读取真实路径。
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
-    Vec2,
+    self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 use crate::paint::Rgb;
@@ -205,28 +204,11 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
     let radius = extra.message_corner_radius();
     let text_size = extra.message_font_size() as f32 * extra.message_scale_pct() as f32 / 100.0;
     let symmetrical = extra.message_corner_symmetrical;
-    const SMALL: u8 = 6;
-    // previewBubbleStyle：他人消息左下角 6px，自己消息右上角 6px
-    let in_corners = if symmetrical {
-        CornerRadius::same(radius)
-    } else {
-        CornerRadius {
-            nw: radius,
-            ne: radius,
-            sw: radius,
-            se: SMALL,
-        }
-    };
-    let out_corners = if symmetrical {
-        CornerRadius::same(radius)
-    } else {
-        CornerRadius {
-            nw: radius,
-            ne: SMALL,
-            sw: radius,
-            se: radius,
-        }
-    };
+    // 单条消息：入站尾部在左下，出站尾部在右下，与聊天区气泡共用同一套规则。
+    let in_corners =
+        crate::ui::pages::message::bubble_corners(radius, symmetrical, false, true, true);
+    let out_corners =
+        crate::ui::pages::message::bubble_corners(radius, symmetrical, true, true, true);
 
     // ── 他人消息：36px 头像贴底 + 气泡（宽度贴合文案， max-w-70%）──
     let in_text = crate::i18n::tr_owned("own.common.this_is_a_preview_of_a_message_from_someone_else");
