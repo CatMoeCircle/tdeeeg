@@ -869,7 +869,7 @@ impl App {
             );
             let layout = crate::ui::layout::bottom_nav::layout(strip, safe_for_nav);
             // 账号切换浮层会自己画当前「个人资料」胶囊并复用这组底栏几何；
-            // 菜单打开时不再叠画四项底栏，贴近官方只保留当前项的收起状态。
+            // 菜单打开时不再叠画四项底栏，只保留当前项的收起状态。
             if !self.account_menu_open {
                 let mut nav_ui = ui.new_child(
                     egui::UiBuilder::new()

@@ -291,7 +291,7 @@ impl VerificationStatus {
 /// `userFullInfo.bot_verification`：由认证 bot 提供的机构认证。
 ///
 /// 陌生人账号信息卡底部的「官方 / 非官方账号」判定用它，不是蓝 V
-/// `user.verification_status.is_verified`（Unigram `ChatAccountInfo` 同口径）。
+/// `user.verification_status.is_verified`。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BotVerificationView {
     pub bot_user_id: i64,
@@ -678,8 +678,7 @@ impl UserInfo {
         } else {
             Presence::Empty
         };
-        // `editable_username` 缺失时退回第一个活跃用户名：via bot 后缀按
-        // Unigram 的 HasActiveUsername 口径只认活跃用户名。
+        // `editable_username` 缺失时退回第一个活跃用户名：via bot 后缀只认同活跃用户名。
         let username = user
             .pointer("/usernames/editable_username")
             .and_then(Value::as_str)
@@ -2112,7 +2111,7 @@ fn content_text_legacy(content: &Value) -> String {
         "messageVideo" => crate::i18n::tr_owned("own.legacy.video").to_owned(),
         "messageAnimation" => crate::i18n::tr_owned("own.legacy.gif").to_owned(),
         "messageSticker" => crate::i18n::tr_owned("own.legacy.sticker").to_owned(),
-        // 骰子 / 飞镖 / 老虎机：列表预览按 Telegram 习惯只显示 emoji。
+        // 骰子 / 飞镖 / 老虎机：列表预览只显示 emoji。
         "messageDice" => content
             .get("emoji")
             .and_then(Value::as_str)
@@ -2182,8 +2181,8 @@ fn rich_message_text(content: &Value) -> String {
 
 /// 回复引用里的富文本摘要：只取第一个顶层块。
 ///
-/// 引用块只有一行，Telegram 的引用预览也是「第一条内容」的口径（例如富文本
-/// 首块是图片 collage 时只显示 `🖼 说明 🖼 说明`），不能把后续表格 / 列表 /
+/// 引用块只有一行，引用预览只取「第一条内容」（例如富文本首块是图片 collage
+/// 时只显示 `🖼 说明 🖼 说明`），不能把后续表格 / 列表 /
 /// 小标题一起拼进来。
 pub fn rich_message_preview_text(content: &Value) -> String {
     let rich =

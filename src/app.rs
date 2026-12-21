@@ -1092,7 +1092,7 @@ pub struct App {
         std::collections::HashMap<i64, crate::store::permissions::AvailableReactions>,
     /// 回应胶囊的动态 emoji（TGS）：emoji 文本 → 动画文件状态。
     ///
-    /// Telegram 的回应胶囊画的是动态 emoji（`getEmojiReaction` 的 select 动画），
+    /// 回应胶囊画的是动态 emoji（`getEmojiReaction` 的 select 动画），
     /// 不是静态字形。这里跟踪「请求过没有 / 文件 id / 是否已落盘」。
     reaction_anims: std::collections::HashMap<String, chat_actions::ReactionAnimState>,
     /// 待写入系统剪贴板的文本（TDLib 回包拿到的消息链接等）。

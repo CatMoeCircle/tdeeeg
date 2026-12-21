@@ -283,7 +283,7 @@ fn drain_update_channel(rx: &Receiver<Value>, limit: usize) -> (Vec<Value>, bool
 }
 
 impl App {
-    /// 排空接收线程的 update（相当于 Tauri 版的 tdlibBus 单监听器）。
+    /// 排空接收线程的 update（单一入口按帧批量处理）。
     ///
     /// 返回 true = 本帧时间预算用完、通道里很可能还有积压，调用方（Root）
     /// 据此立刻再要一帧，而不是等 200ms 的低频后台泵。

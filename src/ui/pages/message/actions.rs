@@ -238,7 +238,7 @@ fn menu_entries_with_rights(
     let mut entries = Vec::new();
 
     // 回应入口只有上方那条悬浮胶囊（见 context_menu::reaction_bar），
-    // 菜单里不再重复「回应」项——Telegram 也没有这一项，对吧。
+    // 菜单里不再重复「回应」项。
 
     if !saved_or_secret && props.can_reply() {
         entries.push(item("Reply", Icon::Reply, MessageAction::Reply(id), false));
@@ -775,7 +775,7 @@ fn toolbar_button(
     crate::ui::components::settings_kit::icon_button(ui, rect, id, icon, color)
 }
 
-/// 绘制 Web SelectionToolbar：关闭 → 计数 → 转发 → 复制 → 删除。
+/// 绘制文本选区工具条：关闭 → 计数 → 转发 → 复制 → 删除。
 pub fn selection_toolbar(
     ui: &mut Ui,
     selection: &MessageSelection,

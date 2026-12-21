@@ -387,7 +387,7 @@ impl App {
             .reply_poll_option
             .as_ref()
             .map(|option| option.text.clone());
-        // 输入栏回复头与消息内回复块共用对端强调色 / 底纹（Unigram 同样复用 MessageReply）。
+        // 输入栏回复头与消息内回复块共用对端强调色 / 底纹。
         // 只取标量，不把 messages 的借用带到后面的可变借用。
         let (reply_accent, reply_background_emoji) =
             if mode == ui::pages::message::input::ComposerMode::Reply {
@@ -1766,8 +1766,8 @@ impl App {
         }
     }
 
-    /// 「取消归档」：`chatActionBarReportAddBlock.can_unarchive` 为真时出现（Unigram
-    /// `ChatActionBarView` 同口径），解除归档 = `addChatToList(chatListMain)` +
+    /// 「取消归档」：`chatActionBarReportAddBlock.can_unarchive` 为真时出现；
+    /// 解除归档 = `addChatToList(chatListMain)` +
     /// 通知设置恢复默认（通知设置由 TDLib 按文档同时恢复，本端只发列表请求）。
     fn stranger_unarchive(&mut self, chat_id: i64, ctx: &egui::Context) {
         use crate::tdlib::api::td_api as td;
@@ -1895,7 +1895,7 @@ impl App {
         );
     }
 
-    /// 关闭 X：只发 `removeChatActionBar`，不屏蔽也不举报（Unigram 同口径）。
+    /// 关闭 X：只发 `removeChatActionBar`，不屏蔽也不举报。
     fn stranger_dismiss_action_bar(&mut self, chat_id: i64, ctx: &egui::Context) {
         let Some(item) = self.chat_by_id(chat_id) else {
             return;
@@ -2179,8 +2179,8 @@ pub(crate) fn dismiss_chat_menu_confirm(ctx: &egui::Context) {
 
 /// 把会话标题拆成「名 / 姓」两段（addContact 需要分开传）。
 ///
-/// 的「添加到联系人」直接预填对方资料里的 first_name / last_name；本客户端在
-/// 会话页只有标题，按 Telegram 客户端的通用做法：空格后的部分算姓，没有空格就整段是名。
+/// 添加联系人时直接预填对方资料里的 first_name / last_name；会话页只有标题时，
+/// 按首个空白拆分：空格前算名，空格后的部分算姓，没有空格就整段算名。
 fn split_contact_name_for_menu(title: &str) -> (String, String) {
     let title = title.trim();
     match title.split_once(char::is_whitespace) {
