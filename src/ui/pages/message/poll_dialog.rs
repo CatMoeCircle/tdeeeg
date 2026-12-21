@@ -712,7 +712,7 @@ fn field(ui: &mut Ui, value: &mut String, spec: FieldSpec<'_>) -> FieldReply {
         );
         let texture = media.as_ref().and_then(|media| match media {
             PollMedia::Photo { path, .. } | PollMedia::Video { path, .. } => {
-                let (texture, _) = crate::ui::pages::message::media_cache::viewer_texture_local(
+                let (texture, _) = crate::ui::pages::message::media_cache::preview_texture_local(
                     ui.ctx(),
                     path.as_path(),
                 );

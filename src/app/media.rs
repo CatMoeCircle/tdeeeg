@@ -2255,7 +2255,7 @@ impl App {
         self.image_viewer_ui.is_animating()
     }
 
-    /// 图片查看器每帧逻辑：大图解码走 media_cache（1024 上限），未下载时排 TDLib 下载。
+    /// 图片查看器每帧逻辑：大图解码走 media_cache 查看器高清档（按原图上传），未下载时排 TDLib 下载。
     fn tick_image_viewer(&mut self, ui: &mut Ui) -> bool {
         crate::ui::pages::message::playback::set(ui.ctx(), None);
         if let Some(path) = self.image_smoke.clone() {

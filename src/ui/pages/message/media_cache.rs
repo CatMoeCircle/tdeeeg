@@ -21,10 +21,54 @@ use eframe::egui::{
 use crate::store::{media_files, models::AvatarPhoto};
 use crate::tdlib::queue::Priority;
 
+/// 消息缩略图 / 宫格纹理的长边上限。
 const MAX_EDGE: u32 = 1024;
+/// 图片查看器独立解码档的长边上限：按原图上传，不再把 1024 档放大到整屏。
+/// 桌面取 4096（覆盖 4K 屏与常见手机原图，单张 RGBA 贴图上限约 64MB）；
+/// Android 老设备的 GLES 纹理上限可能只有 2048，保守取 2048。
+#[cfg(target_os = "android")]
+const VIEWER_MAX_EDGE: u32 = 2048;
+#[cfg(not(target_os = "android"))]
+const VIEWER_MAX_EDGE: u32 = 4096;
 const MAX_ENTRIES: usize = 256;
+/// 查看器高清贴图单张几十 MB，单独限制最近使用条数（当前页 + 左右邻页 + 1 个余量）。
+const MAX_VIEWER_ENTRIES: usize = 4;
 const READ_RETRY: Duration = Duration::from_secs(2);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// 贴图缓存档位：消息宫格与查看器的解码上限不同，缓存键必须分档，
+/// 否则查看器会复用 1024 档，或被缩略图档覆写。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Tier {
+    Grid,
+    Viewer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CacheKey {
+    id: i64,
+    tier: Tier,
+}
+
+impl CacheKey {
+    fn new(id: i64, tier: Tier) -> Self {
+        Self { id, tier }
+    }
+
+    fn max_edge(self) -> u32 {
+        match self.tier {
+            Tier::Grid => MAX_EDGE,
+            Tier::Viewer => VIEWER_MAX_EDGE,
+        }
+    }
+
+    fn texture_name(self) -> String {
+        match self.tier {
+            Tier::Grid => format!("message-media-{}", self.id),
+            Tier::Viewer => format!("message-media-viewer-{}", self.id),
+        }
+    }
+}
 
 /// 每帧上传预算：张数与像素数都卡。上传是 GPU 侧拷贝（1024×768 一张约 3 MB），
 /// 一屏新进入四五张一起传，同样会把这一帧的预算吃掉。
@@ -97,15 +141,22 @@ struct DecodedImage {
 }
 
 struct DecodeResult {
-    key: i64,
+    key: CacheKey,
     source: PathBuf,
     image: Option<DecodedImage>,
 }
 
+struct DecodeWork {
+    key: CacheKey,
+    source: PathBuf,
+    bytes: Vec<u8>,
+    max_edge: u32,
+}
+
 thread_local! {
-    static ENTRIES: RefCell<HashMap<i64, Entry>> = RefCell::new(HashMap::new());
-    static DECODING: RefCell<HashSet<i64>> = RefCell::new(HashSet::new());
-    static DECODE_TX: RefCell<Option<Sender<(i64, PathBuf, Vec<u8>)>>> = RefCell::new(None);
+    static ENTRIES: RefCell<HashMap<CacheKey, Entry>> = RefCell::new(HashMap::new());
+    static DECODING: RefCell<HashSet<CacheKey>> = RefCell::new(HashSet::new());
+    static DECODE_TX: RefCell<Option<Sender<DecodeWork>>> = RefCell::new(None);
     static DECODE_RX: RefCell<Option<Receiver<DecodeResult>>> = RefCell::new(None);
     /// 上传预算按帧（egui pass）计，不按 `pump()` 调用次数：一屏多个媒体格时
     /// 一帧会调很多次 `pump()`，按调用次数算等于没有预算。
@@ -154,22 +205,32 @@ pub fn mark_requested(file_id: i32) {
 }
 
 pub fn invalidate(file_id: i32, path: Option<&Path>) {
+    let mut ids = Vec::new();
+    if file_id > 0 {
+        ids.push(file_id as i64);
+    }
+    if let Some(path) = path {
+        ids.push(path_key(path));
+    }
+    let keys: Vec<CacheKey> = ids
+        .iter()
+        .flat_map(|id| {
+            [
+                CacheKey::new(*id, Tier::Grid),
+                CacheKey::new(*id, Tier::Viewer),
+            ]
+        })
+        .collect();
     ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
-        if file_id > 0 {
-            entries.remove(&(file_id as i64));
-        }
-        if let Some(path) = path {
-            entries.remove(&path_key(path));
+        for key in &keys {
+            entries.remove(key);
         }
     });
     DECODING.with(|decoding| {
         let mut decoding = decoding.borrow_mut();
-        if file_id > 0 {
-            decoding.remove(&(file_id as i64));
-        }
-        if let Some(path) = path {
-            decoding.remove(&path_key(path));
+        for key in &keys {
+            decoding.remove(key);
         }
     });
     if file_id > 0 {
@@ -222,20 +283,30 @@ impl ViewerImage {
 
 /// 图片查看器用：按候选顺序（全尺寸 → 已下载的其它尺寸）挑一张**能立刻画出来**的贴图。
 ///
-/// 与 [paint] 的区别：不画占位、不裁切，只返回长边 ≤ MAX_EDGE 的贴图，由
+/// 与 [paint] 的区别：不画占位、不裁切，按查看器高清档（长边 ≤ VIEWER_MAX_EDGE）解码，由
 /// `media_viewer::show_image` 自己按等比 fit 绘制。
 ///
 /// 关键行为：
 /// - 全尺寸文件已经落盘：第一帧同步解码并返回，不再闪加载圈；
 /// - 全尺寸还没下载：立刻画已经下载好的最大尺寸（不再空转 spinner），同时排全尺寸下载；
 /// - 只有真正一张本地文件都没有时才返回 `None` + Pending；
-/// - 缓存键与消息格子共用（`file_id`），消息里已经解码过的图打开查看器直接复用，
-///   不会重新读盘/重新解码。
+/// - 缓存键按 [Tier::Viewer] 分档：不与消息格子的 1024 档共用贴图，查看器始终按高清档
+///   解码，同时受查看器条目上限约束，避免大贴图长期占显存。
 pub fn viewer_texture_best(
     ctx: &Context,
     photos: &[&AvatarPhoto],
     fallback_file_id: i32,
     priority: Priority,
+) -> ViewerImage {
+    viewer_texture_best_for(ctx, photos, fallback_file_id, priority, Tier::Viewer)
+}
+
+fn viewer_texture_best_for(
+    ctx: &Context,
+    photos: &[&AvatarPhoto],
+    fallback_file_id: i32,
+    priority: Priority,
+    tier: Tier,
 ) -> ViewerImage {
     pump(ctx);
     trim();
@@ -283,8 +354,8 @@ pub fn viewer_texture_best(
         if *file_id > 0 {
             crate::ui::components::avatars::note_file(*file_id, path);
         }
-        let key = key_for(*file_id, path);
-        // 消息格子可能已经解码好同一张图：直接复用，不重新读盘。
+        let key = CacheKey::new(key_for(*file_id, path), tier);
+        // 同档已经解码过同一张图：直接复用，不重新读盘。
         if let Some(texture) = texture_handle(ctx, key, path, false) {
             return ViewerImage {
                 texture: Some(texture),
@@ -325,6 +396,15 @@ pub fn viewer_texture_best(
 
 /// 调试/本地预览：直接解码一个本地图片文件给查看器用（不需要 TDLib photo 句柄）。
 pub fn viewer_texture_local(ctx: &Context, path: &Path) -> (Option<TextureHandle>, LoadState) {
+    local_texture(ctx, path, Tier::Viewer)
+}
+
+/// 本地预览图（行内小格子等非查看器用途）：与消息宫格同一档解码上限。
+pub fn preview_texture_local(ctx: &Context, path: &Path) -> (Option<TextureHandle>, LoadState) {
+    local_texture(ctx, path, Tier::Grid)
+}
+
+fn local_texture(ctx: &Context, path: &Path, tier: Tier) -> (Option<TextureHandle>, LoadState) {
     pump(ctx);
     trim();
     if !path.is_file() {
@@ -334,18 +414,18 @@ pub fn viewer_texture_local(ctx: &Context, path: &Path) -> (Option<TextureHandle
         local_path: Some(path.to_path_buf()),
         ..AvatarPhoto::default()
     };
-    let image = viewer_texture_best(ctx, &[&photo], 0, Priority::Normal);
+    let image = viewer_texture_best_for(ctx, &[&photo], 0, Priority::Normal, tier);
     (image.texture, image.state)
 }
 
 /// 取（必要时按每帧预算上传）一张图的唯一贴图。
 ///
-/// 圆角不再烘进贴图：同一张图在气泡、宫格、查看器里复用同一张原始纹理，圆角由
-/// [rounded_image::paint] 按当前显示矩形裁剪。查看器首帧传 `false` 立即上传，
-/// 消息流传 `true` 服从每帧张数 / 像素预算；超预算时下一帧再试。
+/// 圆角不再烘进贴图：圆角由 [rounded_image::paint] 按当前显示矩形裁剪。
+/// 查看器首帧传 `false` 立即上传，消息流传 `true` 服从每帧张数 / 像素预算；
+/// 超预算时下一帧再试。
 fn texture_handle(
     ctx: &Context,
-    key: i64,
+    key: CacheKey,
     path: &Path,
     respect_upload_budget: bool,
 ) -> Option<TextureHandle> {
@@ -376,10 +456,14 @@ fn texture_handle(
         }
         entry.rgba.take()
     })?;
+    let options = match key.tier {
+        Tier::Grid => TextureOptions::LINEAR,
+        Tier::Viewer => viewer_texture_options(),
+    };
     let texture = ctx.load_texture(
-        format!("message-media-{key}"),
+        key.texture_name(),
         ColorImage::from_rgba_unmultiplied([image.width, image.height], &image.pixels),
-        TextureOptions::LINEAR,
+        options,
     );
     ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
@@ -390,6 +474,22 @@ fn texture_handle(
         }
     });
     Some(texture)
+}
+
+/// 查看器高清贴图常以整屏缩小绘制，需要 mipmap 才能避免线性采样在高倍缩小时闪烁 / 发虚。
+/// egui_glow 在桌面 GL 上走 glGenerateMipmap；Android GLES 设备差异大，保守退回 LINEAR。
+fn viewer_texture_options() -> TextureOptions {
+    #[cfg(target_os = "android")]
+    {
+        TextureOptions::LINEAR
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        TextureOptions {
+            mipmap_mode: Some(egui::TextureFilter::Linear),
+            ..TextureOptions::LINEAR
+        }
+    }
 }
 
 /// 按 egui pass 扣减上传预算；第一张永远放行，避免超大图把队列永久堵死。
@@ -466,7 +566,7 @@ pub fn paint_fit(
             if file_id > 0 {
                 crate::ui::components::avatars::note_file(file_id, path);
             }
-            let key = key_for(file_id, path);
+            let key = CacheKey::new(key_for(file_id, path), Tier::Grid);
             if let Some(texture) = texture_handle(ui.ctx(), key, path, true) {
                 draw_cover(ui, rect, texture.id(), key, fit, radii);
                 return Preview {
@@ -506,7 +606,7 @@ pub fn paint_fit(
             if photo.file_id > 0 {
                 crate::ui::components::avatars::note_file(photo.file_id, &path);
             }
-            let key = key_for(photo.file_id, &path);
+            let key = CacheKey::new(key_for(photo.file_id, &path), Tier::Grid);
             if let Some(texture) = texture_handle(ui.ctx(), key, &path, true) {
                 draw_cover(ui, rect, texture.id(), key, fit, radii);
                 return Preview {
@@ -617,7 +717,7 @@ pub fn pump(ctx: &Context) {
 }
 
 /// 这一帧能不能同步解码：没有正在后台解码、也没被判过永久失败。
-fn sync_decode_ready(key: i64, path: &Path) -> bool {
+fn sync_decode_ready(key: CacheKey, path: &Path) -> bool {
     ENTRIES.with(|entries| {
         let entries = entries.borrow();
         match entries.get(&key) {
@@ -635,7 +735,7 @@ fn sync_decode_ready(key: i64, path: &Path) -> bool {
 /// 这是「打开查看器先闪一圈加载」的根治手段：本地已经有完整文件时，异步解码至少
 /// 要下一帧才有结果，用户看到的就是一次多余的重加载。返回 false 表示没解码（文件
 /// 太大 / 读失败 / 解码失败），调用方继续走后台线程。
-fn decode_sync(key: i64, path: &Path) -> bool {
+fn decode_sync(key: CacheKey, path: &Path) -> bool {
     let allowed = std::fs::metadata(path)
         .map(|meta| meta.len() > 0 && meta.len() <= SYNC_DECODE_MAX_BYTES)
         .unwrap_or(false);
@@ -645,7 +745,7 @@ fn decode_sync(key: i64, path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
-    let decoded = decode_bytes(&bytes);
+    let decoded = decode_bytes(&bytes, key.max_edge());
     ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
         let entry = entries.entry(key).or_default();
@@ -674,7 +774,7 @@ fn decode_sync(key: i64, path: &Path) -> bool {
     })
 }
 
-fn schedule_decode(key: i64, path: &Path) -> LoadState {
+fn schedule_decode(key: CacheKey, path: &Path) -> LoadState {
     let frame = FRAME.with(|frame| *frame.borrow());
     let should_decode = ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
@@ -718,7 +818,7 @@ fn schedule_decode(key: i64, path: &Path) -> LoadState {
     }
     match std::fs::read(path) {
         Ok(bytes) if !bytes.is_empty() => {
-            if queue_decode(key, path.to_path_buf(), bytes) {
+            if queue_decode(key, path.to_path_buf(), bytes, key.max_edge()) {
                 ENTRIES.with(|entries| {
                     entries.borrow_mut().entry(key).or_default().pending = Some(path.to_path_buf());
                 });
@@ -744,7 +844,7 @@ fn draw_cover(
     ui: &Ui,
     rect: Rect,
     texture: egui::TextureId,
-    key: i64,
+    key: CacheKey,
     fit: Fit,
     radii: CornerRadius,
 ) {
@@ -800,14 +900,21 @@ fn ensure_worker() {
             return;
         }
         let (result_tx, result_rx) = channel::<DecodeResult>();
-        let (work_tx, work_rx) = channel::<(i64, PathBuf, Vec<u8>)>();
+        let (work_tx, work_rx) = channel::<DecodeWork>();
         DECODE_TX.with(|slot| *slot.borrow_mut() = Some(work_tx));
         let spawned = std::thread::Builder::new()
             .name("message-media-decode".to_owned())
             .spawn(move || {
-                while let Ok((key, source, bytes)) = work_rx.recv() {
-                    let image = decode_bytes(&bytes);
-                    if result_tx.send(DecodeResult { key, source, image }).is_err() {
+                while let Ok(work) = work_rx.recv() {
+                    let image = decode_bytes(&work.bytes, work.max_edge);
+                    if result_tx
+                        .send(DecodeResult {
+                            key: work.key,
+                            source: work.source,
+                            image,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -818,7 +925,7 @@ fn ensure_worker() {
     });
 }
 
-fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
+fn queue_decode(key: CacheKey, source: PathBuf, bytes: Vec<u8>, max_edge: u32) -> bool {
     ensure_worker();
     let queued = DECODING.with(|decoding| decoding.borrow_mut().insert(key));
     if !queued {
@@ -827,7 +934,15 @@ fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
     let sent = DECODE_TX.with(|tx| {
         tx.borrow()
             .as_ref()
-            .map(|tx| tx.send((key, source, bytes)).is_ok())
+            .map(|tx| {
+                tx.send(DecodeWork {
+                    key,
+                    source,
+                    bytes,
+                    max_edge,
+                })
+                .is_ok()
+            })
             .unwrap_or(false)
     });
     if !sent {
@@ -838,14 +953,14 @@ fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
     sent
 }
 
-fn decode_bytes(bytes: &[u8]) -> Option<DecodedImage> {
+fn decode_bytes(bytes: &[u8], max_edge: u32) -> Option<DecodedImage> {
     let rgba = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
     let (width, height) = rgba.dimensions();
     if width == 0 || height == 0 {
         return None;
     }
-    let resized = if width.max(height) > MAX_EDGE {
-        let scale = MAX_EDGE as f32 / width.max(height) as f32;
+    let resized = if width.max(height) > max_edge {
+        let scale = max_edge as f32 / width.max(height) as f32;
         let new_w = ((width as f32 * scale).round() as u32).max(1);
         let new_h = ((height as f32 * scale).round() as u32).max(1);
         image::imageops::resize(&rgba, new_w, new_h, image::imageops::FilterType::Triangle)
@@ -862,10 +977,25 @@ fn decode_bytes(bytes: &[u8]) -> Option<DecodedImage> {
 fn trim() {
     ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
+        let viewer_count = entries
+            .keys()
+            .filter(|key| key.tier == Tier::Viewer)
+            .count();
+        if viewer_count > MAX_VIEWER_ENTRIES {
+            let mut viewer: Vec<(CacheKey, u64)> = entries
+                .iter()
+                .filter(|(key, _)| key.tier == Tier::Viewer)
+                .map(|(key, entry)| (*key, entry.used))
+                .collect();
+            viewer.sort_by_key(|(_, used)| *used);
+            for (key, _) in viewer.into_iter().take(viewer_count - MAX_VIEWER_ENTRIES) {
+                entries.remove(&key);
+            }
+        }
         if entries.len() <= MAX_ENTRIES {
             return;
         }
-        let mut keys: Vec<(i64, u64)> = entries
+        let mut keys: Vec<(CacheKey, u64)> = entries
             .iter()
             .map(|(key, entry)| (*key, entry.used))
             .collect();
