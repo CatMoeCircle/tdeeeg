@@ -103,35 +103,31 @@ pub fn reveal(ctx: &Context, key: egui::Id, now: f64) {
     }
 }
 
-/// 揭示动画在 `progress`（0..1 线性时间）时的中央洞口（屏幕坐标）。
+/// 揭示动画的圆形洞口（屏幕坐标）：圆心 + 半径。
 ///
-/// 洞口与遮罩同中心，宽高按 ease-out cubic 从 0 扩到整块遮罩；随进度推进从中间
-/// 向四周扩散，进度 1 时正好等于整块遮罩。
-pub fn reveal_hole(rect: Rect, progress: f32) -> Rect {
-    let p = progress.clamp(0.0, 1.0);
-    let eased = 1.0 - (1.0 - p).powi(3);
-    Rect::from_center_size(
-        rect.center(),
-        Vec2::new(
-            rect.width().max(0.0) * eased,
-            rect.height().max(0.0) * eased,
-        ),
-    )
+/// 洞口从遮罩中心向外扩散：`progress` 0→1 时半径按 ease-out cubic 从 0 扩到
+/// 矩形半对角线，进度 1 时圆正好盖住整块遮罩。洞口是圆，不是方块。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RevealHole {
+    pub center: Pos2,
+    pub radius: f32,
 }
 
-/// `rect` 去掉中央 `hole` 后剩下的四块矩形（上 / 下 / 左 / 右，可能有零面积）。
-fn outside_strips(rect: Rect, hole: Rect) -> [Rect; 4] {
-    let top = Rect::from_min_max(rect.min, Pos2::new(rect.right(), hole.top()));
-    let bottom = Rect::from_min_max(Pos2::new(rect.left(), hole.bottom()), rect.max);
-    let left = Rect::from_min_max(
-        Pos2::new(rect.left(), hole.top()),
-        Pos2::new(hole.left(), hole.bottom()),
-    );
-    let right = Rect::from_min_max(
-        Pos2::new(hole.right(), hole.top()),
-        Pos2::new(rect.right(), hole.bottom()),
-    );
-    [top, bottom, left, right]
+impl RevealHole {
+    /// 点是否落在圆内（含边界）。
+    pub fn contains(&self, point: Pos2) -> bool {
+        point.distance(self.center) <= self.radius
+    }
+}
+
+/// 揭示动画在 `progress`（0..1 线性时间）时的圆形洞口（屏幕坐标）。
+pub fn reveal_hole(rect: Rect, progress: f32) -> RevealHole {
+    let p = progress.clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - p).powi(3);
+    RevealHole {
+        center: rect.center(),
+        radius: rect.size().length() * 0.5 * eased,
+    }
 }
 
 /// 一层遮罩的配色与密度。
@@ -172,10 +168,10 @@ pub fn paint_media(
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    paint_media_region(ui, &painter, rect, radii, now, photo, seed);
+    paint_media_on(ui, &painter, rect, radii, now, photo, seed, None);
 }
 
-/// 媒体遮罩的揭示动画：在中央洞口之外继续画完整遮罩，洞口随 `progress` 从中心扩散到整块。
+/// 媒体遮罩的揭示动画：在圆形洞口之外继续画完整遮罩，圆洞随 `progress` 从中心扩散到整块。
 ///
 /// `progress <= 0` 等同完整遮罩；`>= 1` 什么都不画（完全揭示）。
 pub fn paint_media_reveal(
@@ -197,17 +193,12 @@ pub fn paint_media_reveal(
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
     let hole = reveal_hole(rect, progress);
-    for strip in outside_strips(rect, hole) {
-        let clip = strip.intersect(rect).intersect(ui.clip_rect());
-        if clip.width() <= 0.5 || clip.height() <= 0.5 {
-            continue;
-        }
-        let painter = ui.painter().with_clip_rect(clip);
-        paint_media_region(ui, &painter, rect, radii, now, photo, seed);
-    }
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    paint_media_on(ui, &painter, rect, radii, now, photo, seed, Some(hole));
 }
 
-fn paint_media_region(
+/// 媒体遮罩本体：磨砂缩略图 + 0x54 黑底 + 白色粒子；`hole` 为 `Some` 时只画圆洞之外。
+fn paint_media_on(
     ui: &Ui,
     painter: &Painter,
     rect: Rect,
@@ -215,28 +206,162 @@ fn paint_media_region(
     now: f64,
     photo: Option<&crate::store::models::AvatarPhoto>,
     seed: u64,
+    hole: Option<RevealHole>,
 ) {
-    let shaped = crate::ui::components::avatars::mini_texture_square(ui, photo)
-        .map(|texture| {
-            crate::ui::components::rounded_image::paint_on(
-                painter,
-                rect,
-                texture,
-                Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                radii,
-            );
-        })
-        .is_some();
-    if !shaped {
-        painter.rect_filled(
-            rect,
-            radii,
-            crate::theme::blend(crate::theme::card_bg(), crate::theme::text_primary(), 0.2),
-        );
+    let texture = crate::ui::components::avatars::mini_texture_square(ui, photo);
+    let quads = hole.map(|hole| ring_quads(rect, radii, hole.radius));
+    match texture {
+        Some(texture) => match &quads {
+            Some(quads) => paint_ring_textured(painter, rect, quads, texture),
+            None => {
+                crate::ui::components::rounded_image::paint_on(
+                    painter,
+                    rect,
+                    texture,
+                    Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    radii,
+                );
+            }
+        },
+        None => {
+            let fill =
+                crate::theme::blend(crate::theme::card_bg(), crate::theme::text_primary(), 0.2);
+            match &quads {
+                Some(quads) => paint_ring_solid(painter, quads, fill),
+                None => {
+                    painter.rect_filled(rect, radii, fill);
+                }
+            }
+        }
     }
     // 默认媒体遮罩底色：0x54 黑。
-    painter.rect_filled(rect, radii, Color32::from_black_alpha(0x54));
-    paint_field_on(painter, rect, radii, seed, now, media_style());
+    let shade = Color32::from_black_alpha(0x54);
+    match &quads {
+        Some(quads) => paint_ring_solid(painter, quads, shade),
+        None => {
+            painter.rect_filled(rect, radii, shade);
+        }
+    }
+    paint_field_on(painter, rect, radii, seed, now, media_style(), hole);
+}
+
+/// 圆角矩形的有符号距离（内部为负）。
+///
+/// 四角各取自己的半径：媒体格可能只有部分角是圆的（宫格内部是方角），
+/// 统一用最大半径会多切掉方角，统一用 0 又会让圆角处漏边。
+fn rounded_rect_sdf(rect: Rect, radii: CornerRadius, point: Pos2) -> f32 {
+    let limit = rect.width().min(rect.height()) * 0.5;
+    let radius = |value: u8| (value as f32).min(limit);
+    let left = point.x < rect.center().x;
+    let top = point.y < rect.center().y;
+    let radius = radius(match (left, top) {
+        (true, true) => radii.nw,
+        (false, true) => radii.ne,
+        (true, false) => radii.sw,
+        (false, false) => radii.se,
+    });
+    let qx = (point.x - rect.center().x).abs() - (rect.width() * 0.5 - radius);
+    let qy = (point.y - rect.center().y).abs() - (rect.height() * 0.5 - radius);
+    (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt() + qx.max(qy).min(0.0) - radius
+}
+
+/// 从 `origin` 沿单位方向 `direction` 射出，碰到圆角矩形边界时的距离（二分 SDF）。
+///
+/// 洞口圆心固定在遮罩中心，所以每条射线上剩下的遮罩就是「内半径 → 外半径」一段。
+fn ray_exit(rect: Rect, radii: CornerRadius, origin: Pos2, direction: Vec2) -> f32 {
+    let mut near = 0.0f32;
+    let mut far = rect.size().length() * 0.5;
+    for _ in 0..14 {
+        let mid = (near + far) * 0.5;
+        if rounded_rect_sdf(rect, radii, origin + direction * mid) <= 0.0 {
+            near = mid;
+        } else {
+            far = mid;
+        }
+    }
+    near
+}
+
+/// 圆角矩形去掉同中心圆形洞口后剩下的环带，按角度切成四边形。
+///
+/// 每个四边形是 `[内0, 内1, 外1, 外0]`：内点是圆洞采样点（超出矩形边界时夹到外点），
+/// 外点是圆角矩形边界上的点。一次 `Mesh` 提交，边缘是圆滑的弧而不是方形台阶。
+fn ring_quads(rect: Rect, radii: CornerRadius, hole_radius: f32) -> Vec<[Pos2; 4]> {
+    let center = rect.center();
+    let half_diag = rect.size().length() * 0.5;
+    if hole_radius <= 0.0 || hole_radius >= half_diag {
+        return Vec::new();
+    }
+    let segments = (hole_radius * 0.75).ceil().clamp(24.0, 128.0) as usize;
+    let mut quads = Vec::with_capacity(segments);
+    let mut previous: Option<(Vec2, f32, f32)> = None;
+    for step in 0..=segments {
+        let angle = step as f32 / segments as f32 * std::f32::consts::TAU;
+        let direction = Vec2::new(angle.cos(), angle.sin());
+        let outer = ray_exit(rect, radii, center, direction);
+        let inner = hole_radius.min(outer);
+        if let Some((prev_dir, prev_outer, prev_inner)) = previous {
+            if outer - inner > 0.0 || prev_outer - prev_inner > 0.0 {
+                quads.push([
+                    center + prev_dir * prev_inner,
+                    center + direction * inner,
+                    center + direction * outer,
+                    center + prev_dir * prev_outer,
+                ]);
+            }
+        }
+        previous = Some((direction, outer, inner));
+    }
+    quads
+}
+
+/// 把环带四边形画成纯色网格（一次提交）。
+fn paint_ring_solid(painter: &Painter, quads: &[[Pos2; 4]], color: Color32) {
+    if quads.is_empty() || color.a() == 0 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    for quad in quads {
+        let base = mesh.vertices.len() as u32;
+        for point in quad {
+            mesh.colored_vertex(*point, color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// 把环带四边形画成带 uv 的贴图网格（一次提交）；uv 按 displayed rect 仿射映射。
+fn paint_ring_textured(
+    painter: &Painter,
+    rect: Rect,
+    quads: &[[Pos2; 4]],
+    texture: egui::TextureId,
+) {
+    if quads.is_empty() || rect.width() < 0.5 || rect.height() < 0.5 {
+        return;
+    }
+    let uv_at = |point: Pos2| {
+        Pos2::new(
+            (point.x - rect.left()) / rect.width(),
+            (point.y - rect.top()) / rect.height(),
+        )
+    };
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for quad in quads {
+        let base = mesh.vertices.len() as u32;
+        for point in quad {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: *point,
+                uv: uv_at(*point),
+                color: Color32::WHITE,
+            });
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 /// 文本遮罩：文字色粒子 + 透明底（把原文画成透明色）。
@@ -282,10 +407,10 @@ pub fn paint_seeded(ui: &Ui, rect: Rect, radii: CornerRadius, now: f64, style: S
     paint_field(ui, rect, radii, ui.clip_rect(), seed, now, style);
 }
 
-/// 只在 `hole`（屏幕坐标）之外画一层遮罩：用于文本 / 富文本的中央向外扩散揭示动画。
+/// 只在圆形洞口 `hole`（屏幕坐标）之外画一层遮罩：用于文本 / 富文本的中央向外扩散揭示动画。
 ///
 /// 洞口与遮罩可能属于不同的矩形（一个段落里的多个剧透片段共用一个段落中心），
-/// 因此由调用方传入已经算好的洞口矩形。
+/// 洞口圆心不一定在 `rect` 中心；粒子按「离圆心的距离」过滤，遮罩底色按条带切到圆外。
 pub fn paint_seeded_outside(
     ui: &Ui,
     rect: Rect,
@@ -293,23 +418,125 @@ pub fn paint_seeded_outside(
     now: f64,
     style: Style,
     seed: u64,
-    hole: Rect,
+    hole: RevealHole,
 ) {
     if rect.width() < 1.0 || rect.height() < 1.0 {
         return;
     }
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
-    for strip in outside_strips(rect, hole) {
-        let clip = strip.intersect(rect).intersect(ui.clip_rect());
-        if clip.width() <= 0.5 || clip.height() <= 0.5 {
+    let clip = rect.intersect(ui.clip_rect());
+    if clip.width() <= 0.5 || clip.height() <= 0.5 {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(clip);
+    if style.background.a() > 0 {
+        paint_outside_circle_bands(&painter, rect, radii, hole, style.background);
+    }
+    paint_field_on(&painter, rect, radii, seed, now, style, Some(hole));
+}
+
+/// 圆角矩形里「圆形洞口之外」的纯色填充（洞口圆心可以不在矩形中心）。
+///
+/// egui 的裁剪只有轴对齐矩形：把洞口竖直范围按 2pt 条带切开，每条带里圆洞最多
+/// 占 `chord` 宽，左右两侧就是矩形裁剪能表达的遮罩区域。
+fn paint_outside_circle_bands(
+    painter: &Painter,
+    rect: Rect,
+    radii: CornerRadius,
+    hole: RevealHole,
+    color: Color32,
+) {
+    if hole.radius <= 0.0 {
+        painter.rect_filled(rect, radii, color);
+        return;
+    }
+    let clip = painter.clip_rect();
+    let hole_top = (hole.center.y - hole.radius).max(rect.top());
+    let hole_bottom = (hole.center.y + hole.radius).min(rect.bottom());
+    if hole_top >= hole_bottom {
+        painter.rect_filled(rect, radii, color);
+        return;
+    }
+    let fill_band = |band: Rect| {
+        let band = band.intersect(clip);
+        if band.width() > 0.5 && band.height() > 0.5 {
+            painter.with_clip_rect(band).rect_filled(rect, radii, color);
+        }
+    };
+    // 洞口竖直范围之外是完整的矩形。
+    fill_band(Rect::from_min_max(
+        rect.min,
+        Pos2::new(rect.right(), hole_top),
+    ));
+    fill_band(Rect::from_min_max(
+        Pos2::new(rect.left(), hole_bottom),
+        rect.max,
+    ));
+    let height = hole_bottom - hole_top;
+    let bands = (height / 2.0).ceil().clamp(1.0, 160.0) as usize;
+    let step = height / bands as f32;
+    for index in 0..bands {
+        let y0 = hole_top + step * index as f32;
+        let y1 = (y0 + step).min(hole_bottom);
+        let dy = if hole.center.y >= y0 && hole.center.y <= y1 {
+            0.0
+        } else {
+            (y0 - hole.center.y).abs().min((y1 - hole.center.y).abs())
+        };
+        let chord = if dy < hole.radius {
+            (hole.radius * hole.radius - dy * dy).sqrt()
+        } else {
+            0.0
+        };
+        fill_band(Rect::from_min_max(
+            Pos2::new(rect.left(), y0),
+            Pos2::new(hole.center.x - chord, y1),
+        ));
+        fill_band(Rect::from_min_max(
+            Pos2::new(hole.center.x + chord, y0),
+            Pos2::new(rect.right(), y1),
+        ));
+    }
+}
+
+/// 在圆形揭示洞口内绘制被揭示内容（原文 / 单词 galley）。
+///
+/// egui 的裁剪只有轴对齐矩形：把圆洞的竖直范围切成约 2pt 的条带，每条带取
+/// 带内最窄的半弦宽，逐条设置 clip 后交给 `draw`。圆边因此是弧线而不是方块。
+pub fn paint_in_circle(ui: &Ui, hole: RevealHole, region: Rect, draw: impl Fn(&Painter)) {
+    if hole.radius <= 0.0 {
+        return;
+    }
+    let area = region.intersect(ui.clip_rect());
+    if area.width() <= 0.2 || area.height() <= 0.2 {
+        return;
+    }
+    let top = (hole.center.y - hole.radius).max(area.top());
+    let bottom = (hole.center.y + hole.radius).min(area.bottom());
+    if bottom <= top {
+        return;
+    }
+    let height = bottom - top;
+    let bands = (height / 2.0).ceil().clamp(1.0, 256.0) as usize;
+    let step = height / bands as f32;
+    for index in 0..bands {
+        let y0 = top + step * index as f32;
+        let y1 = (y0 + step).min(bottom);
+        let dy = (y0 - hole.center.y).abs().max((y1 - hole.center.y).abs());
+        let inside = hole.radius * hole.radius - dy * dy;
+        if inside <= 0.0 {
             continue;
         }
-        let painter = ui.painter().with_clip_rect(clip);
-        if style.background.a() > 0 {
-            painter.rect_filled(rect, radii, style.background);
+        let chord = inside.sqrt();
+        let band = Rect::from_min_max(
+            Pos2::new((hole.center.x - chord).max(area.left()), y0),
+            Pos2::new((hole.center.x + chord).min(area.right()), y1),
+        );
+        if band.width() <= 0.2 || band.height() <= 0.2 {
+            continue;
         }
-        paint_field_on(&painter, rect, radii, seed, now, style);
+        draw(&ui.painter().with_clip_rect(band));
     }
 }
 
@@ -412,10 +639,10 @@ fn paint_field(
     style: Style,
 ) {
     let painter = ui.painter().with_clip_rect(rect.intersect(clip));
-    paint_field_on(&painter, rect, radii, seed, now, style);
+    paint_field_on(&painter, rect, radii, seed, now, style, None);
 }
 
-/// 同 [`paint_field`]，直接画在已裁剪的 `painter` 上（揭示动画分块裁剪时复用）。
+/// 同 [`paint_field`]，直接画在已裁剪的 `painter` 上；`hole` 为 `Some` 时跳过圆洞内的粒子。
 fn paint_field_on(
     painter: &Painter,
     rect: Rect,
@@ -423,6 +650,7 @@ fn paint_field_on(
     seed: u64,
     now: f64,
     style: Style,
+    hole: Option<RevealHole>,
 ) {
     // count = 面积 / 35，文本 ×4，上限 2200。
     let count =
@@ -456,6 +684,11 @@ fn paint_field_on(
         } else {
             0.5
         };
+        if let Some(hole) = hole {
+            if pos.distance(hole.center) + radius <= hole.radius {
+                continue;
+            }
+        }
         if !inside_rounded(rect, radii, pos, radius) {
             continue;
         }
@@ -475,31 +708,8 @@ fn paint_field_on(
 }
 
 /// 点（含自身半径 `inset`）是否落在圆角矩形内。
-///
-/// 四角各取自己的半径：媒体格可能只有部分角是圆的（宫格内部是方角），
-/// 统一用最大半径裁会把方角多切掉一块，统一用 0 又会让圆角处粒子溢出。
 fn inside_rounded(rect: Rect, radii: CornerRadius, point: Pos2, inset: f32) -> bool {
-    let limit = rect.width().min(rect.height()) * 0.5;
-    let radius = |value: u8| (value as f32).min(limit);
-    let left = point.x < rect.center().x;
-    let top = point.y < rect.center().y;
-    let radius = radius(match (left, top) {
-        (true, true) => radii.nw,
-        (false, true) => radii.ne,
-        (true, false) => radii.sw,
-        (false, false) => radii.se,
-    });
-    if radius <= 0.0 {
-        return rect.contains(point);
-    }
-    let half_w = rect.width() * 0.5;
-    let half_h = rect.height() * 0.5;
-    let qx = (point.x - rect.center().x).abs() - (half_w - radius);
-    let qy = (point.y - rect.center().y).abs() - (half_h - radius);
-    let distance = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt()
-        + qx.max(qy).min(0.0)
-        - radius;
-    distance <= -inset
+    rounded_rect_sdf(rect, radii, point) <= -inset
 }
 
 /// 矩形 → 粒子场的稳定种子：只取尺寸，不取屏幕坐标。

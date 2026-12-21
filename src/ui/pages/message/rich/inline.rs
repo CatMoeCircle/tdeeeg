@@ -632,6 +632,25 @@ fn link_target(kind: RichLinkKind, payload: &str) -> Option<LinkTarget> {
     })
 }
 
+/// 点击了消息里的 bot 命令（`/start` 之类），交给 App 决定去向。
+pub(crate) fn emit_bot_command(ctx: &egui::Context, command: String) {
+    ctx.data_mut(|data| {
+        let mut commands = data
+            .get_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
+            .unwrap_or_default();
+        commands.push(command);
+        data.insert_temp(egui::Id::unique("tdeeeg-bot-command-events"), commands);
+    });
+}
+
+/// 取走本帧点击过的 bot 命令（App 在 `ui_bridge` 里统一处理）。
+pub(crate) fn take_bot_commands(ctx: &egui::Context) -> Vec<String> {
+    ctx.data_mut(|data| {
+        data.remove_temp::<Vec<String>>(egui::Id::unique("tdeeeg-bot-command-events"))
+            .unwrap_or_default()
+    })
+}
+
 /// 执行链接动作。
 fn activate(ctx: &egui::Context, target: &LinkTarget) {
     match target {
@@ -644,9 +663,7 @@ fn activate(ctx: &egui::Context, target: &LinkTarget) {
                 "已复制文本到剪贴板",
             ));
         }
-        LinkTarget::BotCommand(command) => {
-            crate::ui::pages::message::emit_bot_command(ctx, command.clone())
-        }
+        LinkTarget::BotCommand(command) => emit_bot_command(ctx, command.clone()),
     }
 }
 
@@ -1153,7 +1170,7 @@ fn paint_lines(
         .map(|(_, phase)| phase)
         .unwrap_or(crate::ui::components::spoiler::RevealPhase::Revealed);
     let revealed = matches!(phase, crate::ui::components::spoiler::RevealPhase::Revealed);
-    // 揭示动画：整段 RichText 的中心向外扩的洞口；正文与遮罩共用同一个洞口。
+    // 揭示动画：整段 RichText 的中心向外扩的圆形洞口；正文与遮罩共用同一个洞口。
     let hole = match phase {
         crate::ui::components::spoiler::RevealPhase::Revealing(progress) => Some(
             crate::ui::components::spoiler::reveal_hole(response.rect, progress),
@@ -1230,16 +1247,20 @@ fn paint_lines(
                     if hidden {
                         let seed = info.seed ^ ((line_no as u64) << 20) ^ (item_no as u64);
                         if let Some(hole) = hole {
-                            // 中央向外揭示中：洞口内露出原文，洞口外继续画遮罩。
+                            // 中央向外揭示中：圆形洞口内露出原文，洞口外继续画遮罩。
                             if let Some(galley) = &item.galley {
-                                let clip = rect.intersect(hole).intersect(painter.clip_rect());
-                                if clip.width() > 0.2 && clip.height() > 0.2 {
-                                    painter.with_clip_rect(clip).galley(
-                                        egui::pos2(x, top),
-                                        galley.clone(),
-                                        opts.color,
-                                    );
-                                }
+                                crate::ui::components::spoiler::paint_in_circle(
+                                    ui,
+                                    hole,
+                                    rect,
+                                    |clipped| {
+                                        clipped.galley(
+                                            egui::pos2(x, top),
+                                            galley.clone(),
+                                            opts.color,
+                                        );
+                                    },
+                                );
                             }
                             crate::ui::components::spoiler::paint_seeded_outside(
                                 ui,
