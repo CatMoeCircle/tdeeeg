@@ -72,6 +72,7 @@ impl App {
             BottomNavRoute::Chats => {
                 if !keep_profile {
                     self.close_profile();
+                    self.draft_leave_chat();
                     self.selected_chat = None;
                 }
                 self.profile_root_tab = keep_profile;

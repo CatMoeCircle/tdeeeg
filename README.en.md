@@ -128,7 +128,7 @@ cargo check --all-targets
 - [x] Message reactions display (sending not wired yet)
 - [x] Message search
 - [x] Message editing
-- [ ] Draft sync (no `saveDraftMessage` call yet)
+- [x] Draft sync (`setChatDraftMessage` / `updateChatDraftMessage`, per chat and topic)
 - [x] Translate-all button
 - [x] TON transfer / polls / dates / location / todo messages
 - [x] Secret chats (self-destruct timer, encrypted status bar)

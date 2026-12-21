@@ -853,6 +853,7 @@ impl App {
             BackTarget::Topic => self.close_topic(),
             BackTarget::Chat => {
                 self.save_reading_position();
+                self.draft_leave_chat();
                 self.selected_chat = None;
                 self.messages.clear();
             }

@@ -422,6 +422,14 @@ impl App {
         }
 
         if kind == "error" {
+            if extra.starts_with("draft_save:") {
+                let message = update
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                self.draft_on_save_error(&extra, message);
+                return;
+            }
             // 会话举报（reportChat 选项流）失败：弹窗留着可重试，状态里记原因（V3）。
             if extra.starts_with("report_chat:") {
                 let message = update
@@ -1725,6 +1733,7 @@ impl App {
                         }
                         let item_id = item.id;
                         self.chats.insert_from_json(chat, &self.users);
+                        self.draft_ingest_chat(chat);
                         // 共同群组：getChat 回来 → 按服务端顺序重建列表（之前只有 id）。
                         if extra.starts_with("profile_common_chat:") {
                             self.rebuild_profile_common_groups();
@@ -1767,6 +1776,10 @@ impl App {
                 }
             }
             "ok" => {
+                if extra.starts_with("draft_save:") {
+                    self.draft_on_save_ok(&extra);
+                    return;
+                }
                 // 收藏 / 移除最近 / 保存动图的动作回包：本地落状态 + toast。
                 self.note_emoji_media_ok(&extra);
                 if let Some(rest) = extra.strip_prefix("topics_list:") {
@@ -2777,6 +2790,7 @@ impl App {
             }
             "updateChatLastMessage"
             | "updateNewChat"
+            | "updateChatDraftMessage"
             | "updateChatTitle"
             // 群组 / 频道换头像：ChatStore 里早就有 updateChatPhoto 分支，
             // 但分发列表漏了它，导致群头像永远停在第一次拿到的图。
@@ -2811,6 +2825,13 @@ impl App {
                     }
                 }
                 let applied = self.chats.apply(&update, &self.users);
+                if kind == "updateChatDraftMessage" {
+                    self.draft_on_chat_update(&update);
+                } else if kind == "updateNewChat" {
+                    if let Some(chat) = update.get("chat") {
+                        self.draft_ingest_chat(chat);
+                    }
+                }
                 // 首屏加载态：会话开始进入列表就撤掉指示器（不管后面还有没有补页，
                 // 列表已经不是空的了）。
                 if applied && kind == "updateNewChat" {

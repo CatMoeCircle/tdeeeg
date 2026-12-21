@@ -20,6 +20,8 @@ use crate::ui::pages::message::schedule_dialog::ScheduleRequest;
 #[derive(Default)]
 pub(crate) struct ChatActions {
     pub composer: ComposerState,
+    /// 按会话 / 话题缓存的草稿与防抖同步状态。
+    pub(super) draft_sync: super::draft_sync::DraftSync,
     /// 草稿附件（选择器 / 托盘 / 发送批次共用，见 `app/chat_attachments.rs`）。
     ///
     /// 挂在这里而不是 App 顶层：账户投影按字段 `mem::take` 整个 ChatActions，
@@ -1215,6 +1217,8 @@ impl App {
         // 1) 快照当前输入：取消编辑要恢复它（不能把原消息正文留在输入框里发出去）。
         //    已经在编辑另一条时沿用原快照：此刻草稿里是上一条消息的正文，不能当草稿存。
         if self.chat_actions.composer.editing.is_none() {
+            // 编辑借用输入框前先落盘原草稿，取消 / 提交后按快照恢复。
+            self.draft_flush_current();
             self.chat_actions.composer.editing_backup = Some(ComposerBackup {
                 draft: std::mem::take(&mut self.draft),
                 emoji: std::mem::take(&mut self.draft_emoji_entities),
@@ -2505,6 +2509,7 @@ impl App {
             self.clear_draft_entities();
             self.chat_actions.composer = ComposerState::default();
             self.chat_actions.composer_attachments.clear();
+            self.draft_after_send();
             return;
         }
 
@@ -2599,6 +2604,7 @@ impl App {
         self.clear_draft_entities();
         self.chat_actions.composer = ComposerState::default();
         self.chat_actions.composer_attachments.clear();
+        self.draft_after_send();
     }
 
     /// getMessageProperties 回包：收齐待删消息的属性后打开删除弹窗。

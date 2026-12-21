@@ -242,6 +242,7 @@ impl App {
             );
         }
         if self.selected_chat == Some(chat_id) {
+            self.draft_forget_current();
             self.selected_chat = None;
             self.messages.clear();
             self.messages_loaded = false;

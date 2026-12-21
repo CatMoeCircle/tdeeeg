@@ -27,9 +27,9 @@ pub(crate) struct EmojiSearchSnapshot {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DraftEmojiEntity {
-    pub(super) start: usize,
-    pub(super) end: usize,
-    pub(super) custom_emoji_id: i64,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) custom_emoji_id: i64,
 }
 
 fn reaction_key(reaction: &crate::data::emoji::EmojiRef) -> String {

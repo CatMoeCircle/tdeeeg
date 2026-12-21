@@ -2050,6 +2050,8 @@ impl App {
         self.close_profile();
         self.thread = None;
         self.save_reading_position();
+        // 切会话 / 话题前先提交旧会话尚未到防抖时间的草稿。
+        self.draft_flush_current();
         self.selected_chat = Some(chat_id);
         // 进入对话即开启新的剧透会话：上次停留在这个对话里点开的遮罩不再继承。
         crate::ui::components::spoiler::begin_chat_session();
@@ -2066,7 +2068,12 @@ impl App {
         self.topics.current = topic;
         self.topics.sidebar_open = false;
         self.p0_reset_for_chat(chat_id);
-        self.clear_draft_entities();
+        if self.mock {
+            self.clear_draft_entities();
+        } else {
+            // 会话快照 / update 里缓存的草稿回填到输入框（没有就是空草稿）。
+            self.draft_enter_target(chat_id, topic);
+        }
         self.messages.clear();
         crate::ui::pages::message::reset_dice_runtime();
         self.requested_replies.clear();

@@ -128,7 +128,7 @@ cargo check --all-targets
 - [x] 消息回应显示（回应发送尚未接线）
 - [x] 消息搜索
 - [x] 消息编辑
-- [ ] 草稿消息同步（尚未调用 `saveDraftMessage`）
+- [x] 草稿消息同步（`setChatDraftMessage` / `updateChatDraftMessage`，按会话与话题保存并同步）
 - [x] 全部翻译按钮
 - [x] TON 转账 / 投票 / 日期 / 位置 / 清单等消息类型
 - [x] 私密聊天（阅后即焚、加密状态条）

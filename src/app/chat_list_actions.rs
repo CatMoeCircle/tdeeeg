@@ -369,6 +369,7 @@ impl App {
         self.archived_chats.retain(|item| item.id != chat_id);
         self.archive_count = self.archived_chats.len() as i32;
         if self.selected_chat == Some(chat_id) {
+            self.draft_forget_current();
             self.selected_chat = None;
             self.messages.clear();
             self.messages_loaded = false;

@@ -600,7 +600,9 @@ impl App {
     pub(super) fn pump_queue(&mut self, now: f64) {
         self.clock = now;
         for key in self.queue.expire(now) {
-            if key.starts_with("settings:") {
+            if key.starts_with("draft_save:") {
+                self.draft_on_save_error(&key, "请求超时");
+            } else if key.starts_with("settings:") {
                 self.handle_settings_error(&key, "own.appdata.request_timed_out_please_try_again", 408);
             } else if key.starts_with("count:") || key.starts_with("profile_media:") {
                 // 资料页计数 / 共享媒体超时：收敛加载态，否则标签栏为空时
@@ -684,7 +686,9 @@ impl App {
                 if !extra.is_empty() {
                     self.queue.done(&extra);
                 }
-                if extra.starts_with("settings:") {
+                if extra.starts_with("draft_save:") {
+                    self.draft_on_save_error(&extra, &error);
+                } else if extra.starts_with("settings:") {
                     self.handle_settings_error(&extra, &error, 500);
                 } else {
                     eprintln!("[tdlib] {error}");

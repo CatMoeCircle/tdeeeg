@@ -237,7 +237,7 @@ impl App {
                 let request = self.link_requests.remove(extra);
                 let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
                 if chat_id != 0 {
-                    self.finish_link_chat(chat_id, false);
+                    self.finish_link_chat(chat_id, false, None);
                 } else if let Some(LinkRequest::Invite { url }) = request {
                     // 还没加入：直接 join（会先弹 JoinChatPopup；本项目暂用轻量确认）。
                     let seq = self.next_link_seq();
@@ -253,7 +253,7 @@ impl App {
                 let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
                 if chat_id != 0 {
                     crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.joined_the_chat"));
-                    self.finish_link_chat(chat_id, false);
+                    self.finish_link_chat(chat_id, false, None);
                 }
             }
             "chatJoinResultRequestSent" => {
@@ -272,11 +272,13 @@ impl App {
                 };
                 match request {
                     LinkRequest::OpenChat { profile, draft } => {
-                        if !draft.is_empty() {
-                            self.draft = draft;
-                            self.clear_draft_entities();
-                        }
-                        self.finish_link_chat(chat_id, profile);
+                        // 先切到目标会话（会回填该会话的云端草稿），再覆盖成链接携带的
+                        // draft_text；这样不会把链接预填误存到上一个会话。
+                        self.finish_link_chat(
+                            chat_id,
+                            profile,
+                            (!draft.is_empty()).then_some(draft),
+                        );
                     }
                     LinkRequest::BotStart { start_parameter } => {
                         let bot_user_id = chat
@@ -291,7 +293,7 @@ impl App {
                                 td::send_bot_start_message(bot_user_id, chat_id, start_parameter),
                             );
                         }
-                        self.finish_link_chat(chat_id, false);
+                        self.finish_link_chat(chat_id, false, None);
                     }
                     _ => {}
                 }
@@ -478,7 +480,7 @@ impl App {
     }
 
     /// 打开会话；profile = true 时尽量先打开资料页。
-    fn finish_link_chat(&mut self, chat_id: i64, profile: bool) {
+    fn finish_link_chat(&mut self, chat_id: i64, profile: bool, draft: Option<String>) {
         if profile {
             if let Some(item) = self.chats.get(chat_id).cloned() {
                 self.open_profile(crate::store::profile::for_chat(&item));
@@ -488,6 +490,12 @@ impl App {
         self.close_profile();
         self.route = Route::Chats;
         self.open_chat(chat_id);
+        if let Some(draft) = draft {
+            if self.selected_chat == Some(chat_id) {
+                self.draft = draft;
+                self.clear_draft_entities();
+            }
+        }
     }
 }
 

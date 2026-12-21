@@ -1432,6 +1432,7 @@ impl App {
                 self.close_topic();
             } else {
                 self.save_reading_position();
+                self.draft_leave_chat();
                 self.selected_chat = None;
                 self.messages.clear();
             }

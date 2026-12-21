@@ -56,6 +56,7 @@ mod chats;
 mod community;
 mod custom_emoji;
 mod debug_json;
+mod draft_sync;
 mod egui_ui;
 mod emoji;
 mod emoji_media;

@@ -2902,6 +2902,7 @@ impl App {
     fn after_group_edit_removed(&mut self, chat_id: i64) {
         self.close_group_edit();
         if self.selected_chat == Some(chat_id) {
+            self.draft_forget_current();
             self.selected_chat = None;
             self.messages.clear();
             self.messages_loaded = false;

@@ -1529,7 +1529,7 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
             .pointer("/last_message/is_outgoing")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        draft: None,
+        draft: crate::store::draft::draft_text_preview(chat.get("draft_message")),
         typing: false,
         last_media_thumb: preview.thumb,
         last_media_spoiler: preview.media_spoiler,

@@ -4,6 +4,7 @@ pub mod attachment;
 pub mod chat_background;
 pub mod chats;
 pub mod community;
+pub mod draft;
 pub mod draft_format;
 pub mod media_files;
 pub mod member_tags;

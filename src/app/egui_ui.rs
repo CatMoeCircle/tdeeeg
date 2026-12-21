@@ -476,6 +476,8 @@ impl App {
         } else {
             crate::ui::components::sticker::animation_frame_interval(ui.ctx())
         };
+        // 草稿同步：本帧输入已经写回 self.draft，在这里推进防抖 / 回包兜底。
+        let draft_wait = self.draft_tick(now_secs);
         // 帧率分档（空闲降帧）：
         // 1. 动画 / 有 API 请求在飞 / 本帧拉到新视频帧 → 一个显示帧：响应要尽快收，画面要跟手。
         //    这里按显示器刷新率换算（见 crate::pacing），高刷屏能真正跑到 120/144fps，
@@ -517,6 +519,8 @@ impl App {
         } else {
             tier
         };
+        // 待提交的草稿 / 等待回包兜底优先于空闲置顶：到点必须能醒来发请求或收敛状态。
+        let tier = draft_wait.map_or(tier, |wait| tier.min(wait));
         // 等待要扣掉本帧已经花掉的时间（request_repaint_after 从调用这一刻起算）：
         // 用帧起点算已耗时，下一帧的唤醒时刻才正好落在「本帧起点 + 一个显示帧」，
         // 不会每帧往后再漂一段、攒够一个 vsync 就整帧丢掉（见 pacing::next_frame_wait）。
@@ -1070,6 +1074,8 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
         self.save_reading_position();
+        // 关闭前把还没到防抖时间的输入直接交给 TDLib，避免立刻重启时丢最后一小段。
+        self.draft_flush_on_exit();
         // 系统集成退出清理：SMTC 会话 / 托盘图标 / 窗口几何兜底。
         crate::smtc::shutdown();
         // 音乐播放器的后台接管（Android）：释放停在停车位里的播放器并停掉后台 worker。

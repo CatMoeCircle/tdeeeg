@@ -619,6 +619,7 @@ impl App {
 
     /// forumTopic / directMessagesChatTopic 回包：并进列表 + 刷新当前话题。
     pub(crate) fn on_topic_info(&mut self, chat_id: i64, value: &Value) {
+        self.draft_ingest_topic_value(Some(chat_id), value);
         let kind = value
             .get("@type")
             .and_then(Value::as_str)
@@ -659,6 +660,7 @@ impl App {
     // ── 入站更新 ────────────────────────────────────────────────
 
     pub(crate) fn on_update_forum_topic(&mut self, update: &Value) {
+        self.draft_on_forum_topic_update(update);
         let (Some(chat_id), Some(topic_id)) = (
             crate::store::models::int_field(update, "chat_id"),
             crate::store::models::int_field(update, "forum_topic_id"),
@@ -724,6 +726,7 @@ impl App {
         let Some(topic) = update.get("topic") else {
             return;
         };
+        self.draft_ingest_topic_value(None, topic);
         let Some(chat_id) = crate::store::models::int_field(topic, "chat_id") else {
             return;
         };

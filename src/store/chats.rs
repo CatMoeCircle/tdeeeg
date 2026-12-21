@@ -1171,6 +1171,81 @@ impl ChatStore {
                 self.refresh_service_preview(id);
                 true
             }
+            "updateChatDraftMessage" => {
+                let Some(id) = update.get("chat_id").and_then(Value::as_i64) else {
+                    return false;
+                };
+                let preview = super::draft::draft_text_preview(update.get("draft_message"));
+                self.with(id, |item| item.draft = preview);
+                // 这条 update 可能代替 updateChatPosition 下发；positions 是会话在各
+                // 列表的完整快照。按与 updateChatLastMessage 相同的口径落位。
+                let positions = update.get("positions").and_then(Value::as_array);
+                let Some(positions) = positions.filter(|positions| !positions.is_empty()) else {
+                    return true;
+                };
+                let main_position = positions.iter().find(|position| {
+                    position.pointer("/list/@type").and_then(Value::as_str) == Some("chatListMain")
+                });
+                let archive_position = positions.iter().find(|position| {
+                    position.pointer("/list/@type").and_then(Value::as_str)
+                        == Some("chatListArchive")
+                });
+                let main_order =
+                    main_position.and_then(|p| super::models::int_field(p, "order"));
+                let archive_order =
+                    archive_position.and_then(|p| super::models::int_field(p, "order"));
+                let order = main_order.or(archive_order).unwrap_or(0);
+                let pinned = main_position
+                    .or(archive_position)
+                    .and_then(|position| position.get("is_pinned"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let archived = main_position.is_none() && archive_position.is_some();
+                let folder_updates: Vec<(i32, i64, bool)> = positions
+                    .iter()
+                    .filter_map(|position| {
+                        if position.pointer("/list/@type").and_then(Value::as_str)
+                            != Some("chatListFolder")
+                        {
+                            return None;
+                        }
+                        let folder_id =
+                            super::models::int_at(position, "/list/chat_folder_id").unwrap_or(0)
+                                as i32;
+                        if folder_id == 0 {
+                            return None;
+                        }
+                        let order = super::models::int_field(position, "order").unwrap_or(0);
+                        let pinned = position
+                            .get("is_pinned")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        Some((folder_id, order, pinned))
+                    })
+                    .collect();
+                let (has_position_source, is_public_service_announcement, is_mtproto_proxy) =
+                    super::models::chat_source_flags(update);
+                self.with(id, |item| {
+                    for (folder_id, folder_order, folder_pinned) in folder_updates {
+                        item.set_folder_position(folder_id, folder_order, folder_pinned);
+                    }
+                    item.in_main = main_position
+                        .and_then(|position| super::models::int_field(position, "order"))
+                        .is_some_and(|order| order != 0);
+                    if main_position.is_some() || archive_position.is_some() {
+                        item.order = order;
+                        item.pinned = pinned;
+                        item.archived = archived;
+                    } else {
+                        item.order = 0;
+                        item.archived = false;
+                    }
+                    item.has_position_source = has_position_source;
+                    item.is_public_service_announcement = is_public_service_announcement;
+                    item.is_mtproto_proxy = is_mtproto_proxy;
+                });
+                true
+            }
             "updateChatViewAsTopics" => {
                 let (Some(id), Some(view)) = (
                     update.get("chat_id").and_then(Value::as_i64),
