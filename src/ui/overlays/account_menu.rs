@@ -456,6 +456,10 @@ const SWITCHER_AVATAR: f32 = 30.0;
 const SWITCHER_CARD_RADIUS: u8 = 16;
 /// 行内 hover 胶囊圆角：必须与填充同圆角并裁在行矩形里（V6）。
 const SWITCHER_ROW_RADIUS: u8 = 12;
+/// 账号列表与「添加账户」之间的分隔线。
+const SWITCHER_ADD_LINE_H: f32 = 1.0;
+/// 手机账号菜单底部「添加账户」行高度。
+const SWITCHER_ADD_ROW_H: f32 = 48.0;
 /// 菜单与下方「个人资料」胶囊的间距。
 const SWITCHER_GAP: f32 = 12.0;
 /// 菜单距底栏左右边缘的最大宽度。
@@ -508,7 +512,7 @@ pub fn switcher_layout(area: Rect, safe_bottom: f32, row_count: usize) -> Switch
     } else {
         row_count as f32 * SWITCHER_ROW_H
     };
-    let content_h = rows_h + PAD * 2.0;
+    let content_h = rows_h + SWITCHER_ADD_LINE_H + SWITCHER_ADD_ROW_H + PAD * 2.0;
     let card_bottom = profile_fill.top() - SWITCHER_GAP;
     let max_card_h = (card_bottom - area.top()).max(SWITCHER_ROW_H + PAD * 2.0);
     let card_h = content_h.min(max_card_h);
@@ -630,6 +634,7 @@ pub fn show_mobile(
             crate::ui::components::touch_scroll::vertical("account-switcher-scroll")
                 .max_height(geo.list.height())
                 .show(&mut list_ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     let row_w = ui.available_width();
                     if rows.is_empty() {
                         let (empty, _) =
@@ -704,6 +709,56 @@ pub fn show_mobile(
                         if select.clicked() {
                             actions.push(AccountMenuAction::Switch(row.id.clone()));
                         }
+                    }
+
+                    let (line, _) = ui.allocate_exact_size(
+                        Vec2::new(row_w, SWITCHER_ADD_LINE_H),
+                        egui::Sense::hover(),
+                    );
+                    ui.painter().rect_filled(line, 0.0, theme::divider());
+                    let (add_rect, _) = ui.allocate_exact_size(
+                        Vec2::new(row_w, SWITCHER_ADD_ROW_H),
+                        egui::Sense::hover(),
+                    );
+                    let add = ui.interact(
+                        add_rect,
+                        ui.scope_id().with("account-switcher-add"),
+                        egui::Sense::click(),
+                    );
+                    if add.hovered() {
+                        ui.painter().with_clip_rect(add_rect).rect_filled(
+                            add_rect,
+                            egui::CornerRadius::same(SWITCHER_ROW_RADIUS),
+                            theme::brand_softer(),
+                        );
+                    }
+                    let plus = Rect::from_min_size(
+                        Pos2::new(
+                            add_rect.left() + SWITCHER_ROW_PAD,
+                            add_rect.center().y - SWITCHER_AVATAR * 0.5,
+                        ),
+                        Vec2::splat(SWITCHER_AVATAR),
+                    );
+                    ui.painter().circle_filled(
+                        plus.center(),
+                        SWITCHER_AVATAR * 0.5,
+                        theme::brand_soft(),
+                    );
+                    icons::paint(
+                        ui,
+                        Icon::Plus,
+                        Rect::from_center_size(plus.center(), Vec2::splat(18.0)),
+                        theme::brand(),
+                    );
+                    ui.painter().text(
+                        Pos2::new(plus.right() + 14.0, add_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::tr_owned("AddAccount"),
+                        egui::FontId::proportional(15.0),
+                        theme::brand(),
+                    );
+                    if add.clicked() {
+                        actions.push(AccountMenuAction::Add);
                     }
                 });
         });

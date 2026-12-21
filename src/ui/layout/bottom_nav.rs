@@ -313,19 +313,14 @@ pub fn show_profile_highlight(
     let fill = profile_highlight_rect(layout);
     let radius = (fill.height() * 0.5).max(0.0);
     widgets::glass_shadow(ui, fill, radius as u8);
-    ui.painter().rect_filled(fill, radius, theme::card_bg());
+    // 长按不是取消选中：沿用普通选中项的品牌浅底与品牌色内容。
+    ui.painter().rect_filled(fill, radius, theme::brand_soft());
     let response = ui.interact(
         item,
         ui.scope_id().with("mobile_bottom_nav_profile_highlight"),
         Sense::click(),
     );
-    paint_item_content(
-        ui,
-        item,
-        BottomNavRoute::Profile,
-        data,
-        theme::text_primary(),
-    );
+    paint_item_content(ui, item, BottomNavRoute::Profile, data, theme::brand());
     response.clicked()
 }
 
