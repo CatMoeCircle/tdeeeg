@@ -743,10 +743,11 @@ pub fn settings_menu(
                     // 版本行：pt-3 pb-2，两段 11px 文本 + 竖线分隔，居中
                     let (rect, ver_resp) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
-                    // 版本行：应用版本 + 架构（编译期）+ TDLib 版本（getOption("version")）
+                    // 版本行：应用版本 + 平台 + 架构（编译期）+ TDLib 版本（getOption("version")）
                     let app = format!(
-                        "TDEEEG v{} · {}",
+                        "TDEEEG v{} · {} {}",
                         env!("CARGO_PKG_VERSION"),
+                        std::env::consts::OS,
                         std::env::consts::ARCH
                     );
                     let sep = "|";
