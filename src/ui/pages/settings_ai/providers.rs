@@ -1,6 +1,6 @@
 //! 供应商列表、自定义供应商表单、模型面板入口与供应商编辑器。
 
-use super::models::models_panel;
+use super::models::{can_auto_fetch_models, models_panel};
 use super::page::ai_caption;
 use super::types::{label_field, right_text, truncate, AMBER, RED};
 use crate::settings::ai::{AiExtra, AiProviderEntry};
@@ -57,7 +57,13 @@ fn dashed_round_rect(ui: &Ui, rect: Rect, radius: f32, color: Color32) {
 }
 
 /// 供应商胶囊行（flex-wrap，gap 8）：24 头像/首字母 + 名称 + 无 Key 琥珀点；末尾虚线「+ 添加供应商」。
-pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut bool) {
+pub(super) fn provider_pills(
+    ui: &mut Ui,
+    extra: &mut AiExtra,
+    changed: &mut bool,
+    commands: &mut Vec<SettingsCommand>,
+) {
+    let models_open = extra.provider_models_open;
     let AiExtra {
         providers,
         selected_provider,
@@ -230,6 +236,14 @@ pub(super) fn provider_pills(ui: &mut Ui, extra: &mut AiExtra, changed: &mut boo
     }
     if let Some(i) = select {
         *selected_provider = i;
+        // 「模型列表」保持展开时切供应商：新供应商还没有模型列表，顺手自动拉一次。
+        if models_open {
+            if let Some(p) = providers.get(i) {
+                if can_auto_fetch_models(p) {
+                    commands.push(SettingsCommand::AiTestProvider(p.name.clone()));
+                }
+            }
+        }
     }
     if add {
         if providers.last().map(|p| p.pending).unwrap_or(false) {
@@ -309,22 +323,17 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
 
 /// 连接测试行：实际动作是获取供应商模型列表，状态回写 `test_state` / `available_models`。
 fn connection_test_row(ui: &mut Ui, p: &AiProviderEntry, commands: &mut Vec<SettingsCommand>) {
-    let (row, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
-    widgets::text(
-        ui,
-        Pos2::new(row.left(), row.center().y - 9.0),
-        "own.common.connection_test",
-        14.0,
-        theme::text_primary(),
-    );
-    let model_count = p.models.len().to_string();
+    // 连接成功后「N 个模型」显示供应商 /models 返回的模型数（可添加列表）；
+    // 未测试 / 失败时仍显示本地已添加的模型数。
+    let model_count = if p.test_state == 1 {
+        p.available_models.len()
+    } else {
+        p.models.len()
+    }
+    .to_string();
     let hint = match p.test_state {
         3 => crate::i18n::tr_owned("own.common.fetching"),
-        1 => crate::i18n::tr_fmt(
-            "own.settings-misc.models_connected",
-            &[model_count],
-        ),
+        1 => crate::i18n::tr_fmt("own.settings-misc.models_connected", &[model_count]),
         2 => crate::i18n::tr_fmt(
             "own.settings-misc.models_connection_failed_tap_to_retry",
             &[model_count],
@@ -340,9 +349,118 @@ fn connection_test_row(ui: &mut Ui, p: &AiProviderEntry, commands: &mut Vec<Sett
         3 => theme::text_muted(),
         _ => theme::text_faint(),
     };
-    right_text(ui, row.right(), row.center().y, &hint, 12.0, color);
+    let width = ui.available_width();
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(
+            crate::i18n::tr_owned("own.common.connection_test"),
+            FontId::proportional(14.0),
+            theme::text_primary(),
+        )
+        .size()
+        .x;
+    let hint_w = ui
+        .painter()
+        .layout_no_wrap(hint.clone(), FontId::proportional(12.0), color)
+        .size()
+        .x;
+    // 标签和状态同一行放不下时（窄屏 / 英文长句）状态另起一行，避免左右两段撞字。
+    let stacked = label_w + 12.0 + hint_w > width;
+    let hint_galley = stacked.then(|| widgets::wrap_galley_raw(ui, &hint, 12.0, color, width));
+    let height = hint_galley
+        .as_ref()
+        .map_or(46.0, |g| 28.0 + g.size().y + 8.0);
+    let (row, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    widgets::text(
+        ui,
+        Pos2::new(
+            row.left(),
+            if stacked {
+                row.top() + 6.0
+            } else {
+                row.center().y - 9.0
+            },
+        ),
+        "own.common.connection_test",
+        14.0,
+        theme::text_primary(),
+    );
+    if let Some(galley) = &hint_galley {
+        widgets::paint_wrapped(ui, Pos2::new(row.left(), row.top() + 28.0), galley, color);
+    } else {
+        right_text(ui, row.right(), row.center().y, &hint, 12.0, color);
+    }
     if response.clicked() {
         commands.push(SettingsCommand::AiTestProvider(p.name.clone()));
+    }
+}
+
+/// 一个图标选择格：`None` = 默认（首字母头像），`Some(i)` = `ai_icons::all()[i]`。
+/// 宽屏一行摆开与窄屏网格共用同一份选中 / 点击 / 描边逻辑。
+fn icon_choice_cell(
+    ui: &mut Ui,
+    p: &mut AiProviderEntry,
+    choice: Option<usize>,
+    rect: Rect,
+    changed: &mut bool,
+) {
+    let sel = match choice {
+        None => p.icon.is_empty(),
+        Some(i) => ai_icons::all().get(i).is_some_and(|def| p.icon == def.key),
+    };
+    let resp = ui.interact(
+        rect,
+        ui.scope_id().with(("ai_provider_icon_cell", choice)),
+        Sense::click(),
+    );
+    ui.painter().rect_filled(
+        rect,
+        16.0,
+        if sel {
+            theme::brand_softer()
+        } else {
+            theme::segmented_track()
+        },
+    );
+    match choice {
+        None => {
+            widgets::avatar(
+                ui,
+                rect.shrink(4.0),
+                if p.name.trim().is_empty() {
+                    "?"
+                } else {
+                    p.name.trim()
+                },
+                1,
+                100,
+                false,
+            );
+        }
+        Some(i) => {
+            if let Some(def) = ai_icons::all().get(i) {
+                ai_icons::paint(ui, def.key, rect.shrink(4.0));
+            }
+        }
+    }
+    if sel {
+        ui.painter().rect_stroke(
+            rect,
+            16.0,
+            Stroke::new(1.5, theme::brand()),
+            StrokeKind::Inside,
+        );
+    }
+    if resp.clicked() && !sel {
+        match choice {
+            None => p.icon.clear(),
+            Some(i) => {
+                if let Some(def) = ai_icons::all().get(i) {
+                    p.icon = def.key.to_string();
+                }
+            }
+        }
+        *changed = true;
     }
 }
 
@@ -429,103 +547,75 @@ fn custom_section(
                         12.0,
                         theme::text_muted(),
                     );
-                    let mut x = preview.right() + 48.0;
-                    // 「默认」= 名称首字母头像（icon 为空时的回退）
-                    {
-                        let r = Rect::from_center_size(
-                            Pos2::new(x + 16.0, icon_row.center().y),
-                            Vec2::splat(32.0),
+                    if icon_row.width() < 600.0 {
+                        // 窄屏：11 个图标横排（约 502pt）会溢出卡片。改成按可用宽度换行，
+                        // 「自定义」按钮跟在网格下面。
+                        let cell = 38.0;
+                        let count = 1 + ai_icons::all().len();
+                        let per_row = ((icon_row.width() / cell).floor() as usize).max(1);
+                        let rows = count.div_ceil(per_row);
+                        let (grid, _) = ui.allocate_exact_size(
+                            Vec2::new(icon_row.width(), rows as f32 * cell),
+                            Sense::hover(),
                         );
-                        let resp = ui.interact(
-                            r,
-                            ui.scope_id().with("ai_provider_icon_default"),
-                            Sense::click(),
-                        );
-                        let sel = p.icon.is_empty();
-                        ui.painter().rect_filled(
-                            r,
-                            16.0,
-                            if sel {
-                                theme::brand_softer()
-                            } else {
-                                theme::segmented_track()
-                            },
-                        );
-                        widgets::avatar(
+                        for idx in 0..count {
+                            let choice = (idx > 0).then(|| idx - 1);
+                            let r = Rect::from_min_size(
+                                Pos2::new(
+                                    grid.left() + (idx % per_row) as f32 * cell + 3.0,
+                                    grid.top() + (idx / per_row) as f32 * cell + 3.0,
+                                ),
+                                Vec2::splat(32.0),
+                            );
+                            icon_choice_cell(ui, p, choice, r, &mut changed);
+                        }
+                        if kit::small_button(ui, "own.common.custom", false) {
+                            *note = Some(crate::i18n::tr_owned(
+                                "own.legacy.icon_upload_isn_t_wired_up_yet_unverified",
+                            ));
+                        }
+                    } else {
+                        let mut x = preview.right() + 48.0;
+                        // 「默认」= 名称首字母头像（icon 为空时的回退）
+                        icon_choice_cell(
                             ui,
-                            r.shrink(4.0),
-                            if p.name.trim().is_empty() {
-                                "?"
-                            } else {
-                                p.name.trim()
-                            },
-                            1,
-                            100,
-                            false,
+                            p,
+                            None,
+                            Rect::from_center_size(
+                                Pos2::new(x + 16.0, icon_row.center().y),
+                                Vec2::splat(32.0),
+                            ),
+                            &mut changed,
                         );
-                        if sel {
-                            ui.painter().rect_stroke(
-                                r,
-                                16.0,
-                                Stroke::new(1.5, theme::brand()),
-                                StrokeKind::Inside,
-                            );
-                        }
-                        if resp.clicked() && !sel {
-                            p.icon.clear();
-                            changed = true;
-                        }
                         x += 38.0;
-                    }
-                    // DeepSeek / OpenAI / Claude / Gemini / 智谱 / Kimi / MiniMax / MiMo / 混元 / Qwen
-                    for def in ai_icons::all() {
-                        let r = Rect::from_center_size(
-                            Pos2::new(x + 16.0, icon_row.center().y),
-                            Vec2::splat(32.0),
-                        );
-                        let resp = ui.interact(
-                            r,
-                            ui.scope_id().with(("ai_provider_icon", def.key)),
-                            Sense::click(),
-                        );
-                        let sel = p.icon == def.key;
-                        ui.painter().rect_filled(
-                            r,
-                            16.0,
-                            if sel {
-                                theme::brand_softer()
-                            } else {
-                                theme::segmented_track()
-                            },
-                        );
-                        ai_icons::paint(ui, def.key, r.shrink(4.0));
-                        if sel {
-                            ui.painter().rect_stroke(
-                                r,
-                                16.0,
-                                Stroke::new(1.5, theme::brand()),
-                                StrokeKind::Inside,
+                        // DeepSeek / OpenAI / Claude / Gemini / 智谱 / Kimi / MiniMax / MiMo / 混元 / Qwen
+                        for i in 0..ai_icons::all().len() {
+                            icon_choice_cell(
+                                ui,
+                                p,
+                                Some(i),
+                                Rect::from_center_size(
+                                    Pos2::new(x + 16.0, icon_row.center().y),
+                                    Vec2::splat(32.0),
+                                ),
+                                &mut changed,
                             );
+                            x += 38.0;
                         }
-                        if resp.clicked() && !sel {
-                            p.icon = def.key.to_owned();
-                            changed = true;
+                        let up = Rect::from_min_size(
+                            Pos2::new(icon_row.right() - 76.0, icon_row.center().y - 14.0),
+                            Vec2::new(76.0, 28.0),
+                        );
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(up)
+                                .layout(Layout::left_to_right(Align::Center)),
+                        );
+                        if kit::small_button(&mut child, "own.common.custom", false) {
+                            *note = Some(crate::i18n::tr_owned(
+                                "own.legacy.icon_upload_isn_t_wired_up_yet_unverified",
+                            ));
                         }
-                        x += 38.0;
-                    }
-                    let up = Rect::from_min_size(
-                        Pos2::new(icon_row.right() - 76.0, icon_row.center().y - 14.0),
-                        Vec2::new(76.0, 28.0),
-                    );
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(up)
-                            .layout(Layout::left_to_right(Align::Center)),
-                    );
-                    if kit::small_button(&mut child, "own.common.custom", false) {
-                        *note = Some(crate::i18n::tr_owned(
-                            "own.legacy.icon_upload_isn_t_wired_up_yet_unverified",
-                        ));
                     }
                     ui.add_space(12.0);
                     let (lr, _) = ui
@@ -649,7 +739,7 @@ pub(super) fn provider_editor(
             ui.add_space(20.0);
             connection_test_row(ui, p, &mut commands);
             ui.add_space(20.0);
-            *changed |= models_panel(ui, p, model_query, provider_models_open, idx);
+            *changed |= models_panel(ui, p, model_query, provider_models_open, idx, commands);
             ui.add_space(20.0);
             *changed |= custom_section(ui, p, provider_custom_open, note);
             ui.add_space(20.0);

@@ -107,7 +107,7 @@ pub fn ai_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         kit::section_header(ui, "own.common.providers_and_models");
         ai_caption(ui, "own.common.add_ai_providers_and_their_model_lists_used_for_ai_translation");
         ui.add_space(12.0);
-        provider_pills(ui, &mut settings.ai_extra, &mut changed);
+        provider_pills(ui, &mut settings.ai_extra, &mut changed, &mut commands);
         ui.add_space(24.0);
         provider_editor(
             ui,

@@ -7,6 +7,7 @@ use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::settings_kit as kit;
 use crate::ui::components::widgets;
+use crate::ui::pages::settings_page::SettingsCommand;
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
@@ -308,16 +309,31 @@ fn checkbox_label(ui: &mut Ui, checked: bool, label: &str, disabled: bool) -> bo
     resp.clicked() && !disabled
 }
 
+/// 「标题 + 搜索 + 箭头」能同行的最小宽度。窄于它（安卓手机约 260pt 宽）时搜索框
+/// 另起一行，标题不再被 200pt 的搜索框压住。
+const MODELS_HEADER_INLINE_MIN_W: f32 = 360.0;
+
+/// 展开模型列表时是否该自动拉一次供应商模型（等价于点「连接测试」）。
+/// 只在用户动作（展开 / 点输入框 / 切供应商）时调用一次，不是每帧都发。
+pub(super) fn can_auto_fetch_models(p: &AiProviderEntry) -> bool {
+    !p.pending
+        && !p.name.trim().is_empty()
+        && !p.endpoint.trim().is_empty()
+        && p.available_models.is_empty()
+        && matches!(p.test_state, 0 | 2)
+}
+
 /// 模型卡片：与「自定义」相同的可折叠圆角描边卡片。
 ///
-/// 折叠时只保留 46pt 标题行；点击标题栏或右侧箭头展开后，搜索框留在标题行内，
-/// 全部模型行由同一个外框包住。
+/// 折叠时只保留 46pt 标题行；点击标题栏或右侧箭头展开后，宽屏时搜索框留在标题行内，
+/// 窄屏时标题与搜索框分两行，全部模型行由同一个外框包住。
 pub(super) fn models_panel(
     ui: &mut Ui,
     p: &mut AiProviderEntry,
     query: &mut String,
     open: &mut bool,
     provider_idx: usize,
+    commands: &mut Vec<SettingsCommand>,
 ) -> bool {
     let mut changed = false;
     egui::Frame::new()
@@ -356,39 +372,67 @@ pub(super) fn models_panel(
                 );
                 if resp.clicked() {
                     *open = true;
+                    // 展开即自动拉取供应商返回的模型列表，不需要先点「连接测试」。
+                    if can_auto_fetch_models(p) {
+                        commands.push(SettingsCommand::AiTestProvider(p.name.clone()));
+                    }
                 }
                 return;
             }
-            let field_w = 200.0;
-            let gap = 8.0;
-            let search_rect = Rect::from_min_size(
-                Pos2::new(row.right() - 44.0 - field_w, row.center().y - 14.0),
-                Vec2::new(field_w, 28.0),
-            );
-            // 标题区域与箭头区域分别响应点击，把搜索框完全让给输入控件，
-            // 点击搜索框不会误折叠卡片。
-            let title_zone = Rect::from_min_max(
-                row.left_top(),
-                Pos2::new(search_rect.left() - gap, row.bottom()),
-            );
-            let title_resp = ui.interact(
-                title_zone,
-                ui.scope_id().with(("ai_models_toggle_title", provider_idx)),
-                Sense::click(),
-            );
-            let arrow_zone = Rect::from_min_max(
-                Pos2::new(search_rect.right() + gap, row.top()),
-                row.right_bottom(),
-            );
-            let arrow_resp = ui.interact(
-                arrow_zone,
-                ui.scope_id().with(("ai_models_toggle_arrow", provider_idx)),
-                Sense::click(),
-            );
-            if title_resp.clicked() || arrow_resp.clicked() {
-                *open = false;
-                return;
-            }
+            let (field_w, search_rect) = if width >= MODELS_HEADER_INLINE_MIN_W {
+                // 宽屏：搜索框放在标题行右侧，标题区域与箭头区域分别响应折叠。
+                let field_w = 200.0;
+                let gap = 8.0;
+                let search_rect = Rect::from_min_size(
+                    Pos2::new(row.right() - 44.0 - field_w, row.center().y - 14.0),
+                    Vec2::new(field_w, 28.0),
+                );
+                // 标题区域与箭头区域分别响应点击，把搜索框完全让给输入控件，
+                // 点击搜索框不会误折叠卡片。
+                let title_zone = Rect::from_min_max(
+                    row.left_top(),
+                    Pos2::new(search_rect.left() - gap, row.bottom()),
+                );
+                let title_resp = ui.interact(
+                    title_zone,
+                    ui.scope_id().with(("ai_models_toggle_title", provider_idx)),
+                    Sense::click(),
+                );
+                let arrow_zone = Rect::from_min_max(
+                    Pos2::new(search_rect.right() + gap, row.top()),
+                    row.right_bottom(),
+                );
+                let arrow_resp = ui.interact(
+                    arrow_zone,
+                    ui.scope_id().with(("ai_models_toggle_arrow", provider_idx)),
+                    Sense::click(),
+                );
+                if title_resp.clicked() || arrow_resp.clicked() {
+                    *open = false;
+                    return;
+                }
+                (field_w, search_rect)
+            } else {
+                // 窄屏：标题行整行是折叠热区，搜索框另起一行（左右各 16 内边距），
+                // 标题文字不再和搜索框叠在一起。
+                let collapse = ui.interact(
+                    row,
+                    ui.scope_id()
+                        .with(("ai_models_toggle_narrow", provider_idx)),
+                    Sense::click(),
+                );
+                if collapse.clicked() {
+                    *open = false;
+                    return;
+                }
+                let (srow, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
+                let field_w = (width - 32.0).max(120.0);
+                let search_rect = Rect::from_min_size(
+                    Pos2::new(srow.left() + 16.0, srow.center().y - 14.0),
+                    Vec2::new(field_w, 28.0),
+                );
+                (field_w, search_rect)
+            };
             let resp = field_rect_resp(
                 ui,
                 search_rect,
@@ -397,6 +441,10 @@ pub(super) fn models_panel(
                 false,
                 12.0,
             );
+            // 搜索框还没有可选模型时（例如面板是切供应商后保持展开的），点输入框也补拉一次。
+            if resp.clicked() && can_auto_fetch_models(p) {
+                commands.push(SettingsCommand::AiTestProvider(p.name.clone()));
+            }
             changed |= egui::Frame::new()
                 .inner_margin(egui::Margin {
                     left: 16,
@@ -526,31 +574,49 @@ fn models_panel_contents(
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 let ctrl = 28.0;
+                // 手机窄屏（卡片正文约 216pt 宽）放不下 id + 名称 + 两个按钮四列：
+                // id 与两个按钮占一行，名称独占下一行，输入框不再挤到只剩个把字符。
+                let narrow_fields = width < 330.0;
                 let rest = (width - ctrl * 2.0 - 18.0).max(120.0);
                 let w_id = rest * 0.55;
                 let w_name = rest - w_id;
                 ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(w_id, 32.0), Sense::hover());
+                    let id_w = if narrow_fields {
+                        (ui.available_width() - ctrl * 2.0 - 12.0).max(120.0)
+                    } else {
+                        w_id
+                    };
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(id_w, 32.0), Sense::hover());
                     let before = p.models[mi].id.clone();
-                    field_rect(ui, r, "own.ai_settings.e_g_gpt_4o", &mut p.models[mi].id, false, 13.0);
+                    field_rect(
+                        ui,
+                        r,
+                        "own.ai_settings.e_g_gpt_4o",
+                        &mut p.models[mi].id,
+                        false,
+                        13.0,
+                    );
                     if p.models[mi].id != before {
                         changed = true;
                         if p.models[mi].id.trim().is_empty() {
                             p.models[mi].id = before;
                         }
                     }
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(w_name, 32.0), Sense::hover());
-                    let before = p.models[mi].name.clone();
-                    field_rect(
-                        ui,
-                        r,
-                        "own.common.e_g_gpt_4o",
-                        &mut p.models[mi].name,
-                        false,
-                        13.0,
-                    );
-                    if p.models[mi].name != before {
-                        changed = true;
+                    if !narrow_fields {
+                        let (r, _) =
+                            ui.allocate_exact_size(Vec2::new(w_name, 32.0), Sense::hover());
+                        let before = p.models[mi].name.clone();
+                        field_rect(
+                            ui,
+                            r,
+                            "own.common.e_g_gpt_4o",
+                            &mut p.models[mi].name,
+                            false,
+                            13.0,
+                        );
+                        if p.models[mi].name != before {
+                            changed = true;
+                        }
                     }
                     let (r, eresp) = ui.allocate_exact_size(Vec2::splat(ctrl), Sense::click());
                     if eresp.clicked() {
@@ -581,6 +647,23 @@ fn models_panel_contents(
                         },
                     );
                 });
+                if narrow_fields {
+                    ui.add_space(4.0);
+                    let (r, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
+                    let before = p.models[mi].name.clone();
+                    field_rect(
+                        ui,
+                        r,
+                        "own.common.e_g_gpt_4o",
+                        &mut p.models[mi].name,
+                        false,
+                        13.0,
+                    );
+                    if p.models[mi].name != before {
+                        changed = true;
+                    }
+                }
                 if !p.models[mi].open {
                     return;
                 }
@@ -698,13 +781,42 @@ fn models_panel_contents(
                             });
                         });
                         if m.think_on {
+                            let total = ui.available_width();
+                            let c3 = 24.0;
+                            let gap = 6.0;
+                            let usable = (total - c3 - gap * 3.0).max(132.0);
+                            // 档位名（medium / minimal 等）必须能单行放进 select：字号 13 的文本宽 + 左右
+                            // 内边距与箭头。窄屏按 0.36 分只剩 ~68pt，medium 会被折成 med / ium 两行。
+                            let mut level_text_w = 0.0_f32;
+                            for label in THINKING_LEVELS {
+                                level_text_w = level_text_w.max(
+                                    ui.painter()
+                                        .layout_no_wrap(
+                                            label.to_string(),
+                                            FontId::proportional(13.0),
+                                            theme::text_primary(),
+                                        )
+                                        .size()
+                                        .x,
+                                );
+                            }
+                            for level in &m.thinking {
+                                level_text_w = level_text_w.max(
+                                    ui.painter()
+                                        .layout_no_wrap(
+                                            level.level.clone(),
+                                            FontId::proportional(13.0),
+                                            theme::text_primary(),
+                                        )
+                                        .size()
+                                        .x,
+                                );
+                            }
+                            let c1 = (usable * 0.36)
+                                .max(level_text_w + 48.0)
+                                .min((usable - 60.0).max(56.0));
+                            let c2 = (usable - c1).max(60.0);
                             ui.horizontal(|ui| {
-                                let total = ui.available_width();
-                                let c3 = 24.0;
-                                let gap = 6.0;
-                                let usable = (total - c3 - gap * 3.0).max(132.0);
-                                let c1 = (usable * 0.36).max(56.0);
-                                let c2 = (usable - c1).max(60.0);
                                 let (r, _) =
                                     ui.allocate_exact_size(Vec2::new(c1, 16.0), Sense::hover());
                                 widgets::text(
@@ -727,12 +839,6 @@ fn models_panel_contents(
                             let mut del: Option<usize> = None;
                             for li in 0..m.thinking.len() {
                                 ui.horizontal(|ui| {
-                                    let total = ui.available_width();
-                                    let c3 = 24.0;
-                                    let gap = 6.0;
-                                    let usable = (total - c3 - gap * 3.0).max(132.0);
-                                    let c1 = (usable * 0.36).max(56.0);
-                                    let c2 = (usable - c1).max(60.0);
                                     let custom_level = m.thinking[li].level.clone();
                                     let mut level_opts: Vec<(&str, bool)> =
                                         THINKING_LEVELS.iter().map(|s| (*s, true)).collect();
