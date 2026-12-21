@@ -3061,9 +3061,9 @@
   },
   "own.profile.restricted_members": {
     "en": "Restricted members",
-    "ru": "Ограничено количество участников",
-    "zh-CN": "限制了成员",
-    "zh-TW": "限制了成員"
+    "ru": "Ограниченные участники",
+    "zh-CN": "受限成员",
+    "zh-TW": "受限成員"
   },
   "own.profile.let_users_message_channel_administrators_directly_and_charge_for": {
     "en": "Let users message channel administrators directly and charge for each message.",
@@ -4949,6 +4949,12 @@
     "zh-CN": "已复制",
     "zh-TW": "已複製"
   },
+  "own.common.clipboard_empty": {
+    "en": "Clipboard is empty",
+    "ru": "Буфер обмена пуст",
+    "zh-CN": "剪贴板为空",
+    "zh-TW": "剪貼簿是空的"
+  },
   "own.common.copy_chat_json": {
     "en": "Copy chat JSON",
     "ru": "Копировать JSON чата",
@@ -4960,6 +4966,12 @@
     "ru": "Не удалось скопировать",
     "zh-CN": "复制失败",
     "zh-TW": "複製失敗"
+  },
+  "own.common.paste_failed": {
+    "en": "Paste failed",
+    "ru": "Не удалось вставить",
+    "zh-CN": "粘贴失败",
+    "zh-TW": "貼上失敗"
   },
   "own.common.copy_user_json": {
     "en": "Copy user JSON",
