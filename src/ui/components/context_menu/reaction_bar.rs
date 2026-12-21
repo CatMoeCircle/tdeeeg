@@ -112,7 +112,7 @@ pub fn show(
                 Stroke::new(1.0, alpha(theme::divider(), opacity)),
                 egui::StrokeKind::Inside,
             );
-            let labels: Vec<crate::data::emoji::EmojiRef> = row
+            let labels: Vec<String> = row
                 .items
                 .borrow()
                 .iter()
@@ -147,20 +147,13 @@ pub fn show(
                     .as_ref()
                     .is_some_and(|render| render(ui, &emoji, media));
                 if !animated {
-                    match &emoji {
-                        crate::data::emoji::EmojiRef::Unicode(text) => {
-                            ui.painter().text(
-                                cell.center(),
-                                Align2::CENTER_CENTER,
-                                text,
-                                FontId::proportional(EMOJI_SIZE),
-                                alpha(theme::text_primary(), opacity),
-                            );
-                        }
-                        crate::data::emoji::EmojiRef::Custom(_) => {
-                            crate::ui::components::sticker::paint_placeholder(ui, media, None);
-                        }
-                    }
+                    ui.painter().text(
+                        cell.center(),
+                        Align2::CENTER_CENTER,
+                        &emoji,
+                        FontId::proportional(EMOJI_SIZE),
+                        alpha(theme::text_primary(), opacity),
+                    );
                 }
                 if resp.clicked() {
                     let action = row
@@ -192,7 +185,11 @@ pub fn show(
                     Sense::click(),
                 );
                 let fill = if resp.hovered() {
-                    theme::hover_bg()
+                    theme::blend(
+                        theme::divider(),
+                        theme::text_primary(),
+                        if theme::is_dark() { 0.10 } else { 0.06 },
+                    )
                 } else {
                     theme::divider()
                 };
@@ -222,10 +219,11 @@ pub fn show(
 }
 
 fn alpha(color: Color32, opacity: f32) -> Color32 {
+    let [red, green, blue, base_alpha] = color.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(
-        color.r(),
-        color.g(),
-        color.b(),
-        ((color.a() as f32) * opacity.clamp(0.0, 1.0)).round() as u8,
+        red,
+        green,
+        blue,
+        ((base_alpha as f32) * opacity.clamp(0.0, 1.0)).round() as u8,
     )
 }

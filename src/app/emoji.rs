@@ -27,9 +27,9 @@ pub(crate) struct EmojiSearchSnapshot {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DraftEmojiEntity {
-    start: usize,
-    end: usize,
-    custom_emoji_id: i64,
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) custom_emoji_id: i64,
 }
 
 fn reaction_key(reaction: &crate::data::emoji::EmojiRef) -> String {
@@ -123,11 +123,11 @@ fn optimistic_reaction(
     }
 }
 
-fn reconcile_entities(entities: &mut Vec<DraftEmojiEntity>, old: &str, new: &str) {
-    if old == new {
-        return;
-    }
-    let edit = crate::store::draft_format::common_edit(old, new);
+fn reconcile_entities_edit(
+    entities: &mut Vec<DraftEmojiEntity>,
+    edit: crate::store::draft_format::TextEdit,
+    new: &str,
+) {
     let (prefix, old_end) = (edit.prefix, edit.old_end);
     let delta = edit.delta();
     entities.retain_mut(|entity| {
@@ -148,6 +148,14 @@ fn reconcile_entities(entities: &mut Vec<DraftEmojiEntity>, old: &str, new: &str
         }
     });
     entities.sort_by_key(|entity| entity.start);
+}
+
+fn reconcile_entities(entities: &mut Vec<DraftEmojiEntity>, old: &str, new: &str) {
+    if old == new {
+        return;
+    }
+    let edit = crate::store::draft_format::common_edit(old, new);
+    reconcile_entities_edit(entities, edit, new);
 }
 
 /// `getStickerSet` / `searchStickers` 响应里的贴纸 → custom emoji id。
@@ -592,16 +600,6 @@ impl App {
         else {
             return;
         };
-        let available = self.message_reactions_available.get(&chat_id);
-        if let Some(option) = available.and_then(|available| available.option(reaction)) {
-            if option.needs_premium && !self.composer_premium() {
-                crate::ui::components::toast::warning(crate::i18n::tr(
-                    "PremiumRequired",
-                    "需要 Telegram Premium",
-                ));
-                return;
-            }
-        }
         // V1 第二层防御：会话限定了反应集（频道）时，选择器 / 快捷栏之外的
         // 调用路径（快捷键、旧状态）也不能把不允许的 emoji 发出去。
         if let (Some(emoji), Some(chat)) = (reaction.as_unicode(), self.chat_by_id(chat_id)) {
@@ -612,19 +610,15 @@ impl App {
         }
         // 自定义（TGS）emoji 反应要 TDLib 明确允许；频道恒不允许。
         if reaction.as_custom().is_some() {
-            // “我的收藏”的标签由服务端以 reactionTypeCustomEmoji 下发，并带
-            // are_tags=true；它们不是自由选择的自定义回应，因此不受
-            // allow_custom_emoji=false 约束，只允许服务端明确列出的标签。
-            let server_tag = available
-                .is_some_and(|available| available.are_tags && available.contains(reaction));
-            let allow_custom =
-                available
-                    .map(|available| available.allow_custom)
-                    .unwrap_or(!matches!(
-                        self.chat_by_id(chat_id).map(|chat| chat.kind),
-                        Some(crate::store::models::ChatKind::Channel)
-                    ));
-            if !allow_custom && !server_tag {
+            let allow_custom = self
+                .message_reactions_available
+                .get(&chat_id)
+                .map(|available| available.allow_custom)
+                .unwrap_or(!matches!(
+                    self.chat_by_id(chat_id).map(|chat| chat.kind),
+                    Some(crate::store::models::ChatKind::Channel)
+                ));
+            if !allow_custom {
                 crate::ui::components::toast::error("这个会话不允许自定义 emoji 回应");
                 return;
             }
@@ -794,7 +788,7 @@ impl App {
         let crate::data::emoji::EmojiRef::Custom(id) = item else {
             return;
         };
-        if *id <= 0 || range.start > range.end || range.end > self.draft.len() {
+        if *id <= 0 || range.start >= range.end || range.end > self.draft.len() {
             return;
         }
         if !self.draft.is_char_boundary(range.start) || !self.draft.is_char_boundary(range.end) {
@@ -810,9 +804,166 @@ impl App {
         self.draft_emoji_entities.sort_by_key(|entity| entity.start);
     }
 
+    /// 草稿里的自定义 emoji 投影给输入组件：fallback 字形按这些 byte 区间画透明并叠贴图。
+    pub(crate) fn draft_emoji_spans(&self) -> Vec<(usize, usize, i64)> {
+        self.draft_emoji_entities
+            .iter()
+            .filter(|entity| {
+                entity.custom_emoji_id > 0
+                    && entity.start < entity.end
+                    && entity.end <= self.draft.len()
+                    && self.draft.is_char_boundary(entity.start)
+                    && self.draft.is_char_boundary(entity.end)
+            })
+            .map(|entity| (entity.start, entity.end, entity.custom_emoji_id))
+            .collect()
+    }
+
+    /// 撤销 / 重做已由输入框恢复出旧文本时，用同一历史快照恢复 custom emoji 与格式。
+    ///
+    /// 文本 diff 无法区分两个 fallback 相同但 ID 不同的 custom emoji，因此这里不再
+    /// 重新推断区间，直接接受输入组件保存的实体快照；仍校验它确实落在当前草稿上。
+    pub(crate) fn restore_composer_entities(
+        &mut self,
+        spans: &[(usize, usize, i64)],
+        formats: Vec<crate::store::draft_format::DraftFormat>,
+    ) {
+        self.draft_emoji_entities = spans
+            .iter()
+            .filter_map(|&(start, end, custom_emoji_id)| {
+                (custom_emoji_id > 0
+                    && start < end
+                    && end <= self.draft.len()
+                    && self.draft.is_char_boundary(start)
+                    && self.draft.is_char_boundary(end))
+                .then_some(DraftEmojiEntity {
+                    start,
+                    end,
+                    custom_emoji_id,
+                })
+            })
+            .collect();
+        self.draft_emoji_entities.sort_by_key(|entity| entity.start);
+        self.draft_formats.replace_formats(formats);
+    }
+
+    /// 统一的外部草稿编辑入口：以精确 byte 区间替换文本，并同步格式 / custom emoji 实体。
+    ///
+    /// 返回实际替换后的 byte 区间；插入 custom emoji 时在同一提交里建立实体，
+    /// 避免让选取器 / mention 等外部路径修改完 `String` 后再靠 diff 猜位置。
+    pub(crate) fn composer_replace_range(
+        &mut self,
+        range: Range<usize>,
+        replacement: &str,
+        custom_emoji_id: Option<i64>,
+    ) -> Range<usize> {
+        let range = crate::data::text::snap_grapheme_range(&self.draft, range);
+        let old_len = self.draft.len();
+        let edit = crate::store::draft_format::TextEdit::replace(range.clone(), replacement.len());
+        let mut next = self.draft.clone();
+        next.replace_range(range.clone(), replacement);
+        reconcile_entities_edit(&mut self.draft_emoji_entities, edit, &next);
+        self.draft_formats.reconcile_edit(old_len, edit, &next);
+        self.draft = next;
+        let inserted = range.start..range.start.saturating_add(replacement.len());
+        if let Some(id) = custom_emoji_id {
+            self.note_composer_emoji_inserted(
+                &crate::data::emoji::EmojiRef::Custom(id),
+                inserted.clone(),
+            );
+        }
+        inserted
+    }
+
+    /// 输入框 `TextBuffer` 记录的精确编辑按时间顺序重放到实体状态。
+    ///
+    /// `self.draft` 此时已是编辑后的最终文本；这里用 `before` 重建中间文本，只更新实体，
+    /// 最后再校验重放结果没有与真实草稿分叉。
+    pub(crate) fn reconcile_composer_edits(
+        &mut self,
+        before: &str,
+        edits: &[crate::store::draft_format::DraftEdit],
+    ) {
+        if edits.is_empty() {
+            let actual = self.draft.clone();
+            self.reconcile_composer_entities(before, &actual);
+            return;
+        }
+        let mut preview = before.to_string();
+        for operation in edits {
+            if operation.range.end > preview.len()
+                || !preview.is_char_boundary(operation.range.start)
+                || !preview.is_char_boundary(operation.range.end)
+            {
+                let actual = self.draft.clone();
+                self.reconcile_composer_entities(before, &actual);
+                return;
+            }
+            let range = crate::data::text::snap_grapheme_range(&preview, operation.range.clone());
+            preview.replace_range(range, &operation.replacement);
+        }
+        if preview != self.draft {
+            let actual = self.draft.clone();
+            self.reconcile_composer_entities(before, &actual);
+            return;
+        }
+        let mut replay = before.to_string();
+        for operation in edits {
+            let range = crate::data::text::snap_grapheme_range(&replay, operation.range.clone());
+            let old_len = replay.len();
+            let edit = crate::store::draft_format::TextEdit::replace(
+                range.clone(),
+                operation.replacement.len(),
+            );
+            let mut next = replay.clone();
+            next.replace_range(range, &operation.replacement);
+            reconcile_entities_edit(&mut self.draft_emoji_entities, edit, &next);
+            self.draft_formats.reconcile_edit(old_len, edit, &next);
+            replay = next;
+        }
+        debug_assert_eq!(replay, self.draft);
+    }
+
     pub(crate) fn reconcile_composer_entities(&mut self, old: &str, new: &str) {
         reconcile_entities(&mut self.draft_emoji_entities, old, new);
         self.draft_formats.reconcile(old, new);
+    }
+
+    /// 进入编辑消息时把原消息的 custom emoji 实体种入草稿，之后可像新插入的一样显示、
+    /// 选中和删除；提交时不再让 `editing_seed` 用文本 diff 猜回旧 ID。
+    pub(crate) fn seed_draft_emoji_entities(
+        &mut self,
+        text: &str,
+        entities: &[crate::store::message::TextEntity],
+    ) {
+        self.draft_emoji_entities.clear();
+        for entity in entities {
+            if entity.kind != "textEntityTypeCustomEmoji" {
+                continue;
+            }
+            let Some(id) = entity.custom_emoji_id.filter(|id| *id > 0) else {
+                continue;
+            };
+            let Some(start) = crate::store::message::utf16_offset_to_byte(text, entity.offset)
+            else {
+                continue;
+            };
+            let Some(end) = crate::store::message::utf16_offset_to_byte(
+                text,
+                entity.offset.saturating_add(entity.length),
+            ) else {
+                continue;
+            };
+            if start >= end {
+                continue;
+            }
+            self.draft_emoji_entities.push(DraftEmojiEntity {
+                start,
+                end,
+                custom_emoji_id: id,
+            });
+        }
+        self.draft_emoji_entities.sort_by_key(|entity| entity.start);
     }
 
     /// 草稿里的全部实体：custom emoji + 富文本格式（按 offset 排序后交给 TDLib）。
@@ -821,7 +972,8 @@ impl App {
             .draft_emoji_entities
             .iter()
             .filter(|entity| {
-                entity.start <= entity.end
+                entity.custom_emoji_id > 0
+                    && entity.start < entity.end
                     && entity.end <= self.draft.len()
                     && self.draft.is_char_boundary(entity.start)
                     && self.draft.is_char_boundary(entity.end)
@@ -861,6 +1013,7 @@ impl App {
     /// 空选区时在光标处插入本地化的日期文字再套实体。
     pub(crate) fn handle_date_picker_action(
         &mut self,
+        ctx: &eframe::egui::Context,
         action: crate::ui::pages::message::date_time_dialog::DateTimeAction,
     ) {
         use crate::ui::pages::message::date_time_dialog::DateTimeAction;
@@ -874,38 +1027,43 @@ impl App {
                 has_time,
             } => (unix_time, has_time),
         };
+        let formatting = crate::data::text::DateFormatting::Absolute {
+            time: if has_time {
+                crate::data::text::DatePart::Short
+            } else {
+                crate::data::text::DatePart::None
+            },
+            date: crate::data::text::DatePart::Short,
+            day_of_week: false,
+        };
         let mut range = range;
+        let mut inserted_cursor = None;
         if range.is_empty() {
             // 正文与实体显示格式保持一致（绝对短日期 + 短时间），否则草稿写「今天」、
             // 对方看到的是「2026-12-09 01:07」，两边对不上。
-            let text = crate::data::text::date_entity_text(
-                unix_time,
-                crate::data::text::DateFormatting::Absolute {
-                    time: if has_time {
-                        crate::data::text::DatePart::Short
-                    } else {
-                        crate::data::text::DatePart::None
-                    },
-                    date: crate::data::text::DatePart::Short,
-                    day_of_week: false,
-                },
-                unix_time,
-            );
+            let text = crate::data::text::date_entity_text(unix_time, formatting, unix_time);
             if text.is_empty() {
                 return;
             }
-            let start = range.start.min(self.draft.len());
-            let before = self.draft.clone();
-            self.draft.insert_str(start, &text);
-            let after = self.draft.clone();
-            self.reconcile_composer_entities(&before, &after);
-            range = start..start + text.len();
+            let inserted = self.composer_replace_range(range, &text, None);
+            range = inserted.clone();
+            inserted_cursor = Some(inserted.end);
         }
-        if self
-            .draft_formats
-            .insert_date(&self.draft, range.clone(), unix_time as i32, has_time)
-        {
+        if self.draft_formats.insert_date(
+            &self.draft,
+            range.clone(),
+            unix_time as i32,
+            Some(formatting),
+        ) {
             crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.date_added"));
+        }
+        if let Some(cursor) = inserted_cursor {
+            crate::ui::pages::message::input::set_composer_cursor(
+                ctx,
+                &self.draft,
+                cursor..cursor,
+                true,
+            );
         }
     }
 

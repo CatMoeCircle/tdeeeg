@@ -102,8 +102,24 @@ pub struct DraftFormat {
     /// 日期实体不能只靠正文文本表达：TDLib 要 `textEntityTypeDateTime.unix_time` 才能把
     /// 「今天」「10 分钟后」这类相对文本在查看时算成正确时间。默认用绝对短日期/短时间。
     pub unix_time: i32,
-    /// 日期实体是否带时间：false 时 `time_precision` 发 none（只显示日期）。
-    pub has_time: bool,
+    /// 日期实体原有的 `DateTimeFormattingType`；`None` 表示保留原文不改写。
+    pub formatting: Option<crate::data::text::DateFormatting>,
+}
+
+/// 输入框缓冲区内发生的一次精确编辑（UTF-8 byte 区间）。
+///
+/// 随编辑事件按顺序记录；实体同步据此重放，不能用公共前后缀去猜
+/// 两个相同 fallback 的自定义 emoji 到底删了哪一个。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftEdit {
+    pub range: Range<usize>,
+    pub replacement: String,
+}
+
+impl DraftEdit {
+    pub fn as_text_edit(&self) -> TextEdit {
+        TextEdit::replace(self.range.clone(), self.replacement.len())
+    }
 }
 
 /// 草稿格式状态：\`App::draft_formats\` 的唯一形态。
@@ -120,6 +136,11 @@ impl DraftFormatState {
     /// 清空（发送 / 取消编辑 / 切会话）。
     pub fn clear(&mut self) {
         self.formats.clear();
+    }
+
+    /// 从输入框撤销 / 重做快照恢复完整格式；调用方保证快照文本与当前草稿一致。
+    pub fn replace_formats(&mut self, formats: Vec<DraftFormat>) {
+        self.formats = formats;
     }
 
     /// 对 [range.start, range.end) 切换 \`kind\`。空选区返回 false（调用方提示用户先选中文字）。
@@ -146,7 +167,8 @@ impl DraftFormatState {
                 (start, end, mask)
             })
             .collect::<Vec<_>>();
-        self.formats = to_entities(&segs);
+        let previous = self.formats.clone();
+        self.formats = to_entities(&segs, |start, end| date_payload(&previous, start, end));
         true
     }
 
@@ -159,7 +181,7 @@ impl DraftFormatState {
         text: &str,
         range: Range<usize>,
         unix_time: i32,
-        has_time: bool,
+        formatting: Option<crate::data::text::DateFormatting>,
     ) -> bool {
         let range = clamp_range(text, range);
         if range.is_empty() {
@@ -175,17 +197,14 @@ impl DraftFormatState {
                 (start, end, mask)
             })
             .collect::<Vec<_>>();
-        self.formats = to_entities(&segs);
-        // to_entities 不带载荷，补回这一段的 unix_time。
-        for format in &mut self.formats {
-            if format.kind == FormatKind::Date
-                && format.start <= range.start
-                && range.end <= format.end
-            {
-                format.unix_time = unix_time;
-                format.has_time = has_time;
+        let previous = self.formats.clone();
+        self.formats = to_entities(&segs, |start, end| {
+            if range.start <= start && end <= range.end {
+                Some((unix_time, formatting))
+            } else {
+                date_payload(&previous, start, end)
             }
-        }
+        });
         true
     }
 
@@ -206,7 +225,8 @@ impl DraftFormatState {
                 }
             })
             .collect::<Vec<_>>();
-        self.formats = to_entities(&segs);
+        let previous = self.formats.clone();
+        self.formats = to_entities(&segs, |start, end| date_payload(&previous, start, end));
         true
     }
 
@@ -216,6 +236,15 @@ impl DraftFormatState {
             return;
         }
         let edit = common_edit(old, new);
+        self.reconcile_edit(old.len(), edit, new);
+    }
+
+    /// 按显式编辑区间同步草稿格式（输入框的 TextBuffer 会记录精确删除 / 替换，
+    /// 不依赖 `common_edit` 猜测相同 fallback 文本里删的是哪一段）。
+    pub fn reconcile_edit(&mut self, _old_len: usize, edit: TextEdit, new: &str) {
+        if edit.prefix == edit.old_end && edit.old_end == edit.new_end {
+            return;
+        }
         let shift = |value: usize| -> usize { (value as isize + edit.delta()).max(0) as usize };
         self.formats.retain_mut(|format| {
             if format.end <= edit.prefix {
@@ -283,7 +312,11 @@ impl DraftFormatState {
 
 /// \`Code\` 单行走 \`textEntityTypeCode\`；含换行时退化成 \`textEntityTypePre\`
 /// （mono 对多行同样落到整块等宽）。
-fn entity_type(kind: FormatKind, slice: &str, date: (i32, bool)) -> Value {
+fn entity_type(
+    kind: FormatKind,
+    slice: &str,
+    date: Option<(i32, Option<crate::data::text::DateFormatting>)>,
+) -> Value {
     match kind {
         FormatKind::Bold => json!({ "@type": "textEntityTypeBold" }),
         FormatKind::Italic => json!({ "@type": "textEntityTypeItalic" }),
@@ -293,36 +326,63 @@ fn entity_type(kind: FormatKind, slice: &str, date: (i32, bool)) -> Value {
         FormatKind::Code if slice.contains('\n') => json!({ "@type": "textEntityTypePre" }),
         FormatKind::Code => json!({ "@type": "textEntityTypeCode" }),
         FormatKind::Quote => json!({ "@type": "textEntityTypeBlockQuote" }),
-        FormatKind::Date => json!({
-            "@type": "textEntityTypeDateTime",
-            "unix_time": date.0,
-            // 绝对时间：短日期 + 短时间；关掉「包含时间」时 time_precision 发 none。
-            "formatting_type": {
-                "@type": "dateTimeFormattingTypeAbsolute",
-                "time_precision": if date.1 {
-                    json!({ "@type": "dateTimePartPrecisionShort" })
-                } else {
-                    json!({ "@type": "dateTimePartPrecisionNone" })
-                },
-                "date_precision": { "@type": "dateTimePartPrecisionShort" },
-                "show_day_of_week": false,
-            },
+        FormatKind::Date => {
+            let (unix_time, formatting) = date.unwrap_or((0, None));
+            json!({
+                "@type": "textEntityTypeDateTime",
+                "unix_time": unix_time,
+                "formatting_type": date_formatting_json(formatting),
+            })
+        }
+    }
+}
+
+fn date_part_json(part: crate::data::text::DatePart) -> Value {
+    use crate::data::text::DatePart;
+    json!({
+        "@type": match part {
+            DatePart::None => "dateTimePartPrecisionNone",
+            DatePart::Short => "dateTimePartPrecisionShort",
+            DatePart::Long => "dateTimePartPrecisionLong",
+        }
+    })
+}
+
+fn date_formatting_json(formatting: Option<crate::data::text::DateFormatting>) -> Value {
+    use crate::data::text::DateFormatting;
+    match formatting {
+        None => Value::Null,
+        Some(DateFormatting::Relative) => {
+            json!({ "@type": "dateTimeFormattingTypeRelative" })
+        }
+        Some(DateFormatting::Absolute {
+            time,
+            date,
+            day_of_week,
+        }) => json!({
+            "@type": "dateTimeFormattingTypeAbsolute",
+            "time_precision": date_part_json(time),
+            "date_precision": date_part_json(date),
+            "show_day_of_week": day_of_week,
         }),
     }
 }
 
-/// 日期片段的载荷 `(unix_time, has_time)`；非日期返回 `(0, false)`。
+/// 日期片段的载荷；非日期返回 `None`。
 ///
 /// 日期实体可能被别的格式（粗体等）切成多个片段：用「包含」判断，别要求完全相等，
-/// 否则片段化之后 unix_time 会退化成 0，日期信息就丢了。
-fn date_payload(formats: &[DraftFormat], start: usize, end: usize) -> (i32, bool) {
+/// 否则片段化之后 unix_time 与格式精度会退化成默认值。
+fn date_payload(
+    formats: &[DraftFormat],
+    start: usize,
+    end: usize,
+) -> Option<(i32, Option<crate::data::text::DateFormatting>)> {
     formats
         .iter()
         .find(|format| {
             format.kind == FormatKind::Date && format.start <= start && end <= format.end
         })
-        .map(|format| (format.unix_time, format.has_time))
-        .unwrap_or((0, false))
+        .map(|format| (format.unix_time, format.formatting))
 }
 
 /// 把文本切成「格式位相同」的连续片段，覆盖 \`0..text.len()\` 且无缝。
@@ -338,12 +398,17 @@ pub fn segments(
     // （用户刚删掉一段），这里不能让它们参与切分或上色。
     let valid = formats
         .iter()
-        .copied()
-        .filter(|format| {
-            format.start < format.end
-                && format.end <= len
-                && text.is_char_boundary(format.start)
-                && text.is_char_boundary(format.end)
+        .filter_map(|format| {
+            let range = crate::data::text::snap_grapheme_range(
+                text,
+                format.start.min(len)..format.end.min(len),
+            );
+            (range.start < range.end).then(|| {
+                let mut normalized = *format;
+                normalized.start = range.start;
+                normalized.end = range.end;
+                normalized
+            })
         })
         .collect::<Vec<_>>();
     let mut bounds = Vec::with_capacity(valid.len() * 2 + extra_bounds.len() + 2);
@@ -354,9 +419,9 @@ pub fn segments(
         bounds.push(format.end);
     }
     for &bound in extra_bounds {
-        if bound <= len && text.is_char_boundary(bound) {
-            bounds.push(bound);
-        }
+        let bound = crate::data::text::snap_grapheme_range(text, bound.min(len)..bound.min(len));
+        bounds.push(bound.start);
+        bounds.push(bound.end);
     }
     bounds.sort_unstable();
     bounds.dedup();
@@ -399,7 +464,10 @@ pub fn covered_bits(text: &str, formats: &[DraftFormat], range: Range<usize>) ->
 }
 
 /// 片段 → 实体：同类且首尾相接就并成一条（中间插进来的别的格式不影响合并）。
-fn to_entities(segments: &[(usize, usize, u8)]) -> Vec<DraftFormat> {
+fn to_entities(
+    segments: &[(usize, usize, u8)],
+    payload: impl Fn(usize, usize) -> Option<(i32, Option<crate::data::text::DateFormatting>)>,
+) -> Vec<DraftFormat> {
     let mut out: Vec<DraftFormat> = Vec::new();
     // 每种格式最近一条实体的下标：跨过别的格式继续同一段粗体时也能接上。
     let mut tail: [Option<usize>; 8] = [None; 8];
@@ -409,8 +477,16 @@ fn to_entities(segments: &[(usize, usize, u8)]) -> Vec<DraftFormat> {
                 continue;
             }
             let slot = kind as usize;
+            let (unix_time, formatting) = if kind == FormatKind::Date {
+                payload(start, end).unwrap_or((0, None))
+            } else {
+                (0, None)
+            };
             if let Some(index) = tail[slot] {
-                if out[index].end == start {
+                if out[index].end == start
+                    && (kind != FormatKind::Date
+                        || (out[index].unix_time, out[index].formatting) == (unix_time, formatting))
+                {
                     out[index].end = end;
                     continue;
                 }
@@ -419,8 +495,8 @@ fn to_entities(segments: &[(usize, usize, u8)]) -> Vec<DraftFormat> {
                 start,
                 end,
                 kind,
-                unix_time: 0,
-                has_time: false,
+                unix_time,
+                formatting,
             });
             tail[slot] = Some(out.len() - 1);
         }
@@ -429,15 +505,9 @@ fn to_entities(segments: &[(usize, usize, u8)]) -> Vec<DraftFormat> {
 }
 
 fn clamp_range(text: &str, range: Range<usize>) -> Range<usize> {
-    let mut start = range.start.min(text.len());
-    while start > 0 && !text.is_char_boundary(start) {
-        start -= 1;
-    }
-    let mut end = range.end.max(start).min(text.len());
-    while end < text.len() && !text.is_char_boundary(end) {
-        end += 1;
-    }
-    start..end
+    let start = range.start.min(text.len());
+    let end = range.end.max(range.start).min(text.len());
+    crate::data::text::snap_grapheme_range(text, start..end)
 }
 
 /// 两段文本的最小编辑：公共前缀 / 旧文本被替换区间终点 / 新文本替换区间终点。
@@ -451,6 +521,15 @@ pub struct TextEdit {
 impl TextEdit {
     pub fn delta(&self) -> isize {
         self.new_end as isize - self.old_end as isize
+    }
+
+    /// 显式替换 `range` 为 `replacement_len` bytes 的编辑描述。
+    pub fn replace(range: Range<usize>, replacement_len: usize) -> Self {
+        Self {
+            prefix: range.start,
+            old_end: range.end,
+            new_end: range.start.saturating_add(replacement_len),
+        }
     }
 }
 

@@ -2477,7 +2477,11 @@ impl App {
     }
 
     /// picker 的媒体动作分发。
-    pub(crate) fn handle_emoji_media_action(&mut self, action: MediaAction) {
+    pub(crate) fn handle_emoji_media_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: MediaAction,
+    ) {
         match action {
             MediaAction::ShowPane(pane) => {
                 if let Some(state) = self.emoji_media.pane.as_mut() {
@@ -2515,7 +2519,7 @@ impl App {
                 self.emoji_media_request_lazy_group(&key);
             }
             MediaAction::SelectSticker { set_id, file_id } => {
-                self.emoji_media_select_sticker(set_id, file_id)
+                self.emoji_media_select_sticker(ctx, set_id, file_id)
             }
             MediaAction::SelectGif { file_id } => self.emoji_media_select_gif(file_id),
             MediaAction::SearchGifs { query, .. } => self.emoji_media_queue_gif_query(query),
@@ -2647,7 +2651,12 @@ impl App {
         self.emoji_media_want_gif_page(query, offset);
     }
 
-    fn emoji_media_select_sticker(&mut self, set_id: i64, file_id: i32) {
+    fn emoji_media_select_sticker(
+        &mut self,
+        ctx: &egui::Context,
+        set_id: i64,
+        file_id: i32,
+    ) {
         let sticker = self
             .emoji_media
             .sets_cache
@@ -2667,7 +2676,7 @@ impl App {
             return;
         };
         if let Some(custom_emoji_id) = sticker.custom_emoji_id {
-            self.composer_insert_custom_emoji(custom_emoji_id);
+            self.composer_insert_custom_emoji(ctx, custom_emoji_id);
             return;
         }
         // 示例数据构建没有真实会话，直接把“已发送”写进消息列表；正式构建整块不参与编译。
@@ -2736,18 +2745,20 @@ impl App {
     }
 
     /// custom emoji 贴纸仍走输入框 entity 路径（与表情 picker 的 Select 一致）。
-    fn composer_insert_custom_emoji(&mut self, custom_emoji_id: i64) {
+    fn composer_insert_custom_emoji(&mut self, ctx: &egui::Context, custom_emoji_id: i64) {
         let value = crate::data::emoji::EmojiRef::Custom(custom_emoji_id);
         let Some(text) = self.composer_emoji_text(&value) else {
             crate::ui::components::toast::warning("own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment");
             return;
         };
-        let old = self.draft.clone();
-        self.draft.push_str(&text);
-        let next = self.draft.clone();
-        let range = old.len()..next.len();
-        self.reconcile_composer_entities(&old, &next);
-        self.note_composer_emoji_inserted(&value, range);
+        let range = crate::ui::pages::message::input::composer_selection(ctx, &self.draft);
+        let inserted = self.composer_replace_range(range, &text, Some(custom_emoji_id));
+        crate::ui::pages::message::input::set_composer_cursor(
+            ctx,
+            &self.draft,
+            inserted.end..inserted.end,
+            false,
+        );
         self.record_emoji_used(&value);
     }
 

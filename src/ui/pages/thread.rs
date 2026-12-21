@@ -100,6 +100,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     // 线程输入条只换占位文案，其余几何与普通输入条一致。
     let input_context = InputContext {
         placeholder: Some(crate::i18n::tr_owned("own.common.write_a_comment")),
+        session_key: -data.root.id,
         ..InputContext::default()
     };
     let composer_h = input::height_for_context(ui, state.draft, false, &input_context);
@@ -147,7 +148,9 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     // 本帧画出来的行矩形：搜索结果 / 引用跳转只滚到已经存在的消息。
     let mut row_rects: Vec<(i64, egui::Rect)> = Vec::new();
     let scroll_salt = ("comment-thread-scroll", data.root.id);
-    crate::ui::components::touch_scroll::prepare(&messages_ui, scroll_salt);
+    crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
+        input::composer_touch::captures_touch(ui.ctx(), start)
+    });
     let scroll_output = crate::ui::components::touch_scroll::vertical(scroll_salt)
         .max_height(pane.height().max(80.0))
         .auto_shrink([false, false])

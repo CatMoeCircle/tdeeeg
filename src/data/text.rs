@@ -1,5 +1,7 @@
 //! 不依赖 egui 的纯文本工具与几何常量。
 
+use std::ops::Range;
+
 use crate::store::message::{MessageView, Shape};
 use crate::store::models::{ChatItem, ChatKind};
 
@@ -32,6 +34,157 @@ impl Default for RowOpts {
             avatar_radius: DEFAULT_AVATAR_RADIUS,
         }
     }
+}
+
+/// 把任意 byte 下标夹到文本内的合法字符边界。
+fn char_boundary_floor(text: &str, byte: usize) -> usize {
+    let mut byte = byte.min(text.len());
+    while byte > 0 && !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    byte
+}
+
+fn char_boundary_ceil(text: &str, byte: usize) -> usize {
+    let mut byte = byte.min(text.len());
+    while byte < text.len() && !text.is_char_boundary(byte) {
+        byte += 1;
+    }
+    byte
+}
+
+/// 光标 / 选区端点向外吸附到完整字素簇边界。
+///
+/// 普通文本按单字符；组合 emoji（ZWJ、肤色、国旗、键帽、tag 序列）由
+/// `unicode-segmentation` 按 UAX #29 作为不可拆分的一簇。返回值始终是合法
+/// UTF-8 byte 下标且满足 `start <= end`。
+pub fn snap_grapheme_range(text: &str, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let mut start = char_boundary_floor(text, range.start);
+    let mut end = char_boundary_ceil(text, range.end).max(start);
+    for (byte, grapheme) in text.grapheme_indices(true) {
+        let next = byte + grapheme.len();
+        if byte < start && start < next {
+            start = byte;
+        }
+        if byte < end && end < next {
+            end = next;
+        }
+    }
+    start..end
+}
+
+/// `byte` 之前一个字素簇的起点；位于文本开头时返回 0。
+pub fn previous_grapheme_boundary(text: &str, byte: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let byte = char_boundary_floor(text, byte);
+    text.grapheme_indices(true)
+        .take_while(|(start, _)| *start < byte)
+        .map(|(start, _)| start)
+        .last()
+        .unwrap_or(0)
+}
+
+/// `byte` 之后一个字素簇的终点；位于文本末尾时返回 `text.len()`。
+pub fn next_grapheme_boundary(text: &str, byte: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let byte = char_boundary_floor(text, byte);
+    text.grapheme_indices(true)
+        .find_map(|(start, grapheme)| {
+            let end = start + grapheme.len();
+            (start <= byte && byte < end).then_some(end)
+        })
+        .unwrap_or_else(|| text.len())
+}
+
+/// `byte` 所在字素簇的 byte 区间；`byte == text.len()` 时返回末尾一簇（空文本返回 0..0）。
+pub fn grapheme_range_at(text: &str, byte: usize) -> std::ops::Range<usize> {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    if text.is_empty() {
+        return 0..0;
+    }
+    let byte = char_boundary_floor(text, byte).min(text.len());
+    text.grapheme_indices(true)
+        .find_map(|(start, grapheme)| {
+            let end = start + grapheme.len();
+            (start <= byte && (byte < end || (byte == text.len() && end == text.len())))
+                .then_some(start..end)
+        })
+        .unwrap_or_else(|| {
+            let end = text.len();
+            previous_grapheme_boundary(text, end)..end
+        })
+}
+
+/// 文本里的全部字素簇（byte 区间）。
+pub fn grapheme_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    use unicode_segmentation::UnicodeSegmentation as _;
+    text.grapheme_indices(true)
+        .map(|(start, grapheme)| start..start + grapheme.len())
+}
+
+/// Android `deleteSurroundingText` 的计数换算。
+///
+/// 入参计数单位分别是 UTF-16 code unit（`code_points = false`）或 Unicode scalar
+/// （`code_points = true`），而输入框按完整字素簇删除。这里从选区左右两侧逐簇累计，
+/// 返回覆盖所选单位数的 Unicode scalar 个数：外层 `TextBuffer` 用该数量删除，
+/// 正好删掉完整簇且不会因代理对 / ZWJ 少删或误删前一个字符。
+pub fn surrounding_delete_chars(
+    text: &str,
+    selection: std::ops::Range<usize>,
+    before_units: usize,
+    after_units: usize,
+    code_points: bool,
+) -> (usize, usize) {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    if text.is_empty() {
+        return (0, 0);
+    }
+    let selection = snap_grapheme_range(text, selection);
+    let clusters: Vec<Range<usize>> = text
+        .grapheme_indices(true)
+        .map(|(start, grapheme)| start..start + grapheme.len())
+        .collect();
+    let units = |range: &std::ops::Range<usize>| -> usize {
+        let value = &text[range.clone()];
+        if code_points {
+            value.chars().count()
+        } else {
+            value.encode_utf16().count()
+        }
+    };
+    let chars = |range: &std::ops::Range<usize>| text[range.clone()].chars().count();
+
+    let mut before_chars = 0usize;
+    let mut used = 0usize;
+    for cluster in clusters.iter().rev() {
+        if cluster.end > selection.start {
+            continue;
+        }
+        if used >= before_units {
+            break;
+        }
+        used = used.saturating_add(units(cluster));
+        before_chars = before_chars.saturating_add(chars(cluster));
+    }
+    let mut after_chars = 0usize;
+    used = 0;
+    for cluster in &clusters {
+        if cluster.start < selection.end {
+            continue;
+        }
+        if used >= after_units {
+            break;
+        }
+        used = used.saturating_add(units(cluster));
+        after_chars = after_chars.saturating_add(chars(cluster));
+    }
+    (before_chars, after_chars)
 }
 
 /// 是否分组首行（决定显示头像和发送者名）。

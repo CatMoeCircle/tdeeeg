@@ -501,6 +501,7 @@ pub fn show(
     // 选区激活时，从选区正文 / 手柄 / 工具条起手的触摸归选区，不能让纵向滚动仲裁把拖动抢走。
     crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
         message::text_selection::captures_touch(ui.ctx(), start)
+            || input::composer_touch::captures_touch(ui.ctx(), start)
     });
     let scroll = area.show(&mut messages_ui, |ui| {
         if data.initial_pending || data.preview_skeleton {

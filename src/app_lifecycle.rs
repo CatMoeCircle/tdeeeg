@@ -12,6 +12,7 @@
 //! 非 Android 平台没有这条生命周期（桌面窗口失焦不算后台），`on_background` /
 //! `on_foreground` 没有调用点，`take_resumed()` 恒为 false。
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
@@ -28,7 +29,7 @@ static VIEWER_ORIENTATION_OVERRIDDEN: AtomicBool = AtomicBool::new(false);
 static UI_CONTEXT: OnceLock<eframe::egui::Context> = OnceLock::new();
 /// Java 返回键只置这个标记；真正的返回动作在下一帧由 `App::handle_android_back` 执行。
 static BACK_REQUESTED: AtomicBool = AtomicBool::new(false);
-/// 上一帧 UI 是否有可返回的层级：Java 侧同步读取，决定吞掉返回键还是让 Activity 退出。
+/// 上一帧 UI 是否有可返回的层级：Java 侧同步读取，决定吞掉返回键还是让任务退到后台。
 static BACK_AVAILABLE: AtomicBool = AtomicBool::new(false);
 /// Android 系统栏 / 刘海 inset（物理像素）：由 TdeeegActivity 的 WindowInsets 监听上报。
 /// winit 0.30 对 InsetsChanged 只打 TODO，不转给 egui；API 35+ 强制 edge-to-edge 后
@@ -100,7 +101,8 @@ pub fn set_back_available(available: bool) {
     BACK_AVAILABLE.store(available, Ordering::Release);
 }
 
-/// Java 返回键：置一次性标记并唤醒 UI 线程；返回 true = 事件已被消费。
+/// Java 返回键：置一次性标记并唤醒 UI 线程；返回值只报告上一帧是否仍有可返回层级
+/// （Kotlin 侧不再据此决定 finish，真正动作统一由下一帧 Rust 执行）。
 ///
 /// 这里不能直接操作 `App`（状态归 UI 线程独占），真正的逐级返回在下一帧执行。
 pub fn request_back() -> bool {
@@ -280,6 +282,13 @@ pub enum AndroidImeEvent {
     DeleteBefore(usize),
     /// 删除光标后 N 个码点（前向删除）。
     DeleteAfter(usize),
+    /// `deleteSurroundingText` / `deleteSurroundingTextInCodePoints`：
+    /// 计数单位分别是 UTF-16 code unit / Unicode scalar，不是字素簇。
+    DeleteSurrounding {
+        before: usize,
+        after: usize,
+        code_points: bool,
+    },
     /// 回车 / 输入法动作键。
     Enter,
     /// 输入法发送的方向 / 导航键（见 Kotlin `ImeBridgeView` 的映射常量）。
@@ -312,6 +321,19 @@ fn take_android_ime_events() -> Vec<AndroidImeEvent> {
     std::mem::take(&mut *queue)
 }
 
+/// 每帧只取一条会修改文本的 IME 事件，保证下一条事件使用已经更新过的草稿 / 选区。
+#[cfg(target_os = "android")]
+fn take_next_android_ime_event() -> (Option<AndroidImeEvent>, bool) {
+    let mut queue = ANDROID_IME_EVENTS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if queue.is_empty() {
+        return (None, false);
+    }
+    let event = queue.remove(0);
+    (Some(event), !queue.is_empty())
+}
+
 #[cfg(target_os = "android")]
 fn android_ime_key_event(key: eframe::egui::Key) -> eframe::egui::Event {
     eframe::egui::Event::Key {
@@ -327,9 +349,14 @@ fn android_ime_key_event(key: eframe::egui::Key) -> eframe::egui::Event {
 ///
 /// 文本走 `Event::Ime`（而不是 `Event::Text`）：`TextEdit` 只有在 IME `Commit` 时才会
 /// 清掉先前的预编辑区间；`Text` 会把预编辑文本和提交文本叠在一起。回车 / 退格走
-/// `Event::Key`，复用 egui 现有的选区删除、单行失焦、聊天发送 / 换行逻辑。
+/// `Event::Key`；`deleteSurroundingText` 的 UTF-16 / codepoint 计数按当前输入框文本
+/// 换算成字素簇覆盖的 scalar 数，再交给 `ComposerBuffer` 做原子删除。
 #[cfg(target_os = "android")]
-fn android_ime_event_to_egui(event: AndroidImeEvent) -> Vec<eframe::egui::Event> {
+fn android_ime_event_to_egui(
+    ctx: &eframe::egui::Context,
+    event: AndroidImeEvent,
+    composer_focused: bool,
+) -> Vec<eframe::egui::Event> {
     use eframe::egui::{Event, ImeEvent, Key};
     match event {
         AndroidImeEvent::Commit(text) => {
@@ -350,6 +377,37 @@ fn android_ime_event_to_egui(event: AndroidImeEvent) -> Vec<eframe::egui::Event>
         }
         AndroidImeEvent::DeleteAfter(count) => {
             vec![android_ime_key_event(Key::Delete); count.max(1)]
+        }
+        AndroidImeEvent::DeleteSurrounding {
+            before,
+            after,
+            code_points,
+        } => {
+            let (before_chars, after_chars) = if composer_focused {
+                if let Some((draft, range)) =
+                    crate::ui::pages::message::input::composer_ime_snapshot(ctx)
+                {
+                    crate::data::text::surrounding_delete_chars(
+                        &draft,
+                        range,
+                        before,
+                        after,
+                        code_points,
+                    )
+                } else {
+                    (before, after)
+                }
+            } else {
+                (before, after)
+            };
+            if before_chars == 0 && after_chars == 0 {
+                Vec::new()
+            } else {
+                vec![Event::Ime(ImeEvent::DeleteSurrounding {
+                    before_chars,
+                    after_chars,
+                })]
+            }
         }
         AndroidImeEvent::Enter => vec![android_ime_key_event(Key::Enter)],
         AndroidImeEvent::Key(code) => {
@@ -377,19 +435,27 @@ fn android_ime_event_to_egui(event: AndroidImeEvent) -> Vec<eframe::egui::Event>
 pub fn inject_android_ime_events(ctx: &eframe::egui::Context) {
     #[cfg(target_os = "android")]
     {
-        let pending = take_android_ime_events();
-        if pending.is_empty() {
-            return;
-        }
         if !ctx.text_edit_focused() {
+            let _ = take_android_ime_events();
             return;
         }
-        let events: Vec<_> = pending
-            .into_iter()
-            .flat_map(android_ime_event_to_egui)
-            .collect();
+        let (event, has_more) = take_next_android_ime_event();
+        let Some(event) = event else {
+            return;
+        };
+        let composer_focused = ctx
+            .data(|data| {
+                data.get_temp::<eframe::egui::Id>(
+                    crate::ui::pages::message::input::composer_field_key(),
+                )
+            })
+            .is_some_and(|field_id| ctx.memory(|memory| memory.has_focus(field_id)));
+        let events = android_ime_event_to_egui(ctx, event, composer_focused);
         if !events.is_empty() {
             ctx.input_mut(|input| input.events.extend(events));
+        }
+        if has_more {
+            ctx.request_repaint();
         }
     }
     #[cfg(not(target_os = "android"))]
@@ -495,10 +561,13 @@ pub fn handle_text_press_ime(ctx: &eframe::egui::Context) {
     {
         let pressed = pointer_press_in_focused_widget(ctx);
         set_ime_press_interrupt(ctx, pressed);
+        let suppress =
+            crate::ui::pages::message::input::composer_touch::suppresses_soft_keyboard(ctx);
         let ime_visible = ime_inset_points(ctx.pixels_per_point()) > 0.5;
         // 新聚焦的输入框由帧尾 `sync_ime_bridge` 统一请求键盘（只请求一次）；
         // 这里只处理「已经在输入框上，但键盘被系统返回键收起后再次点中」。
-        if IME_BRIDGE_FOCUSED.load(Ordering::Acquire)
+        if !suppress
+            && IME_BRIDGE_FOCUSED.load(Ordering::Acquire)
             && should_ask_software_keyboard(pressed, ime_visible)
         {
             show_soft_keyboard();
@@ -516,10 +585,16 @@ pub fn sync_ime_bridge(ctx: &eframe::egui::Context) {
     #[cfg(target_os = "android")]
     {
         let focused = ctx.text_edit_focused();
-        let was = IME_BRIDGE_FOCUSED.swap(focused, Ordering::AcqRel);
+        let was = IME_BRIDGE_FOCUSED.load(Ordering::Acquire);
+        let suppress =
+            crate::ui::pages::message::input::composer_touch::suppresses_soft_keyboard(ctx);
         if focused && !was {
-            show_soft_keyboard();
+            if !suppress {
+                show_soft_keyboard();
+                IME_BRIDGE_FOCUSED.store(true, Ordering::Release);
+            }
         } else if !focused && was {
+            IME_BRIDGE_FOCUSED.store(false, Ordering::Release);
             hide_soft_keyboard();
             let _ = take_android_ime_events();
         }
@@ -718,8 +793,6 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegApp_nativeOnAppForegro
     on_foreground();
 }
 
-/// Kotlin `TdeeegActivity.onBackPressed`：返回 true 表示 App 自己消费（有可返回层级），
-/// false 交给 `super.onBackPressed()` 正常结束 Activity。
 /// Kotlin `TdeeegActivity` 的 WindowInsets 监听：系统栏 / 刘海占位（物理像素）。
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -747,6 +820,8 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeSetStab
     set_stable_top(top);
 }
 
+/// Kotlin `TdeeegActivity.onBackPressed` / 预测性返回回调：返回 true 表示 App 自己消费
+/// （有可返回层级），false 表示根页面（由 Rust 侧把任务移到后台，见 [`move_task_to_back`]）。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeBackPressed(
@@ -1000,6 +1075,27 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_ImeBridgeView_nativeDeleteAf
     }
 }
 
+/// Kotlin `ImeBridgeView.nativeDeleteSurrounding`：按 UTF-16 / codepoint 单位请求删除。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_catmoecircle_tdeeeg_ImeBridgeView_nativeDeleteSurrounding(
+    _env: *mut core::ffi::c_void,
+    _this: *mut core::ffi::c_void,
+    before_length: jni_sys::jint,
+    after_length: jni_sys::jint,
+    code_points: jni_sys::jboolean,
+) {
+    let before = before_length.max(0) as usize;
+    let after = after_length.max(0) as usize;
+    if before > 0 || after > 0 {
+        push_android_ime_event(AndroidImeEvent::DeleteSurrounding {
+            before,
+            after,
+            code_points: code_points != 0,
+        });
+    }
+}
+
 /// Kotlin `ImeBridgeView.nativeEnter`：输入法回车 / 动作键。
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -1042,7 +1138,7 @@ pub(crate) fn android_activity_class() -> *mut core::ffi::c_void {
 }
 
 /// Kotlin `TdeeegApp.onCreate` 把 `TdeeegActivity::class.java` 交过来缓存成全局引用；
-/// 后续原生线程调 `setDarkSystemBars` / `finishFromBack` 不必再做 FindClass。
+/// 后续原生线程调 `setDarkSystemBars` / `moveToBack` 不必再做 FindClass。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegApp_nativeOnActivityClassAttached(
@@ -1057,12 +1153,12 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegApp_nativeOnActivityCl
     jni_sys::jboolean::from(registered && hdr_registered)
 }
 
-/// Android 原生输入把返回键当作 `BrowserBack` 键事件送进 winit 时，根页面无事可做：
-/// 结束 Activity（桌面 / 其它平台是 no-op）。
-pub fn finish_activity_from_back() {
+/// Android 根页面返回：把任务整体移到后台，不结束 Activity / 进程（保留页面状态与登录态）。
+/// 桌面 / 其它平台是 no-op。
+pub fn move_task_to_back() {
     #[cfg(target_os = "android")]
-    if let Err(error) = android_bar::finish_from_back() {
-        eprintln!("[android] 返回键结束 Activity 失败：{error}");
+    if let Err(error) = android_bar::move_to_back() {
+        eprintln!("[android] 返回键退到后台失败：{error}");
     }
 }
 
@@ -1076,6 +1172,178 @@ pub(crate) fn write_android_clipboard(commands: &[eframe::egui::OutputCommand]) 
     for error in write_copy_text_commands(commands, android_bar::write_clipboard_text) {
         eprintln!("[android] 写入系统剪贴板失败：{error}");
         crate::ui::components::toast::error("own.common.copy_failed");
+    }
+}
+
+/// 一次系统剪贴板快照：文本、位图与文件列表可能同时存在。
+#[derive(Clone, Default)]
+pub struct ClipboardContent {
+    text: Option<String>,
+    image: Option<eframe::egui::ColorImage>,
+    files: Vec<PathBuf>,
+}
+
+#[derive(Clone, Default)]
+pub enum ClipboardPayload {
+    Text(String),
+    Image(eframe::egui::ColorImage),
+    Files(Vec<PathBuf>),
+    #[default]
+    Empty,
+}
+
+impl ClipboardContent {
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none() && self.image.is_none() && self.files.is_empty()
+    }
+
+    /// 主输入框接受图片附件：文件列表 > 位图 > 文本，避免混合剪贴板只插文本。
+    pub fn for_composer(self) -> ClipboardPayload {
+        if !self.files.is_empty() {
+            ClipboardPayload::Files(self.files)
+        } else if let Some(image) = self.image {
+            ClipboardPayload::Image(image)
+        } else if let Some(text) = self.text {
+            ClipboardPayload::Text(text)
+        } else {
+            ClipboardPayload::Empty
+        }
+    }
+
+    /// 普通文本框保持 egui-winit 的文本优先；无文本时才透传位图。
+    pub fn for_text(self) -> ClipboardPayload {
+        if let Some(text) = self.text {
+            ClipboardPayload::Text(text)
+        } else if let Some(image) = self.image {
+            ClipboardPayload::Image(image)
+        } else {
+            ClipboardPayload::Empty
+        }
+    }
+}
+
+/// 读取完整剪贴板快照。
+///
+/// 桌面复用 egui-winit 同版本 arboard（显式启用 `image-data`），同时支持位图与
+/// Explorer / Finder 复制的文件列表；Android 由 Kotlin ClipboardManager 把 URI
+/// 内容暂存到 cacheDir 后返回路径，不把 `content://` 当文本插入输入框。
+pub fn read_clipboard_content() -> Result<ClipboardContent, String> {
+    #[cfg(target_os = "android")]
+    {
+        let text = android_bar::read_clipboard_text()?;
+        let files = android_bar::read_clipboard_files()?;
+        let text = (!text.is_empty()).then(|| text.replace("\r\n", "\n"));
+        Ok(ClipboardContent {
+            text,
+            image: None,
+            files,
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|error| format!("打开剪贴板失败：{error}"))?;
+        let mut first_error = None;
+        let text = match clipboard.get_text() {
+            Ok(text) if !text.is_empty() => Some(text.replace("\r\n", "\n")),
+            Ok(_) => None,
+            Err(error) if matches!(error, arboard::Error::ContentNotAvailable) => None,
+            Err(error) => {
+                first_error = Some(format!("读取剪贴板文本失败：{error}"));
+                None
+            }
+        };
+        let mut image = match clipboard.get_image() {
+            Ok(image) => Some(eframe::egui::ColorImage::from_rgba_unmultiplied(
+                [image.width, image.height],
+                &image.bytes,
+            )),
+            Err(error) if matches!(error, arboard::Error::ContentNotAvailable) => None,
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(format!("读取剪贴板图片失败：{error}"));
+                }
+                None
+            }
+        };
+        if image.is_none() {
+            #[cfg(target_os = "windows")]
+            {
+                image = windows_clipboard_bitmap();
+            }
+        }
+        let files = match clipboard.get().file_list() {
+            Ok(files) => files,
+            Err(arboard::Error::ContentNotAvailable) => Vec::new(),
+            Err(error) => {
+                eprintln!("[clipboard] 读取文件列表失败：{error}");
+                Vec::new()
+            }
+        };
+        let content = ClipboardContent { text, image, files };
+        if content.is_empty() {
+            if let Some(error) = first_error {
+                return Err(error);
+            }
+        }
+        Ok(content)
+    }
+}
+
+/// `arboard` 在 Windows 只读 PNG / `CF_DIBV5`；旧程序只放 `CF_DIB` / `CF_BITMAP` 时，
+/// 用同版本传递依赖 `clipboard-win` 取回 BMP 再解码，避免整张图片被当作空剪贴板。
+#[cfg(target_os = "windows")]
+fn windows_clipboard_bitmap() -> Option<eframe::egui::ColorImage> {
+    let bmp: Vec<u8> = clipboard_win::get_clipboard(clipboard_win::formats::Bitmap).ok()?;
+    let rgba = image::load_from_memory(&bmp).ok()?.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        rgba.as_raw(),
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardShortcut {
+    Cut,
+    Copy,
+    Paste,
+}
+
+/// 复刻 egui-winit 的剪贴板快捷键判定；`NativeOptions::clipboard_shortcuts` 关闭后由
+/// `App::raw_input_hook` 统一处理，这样主输入框才能把图片 / 文件排在文本之前。
+pub fn clipboard_shortcut(event: &eframe::egui::Event) -> Option<ClipboardShortcut> {
+    use eframe::egui::{Event, Key};
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let windows = cfg!(target_os = "windows");
+    if *key == Key::Cut
+        || (modifiers.command_only() && *key == Key::X)
+        || (windows && modifiers.shift && *key == Key::Delete)
+    {
+        Some(ClipboardShortcut::Cut)
+    } else if *key == Key::Copy
+        || (modifiers.command_only() && *key == Key::C)
+        || (windows && modifiers.ctrl && *key == Key::Insert)
+    {
+        Some(ClipboardShortcut::Copy)
+    } else if *key == Key::Paste
+        || (modifiers.command_only() && *key == Key::V)
+        || (windows && modifiers.shift && *key == Key::Insert)
+    {
+        Some(ClipboardShortcut::Paste)
+    } else {
+        None
     }
 }
 
@@ -1101,6 +1369,7 @@ fn write_copy_text_commands(
 #[cfg(target_os = "android")]
 mod android_bar {
     use std::ffi::{c_void, CStr};
+    use std::path::PathBuf;
     use std::ptr;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -1190,9 +1459,15 @@ mod android_bar {
         call_static(c"hideSoftKeyboard", c"()V", &[], JniReturn::Void).map(|_| ())
     }
 
-    /// Android 老版本输入路径（winit `BrowserBack`）：根页面无事可做时结束 Activity。
-    pub(super) fn finish_from_back() -> Result<(), String> {
-        call_static(c"finishFromBack", c"()V", &[], JniReturn::Void).map(|_| ())
+    /// 根页面返回：调 Kotlin `TdeeegActivity.moveToBack()` → `moveTaskToBack(true)`。
+    /// 返回 `false` 表示任务没能移到后台（Activity 不存在 / 已销毁 / 系统拒绝）。
+    pub(super) fn move_to_back() -> Result<(), String> {
+        let moved = call_static(c"moveToBack", c"()Z", &[], JniReturn::Bool)?;
+        if moved {
+            Ok(())
+        } else {
+            Err("moveTaskToBack 返回 false".to_string())
+        }
     }
 
     /// 拉起 Android 系统文件选择器（SAF）选择技能 Markdown。
@@ -1233,6 +1508,19 @@ mod android_bar {
         } else {
             Err("系统剪贴板不可用".to_string())
         }
+    }
+
+    /// 读取 Kotlin `ClipboardManager` 的纯文本；无内容返回空串。
+    pub(super) fn read_clipboard_text() -> Result<String, String> {
+        call_static_string(c"getClipboardText", c"()Ljava/lang/String;")
+    }
+
+    /// 读取剪贴板里的 URI / Intent 文件并复制到 cacheDir；返回 JSON 路径数组。
+    pub(super) fn read_clipboard_files() -> Result<Vec<PathBuf>, String> {
+        let json = call_static_string(c"getClipboardFiles", c"()Ljava/lang/String;")?;
+        serde_json::from_str::<Vec<String>>(&json)
+            .map(|paths| paths.into_iter().map(PathBuf::from).collect())
+            .map_err(|error| format!("解析剪贴板文件列表失败：{error}"))
     }
 
     enum JniArg<'a> {
@@ -1394,6 +1682,90 @@ mod android_bar {
             }
             delete_local(env, class);
             result
+        }
+    }
+
+    /// 调用返回 `java.lang.String` 的无参静态方法，并按 UTF-16 读回 Rust `String`。
+    fn call_static_string(method: &CStr, signature: &CStr) -> Result<String, String> {
+        let vm_raw = JAVA_VM.load(Ordering::Acquire);
+        if vm_raw.is_null() {
+            return Err("JavaVM 未注册".to_string());
+        }
+        const CLASS: &CStr = c"com/catmoecircle/tdeeeg/TdeeegActivity";
+        let method_name = String::from_utf8_lossy(method.to_bytes());
+        unsafe {
+            let vm = vm_raw as *mut jni_sys::JavaVM;
+            let invoke = (*vm)
+                .as_ref()
+                .ok_or_else(|| "JavaVM 函数表为空".to_string())?;
+            let attach = invoke
+                .AttachCurrentThread
+                .ok_or_else(|| "缺少 AttachCurrentThread".to_string())?;
+            let mut raw_env: *mut c_void = ptr::null_mut();
+            let rc = attach(vm, &mut raw_env, ptr::null_mut());
+            if rc != 0 || raw_env.is_null() {
+                return Err(format!("AttachCurrentThread 失败 rc={rc}"));
+            }
+            let env = raw_env as *mut jni_sys::JNIEnv;
+            let functions = (*env)
+                .as_ref()
+                .ok_or_else(|| "JNI 函数表为空".to_string())?;
+            let find_class = functions
+                .FindClass
+                .ok_or_else(|| "缺少 FindClass".to_string())?;
+            let get_static = functions
+                .GetStaticMethodID
+                .ok_or_else(|| "缺少 GetStaticMethodID".to_string())?;
+            let call_object = functions
+                .CallStaticObjectMethodA
+                .ok_or_else(|| "缺少 CallStaticObjectMethodA".to_string())?;
+            let exception_check = functions
+                .ExceptionCheck
+                .ok_or_else(|| "缺少 ExceptionCheck".to_string())?;
+            let exception_clear = functions
+                .ExceptionClear
+                .ok_or_else(|| "缺少 ExceptionClear".to_string())?;
+            let delete_local = functions
+                .DeleteLocalRef
+                .ok_or_else(|| "缺少 DeleteLocalRef".to_string())?;
+
+            let cached = ACTIVITY_CLASS.load(Ordering::Acquire) as jni_sys::jobject;
+            let mut class = ptr::null_mut();
+            if !cached.is_null() {
+                if let Some(new_local) = functions.NewLocalRef {
+                    class = new_local(env, cached);
+                }
+            }
+            if class.is_null() {
+                class = find_class(env, CLASS.as_ptr());
+            }
+            if class.is_null() {
+                if exception_check(env) != 0 {
+                    exception_clear(env);
+                }
+                return Err("找不到 TdeeegActivity".to_string());
+            }
+            let id = get_static(env, class, method.as_ptr(), signature.as_ptr());
+            if id.is_null() || exception_check(env) != 0 {
+                exception_clear(env);
+                delete_local(env, class);
+                return Err(format!("找不到 TdeeegActivity.{method_name}"));
+            }
+            let value = call_object(env, class, id, ptr::null());
+            delete_local(env, class);
+            if exception_check(env) != 0 {
+                exception_clear(env);
+                if !value.is_null() {
+                    delete_local(env, value.cast());
+                }
+                return Err(format!("{method_name} 抛 Java 异常（已清除）"));
+            }
+            if value.is_null() {
+                return Ok(String::new());
+            }
+            let text = super::android_jni_string(env.cast(), value.cast()).unwrap_or_default();
+            delete_local(env, value.cast());
+            Ok(text)
         }
     }
 }

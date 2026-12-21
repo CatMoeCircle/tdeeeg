@@ -32,7 +32,8 @@ pub struct ComposerMenuData<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComposerMenuAction {
     /// 编辑命令（撤销 / 剪切 / 复制 / 粘贴 / 删除 / 全选）。
-    Edit(EditCommand),
+    /// 附带**开菜单那一刻**的光标 / 选区（UTF-8 byte）；Undo/Redo 忽略区间。
+    Edit(EditCommand, std::ops::Range<usize>),
     /// 格式设置子菜单里的条目，附带**开菜单那一刻**的选区（UTF-8 byte）。
     ///
     /// 不能等点中条目时再读 TextEdit 的选区：点菜单已经让输入框失焦、选区也没了。
@@ -100,7 +101,8 @@ fn build(data: &ComposerMenuData<'_>, slot: Rc<RefCell<Option<ComposerMenuAction
     // 每个条目各要一份 `FnOnce`：共享同一个 slot 只能靠 Rc 克隆。
     let push = |command: EditCommand, slot: &Rc<RefCell<Option<ComposerMenuAction>>>| {
         let slot = Rc::clone(slot);
-        move || *slot.borrow_mut() = Some(ComposerMenuAction::Edit(command))
+        let selection = data.selection.clone();
+        move || *slot.borrow_mut() = Some(ComposerMenuAction::Edit(command, selection.clone()))
     };
     let undo = crate::i18n::tr("Undo", "own.profile.revoke");
     let redo = crate::i18n::tr("Redo", "Redo");

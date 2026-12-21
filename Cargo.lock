@@ -5246,7 +5246,9 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 name = "tdeeeg"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "base64 0.22.1",
+ "clipboard-win",
  "dirs 6.0.0",
  "eframe",
  "egui_glow",
@@ -5280,6 +5282,7 @@ dependencies = [
  "tdeeeg-shm",
  "ttf-parser",
  "unic-langid",
+ "unicode-segmentation",
  "ureq 2.12.1",
  "webview2-com 0.38.2",
  "wgpu",

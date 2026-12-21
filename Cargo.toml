@@ -63,6 +63,10 @@ serde_json = "1"
 # 开发者选项导出 / 导入。serde 是 serde_json 的上游同版本（1.0.229，已在 Cargo.lock），
 # 打开 derive 只引入 serde_derive 宏，不增加新的运行时依赖。
 serde = { version = "1", features = ["derive"] }
+# Unicode 字素簇边界：组合 emoji / ZWJ / 国旗 / 肤色修饰符必须作为原子单位删除和选中。
+# 1.13.3 已是 epaint / egui 文本布局的依赖（见 Cargo.lock），这里提升为直接依赖，
+# 不新增第三方包或编译成本。
+unicode-segmentation = "1.13.3"
 # 语言包的 languagePackStringValuePluralized 带 CLDR 六形态（zero/one/two/few/many/other），
 # 需要按当前语言规则选形。intl_pluralrules 7.0.2 是纯 Rust 的 Unicode CLDR 规则实现
 # （Apache-2.0/MIT），unic-langid 0.9 是它的语言标识类型；不新增运行时线程 / 异步依赖。
@@ -99,8 +103,9 @@ png = "0.17"
 # 图片壁纸（设置 → 外观 → 对话壁纸 → 添加壁纸）+ 待发送附件尺寸探测：Rust 生态的事实标准解码库，
 # 0.25 已长期稳定；只开实际用到的格式特性，避免拉进一堆用不到的编解码器。
 # tiff / ico 是附件分类里 IMAGE_EXTS 列的扩展名（store::attachment::classify 用 image_dimensions 读尺寸），
-# heic/heif 没有成熟的纯 Rust 解码器，探测失败时按文档发送（classify 的 probe_failed 分支）。
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "ico"] }
+# bmp 用于 Windows CF_DIB / CF_BITMAP 剪贴板兜底；heic/heif 没有成熟的纯 Rust 解码器，
+# 探测失败时按文档发送（classify 的 probe_failed 分支）。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "ico", "bmp"] }
 # 对话背景的 TGV 图案（`application/x-tgwallpattern`）：TDLib 下发的是 gzip 压缩的
 # SVG 子集，要先解压再交给 resvg 光栅化。flate2 已在依赖图里（lottie-player 解 .tgs
 # 用的同一版本 1.1.x），这里只是把这个既有依赖提升为直接依赖，不新增任何 crate。
@@ -214,6 +219,9 @@ windows = { version = "0.61", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_System_Com_StructuredStorage",
 ] }
+# 旧程序只提供 CF_DIB / CF_BITMAP（arboard 3.7 仅读 PNG / CF_DIBV5）时的位图兜底。
+# 5.4.3 已是 arboard 的传递依赖，这里只提升为直接依赖，不新增依赖树。
+clipboard-win = "5.4"
 # Windows Mini App 宿主：WebView2 的 COM 绑定（wravery/webview2-rs，MIT，维护活跃）。
 # 选 0.38.x 而不是 0.39.x：0.38 依赖 windows 0.61，与本项目现有 windows 版本一致，
 # 不必在默认构建同时编两套 windows crate；启用 wry-backend 0.58 时还会编入其
@@ -242,6 +250,11 @@ ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avco
 libc = "0.2"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+# 输入框的右键 / 触控 / Ctrl+V 图片粘贴需要主动读系统剪贴板的文本、位图和文件列表；
+# egui 只暴露写入接口。
+# arboard 3.7 已是 eframe/egui-winit 的剪贴板实现，这里复用同一版本（不新增依赖树）。
+# Android 由 Kotlin ClipboardManager 桥接，见 `src/app_lifecycle.rs`。
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 # HDR 视频专用 wgpu 呈现层：只给 HDR 视频建独立原生窗口与 HDR 交换链，
 # 主 UI 仍是 eframe/glow，不把整窗渲染器切到 wgpu。wgpu 30.0.2 已在
 # eframe 0.38 的依赖解析里，复用同版本避免 wgpu-types 双版本冲突；

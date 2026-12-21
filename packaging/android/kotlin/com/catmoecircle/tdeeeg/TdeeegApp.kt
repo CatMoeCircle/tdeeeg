@@ -52,7 +52,7 @@ class TdeeegApp : Application() {
         } catch (t: Throwable) {
             android.util.Log.w("TdeeegApp", "register media bridge class failed: $t")
         }
-        // 把 TdeeegActivity 的 Class 交给 Rust 缓存：系统栏图标明暗 / 原生返回键结束 Activity
+        // 把 TdeeegActivity 的 Class 交给 Rust 缓存：系统栏图标明暗 / 根页面返回退到后台
         // 都从原生线程调用它的静态方法，FindClass 默认找不到应用类。
         try {
             if (!nativeOnActivityClassAttached(TdeeegActivity::class.java)) {

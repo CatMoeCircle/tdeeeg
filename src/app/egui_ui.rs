@@ -217,7 +217,7 @@ impl App {
         //    request_back() 置标记并唤醒本帧；
         // 2. 没有走 OnBackInvokedCallback 的设备，NativeActivity 把 KEYCODE_BACK 交给 winit，
         //    winit 转成 egui 的 BrowserBack 键事件。
-        // 两条入口都在这里按最上层页面逐级返回；根页面消费不了就结束 Activity。
+        // 两条入口都在这里按最上层页面逐级返回；根页面消费不了就把任务移到后台。
         let system_back = crate::app_lifecycle::take_back_requested();
         #[cfg(target_os = "android")]
         let key_back = ui
@@ -227,21 +227,11 @@ impl App {
         let key_back = false;
         if system_back || key_back {
             if !self.handle_android_back(ui.ctx()) {
-                // 根页面返回 = 真正退出应用。不能只 finish Activity 就把 Rust 主线程留在
-                // 进程里：winit 0.30 的 Android 事件循环进程内只能建一次，Activity 重建后
-                // 新实例会一直白屏。这里先让 Java 侧同步 finish（超时保护），再走一遍退出
-                // 清理，最后结束进程；下次点图标是全新进程，能正常重新初始化。
+                // 根页面返回 = 退到后台（moveTaskToBack），不结束 Activity / 进程：
+                // 页面状态与登录态保留；系统回调 onStop → TdeeegApp 通知 Rust 暂停视频，
+                // 音乐由后台服务继续，回到前台走 onResume / Resumed 恢复窗口。
                 #[cfg(target_os = "android")]
-                {
-                    crate::app_lifecycle::finish_activity_from_back();
-                    eframe::App::on_exit(self, None);
-                    eprintln!("[android] 根页面返回，结束进程");
-                    std::process::exit(0);
-                }
-                #[cfg(not(target_os = "android"))]
-                {
-                    crate::app_lifecycle::finish_activity_from_back();
-                }
+                crate::app_lifecycle::move_task_to_back();
             }
         }
         crate::app_lifecycle::set_back_available(self.back_available(ui.ctx()));
@@ -363,6 +353,32 @@ impl App {
             }
             if let Some(chat_id) = self.debug_open_chat.take() {
                 self.open_chat(chat_id);
+            }
+            // 示例构建截图钩子（H3）：TD_DELETE_DEMO=simple|single|multi|restrict
+            // 在演示超级群 1016 里直接打开删除弹窗，对照改造前后的样式。
+            #[cfg(feature = "demo")]
+            {
+                use std::sync::atomic::{AtomicBool, Ordering};
+                static DELETE_DEMO_OPENED: AtomicBool = AtomicBool::new(false);
+                if !DELETE_DEMO_OPENED.load(Ordering::Relaxed) {
+                    if let Ok(mode) = std::env::var("TD_DELETE_DEMO") {
+                        if self.selected_chat == Some(1016) {
+                            DELETE_DEMO_OPENED.store(true, Ordering::Relaxed);
+                            let mode = mode.trim().to_ascii_lowercase();
+                            let ids = if matches!(mode.as_str(), "simple" | "single" | "restrict") {
+                                vec![10162]
+                            } else {
+                                vec![10161, 10162, 10163, 10164]
+                            };
+                            self.request_delete_properties(ids);
+                            match mode.as_str() {
+                                "simple" => self.p0_ui.demo_set_delete_simple(),
+                                "restrict" => self.p0_ui.demo_set_delete_restrict(),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
             }
             #[cfg(feature = "demo")]
             if !self.demo_sticker_set_opened && std::env::var_os("TD_STICKER_SET_DEMO").is_some() {
@@ -923,6 +939,63 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        use crate::app_lifecycle::{ClipboardPayload, ClipboardShortcut};
+        use egui::Event;
+
+        let composer_focused = ctx
+            .data(|data| data.get_temp::<egui::Id>(ui::pages::message::input::composer_field_key()))
+            .is_some_and(|field_id| ctx.memory(|memory| memory.has_focus(field_id)));
+        let mut rewritten = Vec::with_capacity(raw_input.events.len());
+        for event in raw_input.events.drain(..) {
+            let Some(shortcut) = crate::app_lifecycle::clipboard_shortcut(&event) else {
+                rewritten.push(event);
+                continue;
+            };
+            match shortcut {
+                ClipboardShortcut::Cut => rewritten.push(Event::Cut),
+                ClipboardShortcut::Copy => rewritten.push(Event::Copy),
+                ClipboardShortcut::Paste => {
+                    if !composer_focused && !ctx.text_edit_focused() {
+                        continue;
+                    }
+                    let content = match crate::app_lifecycle::read_clipboard_content() {
+                        Ok(content) => content,
+                        Err(error) => {
+                            eprintln!("[clipboard] 读取剪贴板失败：{error}");
+                            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                                "own.common.paste_failed",
+                            ));
+                            continue;
+                        }
+                    };
+                    let payload = if composer_focused {
+                        content.for_composer()
+                    } else {
+                        content.for_text()
+                    };
+                    match payload {
+                        ClipboardPayload::Text(text) => rewritten.push(Event::Paste(text)),
+                        ClipboardPayload::Image(image) => {
+                            rewritten.push(Event::PasteImage(std::sync::Arc::new(image)));
+                        }
+                        ClipboardPayload::Files(paths) if composer_focused => {
+                            self.composer_add_files(paths, false);
+                        }
+                        ClipboardPayload::Files(_) => {}
+                        ClipboardPayload::Empty if composer_focused => {
+                            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                                "own.common.clipboard_empty",
+                            ));
+                        }
+                        ClipboardPayload::Empty => {}
+                    }
+                }
+            }
+        }
+        raw_input.events = rewritten;
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         // Android 输入法桥：Kotlin InputConnection 提交的文本 / 预编辑 / 退格在绘制前
         // 注入本帧 egui 输入，页面里的 TextEdit 才能收到（桌面 no-op）。
@@ -1085,7 +1158,7 @@ impl App {
                 now,
             ) {
                 self.date_picker_open = false;
-                self.handle_date_picker_action(action);
+                self.handle_date_picker_action(&ctx, action);
             }
         }
         // 「查看壁纸」全屏预览 + 移除确认：整窗覆盖层，放在背景冻结路径也走得到的

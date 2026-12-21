@@ -49,7 +49,7 @@ private class SaveFailed(val code: String) : Exception(code)
 
 /**
  * NativeActivity 子类：
- * 1. 接管系统返回键（窄窗单栏逐级返回，见 `nativeBackPressed`）；
+ * 1. 接管系统返回键（窄窗单栏逐级返回，根页面退到后台，见 `nativeBackPressed`）；
  * 2. 让窗口 edge-to-edge：状态栏 / 导航栏透明（去掉系统对比度灰罩），Rust 侧把应用背景
  *    一直画到屏幕边缘，只在交互内容上避让安全区；
  * 3. 把系统栏 / 刘海 / 输入法 inset（物理像素）经 JNI 报给 Rust——winit 0.30 不转发
@@ -61,7 +61,8 @@ private class SaveFailed(val code: String) : Exception(code)
  * 加载，因此这里第一次回调时 native 方法已经可以解析（否则会 UnsatisfiedLinkError）。
  *
  * Rust 侧符号：
- * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeBackPressed`（返回 true = App 已消费）
+ * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeBackPressed`（返回 true = App 已消费，
+ *   根页面由 Rust 调 `moveToBack` 把任务移到后台）
  * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeSetInsets`（left/top/right/bottom/imeBottom，物理像素）
  * - `Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeSetStableTop`（不受状态栏显隐影响的稳定 top，物理像素）
  */
@@ -523,8 +524,7 @@ class TdeeegActivity : NativeActivity() {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
             ) {
                 // 只把请求交给 Rust：有可返回层级时 Rust 下一帧逐级关闭；根页面时由 Rust
-                // 做退出清理并结束进程（只 finish Activity 会把单次 EventLoop 留在进程里，
-                // 重新打开会白屏）。这里不直接 finish，避免 onDestroy 等原生线程造成卡死。
+                // 调 moveToBack 把任务移到后台（不结束 Activity / 进程，保留页面状态）。
                 nativeBackPressed()
             }
         }
@@ -532,7 +532,7 @@ class TdeeegActivity : NativeActivity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
-        // 同预测性返回：逐级返回 / 根页面退出进程统一由 Rust 处理。
+        // 同预测性返回：逐级返回 / 根页面退到后台统一由 Rust 处理。
         nativeBackPressed()
     }
 
@@ -757,41 +757,43 @@ class TdeeegActivity : NativeActivity() {
         }
 
         /**
-         * Android 8–12 等没有走 OnBackInvokedCallback 的设备：返回键由 winit 当作
-         * BrowserBack 键事件送进 Rust；Rust 在根页面消费不了时回调这里结束 Activity。
+         * 根页面返回：把任务整体移到后台（不结束 Activity，不退出进程）。
+         *
+         * 走 OnBackInvokedCallback / winit BrowserBack 的返回在根页面最终都到这里。
+         * Activity 保持存活，系统随后回调 onStop → TdeeegApp 通知 Rust 进入后台
+         * （视频暂停、音乐交给前台服务），再次回到前台时保留原页面状态。
          */
         @JvmStatic
-        fun finishFromBack() {
-            val activity = current?.get() ?: return
-            val finish = Runnable {
+        fun moveToBack(): Boolean {
+            val activity = current?.get() ?: return false
+            if (activity.isFinishing || activity.isDestroyed) return false
+            var moved = false
+            val move = Runnable {
                 try {
-                    if (!activity.isFinishing && !activity.isDestroyed) {
-                        activity.finish()
-                    }
+                    moved = activity.moveTaskToBack(true)
                 } catch (_: Throwable) {
-                    // Activity 正在销毁：无需处理。
+                    moved = false
                 }
             }
-            // Rust 线程调用时等 UI 线程真正调过 finish() 再返回（最多 200ms），
-            // 否则紧接着的 process::exit(0) 可能抢在 runOnUiThread 之前执行，
-            // 系统收不到 finish 请求，任务栈里会留下根 Activity。
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-                finish.run()
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                move.run()
             } else {
-                val done = java.util.concurrent.CountDownLatch(1)
+                // Rust 线程调用：等主线程真正执行过 moveTaskToBack 再返回（最多 200ms）。
+                val done = CountDownLatch(1)
                 activity.runOnUiThread {
                     try {
-                        finish.run()
+                        move.run()
                     } finally {
                         done.countDown()
                     }
                 }
                 try {
-                    done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    done.await(200, TimeUnit.MILLISECONDS)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
             }
+            return moved
         }
 
         /** 拉起系统文件选择器选择技能 Markdown（可多选）；结果由 nativeOnSkillFilesPicked 回传。 */
@@ -1163,6 +1165,104 @@ class TdeeegActivity : NativeActivity() {
             } catch (t: Throwable) {
                 android.util.Log.w("TdeeegActivity", "set clipboard text failed", t)
                 false
+            }
+        }
+
+        /**
+         * 读取系统剪贴板纯文本，供输入框触控工具条粘贴。只读取当前前台 Activity；
+         * Android 10+ 的后台读取限制不适用于这里（用户刚点了应用内粘贴按钮）。
+         */
+        @JvmStatic
+        fun getClipboardText(): String {
+            val activity = current?.get() ?: return ""
+            return try {
+                if (activity.isFinishing || activity.isDestroyed) return ""
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager ?: return ""
+                val clip = clipboard.primaryClip ?: return ""
+                if (clip.itemCount <= 0) return ""
+                val item = clip.getItemAt(0)
+                item.text?.toString()?.takeIf { it.isNotEmpty() }?.let { return it }
+                val mime = clip.description.getMimeType(0)?.lowercase().orEmpty()
+                if (mime.startsWith("text/") && !mime.startsWith("text/uri-list")) {
+                    return item.coerceToText(activity)?.toString().orEmpty()
+                }
+                ""
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "get clipboard text failed", t)
+                ""
+            }
+        }
+
+        /**
+         * 读取剪贴板里的图片 / 文件 URI，并复制到 cacheDir 后返回 JSON 路径数组。
+         * Android 已经把图片剪贴板统一建模为 content:// URI；这里不把 URI 文本
+         * 塞进输入框，也不要求调用线程一定是主线程。
+         */
+        @JvmStatic
+        fun getClipboardFiles(): String {
+            val activity = current?.get() ?: return "[]"
+            return try {
+                if (activity.isFinishing || activity.isDestroyed) return "[]"
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager ?: return "[]"
+                val clip = clipboard.primaryClip ?: return "[]"
+                if (clip.itemCount <= 0) return "[]"
+                val uris = LinkedHashSet<Uri>()
+                for (index in 0 until clip.itemCount) {
+                    val item = clip.getItemAt(index)
+                    item.uri?.let { uris.add(it) }
+                    item.intent?.let { intent ->
+                        intent.data?.let { uris.add(it) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                                ?.let { uris.add(it) }
+                            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                                ?.forEach { uris.add(it) }
+                        }
+                    }
+                    if (item.uri == null) {
+                        item.text?.toString()?.lineSequence()?.forEach { raw ->
+                            val value = raw.trim()
+                            if (value.startsWith("content://") || value.startsWith("file://")) {
+                                runCatching { Uri.parse(value) }.getOrNull()?.let { uris.add(it) }
+                            }
+                        }
+                    }
+                }
+                if (uris.isEmpty()) return "[]"
+                val batch = File(
+                    File(activity.cacheDir, "clipboard_paste"),
+                    "batch-${System.currentTimeMillis()}-${pickBatchCounter.incrementAndGet()}",
+                )
+                if (!batch.exists() && !batch.mkdirs()) return "[]"
+                val paths = JSONArray()
+                for ((index, uri) in uris.withIndex()) {
+                    try {
+                        if (uri.scheme != "content" && uri.scheme != "file") continue
+                        val name = activity.pickedFileName(activity, uri)
+                        val dir = File(batch, "item-$index")
+                        if (!dir.exists() && !dir.mkdirs()) continue
+                        val dest = File(dir, name)
+                        val input = activity.contentResolver.openInputStream(uri) ?: continue
+                        input.use { source ->
+                            FileOutputStream(dest).use { output ->
+                                source.copyTo(output, 64 * 1024)
+                            }
+                        }
+                        if (dest.length() > 0L) {
+                            paths.put(dest.absolutePath)
+                        } else {
+                            dest.delete()
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.w("TdeeegActivity", "copy clipboard file failed: $uri", t)
+                    }
+                }
+                paths.toString()
+            } catch (t: Throwable) {
+                android.util.Log.w("TdeeegActivity", "get clipboard files failed", t)
+                "[]"
             }
         }
 

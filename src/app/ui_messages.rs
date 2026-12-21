@@ -457,12 +457,22 @@ impl App {
             sender: item.message_sender_id,
             senders: self.composer_sender_entries(chat_id),
             formats: self.draft_formats.formats().to_vec(),
+            emoji_spans: self.draft_emoji_spans(),
+            session_key: chat_id
+                .wrapping_mul(1_000_003)
+                .wrapping_add(message_id.unwrap_or(0))
+                .wrapping_add(match mode {
+                    ui::pages::message::input::ComposerMode::Compose => 0,
+                    ui::pages::message::input::ComposerMode::Reply => 1,
+                    ui::pages::message::input::ComposerMode::Edit => 2,
+                }),
             formatting: true,
             emoji_picker_open: self.mobile_picker_layout(ui.ctx())
                 && matches!(
                     self.emoji_picker.as_ref().map(|picker| picker.host),
                     Some(ui::overlays::emoji_picker::Host::Composer)
                 ),
+            picker_open: self.composer_picker_open(),
         };
         let show_ai_switch = self.settings.ai_extra.switch_button;
         // AI 输入框模式：普通输入条换成 ai_input 组件，预留高度用它自己的实际值。
@@ -867,19 +877,18 @@ impl App {
                         let props = selected_chat
                             .and_then(|cid| menu_props_source.get(&(cid, row.message_id)).copied())
                             .unwrap_or_else(crate::store::permissions::MessageProps::default);
-                        let mut recent_emoji: Vec<crate::data::emoji::EmojiRef> = selected_chat
+                        let mut recent_emoji: Vec<String> = selected_chat
                             .and_then(|cid| {
-                                menu_emoji_source.get(&cid).map(|available| {
-                                    available
-                                        .emojis
-                                        .iter()
-                                        .map(|option| option.value.clone())
-                                        .collect()
-                                })
+                                menu_emoji_source
+                                    .get(&cid)
+                                    .map(|available| available.emojis.clone())
                             })
                             .unwrap_or_default();
                         if recent_emoji.is_empty() {
-                            recent_emoji = menu_recent_emoji.clone();
+                            recent_emoji = menu_recent_emoji
+                                .iter()
+                                .filter_map(|item| item.as_unicode().map(str::to_owned))
+                                .collect();
                         }
                         // TDLib 给的可用集可能很少（该频道 recent 只有 2 个）：
                         // 回应栏要铺满一排，所以用内置常用集补齐到 6 个，
@@ -888,16 +897,12 @@ impl App {
                             if recent_emoji.len() >= 6 {
                                 break;
                             }
-                            let value = crate::data::emoji::EmojiRef::Unicode((*value).to_string());
-                            if !recent_emoji.contains(&value) {
-                                recent_emoji.push(value);
+                            if !recent_emoji.iter().any(|existing| existing == value) {
+                                recent_emoji.push((*value).to_string());
                             }
                         }
                         if let Some(allowed) = menu_reactions_allowed.as_ref() {
-                            recent_emoji.retain(|item| {
-                                item.as_unicode()
-                                    .is_some_and(|emoji| allowed.iter().any(|a| a == emoji))
-                            });
+                            recent_emoji.retain(|emoji| allowed.iter().any(|a| a == emoji));
                         }
                         recent_emoji.truncate(6);
                         let rights = crate::ui::pages::message::actions::MessageMenuRights {
@@ -1448,9 +1453,19 @@ impl App {
         if let Some(action) = input.sender_action {
             self.dispatch_sender_picker(action);
         }
-        if input.draft_changed {
-            let current_draft = self.draft.clone();
-            self.reconcile_composer_entities(&previous_draft, &current_draft);
+        if let Some(snapshot) = input.restore_entities {
+            if snapshot.draft == self.draft {
+                self.restore_composer_entities(&snapshot.emoji_spans, snapshot.formats);
+                ui.ctx().request_repaint();
+            } else if input.draft_changed {
+                self.reconcile_composer_edits(&previous_draft, &input.text_edits);
+                ui.ctx().request_repaint();
+            }
+        } else if input.draft_changed {
+            self.reconcile_composer_edits(&previous_draft, &input.text_edits);
+            // 本帧的 TextEdit 已按旧 span 绘制；实体重放完成后立即重排下一帧，
+            // 避免删除第一个相同 fallback 的 custom emoji 时短暂继续显示旧 ID。
+            ui.ctx().request_repaint();
         }
         if let Some(action) = input.format_action {
             if action.kind == Some(crate::store::draft_format::FormatKind::Date) {
@@ -1616,11 +1631,21 @@ impl App {
                 }
             }
             if let Some(name) = selected_mention {
-                ui::pages::message::input::replace_mention(
-                    &mut self.draft,
+                let replacement = format!("@{name}");
+                if let Some((range, insertion)) = ui::pages::message::input::mention_replacement(
+                    &self.draft,
                     &mention,
-                    &format!("@{name}"),
-                );
+                    &replacement,
+                ) {
+                    let inserted = self.composer_replace_range(range, &insertion, None);
+                    let cursor = inserted.end;
+                    ui::pages::message::input::set_composer_cursor(
+                        ui.ctx(),
+                        &self.draft,
+                        cursor..cursor,
+                        true,
+                    );
+                }
             }
         }
     }

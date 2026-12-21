@@ -3,13 +3,18 @@
 //! 保留原 bar/height_for API；新增回复/编辑上下文、附件、草稿变化、@ mention 与
 //! 快捷键事件。业务状态仍由 App 持有，本模块只绘制并回报交互。
 
+use std::any::TypeId;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use eframe::egui::{self, CornerRadius, Key, Modifiers, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{
+    self,
+    text::{CCursor, CCursorRange, CharIndex},
+    CornerRadius, Key, Modifiers, Rect, RichText, Sense, Stroke, Ui, Vec2,
+};
 
 use crate::store::attachment::AttachmentItem;
-use crate::store::draft_format::{self, DraftFormat, FormatKind};
+use crate::store::draft_format::{self, DraftEdit, DraftFormat, FormatKind};
 use crate::store::models::MessageSenderId;
 use crate::store::permissions::AttachRights;
 use crate::theme;
@@ -24,6 +29,8 @@ use crate::ui::pages::message::sender_picker::{
     self, SenderEntry, SenderPickerAction, SenderPickerData, SenderPickerState,
 };
 
+pub(crate) mod composer_touch;
+
 pub(crate) const PAD_TOP: f32 = 10.0;
 pub(crate) const PAD_BOTTOM: f32 = 10.0;
 const PILL_H_MIN: f32 = 52.0;
@@ -35,12 +42,17 @@ const BTN_GAP: f32 = 8.0;
 /// 输入区左右外边距：普通输入条与 AI 输入卡共用同一个值，
 /// 免得两种输入框的左右边距各写一份、慢慢漂移。
 pub(crate) const OUTER_PAD_X: f32 = 12.0;
+/// AI 切换钮显隐过渡时长（草稿从空到有内容 / 清空时宽度与透明度一起过渡）。
+const AI_SWITCH_ANIM_SECS: f32 = 0.2;
 // 输入胶囊；CSS 的 rounded-4xl(32) 在 52 高的胶囊上会被夹到 26（按短边等比缩放）。
 const CAP_RADIUS: f32 = 26.0;
 const FIELD_MAX_H: f32 = 160.0;
 const FIELD_FONT: f32 = 14.0;
-/// 文字左右内边距：由 field_rect 让出来，不交给 TextEdit。
+/// 文字区到右侧按钮前的内边距（叠加 12pt 控制区间距），由 field_rect 让出来。
 const FIELD_PAD_X: f32 = 8.0;
+/// 左侧附件按钮（回形针）右缘到输入文字起点的间距。
+/// 图标在 40pt 触控区里居中（20pt 图标天然再留 10pt），视觉间距约 14pt。
+const ATTACH_TEXT_GAP: f32 = 4.0;
 /// 文字上下内边距（textarea = 8）：胶囊高 = 文字高 + 2 × 这里。
 const FIELD_PAD_Y: f32 = 8.0;
 // 回复/编辑横幅 `px-3 py-2` + 两行 text-xs（16 行高）= 48。
@@ -59,12 +71,13 @@ pub fn height_for_context(ui: &Ui, draft: &str, show_ai: bool, context: &InputCo
         320.0
     };
     let show_sender = sender_picker::visible(context.sender, &context.senders);
+    let ai_switch = ai_switch_progress(ui, show_ai, draft, context);
     let field_h = field_height(
         ui,
         full_width,
         draft,
         &context.formats,
-        show_ai,
+        ai_switch,
         show_sender,
     );
     let pill_h = (field_h + FIELD_PAD_Y * 2.0).max(PILL_H_MIN);
@@ -112,12 +125,19 @@ pub struct InputContext<'a> {
     pub senders: Vec<SenderEntry>,
     /// 草稿富文本格式（只读投影）：正文实时样式与格式条高亮都用它。
     pub formats: Vec<DraftFormat>,
+    /// 草稿里的 custom emoji：`(UTF-8 byte start, end, custom_emoji_id)`。
+    pub emoji_spans: Vec<(usize, usize, i64)>,
+    /// 会话 / 帖子键：切换时丢弃上一页遗留的触控选区。
+    pub session_key: i64,
     /// 这个输入条是否支持富文本格式（主输入区 true；评论线程等未接线的输入条 false，
     /// 免得 Ctrl+B 被吞掉却什么都不发生）。
     pub formatting: bool,
     /// 移动端表情 / 贴纸抽屉是否正开着：开着时表情钮换成键盘图标（图3），
     /// 再点一下关抽屉、把焦点还给输入框弹出键盘。
     pub emoji_picker_open: bool,
+    /// 表情 / 贴纸选择器（任意布局）当前是否打开：选择期间保留草稿选区供替换，
+    /// 但隐藏触控工具条，避免盖在 picker 上。
+    pub picker_open: bool,
 }
 
 impl InputContext<'_> {
@@ -167,6 +187,18 @@ pub struct InputOutcome {
     pub format_action: Option<FormatAction>,
     /// 输入框右键菜单里的编辑命令（撤销 / 剪切 / 复制 / 粘贴 / 删除 / 全选）。
     pub edit_command: Option<EditCommand>,
+    /// TextEdit 内发生的精确编辑序列（相对每步当时的草稿文本）。
+    pub text_edits: Vec<DraftEdit>,
+    /// TextEdit 的撤销 / 重做恢复了旧文本时，回传对应的实体快照，
+    /// 避免用文本 diff 猜测两个相同 fallback 的 custom emoji 身份。
+    pub restore_entities: Option<ComposerEntitySnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposerEntitySnapshot {
+    pub draft: String,
+    pub emoji_spans: Vec<(usize, usize, i64)>,
+    pub formats: Vec<DraftFormat>,
 }
 
 /// 格式动作：`kind = None` 表示清除格式；`range` 是 UTF-8 byte 区间（空 = 没选中文字）。
@@ -205,16 +237,446 @@ pub enum FormatMenuAction {
     Clear,
 }
 
-/// 上一帧的非空选区：右击会在 TextEdit 里清掉选区，弹出菜单时只能读它。
-fn last_selection_id(field_id: egui::Id) -> egui::Id {
-    field_id.with("format-selection-snapshot")
-}
-
 /// 快捷键命中的格式命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatShortcut {
     Toggle(FormatKind),
     Clear,
+}
+
+#[derive(Clone, Debug)]
+struct ComposerSelectionState {
+    range: Range<usize>,
+    primary: usize,
+}
+
+fn composer_selection_id(field_id: egui::Id) -> egui::Id {
+    field_id.with("text-selection-state")
+}
+
+fn composer_session_id(field_id: egui::Id) -> egui::Id {
+    field_id.with("text-session-key")
+}
+
+fn char_to_byte_index(text: &str, char_index: usize) -> usize {
+    char_to_byte(text, char_index)
+}
+
+fn byte_to_char_index(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    let mut byte = byte;
+    while byte > 0 && !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    text[..byte].chars().count()
+}
+
+fn snap_collapsed_cursor(text: &str, byte: usize) -> usize {
+    let range = crate::data::text::grapheme_range_at(text, byte);
+    if byte <= range.start {
+        return range.start;
+    }
+    if byte >= range.end {
+        return range.end;
+    }
+    let lo = byte_to_char_index(text, range.start);
+    let at = byte_to_char_index(text, byte);
+    let hi = byte_to_char_index(text, range.end);
+    if at.saturating_sub(lo) < hi.saturating_sub(at) {
+        range.start
+    } else {
+        range.end
+    }
+}
+
+fn composer_byte_at_pointer(
+    output: &egui::widgets::text_edit::TextEditOutput,
+    draft: &str,
+    pos: egui::Pos2,
+) -> usize {
+    let local = pos - output.galley_pos;
+    let cursor = output
+        .galley
+        .cursor_from_pos(local + egui::vec2(output.galley.rect.left(), 0.0));
+    let raw = char_to_byte(draft, cursor.index.0);
+    snap_collapsed_cursor(draft, raw)
+}
+
+fn cursor_bytes(text: &str, range: CCursorRange) -> (Range<usize>, usize) {
+    cursor_bytes_with_nav(text, range, false, false)
+}
+
+fn cursor_bytes_with_nav(
+    text: &str,
+    range: CCursorRange,
+    move_left: bool,
+    move_right: bool,
+) -> (Range<usize>, usize) {
+    let chars = range.as_sorted_char_range();
+    let raw_start = char_to_byte_index(text, chars.start.0);
+    let raw_end = char_to_byte_index(text, chars.end.0);
+    if raw_start == raw_end {
+        let cluster = crate::data::text::grapheme_range_at(text, raw_start);
+        let cursor = if cluster.start < raw_start && raw_start < cluster.end {
+            if move_right {
+                cluster.end
+            } else if move_left {
+                cluster.start
+            } else {
+                snap_collapsed_cursor(text, raw_start)
+            }
+        } else {
+            raw_start
+        };
+        return (cursor..cursor, cursor);
+    }
+    let snapped = crate::data::text::snap_grapheme_range(text, raw_start..raw_end);
+    let forward = range.primary.index >= range.secondary.index;
+    let primary = if forward { snapped.end } else { snapped.start };
+    (snapped, primary)
+}
+
+fn store_selection_state(
+    ctx: &egui::Context,
+    field_id: egui::Id,
+    range: Range<usize>,
+    primary: usize,
+) {
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            composer_selection_id(field_id),
+            ComposerSelectionState { range, primary },
+        );
+    });
+}
+
+fn load_selection_state(ctx: &egui::Context, field_id: egui::Id) -> Option<ComposerSelectionState> {
+    ctx.data(|data| data.get_temp::<ComposerSelectionState>(composer_selection_id(field_id)))
+}
+
+/// 当前输入框的光标 / 选区（UTF-8 byte）。表情选择器会先让 TextEdit 失焦，
+/// 因此不能在点选表情时再读实时 focus 状态，必须读取输入组件每帧留下的快照。
+pub(crate) fn composer_selection(ctx: &egui::Context, draft: &str) -> Range<usize> {
+    let Some(field_id) = ctx.data(|data| data.get_temp::<egui::Id>(composer_field_key())) else {
+        return draft.len()..draft.len();
+    };
+    if let Some(state) = load_selection_state(ctx, field_id) {
+        if state.range.end <= draft.len()
+            && draft.is_char_boundary(state.range.start)
+            && draft.is_char_boundary(state.range.end)
+        {
+            return state.range;
+        }
+    }
+    if let Some(state) = egui::TextEdit::load_state(ctx, field_id) {
+        if let Some(range) = state.cursor.char_range() {
+            return cursor_bytes(draft, range).0;
+        }
+    }
+    draft.len()..draft.len()
+}
+
+/// 外部编辑完成后把光标准确放到新位置；`focus` 为 false 时保持选择器打开且不弹键盘。
+pub(crate) fn set_composer_cursor(
+    ctx: &egui::Context,
+    draft: &str,
+    range: Range<usize>,
+    focus: bool,
+) {
+    composer_touch::invalidate(ctx);
+    let Some(field_id) = ctx.data(|data| data.get_temp::<egui::Id>(composer_field_key())) else {
+        return;
+    };
+    let range = crate::data::text::snap_grapheme_range(draft, range);
+    let primary = range.end;
+    store_selection_state(ctx, field_id, range.clone(), primary);
+    let mut state = egui::TextEdit::load_state(ctx, field_id).unwrap_or_default();
+    let cursor = CCursorRange {
+        primary: CCursor::new(byte_to_char_index(draft, primary)),
+        secondary: CCursor::new(byte_to_char_index(draft, range.start)),
+        h_pos: None,
+    };
+    state.cursor.set_char_range(Some(cursor));
+    egui::TextEdit::store_state(ctx, field_id, state);
+    #[cfg(target_os = "android")]
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            composer_ime_snapshot_id(),
+            ComposerImeSnapshot {
+                draft: draft.to_string(),
+                selection: range.clone(),
+            },
+        );
+    });
+    if focus {
+        ctx.memory_mut(|memory| memory.request_focus(field_id));
+    }
+}
+
+/// 包住 `String` 的 `TextBuffer`：所有删除先扩到完整字素簇，并把精确 byte 区间记下来。
+///
+/// 自定义 emoji 与草稿格式都按 byte range 绑定文字。若仍直接让 egui 的 `String`
+/// 实现删除单个 scalar，组合 emoji 会被拆碎，两个相同 fallback 的 custom emoji 也无法
+/// 判断删的是哪一个；这里把每次真实编辑交给 App 按顺序重放实体。
+struct ComposerBuffer<'a> {
+    text: &'a mut String,
+    edits: &'a mut Vec<DraftEdit>,
+    replaced_text: &'a mut Option<String>,
+}
+
+impl ComposerBuffer<'_> {
+    fn byte_from_char_index(&self, index: CharIndex) -> usize {
+        char_to_byte(self.text, index.0)
+    }
+
+    fn record_delete(&mut self, range: Range<usize>) -> Range<usize> {
+        let range = crate::data::text::snap_grapheme_range(self.text, range);
+        if range.start < range.end {
+            self.edits.push(DraftEdit {
+                range: range.clone(),
+                replacement: String::new(),
+            });
+            self.text.drain(range.clone());
+        }
+        range
+    }
+}
+
+impl egui::TextBuffer for ComposerBuffer<'_> {
+    fn is_mutable(&self) -> bool {
+        true
+    }
+
+    fn as_str(&self) -> &str {
+        self.text
+    }
+
+    fn insert_text(&mut self, text: &str, char_index: CharIndex) -> usize {
+        if text.is_empty() {
+            return 0;
+        }
+        let byte = self.byte_from_char_index(char_index);
+        self.edits.push(DraftEdit {
+            range: byte..byte,
+            replacement: text.to_string(),
+        });
+        self.text.insert_str(byte, text);
+        text.chars().count()
+    }
+
+    fn delete_char_range(&mut self, char_range: Range<CharIndex>) {
+        let start = self.byte_from_char_index(char_range.start);
+        let end = self.byte_from_char_index(char_range.end);
+        self.record_delete(start..end);
+    }
+
+    fn delete_previous_char(&mut self, cursor: CCursor) -> CCursor {
+        let end = self.byte_from_char_index(cursor.index);
+        let start = crate::data::text::previous_grapheme_boundary(self.text, end);
+        if start >= end {
+            return cursor;
+        }
+        self.record_delete(start..end);
+        CCursor::new(byte_to_char_index(self.text, start))
+    }
+
+    fn delete_next_char(&mut self, cursor: CCursor) -> CCursor {
+        let start = self.byte_from_char_index(cursor.index);
+        let end = crate::data::text::next_grapheme_boundary(self.text, start);
+        if end <= start {
+            return cursor;
+        }
+        self.record_delete(start..end);
+        CCursor::new(byte_to_char_index(self.text, start))
+    }
+
+    fn delete_selected_ccursor_range(&mut self, [min, max]: [CCursor; 2]) -> CCursor {
+        let start = self.byte_from_char_index(min.index.min(max.index));
+        let end = self.byte_from_char_index(min.index.max(max.index));
+        let removed = self.record_delete(start..end);
+        CCursor::new(byte_to_char_index(self.text, removed.start))
+    }
+
+    fn delete_surrounding_chars(
+        &mut self,
+        mut cursor_range: CCursorRange,
+        before_chars: usize,
+        after_chars: usize,
+    ) -> CCursorRange {
+        let [min, max] = cursor_range.sorted_cursors();
+        let min_byte = self.byte_from_char_index(min.index);
+        let max_byte = self.byte_from_char_index(max.index);
+        let before_start = if before_chars > 0 {
+            self.byte_from_char_index(CharIndex(min.index.0.saturating_sub(before_chars)))
+        } else {
+            min_byte
+        };
+        let after_char = max
+            .index
+            .0
+            .saturating_add(after_chars)
+            .min(self.text.chars().count());
+        let after_end = if after_chars > 0 {
+            self.byte_from_char_index(CharIndex(after_char))
+        } else {
+            max_byte
+        };
+        // 先删选区后的文本：不会改变选区前的字符下标。
+        if after_end > max_byte {
+            let _ = self.record_delete(max_byte..after_end);
+        }
+        if min_byte > before_start {
+            let before = crate::data::text::snap_grapheme_range(self.text, before_start..min_byte);
+            let removed_chars = self.text[before.clone()].chars().count();
+            let _ = self.record_delete(before);
+            if removed_chars > 0 {
+                cursor_range.primary.index.0 =
+                    cursor_range.primary.index.0.saturating_sub(removed_chars);
+                cursor_range.secondary.index.0 =
+                    cursor_range.secondary.index.0.saturating_sub(removed_chars);
+            }
+        }
+        cursor_range
+    }
+
+    fn clear(&mut self) {
+        if !self.text.is_empty() {
+            self.edits.push(DraftEdit {
+                range: 0..self.text.len(),
+                replacement: String::new(),
+            });
+            self.text.clear();
+        }
+    }
+
+    fn replace_with(&mut self, text: &str) {
+        if self.text == text {
+            return;
+        }
+        *self.replaced_text = Some(text.to_string());
+        let edit = draft_format::common_edit(self.text, text);
+        let range = edit.prefix..edit.old_end;
+        let replacement = text[edit.prefix..edit.new_end].to_string();
+        self.edits.push(DraftEdit {
+            range: range.clone(),
+            replacement: replacement.clone(),
+        });
+        self.text.replace_range(range, &replacement);
+    }
+
+    fn take(&mut self) -> String {
+        let old = std::mem::take(self.text);
+        if !old.is_empty() {
+            self.edits.push(DraftEdit {
+                range: 0..old.len(),
+                replacement: String::new(),
+            });
+        }
+        old
+    }
+
+    fn type_id(&self) -> TypeId {
+        TypeId::of::<ComposerBuffer<'static>>()
+    }
+}
+
+#[derive(Clone, Default)]
+struct ComposerHistory {
+    session_key: Option<i64>,
+    entries: Vec<ComposerEntitySnapshot>,
+    index: usize,
+}
+
+fn composer_history_id(field_id: egui::Id) -> egui::Id {
+    field_id.with("composer-entity-history")
+}
+
+fn sync_composer_history(
+    ctx: &egui::Context,
+    field_id: egui::Id,
+    session_key: i64,
+    current: &ComposerEntitySnapshot,
+) {
+    ctx.data_mut(|data| {
+        let history =
+            data.get_temp_mut_or_default::<ComposerHistory>(composer_history_id(field_id));
+        if history.session_key != Some(session_key) {
+            history.session_key = Some(session_key);
+            history.entries.clear();
+            history.index = 0;
+        }
+        if history.entries.is_empty() {
+            history.entries.push(current.clone());
+            history.index = 0;
+            return;
+        }
+        if history
+            .entries
+            .get(history.index)
+            .is_some_and(|entry| entry == current)
+        {
+            return;
+        }
+        history.entries.truncate(history.index.saturating_add(1));
+        history.entries.push(current.clone());
+        const MAX_HISTORY: usize = 128;
+        if history.entries.len() > MAX_HISTORY {
+            let excess = history.entries.len() - MAX_HISTORY;
+            history.entries.drain(..excess);
+        }
+        history.index = history.entries.len().saturating_sub(1);
+    });
+}
+
+fn restore_composer_history(
+    ctx: &egui::Context,
+    field_id: egui::Id,
+    session_key: i64,
+    target: &str,
+    undo: bool,
+    redo: bool,
+) -> Option<ComposerEntitySnapshot> {
+    ctx.data_mut(|data| {
+        let history =
+            data.get_temp_mut_or_default::<ComposerHistory>(composer_history_id(field_id));
+        if history.session_key != Some(session_key) || history.entries.is_empty() {
+            return None;
+        }
+        let matches = |entry: &ComposerEntitySnapshot| entry.draft == target;
+        let backward = (0..history.index)
+            .rev()
+            .find(|index| matches(&history.entries[*index]));
+        let forward = (history.index.saturating_add(1)..history.entries.len())
+            .find(|index| matches(&history.entries[*index]));
+        let found = if undo {
+            backward
+        } else if redo {
+            forward
+        } else {
+            backward.or(forward)
+        }?;
+        history.index = found;
+        history.entries.get(found).cloned()
+    })
+}
+
+fn composer_history_availability(ctx: &egui::Context, field_id: egui::Id) -> UndoAvailability {
+    ctx.data_mut(|data| {
+        let history =
+            data.get_temp_mut_or_default::<ComposerHistory>(composer_history_id(field_id));
+        let Some(current) = history.entries.get(history.index) else {
+            return UndoAvailability::default();
+        };
+        UndoAvailability {
+            can_undo: history.entries[..history.index]
+                .iter()
+                .rev()
+                .any(|entry| entry.draft != current.draft),
+            can_redo: history.entries[history.index.saturating_add(1)..]
+                .iter()
+                .any(|entry| entry.draft != current.draft),
+        }
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -280,10 +742,12 @@ pub fn bar_with_context(
     let avail = ui.available_rect_before_wrap();
     let full_w = avail.width();
     let show_sender = sender_picker::visible(context.sender, &context.senders);
+    let ai_switch = ai_switch_progress(ui, show_ai, draft, context);
+    let ai_visible = show_ai && draft.trim().is_empty();
     // 文字宽度 / 高度只在这里算一次：height_for_context 走同一组函数，
     // 否则底部条高和实际画出来的胶囊对不上。
-    let field_w = field_width(full_w, show_ai, show_sender);
-    let field_h = field_height(ui, full_w, draft, &context.formats, show_ai, show_sender);
+    let field_w = field_width(full_w, ai_switch, show_sender);
+    let field_h = field_height(ui, full_w, draft, &context.formats, ai_switch, show_sender);
     let pill_h = (field_h + FIELD_PAD_Y * 2.0).max(PILL_H_MIN);
     let context_h = context_height(
         (ui.available_width() - OUTER_PAD_X * 2.0).max(220.0),
@@ -397,18 +861,17 @@ pub fn bar_with_context(
             outcome.attach_menu_close = true;
         }
     }
-    let ai_rect = show_ai.then(|| {
-        Rect::from_center_size(
-            egui::pos2(emoji_rect.left() - BTN_GAP - BTN * 0.5, center_y),
-            Vec2::splat(BTN),
-        )
+    let ai_rect = (ai_switch > 0.001).then(|| {
+        let side = BTN * ai_switch;
+        let right = emoji_rect.left() - BTN_GAP * ai_switch;
+        Rect::from_center_size(egui::pos2(right - side * 0.5, center_y), Vec2::splat(side))
     });
-    // 文字区 = 胶囊里「附件按钮右边 12 + 8pt 内边距」到「表情按钮左边 12 + 8pt」之间，
+    // 文字区 = 胶囊里「附件按钮右缘 + 4pt」到「右侧按钮左边 12 + 8pt」之间，
     // 竖向只占文字自身高度、以胶囊中线为中心——单行时文字正好落在正中，
     // 不会贴着胶囊上沿。上下内边距算在 pill_h 里。
     let field_rect = Rect::from_min_size(
         egui::pos2(
-            attach_rect.right() + 12.0 + FIELD_PAD_X,
+            attach_rect.right() + ATTACH_TEXT_GAP,
             center_y - field_h * 0.5,
         ),
         egui::vec2(field_w, field_h),
@@ -429,26 +892,37 @@ pub fn bar_with_context(
     // App 侧（移动端键盘 / 表情抽屉切换）要判断输入框是否拿到了焦点：把 id 记进 ctx。
     ui.ctx()
         .data_mut(|data| data.insert_temp(composer_field_key(), field_id));
-    let focus_requested = ui
+    let session_changed = ui
+        .ctx()
+        .data(|data| data.get_temp::<i64>(composer_session_id(field_id)))
+        != Some(context.session_key);
+    if session_changed {
+        ui.ctx().data_mut(|data| {
+            data.remove::<ComposerSelectionState>(composer_selection_id(field_id));
+            data.insert_temp(composer_session_id(field_id), context.session_key);
+        });
+        egui::TextEdit::store_state(
+            ui.ctx(),
+            field_id,
+            egui::widgets::text_edit::TextEditState::default(),
+        );
+    }
+    if ui
         .data_mut(|data| data.remove_temp::<bool>(composer_focus_request_id()))
-        .unwrap_or(false);
-    if focus_requested {
+        .unwrap_or(false)
+    {
         ui.memory_mut(|memory| memory.request_focus(field_id));
     }
-    let mut pending_caret = if focus_requested {
-        ui.data_mut(|data| data.remove_temp::<usize>(composer_caret_request_id()))
-    } else {
-        None
-    };
-    if let Some(caret) = pending_caret {
-        let range = cursor_range_for_char(draft, caret);
-        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field_id) {
-            state.cursor.set_char_range(Some(range));
-            egui::TextEdit::store_state(ui.ctx(), field_id, state);
-            pending_caret = None;
-        }
-    }
     let was_focused = ui.memory(|memory| memory.has_focus(field_id));
+    let touch_prepared = composer_touch::prepare(
+        ui.ctx(),
+        field_id,
+        context.session_key,
+        field_rect,
+        pill,
+        draft,
+        context.picker_open,
+    );
     let can_send = !draft.trim().is_empty() || !context.attachments.is_empty();
     let mut format_shortcut = None;
     // 附件菜单展开时先让菜单吃掉键盘：Esc / 上下键 / Enter 归通用菜单宿主所有。
@@ -488,33 +962,76 @@ pub fn bar_with_context(
     } else {
         None
     };
-    // 撤销 / 重做是否可用：egui 把 undoer 放在 TextEditState 里，但它是 crate 私有的，
-    // 外部只能间接判断——草稿非空即可撤销 / 重做（菜单条目灰显用，不必精确）。
-    let undo_state = UndoAvailability {
-        can_undo: !draft.is_empty(),
-        can_redo: !draft.is_empty(),
-    };
-    // 右击前的选区：从上一帧存下的快照里取（TextEdit 会在本帧按下时把它清掉）。
-    let selection_before_right_click = ui
-        .data(|data| data.get_temp::<Range<usize>>(last_selection_id(field_id)))
-        .unwrap_or(0..0);
+    // 右击前的选区 / 光标：从上一帧存下的完整状态里取（TextEdit 本帧会清选区）。
+    let selection_state_before_right_click =
+        load_selection_state(ui.ctx(), field_id).filter(|state| {
+            state.range.end <= draft.len()
+                && draft.is_char_boundary(state.range.start)
+                && draft.is_char_boundary(state.range.end)
+                && draft.is_char_boundary(state.primary)
+        });
 
     let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
-        composer_layouter(ui, buffer.as_str(), &context.formats, wrap_width)
+        composer_layouter(
+            ui,
+            buffer.as_str(),
+            &context.formats,
+            &context.emoji_spans,
+            wrap_width,
+        )
     };
     let before = draft.clone();
+    let current_snapshot = ComposerEntitySnapshot {
+        draft: draft.clone(),
+        emoji_spans: context.emoji_spans.clone(),
+        formats: context.formats.clone(),
+    };
+    sync_composer_history(ui.ctx(), field_id, context.session_key, &current_snapshot);
+    let undo_state = composer_history_availability(ui.ctx(), field_id);
+    let (undo_requested, redo_requested) = ui.input(|input| {
+        input
+            .events
+            .iter()
+            .fold((false, false), |(undo, redo), event| {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return (undo, redo);
+                };
+                if !modifiers.command || modifiers.alt {
+                    return (undo, redo);
+                }
+                match *key {
+                    Key::Z if modifiers.shift => (undo, true),
+                    Key::Z => (true, redo),
+                    Key::Y => (undo, true),
+                    _ => (undo, redo),
+                }
+            })
+    });
+    let mut recorded_edits = Vec::new();
+    let mut replaced_text = None;
     let mut output = {
         let mut field_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(field_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        egui::TextEdit::multiline(draft)
+        let mut buffer = ComposerBuffer {
+            text: draft,
+            edits: &mut recorded_edits,
+            replaced_text: &mut replaced_text,
+        };
+        egui::TextEdit::multiline(&mut buffer)
             .id(field_id)
             // 右击那一帧关掉交互：egui 的 TextEdit 用 `pointer.any_pressed()` 判断按下，
             // 右键按下同样为真，会把光标挪到点击处、清掉选区（用户看到的「选中被清空」）。
             // `Sense::hover()` 时 TextEdit 不处理指针，选区原样保留，下一帧自动恢复交互。
-            .interactive(right_click.is_none())
+            .interactive(right_click.is_none() && touch_prepared.interactive)
             // 只画文字：底色 / 描边 / 圆角都由下面的胶囊负责。
             // 这里的 `.frame(NONE)` 会让 egui 丢掉 `.margin(..)`（builder.rs 里只有 frame 为
             // None 时才会把 margin 写进 frame.inner_margin），所以内边距改由 field_rect 让出来。
@@ -542,15 +1059,99 @@ pub fn bar_with_context(
             .desired_rows(1)
             .show(&mut field_ui)
     };
-    if let Some(caret) = pending_caret {
-        let range = cursor_range_for_char(draft, caret);
-        output.state.cursor.set_char_range(Some(range));
-        output.cursor_range = Some(range);
-        egui::TextEdit::store_state(ui.ctx(), field_id, output.state);
+    outcome.text_edits = recorded_edits;
+    if let Some(target) = replaced_text.as_deref() {
+        if target == draft {
+            outcome.restore_entities = restore_composer_history(
+                ui.ctx(),
+                field_id,
+                context.session_key,
+                target,
+                undo_requested,
+                redo_requested,
+            );
+        }
+    }
+    // 光标 / 选区端点吸附到完整字素簇；同时把吸附结果写回 TextEditState，
+    // 下一帧的方向键、复制和继续输入都从同一个合法位置出发。
+    if let Some(cursor_range) = output.cursor_range {
+        let (move_left, move_right) = ui.input(|input| {
+            let pressed = |key| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key {
+                            key: event_key,
+                            pressed: true,
+                            ..
+                        } if *event_key == key
+                    )
+                })
+            };
+            (pressed(Key::ArrowLeft), pressed(Key::ArrowRight))
+        });
+        let (range, primary) = cursor_bytes_with_nav(draft, cursor_range, move_left, move_right);
+        let snapped = CCursorRange {
+            primary: CCursor::new(byte_to_char_index(draft, primary)),
+            secondary: CCursor::new(byte_to_char_index(
+                draft,
+                if primary == range.end {
+                    range.start
+                } else {
+                    range.end
+                },
+            )),
+            h_pos: None,
+        };
+        if output.state.cursor.char_range() != Some(snapped) {
+            output.state.cursor.set_char_range(Some(snapped));
+            egui::TextEdit::store_state(ui.ctx(), field_id, output.state.clone());
+        }
+        output.cursor_range = Some(snapped);
+        store_selection_state(ui.ctx(), field_id, range, primary);
+    } else if output.response.gained_focus() {
+        // 首次点击聚焦发生在 TextEdit 内部：output.cursor_range 本帧仍为 None，
+        // 但 state 已经按点击位置写好。这里要同步快照，不能用上一帧的末尾光标覆盖。
+        if let Some(cursor) = output.state.cursor.char_range() {
+            let (range, primary) = cursor_bytes(draft, cursor);
+            store_selection_state(ui.ctx(), field_id, range, primary);
+        }
+    } else if was_focused {
+        if let Some(state) = load_selection_state(ui.ctx(), field_id) {
+            output.state.cursor.set_char_range(Some(CCursorRange {
+                primary: CCursor::new(byte_to_char_index(draft, state.primary)),
+                secondary: CCursor::new(byte_to_char_index(
+                    draft,
+                    if state.primary == state.range.end {
+                        state.range.start
+                    } else {
+                        state.range.end
+                    },
+                )),
+                h_pos: None,
+            }));
+            egui::TextEdit::store_state(ui.ctx(), field_id, output.state.clone());
+        }
+    } else if !context.picker_open {
+        // 普通失焦（点消息 / 空白）后旧选区已经不可见，不能留给后续表情插入或菜单误用。
+        // picker 打开期间是例外：刚才的选区正是待替换范围，必须保留到点选表情之后。
+        let cursor = load_selection_state(ui.ctx(), field_id)
+            .map(|state| state.primary.min(draft.len()))
+            .unwrap_or(draft.len());
+        let cursor = crate::data::text::snap_grapheme_range(draft, cursor..cursor).start;
+        store_selection_state(ui.ctx(), field_id, cursor..cursor, cursor);
+        let mut state = egui::TextEdit::load_state(ui.ctx(), field_id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(byte_to_char_index(
+                draft, cursor,
+            )))));
+        egui::TextEdit::store_state(ui.ctx(), field_id, state);
     }
     // 输入框里的剧透要和正文同一套粒子（而不是普通灰底）。TextEdit 已经把文字按正常颜色
     // 画出来了，这里按草稿实体的 byte 区间在 galley 上叠一层粒子；光标 / 选区 / 编辑
     // 仍由 TextEdit 自己处理。
+    paint_composer_custom_emojis(ui, &output, draft, &context.emoji_spans);
     if context.formatting {
         let spans = spoiler_spans(draft, &context.formats);
         if !spans.is_empty() {
@@ -569,23 +1170,62 @@ pub fn bar_with_context(
             );
         }
     }
+    let touch = composer_touch::after_edit(
+        ui,
+        field_id,
+        draft,
+        &output,
+        field_rect,
+        pill,
+        context.formatting,
+        &context.formats,
+        &context.emoji_spans,
+        context.picker_open,
+    );
+    let composer_touch::Outcome {
+        edits: touch_edits,
+        format_action: touch_format_action,
+        pasted_image: touch_pasted_image,
+        pasted_files: touch_pasted_files,
+    } = touch;
+    let touch_edited = !touch_edits.is_empty();
+    let mut direct_edited = touch_edited;
+    let mut manual_pasted_image = touch_pasted_image;
+    let mut manual_pasted_files = touch_pasted_files;
+    outcome.text_edits.extend(touch_edits);
+    if touch_format_action.is_some() {
+        outcome.format_action = touch_format_action;
+    }
     outcome.draft_changed = before != *draft;
     // 选区（UTF-8 byte）：TextEdit 的 cursor_range 是字符下标，实体一律按 byte 存。
-    let selection = output
-        .cursor_range
-        .map(|range| {
-            let chars = range.as_sorted_char_range();
-            char_to_byte(draft, chars.start.0)..char_to_byte(draft, chars.end.0)
-        })
-        .unwrap_or(0..0);
-    // 选区快照：右击会在 TextEdit 里把选区清掉，所以只在「没有右击」的帧刷新它，
-    // 右击那一帧沿用上一帧记下的非空区间。
-    let menu_selection = if right_click.is_some() {
-        selection_before_right_click
+    let selection = if touch_edited {
+        0..0
     } else {
-        if !selection.is_empty() {
-            ui.data_mut(|data| data.insert_temp(last_selection_id(field_id), selection.clone()));
+        output
+            .cursor_range
+            .map(|range| {
+                let chars = range.as_sorted_char_range();
+                char_to_byte(draft, chars.start.0)..char_to_byte(draft, chars.end.0)
+            })
+            .unwrap_or(0..0)
+    };
+    // 右击时保留上一帧的选区；没有选区时把光标落到右击位置（工具条按钮 / 按钮外区域
+    // 仍沿用上一帧光标），这样粘贴和无选区插入日期不会固定跑到文本开头。
+    let menu_selection = if right_click.is_some() {
+        let previous = selection_state_before_right_click.as_ref();
+        if previous.is_some_and(|state| !state.range.is_empty()) {
+            previous.map(|state| state.range.clone()).unwrap_or(0..0)
+        } else {
+            let pointer_caret = right_click
+                .filter(|pos| output.response.rect.contains(*pos))
+                .map(|pos| composer_byte_at_pointer(&output, draft, pos));
+            let caret = pointer_caret
+                .or_else(|| previous.map(|state| state.primary))
+                .unwrap_or(draft.len())
+                .min(draft.len());
+            caret..caret
         }
+    } else {
         selection.clone()
     };
     if let Some(shortcut) = format_shortcut {
@@ -604,6 +1244,17 @@ pub fn bar_with_context(
     if context.formatting {
         let selection_for_menu = menu_selection.clone();
         if let Some(pointer) = right_click {
+            let clipboard_content = match crate::app_lifecycle::read_clipboard_content() {
+                Ok(content) => content,
+                Err(error) => {
+                    eprintln!("[composer] 读取剪贴板失败：{error}");
+                    crate::app_lifecycle::ClipboardContent::default()
+                }
+            };
+            let can_paste = !clipboard_content.is_empty();
+            ui.data_mut(|data| {
+                data.insert_temp(clipboard_paste_id(), clipboard_content);
+            });
             format_menu::open(
                 ui.ctx(),
                 pointer,
@@ -614,7 +1265,7 @@ pub fn bar_with_context(
                     can_undo: undo_state.can_undo,
                     can_redo: undo_state.can_redo,
                     has_selection: !selection_for_menu.is_empty(),
-                    can_paste: clipboard_has_text(ui.ctx()),
+                    can_paste,
                 },
             );
             menu::close();
@@ -634,28 +1285,166 @@ pub fn bar_with_context(
                     });
                     ui.memory_mut(|memory| memory.request_focus(field_id));
                 }
-                format_menu::ComposerMenuAction::Edit(command) => {
-                    // 菜单点击已经让输入框失焦，事件只能下一帧再交给 TextEdit。
-                    ui.data_mut(|data| data.insert_temp(pending_edit_id(), command));
-                    outcome.edit_command = Some(command);
-                    ui.memory_mut(|memory| memory.request_focus(field_id));
-                    ui.ctx().request_repaint();
+                format_menu::ComposerMenuAction::Edit(command, menu_range) => {
+                    let range = if menu_range.end <= draft.len()
+                        && draft.is_char_boundary(menu_range.start)
+                        && draft.is_char_boundary(menu_range.end)
+                    {
+                        crate::data::text::snap_grapheme_range(draft, menu_range)
+                    } else {
+                        0..0
+                    };
+                    match command {
+                        EditCommand::Undo | EditCommand::Redo => {
+                            // 撤销 / 重做由 TextEdit 自己的 undoer 处理，下一帧注入按键。
+                            ui.data_mut(|data| data.insert_temp(pending_edit_id(), command));
+                            outcome.edit_command = Some(command);
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                            ui.ctx().request_repaint();
+                        }
+                        EditCommand::Copy => {
+                            let text = draft.get(range).unwrap_or_default().to_string();
+                            if !text.is_empty() {
+                                ui.ctx().copy_text(text);
+                                crate::ui::components::toast::success(crate::i18n::tr(
+                                    "TextCopied",
+                                    "已复制文本到剪贴板",
+                                ));
+                            }
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                        }
+                        EditCommand::Cut => {
+                            let text = draft.get(range.clone()).unwrap_or_default().to_string();
+                            if !text.is_empty() {
+                                ui.ctx().copy_text(text);
+                                outcome.text_edits.push(DraftEdit {
+                                    range: range.clone(),
+                                    replacement: String::new(),
+                                });
+                                composer_touch::apply_direct_edit(
+                                    ui.ctx(),
+                                    field_id,
+                                    draft,
+                                    range,
+                                    "",
+                                );
+                                direct_edited = true;
+                                outcome.draft_changed = true;
+                                crate::ui::components::toast::success(crate::i18n::tr(
+                                    "TextCopied",
+                                    "已复制文本到剪贴板",
+                                ));
+                            }
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                        }
+                        EditCommand::Delete => {
+                            if range.start < range.end {
+                                outcome.text_edits.push(DraftEdit {
+                                    range: range.clone(),
+                                    replacement: String::new(),
+                                });
+                                composer_touch::apply_direct_edit(
+                                    ui.ctx(),
+                                    field_id,
+                                    draft,
+                                    range,
+                                    "",
+                                );
+                                direct_edited = true;
+                                outcome.draft_changed = true;
+                            }
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                        }
+                        EditCommand::Paste => {
+                            let cached = ui.data_mut(|data| {
+                                data.remove_temp::<crate::app_lifecycle::ClipboardContent>(
+                                    clipboard_paste_id(),
+                                )
+                            });
+                            let effect = if let Some(content) = cached {
+                                apply_clipboard_content(
+                                    ui.ctx(),
+                                    field_id,
+                                    draft,
+                                    range.clone(),
+                                    content,
+                                    &mut outcome.text_edits,
+                                )
+                            } else {
+                                paste_from_clipboard(
+                                    ui.ctx(),
+                                    field_id,
+                                    draft,
+                                    range.clone(),
+                                    &mut outcome.text_edits,
+                                )
+                            };
+                            match effect {
+                                ClipboardPasteEffect::Text => {
+                                    direct_edited = true;
+                                    outcome.draft_changed = true;
+                                }
+                                ClipboardPasteEffect::Image => {
+                                    manual_pasted_image = true;
+                                    set_composer_cursor(
+                                        ui.ctx(),
+                                        draft,
+                                        range.end..range.end,
+                                        true,
+                                    );
+                                }
+                                ClipboardPasteEffect::Files(paths) => {
+                                    manual_pasted_files.extend(paths);
+                                    set_composer_cursor(
+                                        ui.ctx(),
+                                        draft,
+                                        range.end..range.end,
+                                        true,
+                                    );
+                                }
+                                ClipboardPasteEffect::Empty => {}
+                            }
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                        }
+                        EditCommand::SelectAll => {
+                            let range = 0..draft.len();
+                            store_selection_state(ui.ctx(), field_id, range.clone(), draft.len());
+                            let mut state =
+                                egui::TextEdit::load_state(ui.ctx(), field_id).unwrap_or_default();
+                            state.cursor.set_char_range(Some(CCursorRange::two(
+                                CCursor::new(0),
+                                CCursor::new(draft.chars().count()),
+                            )));
+                            egui::TextEdit::store_state(ui.ctx(), field_id, state);
+                            ui.memory_mut(|memory| memory.request_focus(field_id));
+                        }
+                    }
                 }
             }
         }
+        if !format_menu::is_open() {
+            ui.data_mut(|data| {
+                let _ = data
+                    .remove_temp::<crate::app_lifecycle::ClipboardContent>(clipboard_paste_id());
+            });
+        }
     }
-    let cursor_byte = output
-        .cursor_range
-        .map(|range| {
-            draft
-                .char_indices()
-                .nth(range.primary.index.into())
-                .map(|(byte, _)| byte)
-                .unwrap_or(draft.len())
-        })
-        .unwrap_or(draft.len());
+    let cursor_byte = if direct_edited {
+        composer_selection(ui.ctx(), draft).end
+    } else {
+        output
+            .cursor_range
+            .map(|range| {
+                draft
+                    .char_indices()
+                    .nth(range.primary.index.into())
+                    .map(|(byte, _)| byte)
+                    .unwrap_or(draft.len())
+            })
+            .unwrap_or(draft.len())
+    };
     outcome.mention = mention_at_cursor(draft, cursor_byte);
-    outcome.paste_images = if was_focused {
+    outcome.paste_images = if was_focused || manual_pasted_image {
         ui.input(|input| {
             input
                 .events
@@ -674,12 +1463,30 @@ pub fn bar_with_context(
             .map(|file| PathBuf::from(file.path()))
             .collect()
     });
+    outcome.dropped_files.extend(manual_pasted_files);
 
     if outcome.send || outcome.edit_last_requested || outcome.cancel_mode {
         ui.memory_mut(|memory| memory.request_focus(field_id));
     }
     if let Some(rect) = ai_rect {
-        outcome.ai_clicked = circle_button(ui, rect, "composer_ai", Icon::Sparkles, false, true);
+        if ai_visible {
+            outcome.ai_clicked = circle_button_with_opacity(
+                ui,
+                rect,
+                "composer_ai",
+                Icon::Sparkles,
+                false,
+                true,
+                ai_switch,
+            );
+        } else {
+            paint_circle_button(ui, rect, Icon::Sparkles, false, true, false, ai_switch);
+        }
+        if outcome.ai_clicked {
+            let cursor = composer_selection(ui.ctx(), draft).end;
+            store_selection_state(ui.ctx(), field_id, cursor..cursor, cursor);
+            composer_touch::invalidate(ui.ctx());
+        }
     }
     let emoji_icon = if context.emoji_picker_open {
         Icon::Keyboard
@@ -692,6 +1499,8 @@ pub fn bar_with_context(
     }
     if circle_button(ui, send_rect, "composer_send", Icon::Send, true, can_send) {
         outcome.send = true;
+        composer_touch::invalidate(ui.ctx());
+        store_selection_state(ui.ctx(), field_id, draft.len()..draft.len(), draft.len());
     }
     // 身份列表画在输入胶囊之上（向上展开）：放在最后画，避免被胶囊 / 按钮盖住。
     if let Some(anchor) = sender_rect {
@@ -724,6 +1533,19 @@ pub fn bar_with_context(
         // 漏掉这一支，下一帧 panel 看到 App 仍是展开态会重新 open，表现为「关不掉」。
         outcome.attach_menu_close = true;
     }
+    #[cfg(target_os = "android")]
+    {
+        let ime_selection = composer_selection(ui.ctx(), draft);
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                composer_ime_snapshot_id(),
+                ComposerImeSnapshot {
+                    draft: draft.clone(),
+                    selection: ime_selection,
+                },
+            );
+        });
+    }
     outcome
 }
 
@@ -732,35 +1554,38 @@ pub(crate) fn composer_field_key() -> egui::Id {
     egui::Id::unique("tdeeeg-composer-field-id")
 }
 
+#[cfg(target_os = "android")]
+#[derive(Clone)]
+struct ComposerImeSnapshot {
+    draft: String,
+    selection: Range<usize>,
+}
+
+#[cfg(target_os = "android")]
+fn composer_ime_snapshot_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-composer-ime-snapshot")
+}
+
+/// 最近一帧真正绘制过的输入条文本与选区。
+///
+/// Android IME 在下一帧绘制前换算 `deleteSurroundingText`；主会话与评论线程共用同一个
+/// `field_id`，所以必须用这个逐帧快照，不能固定读取 `App::draft`。
+#[cfg(target_os = "android")]
+pub(crate) fn composer_ime_snapshot(ctx: &egui::Context) -> Option<(String, Range<usize>)> {
+    ctx.data(|data| {
+        data.get_temp::<ComposerImeSnapshot>(composer_ime_snapshot_id())
+            .map(|snapshot| (snapshot.draft, snapshot.selection))
+    })
+}
+
 fn composer_focus_request_id() -> egui::Id {
     egui::Id::unique("tdeeeg-composer-focus-request")
-}
-
-fn composer_caret_request_id() -> egui::Id {
-    egui::Id::unique("tdeeeg-composer-caret-request")
-}
-
-fn cursor_range_for_char(text: &str, char_index: usize) -> egui::text::CCursorRange {
-    let index = char_index.min(text.chars().count());
-    egui::text::CCursorRange::one(egui::text::CCursor::new(index))
 }
 
 /// 请求下一帧把焦点交给输入条：移动端从表情抽屉切回键盘时调用，输入框重新聚焦后
 /// egui-winit 会调 Android 的 showSoftInput，键盘随 inset 一起升起。
 pub(crate) fn request_composer_focus(ctx: &egui::Context) {
-    ctx.data_mut(|data| {
-        data.insert_temp(composer_focus_request_id(), true);
-        data.remove::<usize>(composer_caret_request_id());
-    });
-    ctx.request_repaint();
-}
-
-/// 请求下一帧聚焦输入条，并把光标放到指定字符位置（不是 byte）。
-pub(crate) fn request_composer_focus_at(ctx: &egui::Context, char_index: usize) {
-    ctx.data_mut(|data| {
-        data.insert_temp(composer_focus_request_id(), true);
-        data.insert_temp(composer_caret_request_id(), char_index);
-    });
+    ctx.data_mut(|data| data.insert_temp(composer_focus_request_id(), true));
     ctx.request_repaint();
 }
 
@@ -795,6 +1620,17 @@ pub fn replace_mention(
     mention: &MentionQuery,
     replacement: &str,
 ) -> Option<Range<usize>> {
+    let (range, insertion) = mention_replacement(draft, mention, replacement)?;
+    draft.replace_range(range, &insertion);
+    Some(mention.start..mention.start + replacement.len())
+}
+
+/// 计算 mention 替换的精确编辑，交由 App 的统一草稿入口执行（同步实体与光标）。
+pub fn mention_replacement(
+    draft: &str,
+    mention: &MentionQuery,
+    replacement: &str,
+) -> Option<(Range<usize>, String)> {
     if mention.start > mention.end
         || mention.end > draft.len()
         || !draft.is_char_boundary(mention.start)
@@ -810,8 +1646,7 @@ pub fn replace_mention(
     if !insertion.ends_with(' ') && !suffix_starts_space {
         insertion.push(' ');
     }
-    draft.replace_range(mention.start..mention.end, &insertion);
-    Some(mention.start..mention.start + replacement.len())
+    Some((mention.start..mention.end, insertion))
 }
 
 fn context_height(width: f32, context: &InputContext<'_>) -> f32 {
@@ -956,23 +1791,23 @@ fn field_height(
     full_w: f32,
     draft: &str,
     formats: &[DraftFormat],
-    show_ai: bool,
+    ai_switch: f32,
     show_sender: bool,
 ) -> f32 {
-    let wrap = field_width(full_w, show_ai, show_sender).max(80.0);
+    let wrap = field_width(full_w, ai_switch, show_sender).max(80.0);
     let text = if draft.is_empty() {
         crate::i18n::tr_owned("own.common.write_something")
     } else {
         draft.to_owned()
     };
     // 草稿要走和 TextEdit 完全相同的布局器：粗体 / 等宽会改变行高，用纯文本量高会裁字。
-    let galley = composer_layouter(ui, &text, formats, wrap);
+    let galley = composer_layouter(ui, &text, formats, &[], wrap);
     // 只取文字自身高度：胶囊高 = 这里 + 上下内边距（FIELD_PAD_Y × 2），居中由调用方保证。
     // 只取文字自身高度再做下限夹取，保证单行文字在胶囊中垂直居中。
     galley.size().y.clamp(FIELD_FONT, FIELD_MAX_H)
 }
 
-fn field_width(full_w: f32, show_ai: bool, show_sender: bool) -> f32 {
+fn field_width(full_w: f32, ai_switch: f32, show_sender: bool) -> f32 {
     let pill_w = (full_w - OUTER_PAD_X * 2.0).max(220.0);
     // 身份选择器占 40 直径 + 8 间距：附件按钮与输入框整体右移。
     let sender_shift = if show_sender {
@@ -980,15 +1815,28 @@ fn field_width(full_w: f32, show_ai: bool, show_sender: bool) -> f32 {
     } else {
         0.0
     };
-    let attach_right = OUTER_PAD_X + sender_shift + BTN_INSET + BTN * 0.5;
-    let send_right = OUTER_PAD_X + pill_w - BTN_INSET - BTN * 0.5;
-    let emoji_left = send_right - BTN - BTN_GAP - BTN;
-    let field_right = if show_ai {
-        emoji_left - BTN_GAP - BTN
+    let attach_right = OUTER_PAD_X + sender_shift + BTN_INSET + BTN;
+    let send_center = OUTER_PAD_X + pill_w - BTN_INSET - BTN * 0.5;
+    let emoji_left = send_center - BTN * 0.5 - BTN_GAP - BTN;
+    let controls_left = emoji_left - (BTN + BTN_GAP) * ai_switch;
+    let text_left = attach_right + ATTACH_TEXT_GAP;
+    let text_right = controls_left - 12.0 - FIELD_PAD_X;
+    (text_right - text_left).max(80.0)
+}
+
+fn ai_switch_progress(ui: &Ui, show_ai: bool, draft: &str, context: &InputContext<'_>) -> f32 {
+    let visible = show_ai && draft.trim().is_empty();
+    let duration = if ui.ctx().global_style().animation_time <= 0.0 {
+        0.0
     } else {
-        emoji_left
+        AI_SWITCH_ANIM_SECS
     };
-    (field_right - 12.0 - attach_right - 12.0 - FIELD_PAD_X * 2.0).max(80.0)
+    ui.ctx().animate_bool_with_time_and_easing(
+        egui::Id::unique(("tdeeeg-composer-ai-switch", context.session_key)),
+        visible,
+        duration,
+        crate::ui::components::search_bar::ease_standard,
+    )
 }
 
 /// 输入框正文的布局器：把草稿格式映射成 TextFormat；光标 / 选区仍由同一份 galley 计算，
@@ -997,12 +1845,25 @@ fn composer_layouter(
     ui: &Ui,
     text: &str,
     formats: &[DraftFormat],
+    emoji_spans: &[(usize, usize, i64)],
     wrap_width: f32,
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap_width;
     let color = theme::text_primary();
-    let segments = draft_format::segments(text, formats, &[]);
+    let mut bounds = Vec::with_capacity(emoji_spans.len() * 2);
+    for &(start, end, id) in emoji_spans {
+        if id > 0
+            && start < end
+            && end <= text.len()
+            && text.is_char_boundary(start)
+            && text.is_char_boundary(end)
+        {
+            bounds.push(start);
+            bounds.push(end);
+        }
+    }
+    let segments = draft_format::segments(text, formats, &bounds);
     for (start, end, mask) in segments {
         let mut format = egui::TextFormat {
             font_id: field_font(),
@@ -1034,9 +1895,93 @@ fn composer_layouter(
         if mask & FormatKind::Date.bit() != 0 {
             format.color = theme::brand();
         }
+        // custom emoji 的 fallback 字形只占位；真实贴图在 TextEdit 完成后叠画。
+        if emoji_spans
+            .iter()
+            .any(|&(lo, hi, id)| id > 0 && lo <= start && end <= hi)
+        {
+            format.color = egui::Color32::TRANSPARENT;
+            format.underline = Stroke::NONE;
+            format.strikethrough = Stroke::NONE;
+        }
         job.append(&text[start..end], 0.0, format);
     }
     ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// 把草稿里 custom emoji 的真实贴图叠在透明 fallback 字形上。
+///
+/// 输入区的 TextEdit 仍使用 fallback 文本参与光标、选区和 IME 定位；这里只负责视觉替换。
+/// 未下载完成时 `paint_custom_emoji_spans` 会画共享骨架并登记下载请求。
+fn paint_composer_custom_emojis(
+    ui: &mut Ui,
+    output: &egui::widgets::text_edit::TextEditOutput,
+    draft: &str,
+    emoji_spans: &[(usize, usize, i64)],
+) {
+    let spans: Vec<(usize, usize, i64)> = emoji_spans
+        .iter()
+        .filter_map(|&(start, end, id)| {
+            if id <= 0
+                || start >= end
+                || end > draft.len()
+                || !draft.is_char_boundary(start)
+                || !draft.is_char_boundary(end)
+            {
+                return None;
+            }
+            Some((
+                byte_to_char_index(draft, start),
+                byte_to_char_index(draft, end),
+                id,
+            ))
+        })
+        .collect();
+    if spans.is_empty() {
+        return;
+    }
+    let clip = output.text_clip_rect;
+    if clip.width() <= 0.0 || clip.height() <= 0.0 {
+        return;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(clip)
+            .layout(egui::Layout::left_to_right(egui::Align::Min)),
+    );
+    child.set_clip_rect(clip.intersect(ui.clip_rect()));
+    emoji::paint_custom_emoji_spans(&child, output.galley_pos, &output.galley, 0, &spans);
+    let Some(cursor) = output.cursor_range else {
+        return;
+    };
+    if cursor.is_empty() {
+        return;
+    }
+    let chars = cursor.as_sorted_char_range();
+    let selected = chars.start.0..chars.end.0;
+    let highlight = egui::Color32::from_rgba_unmultiplied(
+        theme::brand().r(),
+        theme::brand().g(),
+        theme::brand().b(),
+        72,
+    );
+    for (start, end, _) in spans {
+        let from = start.max(selected.start);
+        let to = end.min(selected.end);
+        if from >= to {
+            continue;
+        }
+        let start_pos =
+            output.galley.pos_from_cursor(CCursor::new(from)).min + output.galley_pos.to_vec2();
+        let end_pos =
+            output.galley.pos_from_cursor(CCursor::new(to)).max + output.galley_pos.to_vec2();
+        let rect = Rect::from_min_max(start_pos, end_pos).intersect(clip.intersect(ui.clip_rect()));
+        if rect.width() > 0.0 && rect.height() > 0.0 {
+            child
+                .painter()
+                .rect_filled(rect, CornerRadius::same(2), highlight);
+        }
+    }
 }
 
 /// 草稿里所有剧透片段的 byte 区间（左闭右开），供编辑器叠粒子遮罩用。
@@ -1074,18 +2019,68 @@ fn format_for_key(key: Key, modifiers: Modifiers) -> Option<FormatShortcut> {
     }
 }
 
-/// 剪贴板里是否有文本（决定「粘贴」是否灰显）。
-///
-/// egui 的 Clipboard 只能读取纯文本；读不到（平台不支持 / 为空）时按「不可粘贴」处理。
-fn clipboard_has_text(ctx: &egui::Context) -> bool {
-    // egui 没有「先问再读」的剪贴板 API：读文本只能真的读一次。这里不主动读，
-    // 以免清空或改写用户剪贴板；改为上一帧真实发生过粘贴事件才认为可粘贴，
-    // 首次打开菜单时「粘贴」偶尔灰显，但不会误伤剪贴板内容。
-    ctx.data(|data| data.get_temp::<bool>(clipboard_ready_id()).unwrap_or(false))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ClipboardPasteEffect {
+    Text,
+    Image,
+    Files(Vec<PathBuf>),
+    Empty,
 }
 
-fn clipboard_ready_id() -> egui::Id {
-    egui::Id::unique("tdeeeg-composer-clipboard-ready")
+fn clipboard_paste_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-composer-clipboard-paste")
+}
+
+/// 把统一剪贴板内容落到主输入框：文本插草稿，位图 / 文件交给 App 追加附件。
+pub(crate) fn apply_clipboard_content(
+    ctx: &egui::Context,
+    field_id: egui::Id,
+    draft: &mut String,
+    range: Range<usize>,
+    content: crate::app_lifecycle::ClipboardContent,
+    edits: &mut Vec<DraftEdit>,
+) -> ClipboardPasteEffect {
+    use crate::app_lifecycle::ClipboardPayload;
+    match content.for_composer() {
+        ClipboardPayload::Text(text) if !text.is_empty() => {
+            edits.push(DraftEdit {
+                range: range.clone(),
+                replacement: text.clone(),
+            });
+            let _ = composer_touch::apply_direct_edit(ctx, field_id, draft, range, &text);
+            ClipboardPasteEffect::Text
+        }
+        ClipboardPayload::Image(image) => {
+            ctx.input_mut(|input| {
+                input
+                    .events
+                    .push(egui::Event::PasteImage(std::sync::Arc::new(image)));
+            });
+            ClipboardPasteEffect::Image
+        }
+        ClipboardPayload::Files(paths) => ClipboardPasteEffect::Files(paths),
+        _ => {
+            crate::ui::components::toast::info(crate::i18n::tr_owned("own.common.clipboard_empty"));
+            ClipboardPasteEffect::Empty
+        }
+    }
+}
+
+pub(crate) fn paste_from_clipboard(
+    ctx: &egui::Context,
+    field_id: egui::Id,
+    draft: &mut String,
+    range: Range<usize>,
+    edits: &mut Vec<DraftEdit>,
+) -> ClipboardPasteEffect {
+    match crate::app_lifecycle::read_clipboard_content() {
+        Ok(content) => apply_clipboard_content(ctx, field_id, draft, range, content, edits),
+        Err(error) => {
+            eprintln!("[composer] 读取剪贴板失败：{error}");
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.paste_failed"));
+            ClipboardPasteEffect::Empty
+        }
+    }
 }
 
 /// 待注入的编辑命令（菜单那一帧写入，下一帧 TextEdit 之前执行）。
@@ -1098,38 +2093,21 @@ fn pending_edit_id() -> egui::Id {
 /// 命令在菜单那一帧产生，而菜单点击已经让输入框失焦；这里记成「待注入」，
 /// 下一帧在 TextEdit 之前塞进事件队列，由 TextEdit 自己的编辑逻辑执行。
 fn inject_edit_command(ui: &mut Ui, command: EditCommand) {
-    let key = |ui: &mut Ui, key: Key| {
-        ui.input_mut(|input| {
-            input.events.push(egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            });
-        });
+    let key = match command {
+        EditCommand::Undo => Key::Z,
+        EditCommand::Redo => Key::Y,
+        // 其余编辑命令在菜单点击当帧已经由 TextEditState / 草稿精确编辑执行。
+        _ => return,
     };
-    match command {
-        EditCommand::Undo => key(ui, Key::Z),
-        EditCommand::Redo => key(ui, Key::Y),
-        EditCommand::SelectAll => key(ui, Key::A),
-        EditCommand::Copy => ui.input_mut(|input| input.events.push(egui::Event::Copy)),
-        EditCommand::Cut => ui.input_mut(|input| input.events.push(egui::Event::Cut)),
-        EditCommand::Delete => ui.input_mut(|input| {
-            input.events.push(egui::Event::Key {
-                key: Key::Delete,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            })
-        }),
-        EditCommand::Paste => {
-            // 粘贴的内容由平台提供；这里发一个空的 Paste 只会插入空串，
-            // 所以走 TextEdit 自己的 Ctrl+V 处理。
-            key(ui, Key::V);
-        }
-    }
+    ui.input_mut(|input| {
+        input.events.push(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
+    });
 }
 
 /// 在 TextEdit 之前取走格式快捷键。
@@ -1169,16 +2147,51 @@ fn circle_button(
     brand: bool,
     enabled: bool,
 ) -> bool {
+    circle_button_with_opacity(ui, rect, id_salt, icon, brand, enabled, 1.0)
+}
+
+fn circle_button_with_opacity(
+    ui: &mut Ui,
+    rect: Rect,
+    id_salt: &str,
+    icon: Icon,
+    brand: bool,
+    enabled: bool,
+    opacity: f32,
+) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(id_salt), Sense::click());
     let hovered = enabled && response.hovered();
+    paint_circle_button(ui, rect, icon, brand, enabled, hovered, opacity);
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    enabled && response.clicked()
+}
+
+fn paint_circle_button(
+    ui: &mut Ui,
+    rect: Rect,
+    icon: Icon,
+    brand: bool,
+    enabled: bool,
+    hovered: bool,
+    opacity: f32,
+) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    if opacity <= 0.0 {
+        return;
+    }
     if hovered {
         let fill = if brand {
             theme::brand()
         } else {
             theme::hover_bg()
         };
-        ui.painter()
-            .circle_filled(rect.center(), rect.width() * 0.5, fill);
+        ui.painter().circle_filled(
+            rect.center(),
+            rect.width() * 0.5,
+            fill.gamma_multiply(opacity),
+        );
     }
     let color = if !enabled {
         theme::text_faint()
@@ -1189,11 +2202,12 @@ fn circle_button(
     } else {
         theme::text_muted()
     };
-    icons::paint(ui, icon, rect.shrink(rect.width() * 0.25), color);
-    if hovered {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    enabled && response.clicked()
+    icons::paint(
+        ui,
+        icon,
+        rect.shrink(rect.width() * 0.25),
+        color.gamma_multiply(opacity),
+    );
 }
 
 fn pill_fill() -> egui::Color32 {

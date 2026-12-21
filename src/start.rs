@@ -152,7 +152,6 @@ fn android_main(app: StartupApp) {
     std::process::exit(0);
 }
 
-
 /// Android 入口收到的 Activity 句柄；其它平台没有这个对象，用 `()` 占位，
 /// 这样 `native_options` 只需要写一份。
 #[cfg(target_os = "android")]
@@ -189,6 +188,9 @@ fn native_options(android_app: Option<StartupApp>) -> eframe::NativeOptions {
     };
     eframe::NativeOptions {
         viewport,
+        // 输入框的图片 / 文件粘贴需要自己按内容类型分派；若保留 egui-winit 默认处理，
+        // 它会在混合剪贴板上固定先取文本，并吞掉文件列表-only 的 Ctrl+V。
+        clipboard_shortcuts: false,
         // Android 上 eframe 要求必须给 Activity 句柄，否则事件循环建不起来。
         #[cfg(target_os = "android")]
         android_app,

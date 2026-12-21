@@ -91,7 +91,7 @@ internal class ImeBridgeView(context: Context) : View(context) {
             if (composing && beforeLength > 0 && afterLength == 0) {
                 updateComposing(lastComposing.dropLast(beforeLength))
             } else {
-                sendDeletes(beforeLength, afterLength)
+                sendDeletes(beforeLength, afterLength, codePoints = false)
             }
             super.deleteSurroundingText(beforeLength, afterLength)
             return true
@@ -104,7 +104,7 @@ internal class ImeBridgeView(context: Context) : View(context) {
             if (composing && beforeLength > 0 && afterLength == 0) {
                 updateComposing(dropLastCodePoints(lastComposing, beforeLength))
             } else {
-                sendDeletes(beforeLength, afterLength)
+                sendDeletes(beforeLength, afterLength, codePoints = true)
             }
             super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
             return true
@@ -161,9 +161,10 @@ internal class ImeBridgeView(context: Context) : View(context) {
             nativePreedit(value)
         }
 
-        private fun sendDeletes(beforeLength: Int, afterLength: Int) {
-            if (beforeLength > 0) nativeDeleteBefore(beforeLength)
-            if (afterLength > 0) nativeDeleteAfter(afterLength)
+        private fun sendDeletes(beforeLength: Int, afterLength: Int, codePoints: Boolean) {
+            if (beforeLength > 0 || afterLength > 0) {
+                nativeDeleteSurrounding(beforeLength, afterLength, codePoints)
+            }
         }
 
         private fun dropLastCodePoints(text: String, count: Int): String {
@@ -180,6 +181,7 @@ internal class ImeBridgeView(context: Context) : View(context) {
     private external fun nativePreedit(text: String)
     private external fun nativeDeleteBefore(count: Int)
     private external fun nativeDeleteAfter(count: Int)
+    private external fun nativeDeleteSurrounding(beforeLength: Int, afterLength: Int, codePoints: Boolean)
     private external fun nativeEnter()
     private external fun nativeKey(code: Int)
 

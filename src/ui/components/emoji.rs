@@ -230,18 +230,13 @@ fn shape_cluster(cluster: &str) -> Option<u16> {
     buffer.push_str(cluster);
     buffer.guess_segment_properties();
     let glyphs = rustybuzz::shape(shaped_face, &[], buffer);
-    glyphs
-        .glyph_infos()
-        .iter()
-        .find(|info| {
-            info.glyph_id != 0
-                && face()
-                    .and_then(|font| {
-                        font.glyph_raster_image(ttf_parser::GlyphId(info.glyph_id as u16), 64)
-                    })
-                    .is_some()
-        })
-        .map(|info| info.glyph_id as u16)
+    let infos = glyphs.glyph_infos();
+    // 组合序列必须恰好塑形为一个带彩色位图的 glyph。若字体不支持该序列而拆成多个
+    // glyph，绝不能只取第一个并强行按一个字符宽绘制；交给 epaint / 系统字体逐簇回退。
+    let info = infos.first().filter(|_| infos.len() == 1)?;
+    let gid = u16::try_from(info.glyph_id).ok()?;
+    face()?.glyph_raster_image(ttf_parser::GlyphId(gid), 64)?;
+    Some(gid)
 }
 
 /// 画一个国旗 emoji（两个字 regional indicator）。返回 false 表示不是国旗/字体无连字。
@@ -502,17 +497,9 @@ pub fn measure_text(ui: &Ui, content: &str, size: f32) -> f32 {
             width += advance(size);
             continue;
         }
-        for ch in cluster.chars() {
-            if is_sequence_modifier(ch as u32) {
-                continue;
-            }
-            if is_emoji(ch) {
-                width += flush_measure(painter, &mut run, &font);
-                width += advance(size);
-            } else {
-                run.push(ch);
-            }
-        }
+        // Apple Color Emoji 未合成该组合时整簇交回 egui 的 grapheme / 系统字体链，
+        // 不能拆成单码位后丢掉 ZWJ、肤色修饰符或只画序列的第一段。
+        run.push_str(cluster);
     }
     width + flush_measure(painter, &mut run, &font)
 }
@@ -623,18 +610,8 @@ fn paint_text_inner(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32
                 continue;
             }
         }
-        // 字体没有该组合的连字：退回逐码位（跳过修饰符，避免画出方框）。
-        for ch in cluster.chars() {
-            if is_sequence_modifier(ch as u32) {
-                continue;
-            }
-            if is_emoji(ch) {
-                x += flush_run(painter, &mut run, x, pos.y, &font, color);
-                x += paint_char(ui, ch, x, pos.y, size);
-            } else {
-                run.push(ch);
-            }
-        }
+        // 字体没有该组合的连字：整簇交给 egui / 系统字体链，避免拆坏组合序列。
+        run.push_str(cluster);
     }
     x += flush_run(painter, &mut run, x, pos.y, &font, color);
     x - start

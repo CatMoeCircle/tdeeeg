@@ -985,14 +985,13 @@ fn draw_tile(
                     .iter()
                     .flat_map(|group| group.emoji.iter())
                     .find(|item| item.id == *id)
-                    .cloned()
-                    .unwrap_or_else(|| super::metrics::CustomEmoji::new(*id, "★"));
-                let painted = match options.custom_renderer {
-                    Some(renderer) if state.suppress_media => {
+                    .cloned();
+                let painted = match (options.custom_renderer, item) {
+                    (Some(renderer), Some(item)) if state.suppress_media => {
                         renderer.paint_cached(ui, &item, rect.shrink(4.0))
                     }
-                    Some(renderer) => renderer.paint(ui, &item, rect.shrink(4.0)),
-                    None => false,
+                    (Some(renderer), Some(item)) => renderer.paint(ui, &item, rect.shrink(4.0)),
+                    _ => false,
                 };
                 if !painted {
                     // 面板格子未就绪 -> 骨架；不拿 fallback 字形顶替（内联文本才保留字形）。
