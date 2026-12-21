@@ -157,8 +157,11 @@ pub(super) fn field_rect_resp(
 
 /// 卡片 + 内边距，卡片仍铺满内容宽度。
 pub(super) fn pad_card<R>(ui: &mut Ui, pad: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let w = ui.available_width();
     kit::card(ui, |ui| {
+        // 宽度必须在 kit::card 的描边内取：card 的 1pt stroke 会从可用宽度里扣掉 2pt。
+        // 若沿用外层宽度，每张卡都会把可用宽度再撑大 2pt，工具清单这类多卡页面累加后
+        // 最后几张卡会溢出屏幕右边（真机日志实测每卡 +2pt）。
+        let w = ui.available_width();
         egui::Frame::new()
             .inner_margin(egui::Margin::same(pad as i8))
             .show(ui, |ui| {
