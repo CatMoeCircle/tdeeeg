@@ -116,12 +116,9 @@ fn render_delete_body(ui: &mut Ui, draft: &mut DeleteDraft, data: &P0Data<'_>) {
     note(&mut *ui, confirm_key, theme::text_muted());
     ui.add_space(10.0);
 
-    // 只有私聊 / 普通群（非频道 / 收藏）且消息全部可 revoke 时才显示「也为对方删除」开关。
-    let show_revoke = draft.can_revoke
-        && matches!(
-            kind,
-            Some(ChatKind::Private | ChatKind::Group | ChatKind::Bot | ChatKind::Secret)
-        );
+    // `can_revoke` 已由 App 按 TDLib 消息属性与会话类型算好（仅私聊 / 基本群）：
+    // 超级群、频道、秘密聊天的 revoke 恒为 true，不显示一个关不掉的假开关。
+    let show_revoke = draft.can_revoke && matches!(kind, Some(ChatKind::Private | ChatKind::Group));
     if show_revoke {
         let label = if kind == Some(ChatKind::Private) {
             let name = data.peer_name.as_deref().unwrap_or_default();

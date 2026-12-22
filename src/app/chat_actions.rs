@@ -1377,18 +1377,14 @@ impl App {
         self.chat_actions.composer.scheduling_state = scheduling_state;
     }
 
-    /// 删除弹窗是否显示「也为对方删除」：
-    /// 只有私聊 / 普通群（含超级群）且所有消息都可 revoke 时才为真；
-    /// 「我的收藏」（Saved）与频道永不显示。
-    fn delete_revoke_allowed(kind: crate::store::models::ChatKind, all_can_revoke: bool) -> bool {
+    /// 删除弹窗是否显示「为所有成员删除 / 也为对方删除」开关。
+    /// 只有私聊和基本群提供这个选择：TDLib 的 `deleteMessages` 在超级群、频道和
+    /// 秘密聊天里把 `revoke` 恒当作 true，传 false 也不会变成只删自己；显示可关闭
+    /// 的开关只会误导用户。普通 bot 按官方 Android 的规则同样不显示。
+    /// 消息本身是否可全员删除，仍以 TDLib `messageProperties` 为准。
+    fn delete_revoke_allowed(kind: ChatKind, is_basic_group: bool, all_can_revoke: bool) -> bool {
         all_can_revoke
-            && matches!(
-                kind,
-                crate::store::models::ChatKind::Private
-                    | crate::store::models::ChatKind::Bot
-                    | crate::store::models::ChatKind::Secret
-                    | crate::store::models::ChatKind::Group
-            )
+            && (kind == ChatKind::Private || (kind == ChatKind::Group && is_basic_group))
     }
 
     /// 删除前先查 `getMessageProperties`。
@@ -1465,9 +1461,9 @@ impl App {
         ids: Vec<i64>,
         props: &HashMap<i64, crate::store::permissions::MessageProps>,
     ) {
-        let Some((kind, permissions)) = self
+        let Some((kind, is_basic_group, permissions)) = self
             .chat_by_id(chat_id)
-            .map(|chat| (chat.kind, chat.permissions))
+            .map(|chat| (chat.kind, chat.basic_group_id.is_some(), chat.permissions))
         else {
             return;
         };
@@ -1478,7 +1474,7 @@ impl App {
                     .and_then(|props| props.can_be_deleted_for_all_users)
                     .unwrap_or(false)
             });
-        let can_revoke = Self::delete_revoke_allowed(kind, all_can_revoke);
+        let can_revoke = Self::delete_revoke_allowed(kind, is_basic_group, all_can_revoke);
         let admin = self.delete_admin_options(chat_id, &ids, props);
         let permissions_draft = DeleteDraft::permissions_from_chat(&permissions);
         let draft = DeleteDraft::new(
