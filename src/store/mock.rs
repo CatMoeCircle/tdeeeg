@@ -3111,7 +3111,9 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
 
     // 手选「引用」（TDLib `textQuote.is_manual`）：和上一条「回复」并排，用来对比
     // 两种形态——回复正文 1 行、引用正文最多 5 行且右上角带引号图标。
-    let mut quoted = message(208, false, "阿泽", "这段确实要注意", yesterday + 200);
+    // 200 是本段里空出来的 id：原先这里和相册首张照片都用 208，同一会话出现两个
+    // 同 id 的消息会让多选/悬停的控件标识冲突（真实 TDLib 下 id 在会话内唯一）。
+    let mut quoted = message(200, false, "阿泽", "这段确实要注意", yesterday + 200);
     quoted.reply_to = Some(ReplyPreview {
         sender: "老王".to_owned(),
         text: "先把版本发了再上线，别在高峰期动数据库。\n压测基线是周四那版。".to_owned(),
@@ -3604,7 +3606,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(thread);
 
     let mut forwarded = text_with_preview(
-        244,
+        9102,
         true,
         "own.common.me",
         "这周的主题挺有意思",
@@ -3632,7 +3634,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     ));
 
     let mut spoiler = photo_msg(
-        246,
+        9104,
         false,
         "阿泽",
         "剧透：新头像",
