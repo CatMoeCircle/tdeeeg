@@ -35,31 +35,6 @@ Linux 版本已纳入编译目标与打包脚本，但未做充分的可用性�
 
 本项目本身即为纯 AI 开发项目，因此同样欢迎借助 AI 工具完成的提交。欢迎通过 PR 一起完善应用。提交时建议附上测试环境、构建步骤与验证结果，以便后续维护与合并。
 
-## 技术栈
-
-仅列出本项目使用的**外部库**与**算法库**及其许可证 / 协议；完整来源与许可声明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
-
-| 库 / 组件 | 用途 | 许可证 / 协议 |
-|---|---|---|
-| eframe / egui / egui_glow 0.37、glow 0.17 | 界面绘制与 GL 渲染 | MIT / Apache-2.0 |
-| egui_system_font_provider 0.37 | 系统字体逐字兜底 | MIT / Apache-2.0 |
-| fontdb、ttf-parser、rustybuzz | 系统字体枚举、字形校验、旗帜连字 shaping | MIT |
-| image 0.25、png 0.17 | 壁纸 / 附件图片解码（PNG/JPEG/WebP/GIF/TIFF/ICO） | MIT / Apache-2.0 |
-| resvg 0.45 | SVG 图标光栅化 | MPL-2.0 |
-| tlottie（Lottie 格式） | TGS / Lottie 贴纸动画光栅化 | MIT |
-| qr-code-styling 0.2.4 | 登录二维码（圆角、定位角、logo 嵌入） | MIT |
-| rodio 0.23 | 音乐播放（MP3/FLAC/AAC/Ogg/WAV） | MIT / Apache-2.0 |
-| ffmpeg-sys-next 9.1（FFmpeg 9.1，Windows 共享 DLL、其它平台静态链接） | 视频 / 语音 / 流媒体解码与硬解（H.264/H.265/VP8/VP9/AV1、AAC/MP3/FLAC/Opus/Vorbis；Windows D3D11VA、Android MediaCodec 直出）；壁纸兜底与 WebM 贴纸 | LGPL-2.1+（FFmpeg；绑定层 MIT） |
-| ureq 2 | HTTPS 请求（iTunes 封面兜底） | MIT / Apache-2.0 |
-| phonenumber 0.3 | 手机号格式化（libphonenumber 元数据） | Apache-2.0 |
-| windows 0.61、webview2-com 0.38 | 原生窗口 / DWM / SMTC、Mini App WebView2 宿主 | MIT / Apache-2.0；MIT |
-| libloading 0.9 | tdjson 动态加载 | ISC |
-| serde / serde_json 1 | 设置状态与 JSON 持久化 | MIT / Apache-2.0 |
-| langdetect（本地 crate，基于 MediaPipe LangID + TFLite） | 本地语言识别 | Apache-2.0 |
-| Plan 9 runetype（随 langdetect 分发） | UTF 字符分类表 | 文件内 MIT 式 notice（非 LPL-1.02，随 Apache-2.0 双重声明） |
-| Lucide 图标（生成物） | 线性 UI 图标 | ISC |
-| ldrs 1.1.9 | 6 种加载指示器 | MIT |
-
 ## 开发环境准备
 
 ### 1. TDLib
@@ -180,5 +155,30 @@ cargo check --all-targets
 更早的 Tauri + Vue 版本保留在同仓库的 [`tauri2` 分支](https://github.com/CatMoeCircle/tdeeeg/tree/tauri2)。`main` 分支是上面介绍的 Rust + egui 客户端，两边代码互不引用。
 
 ## License / 许可证
+
+### 技术栈
+
+仅列出本项目使用的**外部库**与**算法库**及其许可证 / 协议；完整来源与许可声明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+| 库 / 组件 | 用途 | 许可证 / 协议 |
+|---|---|---|
+| eframe / egui / egui_glow 0.37、glow 0.17 | 界面绘制与 GL 渲染 | MIT / Apache-2.0 |
+| egui_system_font_provider 0.37 | 系统字体逐字兜底 | MIT / Apache-2.0 |
+| fontdb、ttf-parser、rustybuzz | 系统字体枚举、字形校验、旗帜连字 shaping | MIT |
+| image 0.25、png 0.17 | 壁纸 / 附件图片解码（PNG/JPEG/WebP/GIF/TIFF/ICO） | MIT / Apache-2.0 |
+| resvg 0.45 | SVG 图标光栅化 | MPL-2.0 |
+| tlottie（Lottie 格式） | TGS / Lottie 贴纸动画光栅化 | MIT |
+| qr-code-styling 0.2.4 | 登录二维码（圆角、定位角、logo 嵌入） | MIT |
+| rodio 0.23 | 音乐播放（MP3/FLAC/AAC/Ogg/WAV） | MIT / Apache-2.0 |
+| ffmpeg-sys-next 9.1（FFmpeg 9.1，Windows 共享 DLL、其它平台静态链接） | 视频 / 语音 / 流媒体解码与硬解（H.264/H.265/VP8/VP9/AV1、AAC/MP3/FLAC/Opus/Vorbis；Windows D3D11VA、Android MediaCodec 直出）；壁纸兜底与 WebM 贴纸 | LGPL-2.1+（FFmpeg；绑定层 MIT） |
+| ureq 2 | HTTPS 请求（iTunes 封面兜底） | MIT / Apache-2.0 |
+| phonenumber 0.3 | 手机号格式化（libphonenumber 元数据） | Apache-2.0 |
+| windows 0.61、webview2-com 0.38 | 原生窗口 / DWM / SMTC、Mini App WebView2 宿主 | MIT / Apache-2.0；MIT |
+| libloading 0.9 | tdjson 动态加载 | ISC |
+| serde / serde_json 1 | 设置状态与 JSON 持久化 | MIT / Apache-2.0 |
+| langdetect（本地 crate，基于 MediaPipe LangID + TFLite） | 本地语言识别 | Apache-2.0 |
+| Plan 9 runetype（随 langdetect 分发） | UTF 字符分类表 | 文件内 MIT 式 notice（非 LPL-1.02，随 Apache-2.0 双重声明） |
+| Lucide 图标（生成物） | 线性 UI 图标 | ISC |
+| ldrs 1.1.9 | 6 种加载指示器 | MIT |
 
 本项目基于 [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) 发布，完整条款见 [LICENSE](LICENSE)。第三方资源的来源与许可声明见 [THIRD_PARTY.md](THIRD_PARTY.md)。

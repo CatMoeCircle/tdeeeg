@@ -35,31 +35,6 @@ Linux is included in the build targets and packaging scripts, but has not been t
 
 This project is developed entirely with AI tools, so contributions made with the help of AI tools are equally welcome. PRs that improve the app are appreciated. Please include the test environment, build steps, and verification results in your PR description to ease review and merging.
 
-## Tech stack
-
-Only **external libraries** and **algorithm libraries** used by the project are listed here, with their licenses; full credits and license notices live in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-| Library | Purpose | License |
-|---|---|---|
-| eframe / egui / egui_glow 0.37, glow 0.17 | UI drawing and GL rendering | MIT / Apache-2.0 |
-| egui_system_font_provider 0.37 | Per-character system font fallback | MIT / Apache-2.0 |
-| fontdb, ttf-parser, rustybuzz | System font enumeration, glyph check, flag ligature shaping | MIT |
-| image 0.25, png 0.17 | Wallpaper / attachment image decoding (PNG/JPEG/WebP/GIF/TIFF/ICO) | MIT / Apache-2.0 |
-| resvg 0.45 | SVG icon rasterization | MPL-2.0 |
-| tlottie (Lottie format) | TGS / Lottie sticker animation rasterization | MIT |
-| qr-code-styling 0.2.4 | Login QR code (rounded corners, finder patterns, logo embedding) | MIT |
-| rodio 0.23 | Music playback (MP3/FLAC/AAC/Ogg/WAV) | MIT / Apache-2.0 |
-| ffmpeg-sys-next 9.1 (FFmpeg 9.1, shared DLLs on Windows, statically linked elsewhere) | Video / voice / streaming decode and hardware acceleration (H.264/H.265/VP8/VP9/AV1, AAC/MP3/FLAC/Opus/Vorbis; D3D11VA on Windows, MediaCodec direct output on Android); wallpaper fallback and WebM stickers | LGPL-2.1+ (FFmpeg; bindings MIT) |
-| ureq 2 | HTTPS requests (iTunes cover fallback) | MIT / Apache-2.0 |
-| phonenumber 0.3 | Phone number formatting (libphonenumber metadata) | Apache-2.0 |
-| windows 0.61, webview2-com 0.38 | Native window / DWM / SMTC, Mini App WebView2 host | MIT / Apache-2.0; MIT |
-| libloading 0.9 | Dynamic loading of tdjson | ISC |
-| serde / serde_json 1 | Settings state and JSON persistence | MIT / Apache-2.0 |
-| langdetect (local crate, based on MediaPipe LangID + TFLite) | Local language detection | Apache-2.0 |
-| Plan 9 runetype (bundled with langdetect) | UTF character classification table | File-level MIT-style notice (not LPL-1.02, dual-noticed with Apache-2.0) |
-| Lucide icons (generated) | Linear UI icons | ISC |
-| ldrs 1.1.9 | Six loading indicators | MIT |
-
 ## Development setup
 
 ### 1. TDLib
@@ -180,5 +155,30 @@ This project is developed end-to-end with [DeepSeek Harness](https://github.com/
 The earlier Tauri + Vue version is preserved on the [`tauri2` branch](https://github.com/CatMoeCircle/tdeeeg/tree/tauri2) of this repository. `main` contains the Rust + egui client described above; the two codebases do not reference each other.
 
 ## License
+
+### Tech stack
+
+Only **external libraries** and **algorithm libraries** used by the project are listed here, with their licenses; full credits and license notices live in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+| Library | Purpose | License |
+|---|---|---|
+| eframe / egui / egui_glow 0.37, glow 0.17 | UI drawing and GL rendering | MIT / Apache-2.0 |
+| egui_system_font_provider 0.37 | Per-character system font fallback | MIT / Apache-2.0 |
+| fontdb, ttf-parser, rustybuzz | System font enumeration, glyph check, flag ligature shaping | MIT |
+| image 0.25, png 0.17 | Wallpaper / attachment image decoding (PNG/JPEG/WebP/GIF/TIFF/ICO) | MIT / Apache-2.0 |
+| resvg 0.45 | SVG icon rasterization | MPL-2.0 |
+| tlottie (Lottie format) | TGS / Lottie sticker animation rasterization | MIT |
+| qr-code-styling 0.2.4 | Login QR code (rounded corners, finder patterns, logo embedding) | MIT |
+| rodio 0.23 | Music playback (MP3/FLAC/AAC/Ogg/WAV) | MIT / Apache-2.0 |
+| ffmpeg-sys-next 9.1 (FFmpeg 9.1, shared DLLs on Windows, statically linked elsewhere) | Video / voice / streaming decode and hardware acceleration (H.264/H.265/VP8/VP9/AV1, AAC/MP3/FLAC/Opus/Vorbis; D3D11VA on Windows, MediaCodec direct output on Android); wallpaper fallback and WebM stickers | LGPL-2.1+ (FFmpeg; bindings MIT) |
+| ureq 2 | HTTPS requests (iTunes cover fallback) | MIT / Apache-2.0 |
+| phonenumber 0.3 | Phone number formatting (libphonenumber metadata) | Apache-2.0 |
+| windows 0.61, webview2-com 0.38 | Native window / DWM / SMTC, Mini App WebView2 host | MIT / Apache-2.0; MIT |
+| libloading 0.9 | Dynamic loading of tdjson | ISC |
+| serde / serde_json 1 | Settings state and JSON persistence | MIT / Apache-2.0 |
+| langdetect (local crate, based on MediaPipe LangID + TFLite) | Local language detection | Apache-2.0 |
+| Plan 9 runetype (bundled with langdetect) | UTF character classification table | File-level MIT-style notice (not LPL-1.02, dual-noticed with Apache-2.0) |
+| Lucide icons (generated) | Linear UI icons | ISC |
+| ldrs 1.1.9 | Six loading indicators | MIT |
 
 This project is released under the [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html); see [LICENSE](LICENSE) for the full text. Third-party credits and license notices are documented in [THIRD_PARTY.md](THIRD_PARTY.md).

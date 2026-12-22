@@ -35,31 +35,6 @@ Linux включён в цели сборки и сценарии упаковк
 
 Проект разрабатывается полностью с помощью AI-инструментов, поэтому вклад, сделанный с их использованием, так же приветствуется. Мы рады PR, улучшающим приложение. Пожалуйста, указывайте в описании PR тестовое окружение, шаги сборки и результаты проверки — так проще провести ревью и влить изменения.
 
-## Технологический стек
-
-Здесь перечислены только **внешние библиотеки** и **алгоритмические библиотеки**, используемые проектом, с их лицензиями; полный список источников и лицензионных уведомлений — в [THIRD_PARTY.md](THIRD_PARTY.md).
-
-| Библиотека | Назначение | Лицензия |
-|---|---|---|
-| eframe / egui / egui_glow 0.37, glow 0.17 | Отрисовка интерфейса и GL-рендеринг | MIT / Apache-2.0 |
-| egui_system_font_provider 0.37 | Побуквенный резерв системных шрифтов | MIT / Apache-2.0 |
-| fontdb, ttf-parser, rustybuzz | Перечисление шрифтов, проверка глифов, лигатуры флагов | MIT |
-| image 0.25, png 0.17 | Декодирование изображений обоев / вложений (PNG/JPEG/WebP/GIF/TIFF/ICO) | MIT / Apache-2.0 |
-| resvg 0.45 | Растеризация SVG-иконок | MPL-2.0 |
-| tlottie (формат Lottie) | Растеризация анимаций TGS / Lottie | MIT |
-| qr-code-styling 0.2.4 | QR-код входа (скругления, поисковые маркеры, вставка логотипа) | MIT |
-| rodio 0.23 | Воспроизведение музыки (MP3/FLAC/AAC/Ogg/WAV) | MIT / Apache-2.0 |
-| ffmpeg-sys-next 9.1 (FFmpeg 9.1, общие DLL в Windows, статическая линковка на остальных платформах) | Декодирование видео / голоса / потоков и аппаратное ускорение (H.264/H.265/VP8/VP9/AV1, AAC/MP3/FLAC/Opus/Vorbis; D3D11VA в Windows, прямой вывод MediaCodec в Android); обои и WebM-стикеры | LGPL-2.1+ (FFmpeg; привязки MIT) |
-| ureq 2 | HTTPS-запросы (резерв обложки iTunes) | MIT / Apache-2.0 |
-| phonenumber 0.3 | Форматирование номеров (метаданные libphonenumber) | Apache-2.0 |
-| windows 0.61, webview2-com 0.38 | Нативное окно / DWM / SMTC, хост Mini App WebView2 | MIT / Apache-2.0; MIT |
-| libloading 0.9 | Динамическая загрузка tdjson | ISC |
-| serde / serde_json 1 | Состояние настроек и JSON-сохранение | MIT / Apache-2.0 |
-| langdetect (локальный crate, на базе MediaPipe LangID + TFLite) | Локальное определение языка | Apache-2.0 |
-| Plan 9 runetype (в составе langdetect) | Таблица классификации символов UTF | MIT-подобное уведомление в файле (не LPL-1.02, двойное уведомление с Apache-2.0) |
-| Lucide icons (сгенерировано) | Линейные UI-иконки | ISC |
-| ldrs 1.1.9 | Шесть индикаторов загрузки | MIT |
-
 ## Подготовка окружения
 
 ### 1. TDLib
@@ -180,5 +155,30 @@ cargo check --all-targets
 Ранняя версия на Tauri + Vue сохранена в [ветке `tauri2`](https://github.com/CatMoeCircle/tdeeeg/tree/tauri2) этого репозитория. В `main` находится описанный выше клиент на Rust + egui; код двух версий не зависит друг от друга.
 
 ## License / Лицензия
+
+### Технологический стек
+
+Здесь перечислены только **внешние библиотеки** и **алгоритмические библиотеки**, используемые проектом, с их лицензиями; полный список источников и лицензионных уведомлений — в [THIRD_PARTY.md](THIRD_PARTY.md).
+
+| Библиотека | Назначение | Лицензия |
+|---|---|---|
+| eframe / egui / egui_glow 0.37, glow 0.17 | Отрисовка интерфейса и GL-рендеринг | MIT / Apache-2.0 |
+| egui_system_font_provider 0.37 | Побуквенный резерв системных шрифтов | MIT / Apache-2.0 |
+| fontdb, ttf-parser, rustybuzz | Перечисление шрифтов, проверка глифов, лигатуры флагов | MIT |
+| image 0.25, png 0.17 | Декодирование изображений обоев / вложений (PNG/JPEG/WebP/GIF/TIFF/ICO) | MIT / Apache-2.0 |
+| resvg 0.45 | Растеризация SVG-иконок | MPL-2.0 |
+| tlottie (формат Lottie) | Растеризация анимаций TGS / Lottie | MIT |
+| qr-code-styling 0.2.4 | QR-код входа (скругления, поисковые маркеры, вставка логотипа) | MIT |
+| rodio 0.23 | Воспроизведение музыки (MP3/FLAC/AAC/Ogg/WAV) | MIT / Apache-2.0 |
+| ffmpeg-sys-next 9.1 (FFmpeg 9.1, общие DLL в Windows, статическая линковка на остальных платформах) | Декодирование видео / голоса / потоков и аппаратное ускорение (H.264/H.265/VP8/VP9/AV1, AAC/MP3/FLAC/Opus/Vorbis; D3D11VA в Windows, прямой вывод MediaCodec в Android); обои и WebM-стикеры | LGPL-2.1+ (FFmpeg; привязки MIT) |
+| ureq 2 | HTTPS-запросы (резерв обложки iTunes) | MIT / Apache-2.0 |
+| phonenumber 0.3 | Форматирование номеров (метаданные libphonenumber) | Apache-2.0 |
+| windows 0.61, webview2-com 0.38 | Нативное окно / DWM / SMTC, хост Mini App WebView2 | MIT / Apache-2.0; MIT |
+| libloading 0.9 | Динамическая загрузка tdjson | ISC |
+| serde / serde_json 1 | Состояние настроек и JSON-сохранение | MIT / Apache-2.0 |
+| langdetect (локальный crate, на базе MediaPipe LangID + TFLite) | Локальное определение языка | Apache-2.0 |
+| Plan 9 runetype (в составе langdetect) | Таблица классификации символов UTF | MIT-подобное уведомление в файле (не LPL-1.02, двойное уведомление с Apache-2.0) |
+| Lucide icons (сгенерировано) | Линейные UI-иконки | ISC |
+| ldrs 1.1.9 | Шесть индикаторов загрузки | MIT |
 
 Проект распространяется по лицензии [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html); полный текст — в [LICENSE](LICENSE). Источники и лицензии сторонних ресурсов перечислены в [THIRD_PARTY.md](THIRD_PARTY.md).
