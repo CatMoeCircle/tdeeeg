@@ -1111,6 +1111,21 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
             identity_photo.sender_id = 2204;
             identity_photo.accent = 6;
 
+            // 讨论群里的频道贴文副本（`linked_channel`）：作者署名画在右下角时间行，
+            // 不进右上角成员标签槽。
+            let mut linked_channel_text = message(
+                10167,
+                false,
+                "XiaoQvan的杂货铺",
+                "讨论群里的频道贴文：署名贴右下角时间行。",
+                base + 120,
+            );
+            linked_channel_text.sender_chat = true;
+            linked_channel_text.sender_id = 2204;
+            linked_channel_text.accent = 6;
+            linked_channel_text.linked_channel = true;
+            linked_channel_text.signature = Some("喵 喵".to_owned());
+
             let mut guest_bot = message(
                 10164,
                 false,
@@ -1133,6 +1148,7 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
                 user_photo,
                 identity_photo,
                 guest_bot,
+                linked_channel_text,
             ]
         }
         2201 => {

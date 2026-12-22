@@ -6,9 +6,9 @@
 //! - 普通群：`getBasicGroupFullInfo.members` 里每位成员的 `tag` 与 `status`
 //!   （普通群的消息 `sender_tag` 可能为空，TDLib 文档要求用当前成员信息）。
 //!
-//! 群组里别人发的用户消息显示管理员头衔 / 成员标签；匿名管理员消息把
-//! `author_signature`（或通用「管理员」）放在同一个右上角位置。频道、私聊、
-//! 自己发的消息都不显示。
+//! 群组里别人发的用户消息显示管理员头衔 / 成员标签；匿名管理员消息只有在
+//! 发送者就是本群本身时给通用「管理员」。作者署名（`author_signature`）画在
+//! 右下角时间行，不进这个槽。频道、私聊、自己发的消息都不显示。
 //! 画法在 `ui::pages::message`，这里只负责解析与判定。
 
 use std::collections::{HashMap, HashSet};
@@ -178,8 +178,9 @@ impl ChatMemberTags {
 ///
 /// 拿到管理员回包之前，超级群普通成员的 `sender_tag` 仍然可以立即显示；
 /// 管理员身份要等 `getChatAdministrators` 回来后才从成员标签升级为彩色胶囊。
-/// 群组匿名管理员没有可查的用户 id，改用 `author_signature`；没有签名时只在
-/// 发送者就是当前群本身的情况下退回通用「管理员」。
+/// 群组匿名管理员没有可查的用户 id：发送者就是当前群本身时给通用「管理员」。
+/// 作者署名（`author_signature`）不进标签槽，统一画在右下角时间行（见
+/// `ui::pages::message` 的 `footer_signature`）。
 pub fn resolve_member_tag(
     kind: ChatKind,
     chat_id: i64,
@@ -188,20 +189,12 @@ pub fn resolve_member_tag(
     sender_chat: bool,
     sender_id: i64,
     sender_tag: &str,
-    author_signature: Option<&str>,
     tags: Option<&ChatMemberTags>,
 ) -> Option<MemberTag> {
     if kind != ChatKind::Group || outgoing || channel_post {
         return None;
     }
     if sender_chat {
-        let signature = author_signature.map(str::trim).unwrap_or_default();
-        if !signature.is_empty() {
-            return Some(MemberTag {
-                text: signature.to_owned(),
-                rank: MemberTagRank::Member,
-            });
-        }
         return (chat_id != 0 && sender_id == chat_id).then(|| MemberTag {
             text: crate::i18n::tr("ChannelAdmin", "ChannelAdministrators"),
             rank: MemberTagRank::Member,

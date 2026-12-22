@@ -3,7 +3,7 @@
 //! 每个群只取一次当前管理员 / 成员标签：
 //! - 超级群：`getChatAdministrators`；普通成员的标签由消息自带 `sender_tag` 提供。
 //! - 普通群：`getBasicGroupFullInfo`；普通群的消息通常不带 `sender_tag`，必须读成员表。
-//! - 匿名管理员：消息的 `author_signature`（或通用「管理员」）走进同一个右上角标签槽。
+//! - 匿名管理员：标签槽只给通用「管理员」，作者署名画在右下角时间行。
 //!
 //! 回包进入账户级 `MemberTagCache`，当前消息区再经消息元信息刷新把标签写进 MessageView。
 
@@ -104,9 +104,7 @@ pub(super) fn apply_member_tag(
     kind: ChatKind,
     tags: Option<&ChatMemberTags>,
 ) {
-    let author_signature = (!message.channel_post && message.forward.is_none())
-        .then_some(message.signature.as_deref())
-        .flatten();
+    // 作者署名不进标签槽（画在右下角时间行），这里只判定角色标签。
     message.member_tag = resolve_member_tag(
         kind,
         chat_id,
@@ -115,7 +113,6 @@ pub(super) fn apply_member_tag(
         message.sender_chat,
         message.sender_id,
         &message.sender_tag,
-        author_signature,
         tags,
     );
 }

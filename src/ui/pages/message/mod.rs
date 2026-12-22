@@ -2918,7 +2918,9 @@ impl StatusMeta {
 /// - 转发来源的署名已经显示在转发头第二行 `名称 (署名)`，时间区不再重复；
 /// - 频道贴文开启身份显示（`supergroup.show_message_sender`）时，发送者身份
 ///   已在名称行 / 转发头显示，右下角时间区不再重复名称或署名。
-/// - 群组匿名管理员的署名已经作为右上角成员标签显示，时间区不再重复。
+///
+/// 群组里以频道身份发送（关联频道同步到讨论群、匿名管理员）的署名只在这里
+/// 显示一次：右上角成员标签槽只留角色标签，不再放署名。
 fn footer_signature<'a>(msg: &'a MessageView, opts: RowOpts) -> Option<&'a str> {
     let signature = msg.signature.as_deref()?.trim();
     if signature.is_empty() {
@@ -2933,15 +2935,6 @@ fn footer_signature<'a>(msg: &'a MessageView, opts: RowOpts) -> Option<&'a str> 
         return None;
     }
     if msg.channel_post && opts.channel_chat && opts.show_sender_avatar {
-        return None;
-    }
-    if msg.sender_chat
-        && !msg.channel_post
-        && msg
-            .member_tag
-            .as_ref()
-            .is_some_and(|tag| tag.text == signature)
-    {
         return None;
     }
     Some(signature)
