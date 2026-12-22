@@ -850,6 +850,10 @@ impl App {
                 self.on_delete_properties_response(&extra, &update);
                 return;
             }
+            if extra.starts_with("forward_props:") {
+                self.on_forward_properties_response(&extra, &update);
+                return;
+            }
             if extra.starts_with("delete_comm_chats:") {
                 // 只是删除弹窗里的辅助提示，查询失败不打断用户删除。
                 self.on_delete_community_chats_error(&extra);

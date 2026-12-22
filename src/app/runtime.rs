@@ -622,6 +622,9 @@ impl App {
             } else if key.starts_with("delete_props:") {
                 // 属性查询超时也要收齐当前这一条，否则删除弹窗会一直不出现。
                 self.on_delete_properties_response(&key, &serde_json::Value::Null);
+            } else if key.starts_with("forward_props:") {
+                // 转发前权限查询超时：同样按未知权限收齐，避免转发目标选择器永远不出现。
+                self.on_forward_properties_response(&key, &serde_json::Value::Null);
             } else if key.starts_with("delete_comm_chats:") {
                 self.on_delete_community_chats_error(&key);
             } else if key.starts_with("p0_del_all_")

@@ -199,6 +199,7 @@ impl App {
         // 否则新账户的队列可能收到旧账户的 chat_id，或在另一个账户执行删除与封禁。
         self.p0_ui = Default::default();
         self.delete_properties_pending = None;
+        self.forward_properties_pending = None;
         self.message_menu_props.clear();
         self.message_reactions_available.clear();
         self.profile_bot_targets.clear();

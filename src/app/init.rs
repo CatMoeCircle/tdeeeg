@@ -312,6 +312,7 @@ impl App {
             miniapp: Default::default(),
             p0_ui: ui::overlays::p0::P0Ui::default(),
             delete_properties_pending: None,
+            forward_properties_pending: None,
             message_menu_props: std::collections::HashMap::new(),
             poll_option_props: std::collections::HashMap::new(),
             pending_poll_option_requests: std::collections::HashMap::new(),

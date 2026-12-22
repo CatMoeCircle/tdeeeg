@@ -967,11 +967,15 @@ impl App {
             }
             MessageAction::Edit(id) => self.composer_start_edit(id),
             MessageAction::Select(id) => {
-                self.p0_ui.toggle_selection(id);
+                if !self.p0_ui.selection.toggle(id) {
+                    crate::ui::components::toast::warning(crate::i18n::tr_owned("LimitReached"));
+                }
             }
             MessageAction::ClearSelection => self.p0_ui.clear_selection(),
             MessageAction::Copy(text) => super::helpers::copy_text_feedback(ctx, text),
-            MessageAction::Forward(ids) => self.p0_ui.open_forward(ids),
+            MessageAction::Forward(ids) => {
+                self.begin_forward_selected(ids);
+            }
             MessageAction::Translate(id) => {
                 // 三种展示模式共用一条链路：弹窗模式在这里开弹窗，其余直接请求译文。
                 self.translate_from_menu(ctx, id);

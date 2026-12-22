@@ -833,6 +833,18 @@ pub(crate) struct DeletePropertiesPending {
     pub results: HashMap<i64, crate::store::permissions::MessageProps>,
 }
 
+/// 底栏转发前的 `getMessageProperties` 聚合状态。
+///
+/// 官方 `CanForwardSelectedMessages` 要求选中消息**全部**可转发；TDLib 的
+/// `getMessageProperties` 一次只接一个 id，所以先逐条查、收齐后再决定是否打开
+/// 转发弹窗。选中的消息在点击转发时即退出多选，与官方一致。
+pub(crate) struct ForwardPropertiesPending {
+    pub chat_id: i64,
+    pub generation: u64,
+    pub ids: Vec<i64>,
+    pub results: HashMap<i64, crate::store::permissions::MessageProps>,
+}
+
 fn delete_td_sender(sender: DeleteSenderKey) -> td::MessageSender {
     if sender.is_chat {
         td::MessageSender::messageSenderChat { chat_id: sender.id }
@@ -1118,6 +1130,7 @@ impl App {
         // 切会话会清空草稿附件，所以 TD_COMPOSER_ATTACH 的调试导入必须放在清理**之后**（只导一次）。
         self.seed_debug_composer_attachments();
         self.chat_actions.selection.clear();
+        self.forward_properties_pending = None;
         // 删除弹窗与待收回包绑定原会话：切会话后立即作废，避免在新会话里继续提交。
         self.delete_properties_pending = None;
         if matches!(
@@ -2033,10 +2046,133 @@ impl App {
         );
     }
 
+    /// 多选底栏的转发入口：按下即退出多选（与官方一致），再逐条查权限；
+    /// 选中消息全部 can_be_forwarded 才打开目标选择器。
+    pub(crate) fn begin_forward_selected(&mut self, ids: Vec<i64>) {
+        self.p0_ui.clear_selection();
+        // 新一次转发先作废旧一轮的属性回包，避免迟到的 ok 又弹出一个目标选择器。
+        let generation = self
+            .forward_properties_pending
+            .as_ref()
+            .map(|pending| pending.generation.wrapping_add(1))
+            .unwrap_or(1);
+        self.forward_properties_pending = None;
+        let mut ids = ids;
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return;
+        }
+        let Some(chat_id) = self.selected_chat else {
+            return;
+        };
+        if self.mock {
+            self.p0_ui.open_forward(ids);
+            return;
+        }
+        let mut results = HashMap::new();
+        let mut missing = Vec::new();
+        for &id in &ids {
+            if let Some(props) = self.message_menu_props.get(&(chat_id, id)).copied() {
+                results.insert(id, props);
+            } else {
+                missing.push(id);
+            }
+        }
+        // 已知任意一条不可转发，直接按官方“不可转发”状态结束。
+        if results.values().any(|props| !props.can_forward()) {
+            self.toast_forward_restricted(chat_id);
+            return;
+        }
+        if missing.is_empty() {
+            self.p0_ui.open_forward(ids);
+            return;
+        }
+        let mut queued = 0usize;
+        for &id in &missing {
+            let extra = format!("forward_props:{chat_id}:{generation}:{id}");
+            if self.queue.push(
+                extra.clone(),
+                Priority::High,
+                td::get_message_properties(chat_id, id).with_extra(&extra),
+            ) {
+                queued += 1;
+            } else {
+                // 入队失败按属性未知的乐观策略处理，不能把整次转发卡死。
+                results.insert(id, crate::store::permissions::MessageProps::default());
+            }
+        }
+        if queued == 0 {
+            self.p0_ui.open_forward(ids);
+            return;
+        }
+        self.forward_properties_pending = Some(ForwardPropertiesPending {
+            chat_id,
+            generation,
+            ids,
+            results,
+        });
+    }
+
+    fn toast_forward_restricted(&self, chat_id: i64) {
+        let key = match self.chat_by_id(chat_id).map(|chat| chat.kind) {
+            Some(ChatKind::Group) => "ForwardsRestrictedInfoGroup",
+            Some(ChatKind::Channel) => "ForwardsRestrictedInfoChannel",
+            _ => "ForwardsRestrictedInfoUser",
+        };
+        crate::ui::components::toast::warning(crate::i18n::tr(key, "无法转发所选消息"));
+    }
+
+    fn finish_forward_properties(&mut self, pending: ForwardPropertiesPending) {
+        if self.selected_chat != Some(pending.chat_id) {
+            return;
+        }
+        if all_can_forward(&pending.ids, &pending.results) {
+            self.p0_ui.open_forward(pending.ids);
+        } else {
+            self.toast_forward_restricted(pending.chat_id);
+        }
+    }
+
+    /// getMessageProperties 回包：收齐选中消息的权限后决定是否打开转发弹窗。
+    pub(crate) fn on_forward_properties_response(&mut self, extra: &str, update: &Value) {
+        // extra: forward_props:<chat_id>:<generation>:<message_id>
+        let rest = extra.strip_prefix("forward_props:").unwrap_or_default();
+        let parts: Vec<&str> = rest.split(':').collect();
+        let (Some(chat_id), Some(generation), Some(message_id)) = (
+            parts.first().and_then(|v| v.parse::<i64>().ok()),
+            parts.get(1).and_then(|v| v.parse::<u64>().ok()),
+            parts.get(2).and_then(|v| v.parse::<i64>().ok()),
+        ) else {
+            return;
+        };
+        let ready = {
+            let Some(pending) = self.forward_properties_pending.as_mut() else {
+                return;
+            };
+            if pending.chat_id != chat_id || pending.generation != generation {
+                return;
+            }
+            pending.results.insert(
+                message_id,
+                crate::store::permissions::MessageProps::from_json(update),
+            );
+            pending.results.len() >= pending.ids.len()
+        };
+        if !ready {
+            return;
+        }
+        let Some(pending) = self.forward_properties_pending.take() else {
+            return;
+        };
+        self.finish_forward_properties(pending);
+    }
+
     /// 带发送选项的转发（分享弹窗的静默 / 复制 / 隐藏图注 / 定时）。
     fn forward_messages_with(
         &mut self,
         to_chat_id: i64,
+        topic: Option<crate::store::topics::TopicId>,
         ids: Vec<i64>,
         options: &ForwardOptions,
         schedule: Option<&ScheduleRequest>,
@@ -2848,6 +2984,10 @@ impl App {
         }
         if extra.starts_with("delete_props:") {
             self.on_delete_properties_response(extra, update);
+            return true;
+        }
+        if extra.starts_with("forward_props:") {
+            self.on_forward_properties_response(extra, update);
             return true;
         }
         if extra.starts_with("delete_comm_chats:") {

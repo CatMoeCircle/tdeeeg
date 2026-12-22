@@ -1071,6 +1071,11 @@ pub struct App {
     /// 只有全部消息都允许为对方删除时才显示那个开关）。`generation` 保证新一轮
     /// 删除不会收到上一轮的迟到回包。
     delete_properties_pending: Option<chat_actions::DeletePropertiesPending>,
+    /// 底栏多选转发前的 `getMessageProperties` 聚合状态。
+    ///
+    /// 官方 `CanForwardSelectedMessages` 要求选中消息全部可转发；TDLib 一次只接受
+    /// 一个 message_id，因此点击转发后先逐条取权限，收齐才打开目标选择器。
+    forward_properties_pending: Option<chat_actions::ForwardPropertiesPending>,
     /// 右键菜单权限快照：`(chat_id, message_id) → getMessageProperties` 结果。
     /// 点右键时预取，回包后写入；菜单在回包到达后重开以反映真实权限（V1）。
     message_menu_props:
