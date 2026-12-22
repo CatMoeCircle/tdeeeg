@@ -1908,26 +1908,48 @@ impl App {
         ctx.data_mut(|data| {
             data.insert_temp(
                 stranger_block_confirm_id(),
-                StrangerBlockConfirm { chat_id, user_id },
+                StrangerBlockConfirm {
+                    chat_id,
+                    user_id,
+                    // 官方 / Unigram 的屏蔽弹窗默认勾选「删除此次聊天」：确认后会话移出列表并关闭。
+                    delete_chat: true,
+                },
             );
         });
         ctx.request_repaint();
     }
 
-    fn stranger_block_confirmed(&mut self, chat_id: i64, user_id: i64) {
+    fn stranger_block_confirmed(&mut self, chat_id: i64, user_id: i64, delete_chat: bool) {
         use crate::tdlib::api::td_api as td;
         if self.mock {
-            crate::ui::components::toast::info("示例数据构建不支持屏蔽用户");
+            self.chats.set_blocked(chat_id, true);
+            self.chats
+                .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
+            crate::ui::components::toast::success(crate::i18n::tr_owned(
+                "own.appdata.user_blocked",
+            ));
+            if delete_chat {
+                self.close_chat_after_removed(chat_id);
+            }
             return;
         }
         let request =
             td::set_message_sender_block_list(td::MessageSender::messageSenderUser { user_id })
                 .block_list(td::BlockList::blockListMain);
-        let _ = self.queue.push(
-            format!("p0_stranger_block:{chat_id}:{user_id}"),
+        // 第四段是「删除会话」标记：回包成功后接着发 deleteChatHistory，保持官方顺序（先拉黑再删）。
+        let queued = self.queue.push(
+            format!(
+                "p0_stranger_block:{chat_id}:{user_id}:{}",
+                u8::from(delete_chat)
+            ),
             Priority::High,
             request,
         );
+        if !queued {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.appdata.the_request_queue_is_busy_please_try_again_later",
+            ));
+        }
     }
 
     /// 关闭 X：只发 `removeChatActionBar`，不屏蔽也不举报。
@@ -1976,7 +1998,7 @@ impl App {
     fn draw_stranger_block_confirm(&mut self, ctx: &egui::Context) {
         // 「屏蔽用户」确认框：统一 `settings_kit::modal_dialog`。
         use crate::ui::components::settings_kit;
-        let Some(confirm) =
+        let Some(mut confirm) =
             ctx.data(|data| data.get_temp::<StrangerBlockConfirm>(stranger_block_confirm_id()))
         else {
             return;
@@ -1988,6 +2010,9 @@ impl App {
             .unwrap_or_default();
         let dialog_title = crate::i18n::tr_key_fmt("BlockUserTitle", &[("0", &title)]);
         let dialog_body = crate::i18n::tr_key_fmt("BlockUserAlert", &[("0", &title)]);
+        // 「删除此次聊天」默认勾选（官方 / Unigram 同款）：勾上才在拉黑后删会话并关对话。
+        let delete_label = crate::i18n::tr("DeleteThisChat", "Delete this chat");
+        let mut delete_chat = confirm.delete_chat;
         let outcome = settings_kit::modal_dialog(
             ctx,
             "stranger-block-confirm",
@@ -1999,6 +2024,8 @@ impl App {
                         .size(13.0)
                         .color(crate::theme::text_muted()),
                 );
+                ui.add_space(12.0);
+                let _ = settings_kit::checkbox_row(ui, &delete_label, &mut delete_chat);
             },
             Some(|ui: &mut egui::Ui| -> settings_kit::ModalChoice {
                 let mut choice = settings_kit::ModalChoice::None;
@@ -2011,6 +2038,7 @@ impl App {
                 choice
             }),
         );
+        confirm.delete_chat = delete_chat;
         if outcome.closed {
             ctx.data_mut(|data| {
                 data.remove_temp::<StrangerBlockConfirm>(stranger_block_confirm_id())
@@ -2021,8 +2049,13 @@ impl App {
             ctx.data_mut(|data| {
                 data.remove_temp::<StrangerBlockConfirm>(stranger_block_confirm_id())
             });
-            self.stranger_block_confirmed(confirm.chat_id, confirm.user_id);
+            self.stranger_block_confirmed(confirm.chat_id, confirm.user_id, delete_chat);
+            return;
         }
+        // 弹窗每帧重建：勾选状态写回临时数据，否则点了下一帧就弹回去。
+        ctx.data_mut(|data| {
+            data.insert_temp(stranger_block_confirm_id(), confirm);
+        });
     }
 
     /// p0_ 回包：添加联系人 / 屏蔽 / 关闭操作栏。
@@ -2035,6 +2068,7 @@ impl App {
         let tag = parts.next().unwrap_or_default();
         let chat_id = parts.next().and_then(|value| value.parse::<i64>().ok());
         let user_id = parts.next().and_then(|value| value.parse::<i64>().ok());
+        let delete_chat = parts.next().is_some_and(|value| value == "1");
         match tag {
             "p0_stranger_add_contact" => {
                 let (Some(chat_id), Some(user_id)) = (chat_id, user_id) else {
@@ -2057,7 +2091,29 @@ impl App {
                 self.chats.set_blocked(chat_id, true);
                 self.chats
                     .set_action_bar(chat_id, crate::store::models::ChatActionBarInfo::None);
-                crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.user_blocked"));
+                crate::ui::components::toast::success(crate::i18n::tr_owned(
+                    "own.appdata.user_blocked",
+                ));
+                if delete_chat {
+                    // 拉黑成功后再删会话（官方顺序：blockedPeers().block → deleteConversation），
+                    // remove_from_chat_list = true 让会话移出所有列表，revoke = false 只删本端。
+                    let queued = self.queue.push(
+                        format!("p0_stranger_delete:{chat_id}"),
+                        Priority::High,
+                        crate::tdlib::api::td_api::delete_chat_history(chat_id, true, false),
+                    );
+                    if !queued {
+                        crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                            "own.appdata.the_request_queue_is_busy_please_try_again_later",
+                        ));
+                    }
+                }
+            }
+            "p0_stranger_delete" => {
+                if let Some(chat_id) = chat_id {
+                    // 会话已删除：关掉当前对话并收起指向它的资料页（官方 showBackFromStack）。
+                    self.close_chat_after_removed(chat_id);
+                }
             }
             "p0_stranger_dismiss" => {
                 if let Some(chat_id) = chat_id {
@@ -2177,6 +2233,8 @@ fn stranger_block_confirm_id() -> egui::Id {
 struct StrangerBlockConfirm {
     chat_id: i64,
     user_id: i64,
+    /// 确认后是否同时删除会话（官方 / Unigram 默认勾选）。
+    delete_chat: bool,
 }
 
 /// `accountInfo.phone_number_country_code` → 国旗 emoji（ISO 两字母区域指示符）。
@@ -2191,6 +2249,52 @@ fn iso_flag(code: &str) -> String {
         flag.push(regional);
     }
     flag
+}
+
+/// 陌生人「屏蔽用户」的请求顺序与收尾（走真实 TDLib 分支，示例数据只负责铺会话）。
+#[cfg(all(test, feature = "demo"))]
+mod stranger_block_tests {
+    use super::*;
+    use crate::store::models::ChatActionBarInfo;
+
+    fn app_with_stranger() -> App {
+        let mut app = App::new_headless();
+        // demo 只负责把 chat 1015 / user 10150 放进 store；这里强制走真实请求分支。
+        app.mock = false;
+        app.selected_chat = Some(1015);
+        app.messages_loaded = true;
+        app
+    }
+
+    #[test]
+    fn block_then_delete_closes_chat() {
+        let mut app = app_with_stranger();
+        app.on_stranger_action_response("ok", "p0_stranger_block:1015:10150:1");
+
+        // 先拉黑，再把删除请求接在同一会话上（官方顺序：block → deleteConversation）。
+        assert!(app.chats.get(1015).is_some_and(|chat| chat.blocked));
+        assert!(app
+            .chats
+            .get(1015)
+            .is_some_and(|chat| chat.action_bar == ChatActionBarInfo::None));
+        assert!(app.queue.contains("p0_stranger_delete:1015"));
+
+        // 删除回包到达：会话移出列表，当前对话关闭。
+        app.on_stranger_action_response("ok", "p0_stranger_delete:1015");
+        assert!(app.chats.get(1015).is_none());
+        assert!(app.selected_chat.is_none());
+        assert!(!app.messages_loaded);
+    }
+
+    #[test]
+    fn block_without_delete_keeps_chat_open() {
+        let mut app = app_with_stranger();
+        app.on_stranger_action_response("ok", "p0_stranger_block:1015:10150:0");
+
+        assert!(app.chats.get(1015).is_some_and(|chat| chat.blocked));
+        assert!(!app.queue.contains("p0_stranger_delete:1015"));
+        assert_eq!(app.selected_chat, Some(1015));
+    }
 }
 
 /// Android 系统返回键：顶栏「更多」菜单的二次确认弹窗是否打开。

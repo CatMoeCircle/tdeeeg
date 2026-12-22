@@ -2960,6 +2960,7 @@ impl App {
         // 陌生人操作栏：添加联系人 / 屏蔽 / 关闭。
         if extra.starts_with("p0_stranger_add_contact:")
             || extra.starts_with("p0_stranger_block:")
+            || extra.starts_with("p0_stranger_delete:")
             || extra.starts_with("p0_stranger_dismiss:")
         {
             self.on_stranger_action_response(kind, extra);

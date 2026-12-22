@@ -2219,6 +2219,61 @@ pub fn number_field(ui: &mut Ui, value: &mut u32, width: f32, step: f64) -> bool
         .changed()
 }
 
+// ── 勾选行（弹窗里的附带动作）────────────────────────────────
+
+/// 勾选方框边长（官方 Block user 弹窗 checkbox 的 18pt）。
+const CHECKBOX_SIDE: f32 = 18.0;
+
+/// 勾选行：方框 + 13pt 标签（「删除此次聊天」这类确认弹窗里的附带动作）。
+///
+/// `label` 传已翻译的界面文案；勾选值只决定这一次操作附带做什么，不写设置。
+/// 返回是否切换，调用方负责把值存回弹窗状态。
+pub fn checkbox_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    let width = ui.available_width().max(1.0);
+    let galley = widgets::wrap_galley_raw(
+        ui,
+        label,
+        13.0,
+        theme::text_primary(),
+        (width - CHECKBOX_SIDE - 12.0).max(60.0),
+    );
+    let row_h = galley.size().y.max(CHECKBOX_SIDE) + 6.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::click());
+    let box_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + CHECKBOX_SIDE * 0.5, rect.center().y),
+        Vec2::splat(CHECKBOX_SIDE),
+    );
+    if *value {
+        ui.painter().rect_filled(box_rect, 4.0, theme::brand());
+        icons::paint(ui, Icon::Check, box_rect.shrink(3.5), theme::on_brand());
+    } else {
+        ui.painter().rect_stroke(
+            box_rect,
+            4.0,
+            Stroke::new(1.5, theme::text_faint()),
+            StrokeKind::Inside,
+        );
+    }
+    widgets::paint_wrapped(
+        ui,
+        Pos2::new(
+            box_rect.right() + 10.0,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        &galley,
+        theme::text_primary(),
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *value = !*value;
+        true
+    } else {
+        false
+    }
+}
+
 // ── 开关卡片（p-4 rounded-xl：标题 + 说明 + 右侧 iOS 开关）──
 
 fn switch_off_track() -> Color32 {

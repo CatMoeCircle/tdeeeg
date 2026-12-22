@@ -365,9 +365,14 @@ impl App {
     }
 
     fn demo_remove_chat(&mut self, chat_id: i64) {
-        self.chats.remove(chat_id);
-        self.archived_chats.retain(|item| item.id != chat_id);
-        self.archive_count = self.archived_chats.len() as i32;
+        self.close_chat_after_removed(chat_id);
+    }
+
+    /// 会话被删除 / 移出列表后的收尾：关掉当前对话、丢弃草稿与分页，并收起指向它的资料页。
+    ///
+    /// 真实模式由删除回包调用（屏蔽后删除会话 / 列表右键删除），demo 在本地直接调用；
+    /// 与「返回列表」不同，这里不保存阅读位置，也不再提交草稿——会话本身已经没了。
+    pub(crate) fn close_chat_after_removed(&mut self, chat_id: i64) {
         if self.selected_chat == Some(chat_id) {
             self.draft_forget_current();
             self.selected_chat = None;
@@ -375,7 +380,20 @@ impl App {
             self.messages_loaded = false;
             self.history = HistoryPaging::default();
             self.pinned = PinnedState::default();
+            self.thread = None;
+            self.topics.panel = None;
+            self.topics.current = None;
         }
+        if self
+            .profile_page
+            .as_ref()
+            .is_some_and(|data| data.chat_id == Some(chat_id))
+        {
+            self.close_profile();
+        }
+        self.chats.remove(chat_id);
+        self.archived_chats.retain(|item| item.id != chat_id);
+        self.archive_count = self.archived_chats.len() as i32;
     }
 }
 
