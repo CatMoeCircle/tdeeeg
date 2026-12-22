@@ -3,7 +3,8 @@
 use super::gesture::{
     album_layout, clamp_pan_offset, dismiss_backdrop_alpha, dismiss_scale, fit_inside,
     interpolate_album_layout, rubber_band, scroll_zoom_factor, volume_step, zoom_around,
-    zoomed_rect, AlbumLayoutItem, Motion, ZoomMotion,
+    zoomed_rect, AlbumLayoutItem, HoldAction, HoldSample, KeyHoldAction, KeyHoldSample, Motion,
+    ZoomMotion, HOLD_RATE,
 };
 use super::immersive::draw_immersive_controls;
 use super::state::{
@@ -11,7 +12,9 @@ use super::state::{
     ImageTouch, ImageTouchAxis, ImageView, ImageViewerState, PendingImageSwitch, View,
     ViewerState, IDLE_TIMEOUT, MIN_ZOOM,
 };
-use super::toolbar::{circle_button, circle_button_sized, draw_controls, stage_button};
+use super::toolbar::{
+    circle_button, circle_button_sized, draw_controls, format_rate, stage_button,
+};
 use crate::ui::components::page_swipe::{
     self, ease_out_quint, Axis, VelocityTracker, TOUCH_SLOP_PX,
 };
@@ -161,7 +164,63 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
         shortcut_used = true;
         actions.push(Action::Previous);
     }
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)) {
+    if view.video {
+        // 键鼠模式的 → 键：短按切下一条（抬手时才算，避免长按误切）；长按 0.5s 临时 2x。
+        let (now, fresh_press, released, down) = ui.input(|input| {
+            let fresh_press = input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::ArrowRight,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } if modifiers.matches_logically(egui::Modifiers::NONE)
+                )
+            });
+            let released = input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::ArrowRight,
+                        pressed: false,
+                        ..
+                    }
+                )
+            });
+            (
+                input.time,
+                fresh_press,
+                released,
+                input.key_down(egui::Key::ArrowRight),
+            )
+        });
+        // 与旧快捷键一致：消费所有右方向键按下（含自动重复），只让首次按下进入状态机。
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight));
+        let sample = KeyHoldSample {
+            now,
+            pressed: fresh_press,
+            released,
+            down,
+            allow_start: !state.hold.is_busy(),
+            rate: view.rate,
+        };
+        match state.key_hold.update(&sample) {
+            KeyHoldAction::None => {}
+            KeyHoldAction::Next => {
+                shortcut_used = true;
+                actions.push(Action::Next);
+            }
+            KeyHoldAction::Start => actions.push(Action::Rate(HOLD_RATE)),
+            KeyHoldAction::Stop { restore_rate } => actions.push(Action::Rate(restore_rate)),
+        }
+        if let Some(remaining) = state.key_hold.pending_remaining(now) {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(remaining.max(0.0)));
+        }
+    } else if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+    {
         shortcut_used = true;
         actions.push(Action::Next);
     }
@@ -194,6 +253,10 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
             let header = state
                 .ui_visible
                 .then(|| ViewerHeader::layout(ui, chrome, view, state.header_progress()));
+            // 长按加速的倍率胶囊贴在顶部信息卡下方；隐藏控制层时用同一高度，避免跳位。
+            let hold_badge_top = header
+                .as_ref()
+                .map_or(chrome.top() + 60.0, |header| header.card.bottom() + 10.0);
             let (_, background) = ui.allocate_exact_size(screen.size(), Sense::click());
             if background.clicked() {
                 // 点击空白不关闭播放器：面板可见时收起、隐藏时唤回（只切显隐，不碰播放状态）。
@@ -315,7 +378,66 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-                if response.clicked() {
+                // 触控视频长按加速：只认真实触摸、起点落在画面内且没被上层可点击控件接管。
+                // 达 0.5s 发一次 2x；松手 / 移出容忍距离 / 第二根手指落下时恢复按下前倍速。
+                let mut hold_now = None;
+                if view.video {
+                    let (now, down, multi, start_time, origin, position) = ui.input(|input| {
+                        (
+                            input.time,
+                            input.any_touches() && input.pointer.any_down(),
+                            input.multi_touch().is_some(),
+                            input.pointer.press_start_time(),
+                            input.pointer.press_origin(),
+                            input
+                                .pointer
+                                .interact_pos()
+                                .or_else(|| input.pointer.latest_pos()),
+                        )
+                    });
+                    let allow_start = !state.key_hold.is_busy();
+                    let on_stage = view.error.is_none()
+                        && origin.is_some_and(|origin| {
+                            rect.contains(origin)
+                                && !crate::ui::components::touch::click_widget_owns_press(
+                                    ui.ctx(),
+                                    origin,
+                                    Some(response.id),
+                                )
+                        });
+                    let double_click_delay = ui
+                        .ctx()
+                        .options(|options| options.input_options.max_double_click_delay);
+                    let sample = HoldSample {
+                        now,
+                        down,
+                        multi,
+                        start_time,
+                        origin,
+                        position,
+                        on_stage,
+                        rate: view.rate,
+                        allow_start,
+                        double_click_delay,
+                    };
+                    hold_now = Some(now);
+                    match state.hold.update(&sample) {
+                        HoldAction::None => {}
+                        HoldAction::Start => actions.push(Action::Rate(HOLD_RATE)),
+                        HoldAction::Stop { restore_rate } => {
+                            actions.push(Action::Rate(restore_rate))
+                        }
+                    }
+                    if let Some(remaining) = state.hold.pending_remaining(now) {
+                        ui.ctx()
+                            .request_repaint_after(Duration::from_secs_f64(remaining.max(0.0)));
+                    }
+                }
+                let hold_now = hold_now.unwrap_or_else(|| ui.input(|input| input.time));
+                let suppress_hold_click = view.video && state.hold.suppresses_click();
+                let suppress_hold_double =
+                    view.video && state.hold.suppresses_double_click(hold_now);
+                if response.clicked() && !suppress_hold_click {
                     if view.video && view.android {
                         // Android：点视频画面和点空白是同一套显隐切换（隐藏时状态栏一起隐藏），
                         // 不再切播放 / 暂停；按帧开始时的可见性决定这一下是收起还是唤回。
@@ -328,7 +450,7 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                     }
                 }
                 // 桌面保留双击切全屏；Android 双击也只走画面点击的显隐切换，避免冲突。
-                if response.double_clicked() && !view.android {
+                if response.double_clicked() && !view.android && !suppress_hold_double {
                     state.touch();
                     state.fullscreen = !state.fullscreen;
                     actions.push(Action::Fullscreen(state.fullscreen));
@@ -510,6 +632,10 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                 }
             }
 
+            if view.video && (state.hold.is_active() || state.key_hold.is_active()) {
+                draw_hold_badge(ui, chrome, hold_badge_top);
+            }
+
             if state.ui_visible {
                 // 关闭按钮属于控制层，现在并入顶部信息卡一起显隐：隐藏状态点卡片那块空白
                 // 只唤出控制条，不会误关播放器。
@@ -573,6 +699,377 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
 
     ui.ctx().request_repaint_after(Duration::from_millis(100));
     actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput, TouchId};
+
+    fn screen() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 800.0))
+    }
+
+    fn view() -> View {
+        View {
+            caption: String::new(),
+            video: true,
+            android: false,
+            playing: true,
+            position_ms: 0,
+            duration_ms: 60_000,
+            buffering: 100,
+            error: None,
+            video_size: Some((400, 800)),
+            volume: 1.0,
+            rate: 1.25,
+            frame: None,
+            gpu: true,
+            gpu_frame_ready: true,
+            hdr_wgpu: false,
+            hdr_frame_ready: false,
+            qualities: Vec::new(),
+            quality_id: 0,
+            load_percent: Some(100),
+            buffered: Vec::new(),
+            loading: false,
+            index: 0,
+            total: 1,
+            loading_style: crate::settings::LoadingStyle::default(),
+            style: crate::settings::appearance::VideoPlayerStyle::Classic,
+            audio_tracks: 0,
+            subtitle_tracks: 0,
+            audio_labels: Vec::new(),
+            subtitle_labels: Vec::new(),
+            subtitle_text: None,
+            subtitle_image: None,
+            subtitle_is_ass: false,
+            audio_index: 0,
+            subtitle_index: -1,
+            meta: String::new(),
+        }
+    }
+
+    fn raw(time: f64, events: Vec<Event>) -> RawInput {
+        RawInput {
+            time: Some(time),
+            screen_rect: Some(screen()),
+            events,
+            ..Default::default()
+        }
+    }
+
+    fn frame(ctx: &Context, view: &View, state: &mut ViewerState, input: RawInput) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut output = ctx.run_ui(input, |ui| {
+            actions.extend(show(ui, view, state));
+        });
+        // 无头帧不上传纹理：清掉 delta，避免测试结束时 epaint 的未处理纹理断言触发。
+        output.textures_delta.clear();
+        actions
+    }
+
+    fn touch_start(pos: Pos2) -> Vec<Event> {
+        vec![
+            Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: TouchId(0),
+                phase: TouchPhase::Start,
+                pos,
+                force: None,
+            },
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    }
+
+    fn touch_end(pos: Pos2) -> Vec<Event> {
+        vec![
+            Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: TouchId(0),
+                phase: TouchPhase::End,
+                pos,
+                force: None,
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            },
+            Event::PointerGone,
+        ]
+    }
+
+    fn mouse_button(pos: Pos2, pressed: bool) -> Vec<Event> {
+        let mut events = vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }];
+        if pressed {
+            events.insert(0, Event::PointerMoved(pos));
+        } else {
+            events.push(Event::PointerGone);
+        }
+        events
+    }
+
+    fn arrow_right(pressed: bool, repeat: bool) -> Vec<Event> {
+        vec![Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: Some(egui::Key::ArrowRight),
+            pressed,
+            repeat,
+            modifiers: Modifiers::NONE,
+        }]
+    }
+
+    fn warmup(ctx: &Context, view: &View, state: &mut ViewerState) {
+        assert!(frame(ctx, view, state, raw(9.0, vec![])).is_empty());
+        assert!(frame(ctx, view, state, raw(9.5, vec![])).is_empty());
+    }
+
+    #[test]
+    fn touch_hold_emits_rate_and_suppresses_release_click_and_double_click() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let pos = Pos2::new(200.0, 400.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(10.0, touch_start(pos))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(10.3, vec![])).is_empty());
+        assert!(!state.hold.is_active());
+
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(10.5, vec![])),
+            vec![Action::Rate(HOLD_RATE)]
+        );
+        assert!(state.hold.is_active());
+        assert!(frame(&ctx, &view, &mut state, raw(10.55, vec![])).is_empty());
+
+        // 0.6s 松手原本落在 egui 的点击窗口内：只恢复倍速，不切播放 / 暂停。
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(10.6, touch_end(pos))),
+            vec![Action::Rate(1.25)]
+        );
+        assert!(!state.hold.is_active());
+
+        // 紧随其后的轻点仍可切换播放，但不能因上一次被吞掉的点击被算成双击全屏。
+        assert!(frame(&ctx, &view, &mut state, raw(10.7, touch_start(pos))).is_empty());
+        let actions = frame(&ctx, &view, &mut state, raw(10.75, touch_end(pos)));
+        assert!(actions.contains(&Action::Toggle), "{actions:?}");
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::Fullscreen(_))),
+            "{actions:?}"
+        );
+    }
+
+    #[test]
+    fn short_touch_tap_still_toggles_playback() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let pos = Pos2::new(200.0, 400.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(20.0, touch_start(pos))).is_empty());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(20.2, touch_end(pos))),
+            vec![Action::Toggle]
+        );
+        assert!(!state.hold.is_active());
+    }
+
+    #[test]
+    fn mouse_hold_never_sends_rate() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let pos = Pos2::new(200.0, 400.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(30.0, mouse_button(pos, true))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(30.3, vec![])).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(30.6, vec![])).is_empty());
+        assert!(!state.hold.is_active());
+        assert_eq!(
+            frame(
+                &ctx,
+                &view,
+                &mut state,
+                raw(30.65, mouse_button(pos, false))
+            ),
+            vec![Action::Toggle]
+        );
+    }
+
+    #[test]
+    fn right_arrow_hold_emits_rate_and_restores_without_next() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+
+        assert!(frame(&ctx, &view, &mut state, raw(70.0, arrow_right(true, false))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(70.2, arrow_right(true, true))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(70.3, vec![])).is_empty());
+        assert!(!state.key_hold.is_active());
+
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(70.5, vec![])),
+            vec![Action::Rate(HOLD_RATE)]
+        );
+        assert!(state.key_hold.is_active());
+        assert!(frame(&ctx, &view, &mut state, raw(70.6, vec![])).is_empty());
+
+        assert_eq!(
+            frame(
+                &ctx,
+                &view,
+                &mut state,
+                raw(70.7, arrow_right(false, false))
+            ),
+            vec![Action::Rate(1.25)]
+        );
+        assert!(!state.key_hold.is_active());
+    }
+
+    #[test]
+    fn right_arrow_tap_triggers_next_once_on_release() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+
+        assert!(frame(&ctx, &view, &mut state, raw(80.0, arrow_right(true, false))).is_empty());
+        assert_eq!(
+            frame(
+                &ctx,
+                &view,
+                &mut state,
+                raw(80.05, arrow_right(false, false))
+            ),
+            vec![Action::Next]
+        );
+        assert!(!state.key_hold.is_busy());
+    }
+
+    #[test]
+    fn touch_hold_blocks_right_arrow_acceleration_and_next() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let pos = Pos2::new(200.0, 400.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(90.0, touch_start(pos))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(90.2, arrow_right(true, false))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(90.3, vec![])).is_empty());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(90.5, vec![])),
+            vec![Action::Rate(HOLD_RATE)]
+        );
+        assert!(state.hold.is_active());
+        assert!(!state.key_hold.is_busy());
+        assert!(frame(
+            &ctx,
+            &view,
+            &mut state,
+            raw(90.55, arrow_right(false, false))
+        )
+        .is_empty());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(90.6, touch_end(pos))),
+            vec![Action::Rate(1.25)]
+        );
+    }
+
+    #[test]
+    fn right_arrow_hold_blocks_touch_acceleration_and_click() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let pos = Pos2::new(200.0, 400.0);
+
+        assert!(frame(
+            &ctx,
+            &view,
+            &mut state,
+            raw(100.0, arrow_right(true, false))
+        )
+        .is_empty());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(100.5, vec![])),
+            vec![Action::Rate(HOLD_RATE)]
+        );
+        assert!(state.key_hold.is_active());
+        assert!(frame(&ctx, &view, &mut state, raw(100.55, touch_start(pos))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(100.8, vec![])).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(101.05, vec![])).is_empty());
+        assert!(!state.hold.is_active());
+        assert!(state.key_hold.is_active());
+        assert!(frame(&ctx, &view, &mut state, raw(101.1, touch_end(pos))).is_empty());
+        assert_eq!(
+            frame(
+                &ctx,
+                &view,
+                &mut state,
+                raw(101.15, arrow_right(false, false))
+            ),
+            vec![Action::Rate(1.25)]
+        );
+    }
+
+    #[test]
+    fn touch_hold_on_header_close_button_does_not_accelerate() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        state.ui_visible = true;
+        warmup(&ctx, &view, &mut state);
+        let close_pos = Pos2::new(34.0, 28.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(40.0, touch_start(close_pos))).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(40.3, vec![])).is_empty());
+        assert!(frame(&ctx, &view, &mut state, raw(40.6, vec![])).is_empty());
+        assert!(!state.hold.is_active());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(40.65, touch_end(close_pos))),
+            vec![Action::Close]
+        );
+    }
+}
+
+/// 触控 / 右方向键长按加速提示：顶部居中的倍率胶囊（「2x」语言无关，不新增说明文案）。
+fn draw_hold_badge(ui: &Ui, chrome: Rect, top: f32) {
+    let text = format!("{}x", format_rate(HOLD_RATE));
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
+    let size = Vec2::new((galley.size().x + 30.0).max(56.0), 30.0);
+    let rect = Rect::from_min_size(egui::pos2(chrome.center().x - size.x * 0.5, top), size);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(15), Color32::from_black_alpha(178));
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(15),
+        Stroke::new(1.0, Color32::from_white_alpha(30)),
+        StrokeKind::Inside,
+    );
+    let text_pos = rect.center() - galley.size() * 0.5;
+    ui.painter().galley(text_pos, galley, Color32::WHITE);
 }
 
 /// 顶部信息卡（经典 / 沉浸两种样式共用）。

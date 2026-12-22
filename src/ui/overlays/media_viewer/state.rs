@@ -4,7 +4,7 @@ use eframe::egui::{self, Pos2, Vec2};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use super::gesture::{AlbumMotion, Motion, ZoomMotion};
+use super::gesture::{AlbumMotion, HoldTracker, KeyHoldTracker, Motion, ZoomMotion};
 use crate::store::models::AvatarPhoto;
 use crate::ui::components::page_swipe::VelocityTracker;
 
@@ -142,6 +142,10 @@ pub struct ViewerState {
     /// 松手时才把最终落点作为一次跳转交给播放器。
     scrub_ratio: Option<f32>,
     pub fullscreen: bool,
+    /// 触控视频长按加速：按下计时、临时 2x 与松手 / 取消恢复。
+    pub(super) hold: HoldTracker,
+    /// 键鼠模式长按右方向键加速：短按仍切下一条，长按临时 2x 并在松手 / 失焦恢复。
+    pub(super) key_hold: KeyHoldTracker,
     /// 视频画面缩放倍数：1.0 = 适配窗口（沉浸样式右侧的放大 / 缩小按钮）。
     pub zoom: f32,
     pub(super) last_interaction: Option<Instant>,
@@ -160,6 +164,8 @@ impl Default for ViewerState {
             header_expand: 0.0,
             scrub_ratio: None,
             fullscreen: false,
+            hold: HoldTracker::default(),
+            key_hold: KeyHoldTracker::default(),
             zoom: MIN_VIDEO_ZOOM,
             last_interaction: None,
         }
