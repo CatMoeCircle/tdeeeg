@@ -57,6 +57,8 @@ pub enum PillAction {
     DeleteChat,
     /// 解除对私聊 / 机器人的屏蔽
     Unblock,
+    /// 机器人 start 链接打开的新会话：点击后才发送启动消息。
+    StartBot,
 }
 
 /// 底栏两侧的快捷按钮。

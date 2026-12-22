@@ -179,6 +179,7 @@ impl App {
             pending_clipboard: None,
             link_requests: HashMap::new(),
             link_seq: 0,
+            pending_bot_start: None,
             pending_open_url: None,
             bot_callback_seq: 0,
             bot_callback_titles: HashMap::new(),

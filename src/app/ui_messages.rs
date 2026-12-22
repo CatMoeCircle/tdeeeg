@@ -479,12 +479,16 @@ impl App {
         let ai_mode = self.ai_composer_active();
         // 成员底栏（加入 / 静音 / 限制说明）：显示时顶掉输入条，消息区按它的 88pt 收窄。
         self.tick_membership();
+        // 机器人 start 链接：TDLib 判定 autostart=false 时先不发送；会话底部显示
+        // START 按钮，点击后才调用 sendBotStartMessage。
+        let bot_start_bar = self.bot_start_bar_data(&item);
         // AI 输入框优先（showAiInput 排在成员操作前面）：只读频道也能切 AI
         // 切过去之后底栏让位给 AI 输入条。
         let membership_bar = if ai_mode {
-            None
+            // 待启动机器人没有对话、不能输入，START 按钮优先于 AI 输入框。
+            bot_start_bar
         } else {
-            self.membership_bar_data(&item)
+            self.membership_bar_data(&item).or(bot_start_bar)
         };
         // 受管理的频道私信群、未选话题：输入条位置显示「请选择一个话题」提示。
         let dm_blocked = topic_mode.dm_needs_topic() && self.topics.current.is_none();

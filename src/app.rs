@@ -869,6 +869,9 @@ pub struct App {
     link_requests: HashMap<String, links::LinkRequest>,
     /// 内部链接请求序号（@extra 唯一后缀）。
     link_seq: u64,
+    /// 机器人 start 链接已打开会话、但 TDLib 要求先显示 START 按钮：
+    /// 记录参数，聊天底部按钮被按下后才发 sendBotStartMessage。
+    pending_bot_start: Option<links::PendingBotStart>,
     /// 异步回包里拿到的外链：下一帧由 UI 桥接交给系统浏览器。
     pending_open_url: Option<String>,
     /// Bot 回调请求序号：同一条消息连续点多个按钮时各自保留，不被队列去重吞掉。

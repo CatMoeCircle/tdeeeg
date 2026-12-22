@@ -242,6 +242,7 @@ impl App {
         self.messages.clear();
         self.pinned = PinnedState::default();
         self.selected_chat = None;
+        self.pending_bot_start = None;
         self.reset_message_detail();
         self.self_user_id = None;
         self.contact_ids.clear();

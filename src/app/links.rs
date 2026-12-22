@@ -18,14 +18,26 @@ use crate::tdlib::api::td_api as td;
 pub(crate) enum LinkRequest {
     /// searchPublicChat 之后：打开会话；profile = 打开资料页。
     OpenChat { profile: bool, draft: String },
-    /// searchPublicChat 之后：给机器人发 /start 再打开会话。
-    BotStart { start_parameter: String },
+    /// searchPublicChat 之后处理机器人 start 链接：`autostart` 由 TDLib 判定，
+    /// 只有已与该机器人有会话记录（且未被屏蔽）时才为 true。
+    BotStart {
+        start_parameter: String,
+        autostart: bool,
+    },
     /// getMessageLinkInfo 之后：打开会话并跳到消息。
     Message,
     /// checkChatInviteLink 之后：还没加入就 joinChatByInviteLink。
     Invite { url: String },
     /// getInternalLinkType 的原始链接：解析失败时退回系统浏览器。
     Internal { url: String },
+}
+
+/// 机器人 start 链接打开的新会话：TDLib 要求先显示 START 按钮，按下后才发送启动消息。
+#[derive(Debug, Clone)]
+pub(crate) struct PendingBotStart {
+    pub chat_id: i64,
+    pub bot_user_id: i64,
+    pub start_parameter: String,
 }
 
 impl App {
@@ -280,18 +292,39 @@ impl App {
                             (!draft.is_empty()).then_some(draft),
                         );
                     }
-                    LinkRequest::BotStart { start_parameter } => {
+                    LinkRequest::BotStart {
+                        start_parameter,
+                        autostart,
+                    } => {
                         let bot_user_id = chat
                             .pointer("/type/user_id")
                             .and_then(crate::store::models::int_of)
                             .unwrap_or(0);
                         if bot_user_id > 0 {
-                            let seq = self.next_link_seq();
-                            self.queue.push(
-                                format!("link:botstart:{seq}"),
-                                Priority::High,
-                                td::send_bot_start_message(bot_user_id, chat_id, start_parameter),
+                            eprintln!(
+                                "[links] bot start chat={chat_id} bot={bot_user_id} autostart={autostart}"
                             );
+                            if autostart {
+                                self.pending_bot_start = None;
+                                let seq = self.next_link_seq();
+                                self.queue.push(
+                                    format!("link:botstart:{seq}"),
+                                    Priority::High,
+                                    td::send_bot_start_message(
+                                        bot_user_id,
+                                        chat_id,
+                                        start_parameter,
+                                    ),
+                                );
+                            } else {
+                                // TDLib 说还没有会话记录（或被屏蔽）：先不发送，
+                                // 打开会话后由底部 START 按钮触发发送。
+                                self.pending_bot_start = Some(PendingBotStart {
+                                    chat_id,
+                                    bot_user_id,
+                                    start_parameter,
+                                });
+                            }
                         }
                         self.finish_link_chat(chat_id, false, None);
                     }
@@ -386,6 +419,7 @@ impl App {
                     extra.clone(),
                     LinkRequest::BotStart {
                         start_parameter: text("start_parameter"),
+                        autostart: flag("autostart"),
                     },
                 );
                 self.queue.push(
@@ -477,6 +511,25 @@ impl App {
                 crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.this_link_type_isn_t_supported_yet"));
             }
         }
+    }
+
+    /// 聊天底部 START 按钮被按下：发送链接带来的 start 参数，并清掉待启动状态。
+    pub(super) fn bot_start_clicked(&mut self, chat_id: i64) {
+        let Some(pending) = self.pending_bot_start.take() else {
+            return;
+        };
+        if pending.chat_id != chat_id {
+            // 不是当前按钮对应的会话（按钮绘制与点击之间切了会话）：保留，不误发。
+            self.pending_bot_start = Some(pending);
+            return;
+        }
+        eprintln!("[links] bot start clicked chat={chat_id}");
+        let seq = self.next_link_seq();
+        self.queue.push(
+            format!("link:botstart:{seq}"),
+            Priority::High,
+            td::send_bot_start_message(pending.bot_user_id, chat_id, pending.start_parameter),
+        );
     }
 
     /// 打开会话；profile = true 时尽量先打开资料页。

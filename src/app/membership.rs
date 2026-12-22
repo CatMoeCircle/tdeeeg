@@ -172,6 +172,29 @@ impl App {
         Some(BarData { center, sides })
     }
 
+    /// 机器人 start 链接的 START 底栏；`None` = 不需要显示。
+    ///
+    /// TDLib 的 `autostart=false` 只说明这次链接不能自动发送（通常是没有对话记录，
+    /// 被屏蔽的机器人也会是 false）。只在该机器人会话确实还没有消息时显示 START；
+    /// 会话已有历史后清掉待启动状态，不再补发。
+    pub(super) fn bot_start_bar_data(&mut self, item: &ChatItem) -> Option<BarData> {
+        let pending = self.pending_bot_start.as_ref()?;
+        if pending.chat_id != item.id || item.user_id != Some(pending.bot_user_id) {
+            return None;
+        }
+        if item.last_message_id != 0 || !self.messages.is_empty() {
+            self.pending_bot_start = None;
+            return None;
+        }
+        Some(BarData {
+            center: BarCenter::Action {
+                label: crate::i18n::tr("BotStart", "开始"),
+                action: PillAction::StartBot,
+            },
+            sides: Vec::new(),
+        })
+    }
+
     /// 底栏点击：加入 / 静音 / 打开讨论组或频道私聊。
     pub(super) fn handle_membership_action(&mut self, chat_id: i64, action: BarAction) {
         match action {
@@ -179,6 +202,7 @@ impl App {
             BarAction::Pill(PillAction::ToggleMute) => self.membership_toggle_mute(chat_id),
             BarAction::Pill(PillAction::DeleteChat) => self.membership_delete_chat(chat_id),
             BarAction::Pill(PillAction::Unblock) => self.membership_unblock(chat_id),
+            BarAction::Pill(PillAction::StartBot) => self.bot_start_clicked(chat_id),
             BarAction::Side(side) => {
                 let target = self.membership_side_chat(chat_id, side);
                 self.open_membership_chat(target);
@@ -262,11 +286,19 @@ impl App {
         self.toggle_profile_block(user_id, false);
         self.chats.set_blocked(chat_id, false);
         if bot {
-            // 解除屏蔽后同时发 sendBotStartMessage。
+            // 解除屏蔽后同时发 sendBotStartMessage。若这是机器人 start 链接打开的会话，
+            // 优先使用链接携带的 start 参数，而不是空参数。
+            let start_parameter = match self.pending_bot_start.take() {
+                Some(pending) if pending.chat_id == chat_id => pending.start_parameter,
+                other => {
+                    self.pending_bot_start = other;
+                    String::new()
+                }
+            };
             self.queue.push(
                 format!("bot_start:{chat_id}"),
                 Priority::High,
-                td::send_bot_start_message(user_id, chat_id, String::new()),
+                td::send_bot_start_message(user_id, chat_id, start_parameter),
             );
         }
     }
