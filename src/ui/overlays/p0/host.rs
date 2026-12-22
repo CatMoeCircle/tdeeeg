@@ -58,10 +58,6 @@ impl P0Ui {
         self.selection.clear();
     }
 
-    pub fn toggle_selection(&mut self, id: i64) -> bool {
-        self.selection.toggle(id)
-    }
-
     pub fn open_new_chat(&mut self) {
         self.message_menu.close();
         self.form_submitted = false;
@@ -347,28 +343,9 @@ impl P0Ui {
         }
 
         let Some(dialog) = self.dialog.clone() else {
-            // 没有选中消息时**不要**建这个 Area：空的 Area 每帧仍会进
-            // Area::begin → read_response，egui 在那里会因为「面积变化 / 需要二次布局」
-            // 请求重绘——结果是整个 UI 永远 60fps（空转的 CPU 就是这么来的）。
-            // 这是全局原因，任何页面都受影响；空闲降帧要生效，必须先把这个请求掐掉。
-            if !self.selection.is_empty() {
-                let container = data.message_area.unwrap_or_else(|| ctx.viewport_rect());
-                let mut toolbar_action = None;
-                egui::Area::new(egui::Id::unique("p0_selection_toolbar_host"))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(Pos2::ZERO)
-                    .show(ctx, |ui| {
-                        toolbar_action = crate::ui::pages::message::actions::selection_toolbar(
-                            ui,
-                            &self.selection,
-                            data.messages,
-                            container,
-                        );
-                    });
-                if let Some(action) = toolbar_action {
-                    self.accept_message_action(action, &mut actions);
-                }
-            }
+            // 多选操作栏由消息页底部带在本帧布局内绘制（替换输入条）；这里不再另建
+            // Foreground Area。旧 Area 在 `content_card` 尚未更新时会落到窗口原点，
+            // 而且每帧空建 Area 会破坏空闲降帧。
             return self.finish_actions(actions);
         };
 

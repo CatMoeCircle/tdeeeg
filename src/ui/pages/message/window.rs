@@ -26,13 +26,14 @@ use eframe::egui::{self, pos2, Pos2, Rect, Ui};
 
 use crate::store::message::{MessageContent, MessageView, SendingState, Shape};
 use crate::theme;
+use crate::ui::components::icons::{self, Icon};
 
 use super::jump::{self, UnreadMarker};
 use super::motion::{self, EnterAnim};
 use super::ton_transfer;
 use super::{
-    album_group_id, album_row, context_pos, day_index, is_group_start, row, set_avatar_radius,
-    text_selection, Neighbors, RowOpts,
+    album_group_id, album_row, context_pos, day_index, is_group_start, row, row_with_gutter,
+    set_avatar_radius, text_selection, Neighbors, RowOpts,
 };
 
 /// 视口上下各留的缓冲高度：滚动时提前画好下一屏，减少快速滑动时的露白。
@@ -50,6 +51,26 @@ const SHAPE_SAMPLE: usize = 64;
 /// 单行排版时给子 Ui 的测量上限：行内容仍可溢出，只用来避免 `available_size`
 /// 变成无穷大（`row()` 遇到非有限尺寸会直接跳过本行）。
 const ROW_MEASURE_MAX_HEIGHT: f32 = 20_000.0;
+/// 多选时每条消息在气泡外侧让出的勾选槽宽度。
+const SELECTION_GUTTER: f32 = 36.0;
+
+/// 勾选圆：未选是空心玻璃圆，选中是主题色实心 + 白勾；悬停时空心圆描边换成主题色。
+fn paint_selection_check(ui: &Ui, rect: Rect, selected: bool, hovered: bool) {
+    let center = rect.center();
+    if selected {
+        ui.painter().circle_filled(center, 12.0, theme::brand());
+        icons::paint(ui, Icon::Check, rect.shrink(5.0), theme::on_brand());
+        return;
+    }
+    let (fill, stroke) = if hovered {
+        (theme::brand_soft(), theme::brand())
+    } else {
+        (theme::message_glass_surface(), theme::text_faint())
+    };
+    ui.painter().circle_filled(center, 12.0, fill);
+    ui.painter()
+        .circle_stroke(center, 11.25, egui::Stroke::new(1.5, stroke));
+}
 
 /// 一行消息（单条或整个相册）的缓存 key。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -731,12 +752,14 @@ impl RowWindow {
         opts: RowOpts,
         unread: Option<UnreadMarker>,
         focus: Option<i64>,
+        selection: Option<&super::actions::MessageSelection>,
         // 本帧滚动位置是否由 egui 决定（跟随末尾 / 一键到底 / 首屏定位 / 跳转等待）：
         // 这些帧里「视口顶部蹭到的行」不代表真实滚动位置，锚定校正要跳过，下一帧也
         // 先不补（见 `anchor_stuck`），否则离开这些模式的第一帧会被一个假锚点拉一下
         // 否则消息加载完的瞬间整段列表会跳一段距离。
         stick_to_bottom: bool,
         mut on_context: Option<&mut dyn FnMut(i64, Rect, Pos2)>,
+        mut on_select_album: Option<&mut dyn FnMut(&[i64])>,
     ) {
         let prepared = std::mem::take(&mut self.prepared);
         let now = ui.input(|input| input.time);
@@ -907,6 +930,40 @@ impl RowWindow {
             let enter_x = enter.map(|anim| anim.horizontal_shift(now)).unwrap_or(0.0);
             let draw_left = rect_left + enter_x;
             let draw_top = before + push_shift;
+            // 多选：每条可选择的非居中消息都在气泡外侧让出 36pt 勾选槽；入站让左侧、
+            // 出站让右侧，圆勾始终贴在对应气泡旁。旧实现没有选中态，只能靠右键盲选。
+            let unit_messages = &messages[unit.start..unit.end];
+            let album: Vec<&MessageView> = if unit.album {
+                unit_messages.iter().collect()
+            } else {
+                Vec::new()
+            };
+            let row_selectable = selection.is_some()
+                && unit_messages
+                    .iter()
+                    .all(|message| message.shape() != Shape::Centered);
+            // 相册的行单元由多条独立 message 组成：多选时每个成员各自一个勾选圆，
+            // 非相册消息仍是一行一个勾选圆。
+            let single_selectable = row_selectable && !unit.album;
+            // 一条相册角色里不止一个成员时，底部另给一次全选框，所以同样要让出 36pt 槽。
+            let album_select_all = row_selectable && unit.album && unit_messages.len() > 1;
+            let row_selected = single_selectable
+                && selection.is_some_and(|selection| {
+                    unit_messages
+                        .iter()
+                        .all(|message| selection.contains(message.id))
+                });
+            let row_outgoing = unit_messages
+                .first()
+                .is_some_and(|message| message.outgoing);
+            // 非相册的单圆占气泡中部槽位，相册的多选槽留作底部一次全选；
+            // 每个相册成员自己的勾选圆压在该成员矩形右上角。
+            let selection_gutter = if single_selectable || album_select_all {
+                SELECTION_GUTTER
+            } else {
+                0.0
+            };
+            // 选中态只画气泡旁的勾选圆，不铺整行 / 气泡底色。
             // 视口内的行按上一帧槽位高度参与本帧排版：实测值先写缓存，等它离开
             // 视口（滚出上/下边界）再采用；视口上方的行由 `prepare()` 在布局前
             // 把高度差补进滚动偏移，所以可以直接用最新值。否则本帧测出「比估计
@@ -953,12 +1010,19 @@ impl RowWindow {
                 unread.map(|marker| marker.before_message_id) == Some(m.id)
                     || album_group_id(m) != 0
             });
+            let mut album_item_rects: Vec<(i64, Rect)> = Vec::new();
             if unit.album {
-                let album: Vec<&MessageView> = messages[unit.start..unit.end].iter().collect();
-                album_row(&mut row_ui, &album, prev, opts);
+                album_row(&mut row_ui, &album, prev, opts, selection_gutter);
+                album_item_rects = unit_messages
+                    .iter()
+                    .filter_map(|message| {
+                        super::media::take_album_item_rect(ui.ctx(), message.id)
+                            .map(|rect| (message.id, rect))
+                    })
+                    .collect();
             } else {
                 // 分组边界要下一行才判得出来：相册 / 单条都按原始消息序列取后继。
-                row(
+                row_with_gutter(
                     &mut row_ui,
                     &messages[unit.start],
                     Neighbors {
@@ -968,6 +1032,7 @@ impl RowWindow {
                         break_after,
                     },
                     opts,
+                    selection_gutter,
                 );
             }
             let bubble_abs = motion::take_bubble_rect(ui.ctx(), messages[unit.start].id);
@@ -1087,19 +1152,125 @@ impl RowWindow {
             for message in &messages[unit.start..unit.end] {
                 self.message_rects.push((message.id, hit_rect));
             }
-            if let Some(callback) = on_context.as_deref_mut() {
-                // 整行命中区用内容 Ui 的完整宽度：虚拟化只画视口附近的行，
-                // 用 min_rect 会让命中宽度随滚动位置变化。
-                let message_id = messages[unit.start].id;
-                // 只用 hover sense：这个整行覆盖层注册在行内容之后，带 click sense 会变成
-                let hit = ui.interact(
-                    hit_rect,
-                    ui.scope_id().with(("message-context", message_id)),
-                    egui::Sense::hover(),
+            // 整行命中区用内容 Ui 的完整宽度：虚拟化只画视口附近的行，
+            // 用 min_rect 会让命中宽度随滚动位置变化。
+            let message_id = messages[unit.start].id;
+            if single_selectable {
+                // 选择态下非相册消息整行都可点（左键 / 右键 / 触控轻点都切换）；普通态
+                // 仍只用 hover sense，不能吞掉正文链接和媒体自身的点击。
+                let hit_id = ui.scope_id().with(("message-context", message_id));
+                let hit = ui.interact(hit_rect, hit_id, egui::Sense::click());
+                let center_y = bubble_abs
+                    .map(|rect| rect.center().y - 3.0)
+                    .unwrap_or(hit_rect.center().y);
+                let center_x = if row_outgoing {
+                    rect_right - selection_gutter * 0.5
+                } else {
+                    draw_left + selection_gutter * 0.5
+                };
+                paint_selection_check(
+                    ui,
+                    Rect::from_center_size(pos2(center_x, center_y), egui::Vec2::splat(24.0)),
+                    row_selected,
+                    hit.hovered(),
                 );
-                if let Some(pos) = context_pos(ui, hit_rect, &hit) {
-                    if !text_selection::swallows_touch_context(ui.ctx(), message_id, pos) {
-                        callback(message_id, hit_rect, pos);
+                let toggled = hit.clicked()
+                    || context_pos(ui, hit_rect, &hit).is_some_and(|pos| {
+                        !text_selection::swallows_touch_context(ui.ctx(), message_id, pos)
+                    });
+                if toggled {
+                    if let Some(callback) = on_context.as_deref_mut() {
+                        callback(message_id, hit_rect, hit_rect.center());
+                    }
+                }
+            } else if row_selectable && unit.album {
+                // 相册逐项多选：每个媒体格 / 竖排卡片都有自己的勾选圆和命中区，
+                // 只切换该成员；画完后注册，压在媒体原有点击之上。
+                for &(item_id, rect) in &album_item_rects {
+                    let selected = selection.is_some_and(|selection| selection.contains(item_id));
+                    let hit = ui
+                        .interact(
+                            rect,
+                            ui.scope_id().with(("message-select-item", item_id)),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let inset = 18.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
+                    let check_center = pos2(rect.right() - inset, rect.top() + inset);
+                    paint_selection_check(
+                        ui,
+                        Rect::from_center_size(check_center, egui::Vec2::splat(24.0)),
+                        selected,
+                        hit.hovered(),
+                    );
+                    let toggled = hit.clicked()
+                        || context_pos(ui, rect, &hit).is_some_and(|pos| {
+                            !text_selection::swallows_touch_context(ui.ctx(), item_id, pos)
+                        });
+                    if toggled {
+                        if let Some(callback) = on_context.as_deref_mut() {
+                            callback(item_id, rect, rect.center());
+                        }
+                    }
+                }
+                if album_select_all {
+                    let center_x = if row_outgoing {
+                        rect_right - selection_gutter * 0.5
+                    } else {
+                        draw_left + selection_gutter * 0.5
+                    };
+                    let center_y = bubble_abs
+                        .map(|rect| rect.bottom() - 20.0)
+                        .unwrap_or(hit_rect.bottom() - 20.0);
+                    let check_rect =
+                        Rect::from_center_size(pos2(center_x, center_y), egui::Vec2::splat(24.0));
+                    let hit_rect = check_rect.expand(5.0);
+                    let hit = ui
+                        .interact(
+                            hit_rect,
+                            ui.scope_id().with(("message-album-select-all", message_id)),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let all_selected = selection.is_some_and(|selection| {
+                        unit_messages
+                            .iter()
+                            .all(|message| selection.contains(message.id))
+                    });
+                    paint_selection_check(ui, check_rect, all_selected, hit.hovered());
+                    let toggled = hit.clicked()
+                        || context_pos(ui, hit_rect, &hit).is_some_and(|pos| {
+                            !text_selection::swallows_touch_context(ui.ctx(), message_id, pos)
+                        });
+                    if toggled {
+                        if let Some(callback) = on_select_album.as_deref_mut() {
+                            let ids: Vec<i64> = unit_messages.iter().map(|m| m.id).collect();
+                            callback(&ids);
+                        }
+                    }
+                }
+            } else if selection.is_none() {
+                if let Some(callback) = on_context.as_deref_mut() {
+                    let hit = ui.interact(
+                        hit_rect,
+                        ui.scope_id().with(("message-context", message_id)),
+                        egui::Sense::hover(),
+                    );
+                    if let Some(pos) = context_pos(ui, hit_rect, &hit) {
+                        if !text_selection::swallows_touch_context(ui.ctx(), message_id, pos) {
+                            // 相册按用户实际右击的那一格定位 message；说明文字区域等
+                            // 未命中格子的地方仍回退到组内首条。
+                            let context_id = if unit.album {
+                                album_item_rects
+                                    .iter()
+                                    .find(|(_, rect)| rect.contains(pos))
+                                    .map(|(id, _)| *id)
+                                    .unwrap_or(message_id)
+                            } else {
+                                message_id
+                            };
+                            callback(context_id, hit_rect, pos);
+                        }
                     }
                 }
             }
@@ -1193,7 +1364,7 @@ impl RowWindow {
                 ghost_ui.set_opacity(alpha);
                 if ghost.line.key.album {
                     let album: Vec<&MessageView> = ghost.line.messages.iter().collect();
-                    album_row(&mut ghost_ui, &album, ghost.line.prev.as_ref(), opts);
+                    album_row(&mut ghost_ui, &album, ghost.line.prev.as_ref(), opts, 0.0);
                 } else if let Some(message) = ghost.line.messages.first() {
                     row(
                         &mut ghost_ui,

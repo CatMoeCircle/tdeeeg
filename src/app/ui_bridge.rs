@@ -808,7 +808,7 @@ impl App {
         }
     }
 
-    fn handle_message_action(&mut self, ctx: &egui::Context, action: MessageAction) {
+    pub(super) fn handle_message_action(&mut self, ctx: &egui::Context, action: MessageAction) {
         match action {
             MessageAction::Reaction { id, anchor } => self.open_reaction_picker(id, anchor),
             MessageAction::ReactQuick { id, emoji } => self.set_message_reaction(id, &emoji),

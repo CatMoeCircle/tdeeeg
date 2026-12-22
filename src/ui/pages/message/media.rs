@@ -325,6 +325,27 @@ pub fn draw_album_in_bubble(ui: &mut Ui, album: &[&MessageView]) -> bool {
     )
 }
 
+fn album_item_rect_id(message_id: i64) -> egui::Id {
+    egui::Id::unique(("msg-album-item-rect", message_id))
+}
+
+/// 记住相册里每条 message 这一帧的矩形：宫格用每个格子，竖排用每张卡片（含图注）的整行。
+/// `window` 在相册画完后取出，用来画逐项勾选圆并把点击定位到具体消息。
+fn note_album_item_rect(ui: &Ui, message_id: i64, rect: Rect) {
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(album_item_rect_id(message_id), rect));
+}
+
+pub(super) fn take_album_item_rect(ctx: &egui::Context, message_id: i64) -> Option<Rect> {
+    ctx.data_mut(|data| {
+        let rect = data.get_temp::<Rect>(album_item_rect_id(message_id));
+        if rect.is_some() {
+            data.remove::<Rect>(album_item_rect_id(message_id));
+        }
+        rect
+    })
+}
+
 fn draw_album_impl(
     ui: &mut Ui,
     album: &[&MessageView],
@@ -384,6 +405,7 @@ fn draw_media_album(
         ui.ctx().data_mut(|data| {
             data.insert_temp(super::album_rect_id(msg.id), rect);
         });
+        note_album_item_rect(ui, msg.id, rect);
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let now = ui.input(|i| i.time);
         let revealed = spoiler_revealed(ui, msg, media, now);
@@ -447,6 +469,7 @@ fn draw_media_album(
     for (index, (cell, pair)) in cells.iter().zip(medias.iter()).enumerate() {
         let (msg, media) = *pair;
         let rect = Rect::from_min_size(block.min + cell.min.to_vec2(), cell.size());
+        note_album_item_rect(ui, msg.id, rect);
         let radii = cell_radii(block, rect, outer_radius);
         let response = ui
             .interact(
@@ -510,6 +533,8 @@ fn draw_stacked_album(
         if index > 0 {
             ui.add_space(6.0);
         }
+        let item_top = ui.cursor().top();
+        let item_left = ui.cursor().left();
         let note_id = if index + 1 == album.len() {
             first.id
         } else {
@@ -544,6 +569,15 @@ fn draw_stacked_album(
             }
             _ => super::draw_all(ui, msg, super::RowOpts::default()),
         }
+        let bottom = ui.min_rect().bottom().max(item_top + 1.0);
+        note_album_item_rect(
+            ui,
+            msg.id,
+            Rect::from_min_max(
+                pos2(item_left, item_top),
+                pos2(item_left + content_width, bottom),
+            ),
+        );
     }
     true
 }

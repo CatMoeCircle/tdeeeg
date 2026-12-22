@@ -544,6 +544,17 @@ pub struct Neighbors<'a> {
 ///
 /// 分组两端不对称：发送者名挂在**分组首行**，头像挂在**分组末行**且贴那一条的气泡底。
 pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
+    row_with_gutter(ui, msg, nbrs, opts, 0.0);
+}
+
+/// 同一行，只在多选时为气泡让出勾选槽；日期 / 未读分隔仍按整行居中。
+pub(super) fn row_with_gutter(
+    ui: &mut Ui,
+    msg: &MessageView,
+    nbrs: Neighbors<'_>,
+    opts: RowOpts,
+    selection_gutter: f32,
+) {
     set_avatar_radius(ui, opts.avatar_radius);
     set_metrics(ui, opts.metrics);
     set_bubble_style(ui, opts.bubble_radius, opts.bubble_symmetrical);
@@ -579,7 +590,13 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
     // 贴气泡外、用 Grid 列 0/2 占位）；这里先把按钮槽位从气泡宽度里让出来
     // 窄窗口下按钮才不会压到行边缘或被裁掉。
     let summarizable = summary::can_summarize(msg);
-    let mut bubble_max = (ui.available_width() * 0.7).min(BUBBLE_MAX).max(120.0);
+    let selection_gutter = if msg.shape() == Shape::Centered {
+        0.0
+    } else {
+        selection_gutter.max(0.0)
+    };
+    let bubble_area_width = (ui.available_width() - selection_gutter).max(1.0);
+    let mut bubble_max = (bubble_area_width * 0.7).min(BUBBLE_MAX).max(120.0);
     if summarizable {
         bubble_max = (bubble_max - summary::SLOT).max(120.0);
     }
@@ -596,18 +613,33 @@ pub fn row(ui: &mut Ui, msg: &MessageView, nbrs: Neighbors<'_>, opts: RowOpts) {
         } else {
             Align::Max
         };
-        let bubble = measured_bubble(ui, bubble_max, cache_key, true, content, |ui, width| {
-            bubble_block(ui, msg, width, None, opts.comments_allowed, opts);
-        });
-        motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
-        if summarizable {
-            summary::outside_button(ui, msg, bubble);
+        let draw_bubble = |ui: &mut Ui| {
+            let bubble = measured_bubble(ui, bubble_max, cache_key, true, content, |ui, width| {
+                bubble_block(ui, msg, width, None, opts.comments_allowed, opts);
+            });
+            motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
+            if summarizable {
+                summary::outside_button(ui, msg, bubble);
+            }
+        };
+        if selection_gutter > 0.0 {
+            let width = (ui.available_width() - selection_gutter).max(1.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| draw_bubble(ui),
+            );
+        } else {
+            draw_bubble(ui);
         }
     } else {
         ui.horizontal_top(|ui| {
             // 头像列与气泡之间的间距只用显式的 8pt：egui 默认还会在
             // 两个子控件之间插 8pt 的 item_spacing.x，不归零就变成 16pt，气泡整列右移。
             ui.spacing_mut().item_spacing.x = 0.0;
+            if selection_gutter > 0.0 {
+                ui.add_space(selection_gutter);
+            }
             // `shouldReserveAvatarColumn`：私聊没有头像列（`show_avatar_column`）
             // 频道贴文只在开启署名时画头像。
             let show_avatar =
@@ -1108,7 +1140,7 @@ fn rows_impl(
         }
         let album: Vec<&MessageView> = messages[start..end].iter().collect();
         let before = ui.cursor().min.y;
-        album_row(ui, &album, prev, opts);
+        album_row(ui, &album, prev, opts, 0.0);
         let rect = egui::Rect::from_min_max(
             egui::pos2(ui.min_rect().left(), before),
             egui::pos2(ui.min_rect().right(), ui.cursor().min.y),
@@ -1143,7 +1175,13 @@ fn rows_impl(
 }
 
 /// 相册行：头像列 + 宫格 + 状态行 + 回应条（组内成员不再逐个 row）。
-fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, opts: RowOpts) {
+fn album_row(
+    ui: &mut Ui,
+    album: &[&MessageView],
+    prev: Option<&MessageView>,
+    opts: RowOpts,
+    selection_gutter: f32,
+) {
     let Some(first) = album.first().copied() else {
         return;
     };
@@ -1163,6 +1201,7 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
     }
     // 相册行固定 mb-2 = 8。
     ui.add_space(8.0);
+    let selection_gutter = selection_gutter.max(0.0);
     let album_key = align_cache_key(first)
         .wrapping_mul(31)
         .wrapping_add(opts.comments_allowed as u64)
@@ -1182,14 +1221,29 @@ fn album_row(ui: &mut Ui, album: &[&MessageView], prev: Option<&MessageView>, op
         } else {
             Align::Max
         };
-        let bubble = measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
-            album_bubble_block(ui, album, width, None, opts);
-        });
-        motion::note_bubble_rect(ui.ctx(), first.id, bubble);
+        let draw_bubble = |ui: &mut Ui| {
+            let bubble = measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
+                album_bubble_block(ui, album, width, None, opts);
+            });
+            motion::note_bubble_rect(ui.ctx(), first.id, bubble);
+        };
+        if selection_gutter > 0.0 {
+            let width = (ui.available_width() - selection_gutter).max(1.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| draw_bubble(ui),
+            );
+        } else {
+            draw_bubble(ui);
+        }
     } else {
         ui.horizontal_top(|ui| {
             // 同 `row`：头像列与气泡之间只留显式 8pt。
             ui.spacing_mut().item_spacing.x = 0.0;
+            if selection_gutter > 0.0 {
+                ui.add_space(selection_gutter);
+            }
             let show_avatar =
                 opts.show_avatar_column && (!first.channel_post || opts.show_sender_avatar);
             // 与 `row` 同一条几何：先占住 36pt 头像列，画完气泡再把头像贴到气泡底

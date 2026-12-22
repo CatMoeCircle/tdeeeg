@@ -87,10 +87,13 @@ pub struct RowContext<'a> {
     pub pos: Pos2,
 }
 
-/// 一帧的绘制槽位：只剩消息行右键 / 长按（App 打开右键菜单或切换选择）。
+/// 一帧的绘制槽位：消息行右键 / 长按（App 打开右键菜单或切换选择），以及
+/// 相册底部一次全选（App 整组切换选择）。
 pub enum MessageViewHookSlot<'a> {
     /// 消息行右键 / 长按（App 打开右键菜单或切换选择）。
     RowContext(RowContext<'a>),
+    /// 相册底部的一次选择框：`ids` 是该相册当前已加载的全部成员。
+    SelectAlbum { ids: Vec<i64> },
 }
 
 /// 消息区的只读数据快照（全部借用，组件不持有 App）。
@@ -128,6 +131,8 @@ pub struct MessageViewData<'a> {
     pub topic_sidebar_layout: bool,
     // 消息
     pub messages: &'a [MessageView],
+    /// 多选状态；Some 时消息行画勾选圆，底部输入条替换为多选操作栏。
+    pub selection: Option<&'a message::actions::MessageSelection>,
     pub opts: RowOpts,
     pub unread: Option<UnreadMarker>,
     pub highlight: Option<i64>,
@@ -241,6 +246,8 @@ pub enum MessageViewAction {
     Pinned(PinnedAction),
     /// 陌生人操作栏：添加联系人 / 屏蔽用户 / 关闭。
     Stranger(message::stranger::StrangerAction),
+    /// 多选操作栏：退出多选 / 复制 / 转发 / 删除。
+    Selection(message::actions::MessageAction),
 }
 
 /// 消息滚动的几何输出（业务滚动状态由 App 更新）。
@@ -351,8 +358,12 @@ pub fn show(
     let mut ai_composer_requests: Vec<AiComposerRequest> = Vec::new();
     let pane = data.pane;
     // 输入区总高：AI 输入框 / 成员底栏 / 私信提示 / 秘密聊天状态条都顶掉普通输入条。
+    // 多选时同样占据这一整块：操作栏替换输入条，消息区按同一高度留白与计算已读视口。
+    let selecting = data.selection.is_some();
     let footer_notice = data.secret_notice.is_some();
-    let bar_height = if data.dm_blocked || footer_notice {
+    let bar_height = if selecting {
+        message::actions::SELECTION_BAR_HEIGHT
+    } else if data.dm_blocked || footer_notice {
         88.0
     } else if data.membership.is_some() {
         membership_bar::BAR_HEIGHT
@@ -362,7 +373,11 @@ pub fn show(
         input::height_for_context(ui, state.draft, data.show_ai_switch, data.input_context)
     };
     // 底部话题胶囊栏占 40pt（画在消息列表与输入条之间）。
-    let tag_bottom_h = if data.tag_bottom { 40.0 } else { 0.0 };
+    let tag_bottom_h = if !selecting && data.tag_bottom {
+        40.0
+    } else {
+        0.0
+    };
     // Android 透明手势条 / 导航栏：消息仍铺到屏幕底边，输入条浮在安全区上方；
     // 键盘 / 表情抽屉已经把整个页面抬起时 bottom_safe 为 0（不重复留白）。
     let bottom_safe = crate::ui::bottom_safe_inset(ui.ctx(), pane.bottom());
@@ -393,6 +408,7 @@ pub fn show(
     let mut target_rect = None;
     let mut request_older = false;
     let mut context_request: Option<(i64, Rect, Pos2)> = None;
+    let mut select_album_request: Option<Vec<i64>> = None;
     // 布局前准备：行结构 / 行高 + 「锚点行留在原位要让本帧偏移增加多少」。
     // 必须在构造 ScrollArea **之前**算：`vertical_scroll_offset` 在 `begin()` 里就
     // 写进 state，本帧布局直接按新偏移进行；`scroll_with_delta` 要等内容布局完才
@@ -562,6 +578,7 @@ pub fn show(
                     data.opts,
                     data.unread,
                     focus,
+                    data.selection,
                     // 首屏定位 / 一键到底 / 跳转等待期间滚动位置由 egui 决定：
                     // 这些帧的「视口顶部行」不是真实滚动位置，锚定校正必须跳过。
                     focused,
@@ -576,6 +593,7 @@ pub fn show(
                         }
                         context_request = Some((id, rect, pos));
                     }),
+                    Some(&mut |ids| select_album_request = Some(ids.to_vec())),
                 );
             });
         // 摘要切换：把被点的那一行按原来的屏幕位置钉回去。贴底 / 内容高度夹紧
@@ -643,6 +661,9 @@ pub fn show(
                 }),
             );
         }
+    }
+    if let Some(ids) = select_album_request {
+        hooks(ui, MessageViewHookSlot::SelectAlbum { ids });
     }
 
     let max_scroll = (scroll.content_size.y - scroll.inner_rect.height()).max(0.0);
@@ -1144,7 +1165,7 @@ pub fn show(
         );
         let ui = &mut band_ui;
         // 底部话题栏：输入条上面一条 32pt island。
-        if data.tag_bottom {
+        if !selecting && data.tag_bottom {
             let top = ui.available_rect_before_wrap().top();
             let left = ui.max_rect().left() + 8.0;
             let right = ui.max_rect().right() - 8.0;
@@ -1166,92 +1187,101 @@ pub fn show(
             }
         }
         if !band_exit {
-            // 频道私信未选话题：输入条位置画提示。
-            if data.dm_blocked {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 88.0),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        ui.add_space(32.0);
-                        ui.label(
-                            egui::RichText::new(crate::i18n::tr_owned(
-                                "own.common.select_a_direct_message_chat_to_reply",
-                            ))
-                            .size(14.0)
-                            .color(theme::text_muted()),
-                        );
-                    },
-                );
-            }
-            // 秘密聊天 Pending / Closed：输入条位置显示官方状态文案（与 dm_blocked
-            // 同一套画法），输入条整块不画 = 发不出去。
-            if let Some(notice) = data.secret_notice {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 88.0),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        ui.add_space(32.0);
-                        ui.label(
-                            egui::RichText::new(notice)
+            if let Some(selection) = data.selection {
+                if let Some(action) =
+                    message::actions::selection_bar(ui, band, selection, data.messages)
+                {
+                    actions.push(MessageViewAction::Selection(action));
+                }
+                input_outcome = InputOutcome::default();
+            } else {
+                // 频道私信未选话题：输入条位置画提示。
+                if data.dm_blocked {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 88.0),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(32.0);
+                            ui.label(
+                                egui::RichText::new(crate::i18n::tr_owned(
+                                    "own.common.select_a_direct_message_chat_to_reply",
+                                ))
                                 .size(14.0)
                                 .color(theme::text_muted()),
-                        );
-                    },
-                );
-            }
-            if data.ai_mode && data.membership.is_none() && !data.dm_blocked && !footer_notice {
-                if let Some(strip_data) = data.ai_strip.as_ref() {
-                    ai_strip_actions.extend(ai_activity_strip::entry(
+                            );
+                        },
+                    );
+                }
+                // 秘密聊天 Pending / Closed：输入条位置显示官方状态文案（与 dm_blocked
+                // 同一套画法），输入条整块不画 = 发不出去。
+                if let Some(notice) = data.secret_notice {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 88.0),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(32.0);
+                            ui.label(
+                                egui::RichText::new(notice)
+                                    .size(14.0)
+                                    .color(theme::text_muted()),
+                            );
+                        },
+                    );
+                }
+                if data.ai_mode && data.membership.is_none() && !data.dm_blocked && !footer_notice {
+                    if let Some(strip_data) = data.ai_strip.as_ref() {
+                        ai_strip_actions.extend(ai_activity_strip::entry(
+                            ui,
+                            &mut *state.ai_strip,
+                            strip_data,
+                        ));
+                    }
+                }
+                if let Some(bar) = data.membership {
+                    membership_action = membership_bar::bar(ui, bar);
+                }
+                input_outcome = if data.dm_blocked || footer_notice {
+                    // 提示条已画；输入条整块不画，草稿状态保持不变。
+                    InputOutcome::default()
+                } else if data.membership.is_some() {
+                    // 底栏可见时输入条不画、也不处理输入（App 的草稿状态保持不变）。
+                    InputOutcome::default()
+                } else if data.ai_mode {
+                    // AI 输入卡的外边距在容器这一层给（`px-3 py-2.5`），
+                    // 组件只画卡片内部几何。四个值直接复用普通输入条的常量，两种输入框才对得齐；
+                    // 上下 10 正好用掉 height_hint 预留的 COMPOSER_OUTER_V，卡片不会再顶到边上。
+                    let band_rect = ui.available_rect_before_wrap();
+                    let card_rect = egui::Rect::from_min_max(
+                        egui::pos2(
+                            band_rect.left() + input::OUTER_PAD_X,
+                            band_rect.top() + input::PAD_TOP,
+                        ),
+                        egui::pos2(
+                            band_rect.right() - input::OUTER_PAD_X,
+                            band_rect.bottom() - input::PAD_BOTTOM,
+                        ),
+                    );
+                    let mut card_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(card_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    if let Some(composer_data) = data.ai_input.as_ref() {
+                        ai_composer_requests =
+                            ai_input::entry(&mut card_ui, &mut *state.ai_input, composer_data);
+                    }
+                    ui.allocate_rect(card_rect, Sense::hover());
+                    InputOutcome::default()
+                } else {
+                    input::bar_with_context(
                         ui,
-                        &mut *state.ai_strip,
-                        strip_data,
-                    ));
-                }
+                        &mut *state.draft,
+                        data.show_ai_switch,
+                        data.input_context,
+                        state.sender_picker,
+                    )
+                };
             }
-            if let Some(bar) = data.membership {
-                membership_action = membership_bar::bar(ui, bar);
-            }
-            input_outcome = if data.dm_blocked || footer_notice {
-                // 提示条已画；输入条整块不画，草稿状态保持不变。
-                InputOutcome::default()
-            } else if data.membership.is_some() {
-                // 底栏可见时输入条不画、也不处理输入（App 的草稿状态保持不变）。
-                InputOutcome::default()
-            } else if data.ai_mode {
-                // AI 输入卡的外边距在容器这一层给（`px-3 py-2.5`），
-                // 组件只画卡片内部几何。四个值直接复用普通输入条的常量，两种输入框才对得齐；
-                // 上下 10 正好用掉 height_hint 预留的 COMPOSER_OUTER_V，卡片不会再顶到边上。
-                let band_rect = ui.available_rect_before_wrap();
-                let card_rect = egui::Rect::from_min_max(
-                    egui::pos2(
-                        band_rect.left() + input::OUTER_PAD_X,
-                        band_rect.top() + input::PAD_TOP,
-                    ),
-                    egui::pos2(
-                        band_rect.right() - input::OUTER_PAD_X,
-                        band_rect.bottom() - input::PAD_BOTTOM,
-                    ),
-                );
-                let mut card_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(card_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                if let Some(composer_data) = data.ai_input.as_ref() {
-                    ai_composer_requests =
-                        ai_input::entry(&mut card_ui, &mut *state.ai_input, composer_data);
-                }
-                ui.allocate_rect(card_rect, Sense::hover());
-                InputOutcome::default()
-            } else {
-                input::bar_with_context(
-                    ui,
-                    &mut *state.draft,
-                    data.show_ai_switch,
-                    data.input_context,
-                    state.sender_picker,
-                )
-            };
         }
     }
     if band_exit {

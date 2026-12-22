@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
+use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Ui, Vec2};
 
 use crate::data::icons::Icon;
 use crate::store::message::{MessageContent, MessageView, PollMsg, Shape};
@@ -132,6 +132,26 @@ impl MessageSelection {
         } else {
             false
         }
+    }
+
+    /// 相册底部一次全选：整组已全选则整组取消，部分选中则补齐；
+    /// 新增会超过 100 条时整组不改动，避免留下半组选择。
+    pub fn toggle_group(&mut self, ids: &[i64]) -> bool {
+        if ids.is_empty() {
+            return true;
+        }
+        if ids.iter().all(|id| self.ids.contains(id)) {
+            for id in ids {
+                self.ids.remove(id);
+            }
+            return true;
+        }
+        let new_count = ids.iter().filter(|id| !self.ids.contains(id)).count();
+        if self.ids.len().saturating_add(new_count) > MAX_SELECTED {
+            return false;
+        }
+        self.ids.extend(ids.iter().copied());
+        true
     }
 
     pub fn clear(&mut self) {
@@ -272,12 +292,7 @@ fn menu_entries_with_rights(
         && props.can_edit(msg.outgoing)
         && msg.content.edit_target().is_some()
     {
-        entries.push(item(
-            "Edit",
-            Icon::Pencil,
-            MessageAction::Edit(id),
-            false,
-        ));
+        entries.push(item("Edit", Icon::Pencil, MessageAction::Edit(id), false));
     }
     let copy_target = selected_text
         .as_ref()
@@ -555,8 +570,9 @@ impl MessageMenuController {
                                     ) {
                                         return true;
                                     }
-                                    if crate::ui::components::emoji::reaction_anim_unavailable(emoji)
-                                    {
+                                    if crate::ui::components::emoji::reaction_anim_unavailable(
+                                        emoji,
+                                    ) {
                                         return false;
                                     }
                                     crate::ui::components::sticker::paint_placeholder(
@@ -753,138 +769,387 @@ pub fn selected_plain_text(messages: &[MessageView], ids: &[i64]) -> String {
         )
 }
 
-pub const TOOLBAR_H: f32 = 52.0;
-pub const TOOLBAR_BOTTOM: f32 = 12.0;
-pub const TOOLBAR_SIDE: f32 = 12.0;
-pub const TOOLBAR_MAX_W: f32 = 420.0;
-pub const TOOLBAR_BUTTON: f32 = 36.0;
+/// 多选操作栏与输入条等高：直接在消息页布局流里替换输入条（不再用 Foreground Area 悬浮）。
+pub const SELECTION_BAR_HEIGHT: f32 = 72.0;
+const SELECTION_BAR_PAD_X: f32 = 12.0;
+const SELECTION_BAR_PAD_Y: f32 = 10.0;
+const SELECTION_PILL_H: f32 = 52.0;
+const SELECTION_PILL_RADIUS: f32 = 26.0;
+const SELECTION_PILL_INSET: f32 = 6.0;
+const SELECTION_BUTTON_H: f32 = 40.0;
+const SELECTION_BUTTON_GAP: f32 = 4.0;
+const SELECTION_LABEL_PAD_X: f32 = 12.0;
+const SELECTION_ICON_SIZE: f32 = 18.0;
+const SELECTION_ICON_GAP: f32 = 6.0;
+const SELECTION_COMPACT_W: f32 = 40.0;
+const SELECTION_CLOSE_W: f32 = 40.0;
 
-/// 底部悬浮工具栏几何；始终位于消息容器内。
-pub fn toolbar_rect(container: Rect) -> Rect {
-    let width = (container.width() - TOOLBAR_SIDE * 2.0).clamp(0.0, TOOLBAR_MAX_W);
-    Rect::from_center_size(
-        Pos2::new(
-            container.center().x,
-            container.bottom() - TOOLBAR_BOTTOM - TOOLBAR_H * 0.5,
-        ),
-        Vec2::new(width, TOOLBAR_H),
-    )
+/// 一帧的多选底栏几何。所有矩形都在同一坐标系里顺序排开，按钮之间不重叠。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SelectionBarLayout {
+    pill: Rect,
+    close: Rect,
+    count: Rect,
+    /// 复制 / 转发 / 删除。
+    actions: [Rect; 3],
 }
 
-fn toolbar_button(
+fn selection_bar_layout(band: Rect, action_widths: [f32; 3]) -> Option<SelectionBarLayout> {
+    if !band.width().is_finite() || !band.height().is_finite() {
+        return None;
+    }
+    let width = band.width() - SELECTION_BAR_PAD_X * 2.0;
+    if width < 1.0 {
+        return None;
+    }
+    let pill = Rect::from_min_size(
+        Pos2::new(
+            band.left() + SELECTION_BAR_PAD_X,
+            band.bottom() - SELECTION_BAR_PAD_Y - SELECTION_PILL_H,
+        ),
+        Vec2::new(width, SELECTION_PILL_H),
+    );
+    let center_y = pill.center().y;
+    let close = Rect::from_center_size(
+        Pos2::new(
+            pill.left() + SELECTION_PILL_INSET + SELECTION_CLOSE_W * 0.5,
+            center_y,
+        ),
+        Vec2::new(SELECTION_CLOSE_W, SELECTION_BUTTON_H),
+    );
+
+    let mut actions = [Rect::NOTHING; 3];
+    let mut right = pill.right() - SELECTION_PILL_INSET;
+    for index in (0..actions.len()).rev() {
+        let action_width = action_widths[index];
+        if !action_width.is_finite() || action_width <= 0.0 {
+            return None;
+        }
+        actions[index] = Rect::from_min_size(
+            Pos2::new(right - action_width, center_y - SELECTION_BUTTON_H * 0.5),
+            Vec2::new(action_width, SELECTION_BUTTON_H),
+        );
+        right = actions[index].left() - SELECTION_BUTTON_GAP;
+    }
+    let count_left = close.right() + 4.0;
+    let count_right = actions[0].left() - 6.0;
+    if count_right <= count_left {
+        return None;
+    }
+    let count = Rect::from_min_max(
+        Pos2::new(count_left, pill.top()),
+        Pos2::new(count_right, pill.bottom()),
+    );
+    Some(SelectionBarLayout {
+        pill,
+        close,
+        count,
+        actions,
+    })
+}
+
+fn selection_text_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_string(),
+            FontId::proportional(size),
+            theme::text_primary(),
+        )
+        .size()
+        .x
+}
+
+fn selection_action_button(
     ui: &Ui,
     rect: Rect,
     id: &str,
     icon: Icon,
-    enabled: bool,
+    label: Option<&str>,
+    tooltip: &str,
     color: Color32,
+    enabled: bool,
 ) -> bool {
-    if !enabled {
-        // 禁用项只保留 hover 热区，不能继续注册 click，否则视觉上仍像可点按钮。
-        let _ = ui.interact(
-            rect,
-            ui.scope_id().with(("message_toolbar_disabled", id)),
-            Sense::hover(),
-        );
-        icons::paint(ui, icon, rect, color);
-        return false;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let widget_id = ui.scope_id().with(("message_selection_action", id));
+    let response = ui.interact(rect, widget_id, sense);
+    if enabled && response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(10), theme::hover_bg());
     }
-    crate::ui::components::settings_kit::icon_button(ui, rect, id, icon, color)
+    let color = if enabled { color } else { theme::text_faint() };
+    if let Some(label) = label {
+        let galley =
+            ui.painter()
+                .layout_no_wrap(label.to_string(), FontId::proportional(13.0), color);
+        let content_w = SELECTION_ICON_SIZE + SELECTION_ICON_GAP + galley.size().x;
+        let left = rect.center().x - content_w * 0.5;
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(
+                Pos2::new(left + SELECTION_ICON_SIZE * 0.5, rect.center().y),
+                Vec2::splat(SELECTION_ICON_SIZE),
+            ),
+            color,
+        );
+        ui.painter().galley(
+            Pos2::new(
+                left + SELECTION_ICON_SIZE + SELECTION_ICON_GAP,
+                rect.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            color,
+        );
+    } else {
+        icons::paint(
+            ui,
+            icon,
+            Rect::from_center_size(rect.center(), Vec2::splat(SELECTION_ICON_SIZE)),
+            color,
+        );
+    }
+    let response = if enabled && label.is_none() {
+        response.on_hover_text(tooltip)
+    } else {
+        response
+    };
+    enabled && response.clicked()
 }
 
-/// 绘制文本选区工具条：关闭 → 计数 → 转发 → 复制 → 删除。
-pub fn selection_toolbar(
+/// 多选操作栏：关闭 + 已选计数 + 复制 / 转发 / 删除。
+///
+/// 由消息页底部带直接调用：和输入条共用 72pt 高度与同一行位置，替换输入条而不是盖在它上面。
+/// 宽度不足时先收起按钮文字，再收起「/ 上限」；绝不把热区压在一起或依赖浮层定位。
+pub fn selection_bar(
     ui: &mut Ui,
+    band: Rect,
     selection: &MessageSelection,
     messages: &[MessageView],
-    container: Rect,
 ) -> Option<MessageAction> {
     if selection.is_empty() {
         return None;
     }
-    let rect = toolbar_rect(container);
     let ids = selection.ids();
     let copy_text = selected_plain_text(messages, &ids);
+    let labels = ["Copy", "Forward", "Delete"];
+    let label_texts = labels.map(crate::i18n::tr_owned);
+    let mut labelled_widths = [0.0; 3];
+    for (index, label) in label_texts.iter().enumerate() {
+        let label_width = selection_text_width(ui, label, 13.0);
+        labelled_widths[index] =
+            SELECTION_LABEL_PAD_X * 2.0 + SELECTION_ICON_SIZE + SELECTION_ICON_GAP + label_width;
+    }
+    let compact_widths = [SELECTION_COMPACT_W; 3];
+    let full_count = format!("{} / {}", ids.len(), MAX_SELECTED);
+    let short_count = ids.len().to_string();
+    let full_count_w = selection_text_width(ui, &full_count, 13.0);
+    let short_count_w = selection_text_width(ui, &short_count, 13.0);
+    let labelled = selection_bar_layout(band, labelled_widths);
+    let compact = selection_bar_layout(band, compact_widths);
+    let labelled_has_count = labelled
+        .as_ref()
+        .is_some_and(|layout| layout.count.width() >= full_count_w);
+    let compact_has_full = compact
+        .as_ref()
+        .is_some_and(|layout| layout.count.width() >= full_count_w);
+    let compact_has_short = compact
+        .as_ref()
+        .is_some_and(|layout| layout.count.width() >= short_count_w);
+    let (layout, show_labels, count_text) = if labelled_has_count {
+        (labelled, true, Some(full_count))
+    } else if compact_has_full {
+        (compact, false, Some(full_count))
+    } else if compact_has_short {
+        (compact, false, Some(short_count))
+    } else {
+        (compact, false, None)
+    };
+    let Some(layout) = layout else {
+        return None;
+    };
+
+    let corner = egui::CornerRadius::same(SELECTION_PILL_RADIUS as u8);
+    if let Some(frost) = ui.ctx().data(|data| {
+        data.get_temp::<crate::ui::layout::frost::Frost>(crate::ui::layout::frost::handle_id())
+    }) {
+        frost.frost(
+            ui,
+            layout.pill,
+            SELECTION_PILL_RADIUS,
+            18.0,
+            Color32::TRANSPARENT,
+        );
+    }
+    widgets::glass_shadow(ui, layout.pill, corner);
+    ui.painter().rect(
+        layout.pill,
+        corner,
+        theme::message_glass_surface(),
+        egui::Stroke::new(1.0, theme::divider()),
+        egui::StrokeKind::Inside,
+    );
+
     let mut action = None;
-    let area_id = ui.scope_id().with("message_selection_toolbar");
-    egui::Area::new(area_id)
-        .order(egui::Order::Foreground)
-        .fixed_pos(rect.min)
-        .interactable(true)
-        .show(ui.ctx(), |ui| {
-            ui.set_width(rect.width());
-            let local = Rect::from_min_size(Pos2::ZERO, rect.size());
-            let (_, _) = ui.allocate_exact_size(rect.size(), Sense::hover());
-            ui.painter().rect_filled(
-                local,
-                egui::CornerRadius::same((TOOLBAR_H * 0.5) as u8),
-                theme::glass_surface(),
-            );
-            ui.painter().rect_stroke(
-                local,
-                egui::CornerRadius::same((TOOLBAR_H * 0.5) as u8),
-                egui::Stroke::new(1.0, theme::divider()),
-                egui::StrokeKind::Inside,
-            );
+    let clear_tooltip = crate::i18n::tr_owned("ClearSelection");
+    if selection_action_button(
+        ui,
+        layout.close,
+        "close",
+        Icon::Close,
+        None,
+        &clear_tooltip,
+        theme::text_primary(),
+        true,
+    ) {
+        action = Some(MessageAction::ClearSelection);
+    }
+    if let Some(count_text) = count_text.as_deref() {
+        widgets::text_left_vcenter(
+            ui,
+            layout.count.left(),
+            layout.count.center().y,
+            count_text,
+            13.0,
+            theme::text_muted(),
+        );
+    }
 
-            let center_y = local.center().y;
-            let close = Rect::from_center_size(
-                Pos2::new(local.left() + 18.0, center_y),
-                Vec2::splat(TOOLBAR_BUTTON),
-            );
-            if toolbar_button(ui, close, "close", Icon::Close, true, theme::text_primary()) {
-                action = Some(MessageAction::ClearSelection);
-            }
-
-            let delete = Rect::from_center_size(
-                Pos2::new(local.right() - 18.0, center_y),
-                Vec2::splat(TOOLBAR_BUTTON),
-            );
-            let copy = Rect::from_center_size(
-                Pos2::new(delete.left() - 8.0, center_y),
-                Vec2::splat(TOOLBAR_BUTTON),
-            );
-            let forward = Rect::from_center_size(
-                Pos2::new(copy.left() - 8.0, center_y),
-                Vec2::splat(TOOLBAR_BUTTON),
-            );
-            if toolbar_button(
-                ui,
-                forward,
-                "forward",
-                Icon::Share2,
-                true,
-                theme::text_primary(),
-            ) {
-                action = Some(MessageAction::Forward(ids.clone()));
-            }
-            if toolbar_button(
-                ui,
-                copy,
-                "copy",
-                Icon::Copy,
-                !copy_text.is_empty(),
-                if copy_text.is_empty() {
-                    theme::text_faint()
-                } else {
-                    theme::text_primary()
-                },
-            ) {
-                action = Some(MessageAction::Copy(copy_text.clone()));
-            }
-            if toolbar_button(ui, delete, "delete", Icon::Trash2, true, theme::error()) {
-                action = Some(MessageAction::Delete(ids.clone()));
-            }
-
-            if rect.width() >= 330.0 {
-                widgets::text(
-                    ui,
-                    Pos2::new(close.right() + 8.0, center_y - 9.0),
-                    &format!("{} / {}", ids.len(), MAX_SELECTED),
-                    13.0,
-                    theme::text_primary(),
-                );
-            }
-        });
+    let copy_enabled = !copy_text.is_empty();
+    if selection_action_button(
+        ui,
+        layout.actions[0],
+        "copy",
+        Icon::Copy,
+        show_labels.then_some(label_texts[0].as_str()),
+        &label_texts[0],
+        theme::text_primary(),
+        copy_enabled,
+    ) {
+        action = Some(MessageAction::Copy(copy_text.clone()));
+    }
+    if selection_action_button(
+        ui,
+        layout.actions[1],
+        "forward",
+        Icon::Share2,
+        show_labels.then_some(label_texts[1].as_str()),
+        &label_texts[1],
+        theme::text_primary(),
+        true,
+    ) {
+        action = Some(MessageAction::Forward(ids.clone()));
+    }
+    if selection_action_button(
+        ui,
+        layout.actions[2],
+        "delete",
+        Icon::Trash2,
+        show_labels.then_some(label_texts[2].as_str()),
+        &label_texts[2],
+        theme::error(),
+        true,
+    ) {
+        action = Some(MessageAction::Delete(ids.clone()));
+    }
     action
+}
+
+#[cfg(test)]
+mod selection_bar_tests {
+    use super::*;
+
+    fn layout(width: f32, action_widths: [f32; 3]) -> SelectionBarLayout {
+        let band = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, SELECTION_BAR_HEIGHT));
+        let Some(layout) = selection_bar_layout(band, action_widths) else {
+            panic!("layout should fit in {width}pt");
+        };
+        layout
+    }
+
+    #[test]
+    fn selection_bar_buttons_do_not_overlap() {
+        for width in [360.0, 480.0, 760.0, 1100.0] {
+            for widths in [[40.0; 3], [76.0, 90.0, 82.0]] {
+                let layout = layout(width, widths);
+                assert!(layout.close.right() + 4.0 <= layout.count.left());
+                assert!(layout.count.right() <= layout.actions[0].left());
+                for pair in layout.actions.windows(2) {
+                    assert!(pair[0].right() + 4.0 <= pair[1].left());
+                }
+                for rect in [
+                    layout.close,
+                    layout.count,
+                    layout.actions[0],
+                    layout.actions[1],
+                    layout.actions[2],
+                ] {
+                    assert!(layout.pill.contains_rect(rect));
+                }
+            }
+        }
+        let narrow = layout(320.0, [40.0; 3]);
+        assert!(narrow.count.width() >= 64.0);
+    }
+
+    #[test]
+    fn narrow_bar_switches_to_compact_actions_before_count() {
+        let labelled = layout(360.0, [73.0, 73.0, 73.0]);
+        let compact = layout(360.0, [40.0; 3]);
+        assert!(labelled.count.width() < 64.0);
+        assert!(compact.count.width() >= 64.0);
+    }
+
+    #[test]
+    fn album_members_can_be_selected_individually() {
+        let mut selection = MessageSelection::default();
+        assert!(selection.toggle(10));
+        assert!(selection.contains(10));
+        assert!(!selection.contains(11));
+        assert!(selection.toggle(12));
+        assert_eq!(selection.ids(), vec![10, 12]);
+        assert!(selection.toggle(10));
+        assert_eq!(selection.ids(), vec![12]);
+    }
+
+    #[test]
+    fn selection_stops_at_limit_and_releases_existing() {
+        let mut selection = MessageSelection::default();
+        for id in 0..100 {
+            assert!(selection.toggle(id));
+        }
+        assert!(!selection.toggle(1000));
+        assert_eq!(selection.len(), 100);
+        assert!(!selection.contains(1000));
+        assert!(selection.toggle(50));
+        assert!(selection.toggle(1000));
+        assert!(selection.contains(1000));
+    }
+
+    #[test]
+    fn album_select_all_toggles_whole_group() {
+        let mut selection = MessageSelection::default();
+        assert!(selection.toggle_group(&[10, 11, 12]));
+        assert_eq!(selection.ids(), vec![10, 11, 12]);
+        assert!(selection.toggle_group(&[10, 11, 12]));
+        assert!(selection.is_empty());
+
+        assert!(selection.toggle(10));
+        assert!(selection.toggle_group(&[10, 11, 12]));
+        assert_eq!(selection.ids(), vec![10, 11, 12]);
+    }
+
+    #[test]
+    fn album_select_all_never_partially_crosses_limit() {
+        let mut selection = MessageSelection::default();
+        for id in 0..99 {
+            assert!(selection.toggle(id));
+        }
+        assert!(!selection.toggle_group(&[1000, 1001]));
+        assert_eq!(selection.len(), 99);
+        assert!(!selection.contains(1000));
+    }
 }

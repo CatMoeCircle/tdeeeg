@@ -866,10 +866,15 @@ impl App {
         // 陌生人操作栏 / 账号信息卡：必须在拆出 p0_ui 的可变借用之前做完只读投影。
         let stranger_view = self.stranger_view_data(&item);
         let p0_ui = &mut self.p0_ui;
+        let selection_empty = p0_ui.selection.is_empty();
+        // 选择态下的行点击先收集、等 show 返回并释放对 selection 的只读借用后再落库，
+        // 这样 MessageViewData 可以直接借 selection，无需每帧克隆整份已选集合（H11）。
+        let mut selection_toggle = None;
+        let mut selection_group_toggle: Option<Vec<i64>> = None;
         let mut hooks = |_ui: &mut Ui, slot: ui::pages::message_view::MessageViewHookSlot<'_>| {
             match slot {
                 ui::pages::message_view::MessageViewHookSlot::RowContext(row) => {
-                    if p0_ui.selection.is_empty() {
+                    if selection_empty {
                         // 右键预取真实权限（getMessageProperties），回包后菜单反映真实条目（V1）。
                         if let Some(cid) = selected_chat {
                             p0_prefetch_properties.push((cid, row.message_id));
@@ -896,7 +901,7 @@ impl App {
                                     row.message_id,
                                 ),
                         };
-                        p0_ui.open_message_menu(
+                        p0_ui.message_menu.open(
                             &ctx,
                             row.message,
                             kind,
@@ -908,8 +913,11 @@ impl App {
                             row.pos,
                         );
                     } else {
-                        p0_ui.toggle_selection(row.message_id);
+                        selection_toggle = Some(row.message_id);
                     }
+                }
+                ui::pages::message_view::MessageViewHookSlot::SelectAlbum { ids } => {
+                    selection_group_toggle = Some(ids);
                 }
             }
         };
@@ -949,6 +957,11 @@ impl App {
             topic_placement: placement,
             topic_sidebar_layout,
             messages: &messages,
+            selection: if selection_empty {
+                None
+            } else {
+                Some(&p0_ui.selection)
+            },
             opts,
             unread,
             highlight,
@@ -994,6 +1007,21 @@ impl App {
             chat_menu,
         };
         let out = ui::pages::message_view::show(ui, &mut state, &data, &mut hooks);
+        // 行点击的勾选切换在 show 结束后落库：此时 selection 的只读借用与 hooks 都已释放。
+        drop(hooks);
+        drop(data);
+        if let Some(ids) = selection_group_toggle {
+            if !p0_ui.selection.toggle_group(&ids) {
+                crate::ui::components::toast::warning(crate::i18n::tr_owned("LimitReached"));
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some(id) = selection_toggle {
+            if !p0_ui.selection.toggle(id) {
+                crate::ui::components::toast::warning(crate::i18n::tr_owned("LimitReached"));
+            }
+            ui.ctx().request_repaint();
+        }
         // 右键预取的 TDLib 请求在借用结束后统一发出（V1：菜单权限来自 getMessageProperties）。
         for (cid, mid) in p0_prefetch_properties {
             self.prefetch_message_properties(cid, mid);
@@ -1403,6 +1431,9 @@ impl App {
                 },
                 ui::pages::message_view::MessageViewAction::Stranger(action) => {
                     self.handle_stranger_action(chat_id, action, ui.ctx());
+                }
+                ui::pages::message_view::MessageViewAction::Selection(action) => {
+                    self.handle_message_action(ui.ctx(), action);
                 }
             }
         }
