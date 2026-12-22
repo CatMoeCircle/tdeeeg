@@ -1494,7 +1494,25 @@ fn topic_rail(ui: &mut Ui, rect: Rect, vertical: bool, data: &MessageViewData<'_
     }
 }
 
-/// 右侧话题侧边栏（sidebar 布局）：300pt 浮层，列表行复用 topic_bar::sidebar。
+/// 宽窗格下的侧栏宽度：窗格的 42%，夹在 320–420 之间。
+const TOPIC_SIDEBAR_MIN_W: f32 = 320.0;
+const TOPIC_SIDEBAR_MAX_W: f32 = 420.0;
+/// 窗格窄于这个宽度时话题列表按整页展开（手机竖屏 / 很窄的分栏）。
+///
+/// 官方话题列表在手机上是整页：挤成半屏宽面板时话题名会被时间压成「Gen…」。
+/// 桌面分栏（窗格 600pt 以上）仍留一列，消息区保持可见。
+const TOPIC_PAGE_BREAKPOINT: f32 = 560.0;
+/// 整页页头：会话头像 + 会话名 / 副标题 + 关闭钮（官方话题页页头就是会话身份）。
+const TOPIC_PAGE_HEAD_H: f32 = 64.0;
+const TOPIC_PAGE_AVATAR: f32 = 40.0;
+/// 页头左右内距与关闭钮边长。
+const TOPIC_SIDEBAR_PAD_X: f32 = 12.0;
+const TOPIC_SIDEBAR_CLOSE: f32 = 28.0;
+
+/// 右侧话题侧边栏（sidebar 布局）。
+///
+/// 宽度随窗格走：窄窗格按官方话题列表整页展开，宽窗格保留一列让消息区可见；
+/// 列表行复用 [`topic_bar::sidebar_body`]。
 fn topic_sidebar(
     ui: &mut Ui,
     data: &MessageViewData<'_>,
@@ -1505,55 +1523,68 @@ fn topic_sidebar(
         return None;
     }
     let pane = ui.max_rect();
-    let width = 300.0_f32.min(pane.width() * 0.5);
+    let page = pane.width() < TOPIC_PAGE_BREAKPOINT;
+    let width = if page {
+        pane.width()
+    } else {
+        (pane.width() * 0.42).clamp(TOPIC_SIDEBAR_MIN_W, TOPIC_SIDEBAR_MAX_W)
+    };
     let rect = egui::Rect::from_min_max(
         egui::pos2(pane.right() - width, pane.top()),
         pane.right_bottom(),
     );
-    let radius = egui::CornerRadius {
-        nw: 12,
-        ne: 0,
-        sw: 12,
-        se: 0,
+    // 整页贴着消息区边界（直角）；宽屏侧栏是浮层（左侧两角 12）。
+    let radius = if page {
+        egui::CornerRadius::ZERO
+    } else {
+        egui::CornerRadius {
+            nw: 12,
+            ne: 0,
+            sw: 12,
+            se: 0,
+        }
     };
     ui.painter().rect_filled(rect, radius, theme::card_bg());
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(1.0, theme::divider()),
-        egui::StrokeKind::Inside,
-    );
+    if !page {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.0, theme::divider()),
+            egui::StrokeKind::Inside,
+        );
+    }
     // 先登记整块热区，拦住下层消息区的点击。
     ui.interact(
         rect,
         ui.scope_id().with("topic_sidebar_block"),
         Sense::click(),
     );
+    // 整页模式内容贴边（行自己留内距）；宽屏侧栏再缩 8pt，行胶囊才不贴面板边。
+    let inner = if page { rect } else { rect.shrink(8.0) };
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(rect.shrink(8.0))
+            .max_rect(inner)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    // 关闭钮贴右上角：侧边栏内容自带「话题」标题行，避免重复画标题。
-    let close_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - 36.0, rect.top() + 8.0),
-        egui::Vec2::splat(28.0),
-    );
-    let close_resp = ui.interact(
-        close_rect,
-        ui.scope_id().with("topic_sidebar_close"),
-        Sense::click(),
-    );
-    if close_resp.clicked() {
+    child.set_clip_rect(ui.clip_rect().intersect(inner));
+
+    // 页头：整页画会话身份，宽屏侧栏画「话题」小标题；关闭钮都在页头右端。
+    let head_h = if page {
+        TOPIC_PAGE_HEAD_H
+    } else {
+        topic_bar::SIDEBAR_HEAD_H
+    };
+    let head = egui::Rect::from_min_size(inner.min, Vec2::new(inner.width(), head_h));
+    if page {
+        topic_sidebar_page_header(&mut child, data, head);
+    } else {
+        topic_bar::sidebar_header(&mut child);
+    }
+    if topic_sidebar_close(ui, head).clicked() {
         *sidebar_open = false;
         return None;
     }
-    icons::paint(
-        ui,
-        Icon::Close,
-        egui::Rect::from_center_size(close_rect.center(), egui::Vec2::splat(16.0)),
-        theme::text_muted(),
-    );
+
     let bar_data = TopicBarData {
         items: data.topics,
         loading: data.topics_loading,
@@ -1562,12 +1593,112 @@ fn topic_sidebar(
         is_direct_messages: data.topic_is_direct_messages,
         show_all_topics: true,
     };
-    let action = topic_bar::sidebar(&mut child, &bar_data);
+    let action = topic_bar::sidebar_body(&mut child, &bar_data);
     if matches!(action, TopicBarAction::None) {
         None
     } else {
         Some(map_topic_bar(action))
     }
+}
+
+/// 整页模式页头：会话头像 + 会话名 / 副标题，底下 1pt 分隔线（关闭钮由调用方画）。
+fn topic_sidebar_page_header(ui: &mut Ui, data: &MessageViewData<'_>, head: Rect) {
+    let (_, _) = ui.allocate_exact_size(Vec2::new(head.width(), head.height()), Sense::hover());
+    let content = egui::Rect::from_min_max(
+        head.min,
+        egui::pos2(head.right(), (head.bottom() - 1.0).max(head.top())),
+    );
+    let avatar = egui::Rect::from_min_size(
+        egui::pos2(
+            content.left() + TOPIC_SIDEBAR_PAD_X,
+            content.center().y - TOPIC_PAGE_AVATAR * 0.5,
+        ),
+        Vec2::splat(TOPIC_PAGE_AVATAR),
+    );
+    if data.deleted {
+        crate::ui::components::avatars::paint_deleted(ui, avatar, data.avatar_radius);
+    } else {
+        crate::ui::components::avatars::paint(
+            ui,
+            avatar,
+            data.title,
+            data.accent,
+            data.photo,
+            data.avatar_radius,
+            false,
+            crate::tdlib::queue::Priority::Normal,
+        );
+    }
+    // 会话名 16 / 副标题 12：两行整块在页头里垂直居中，右侧让开关闭钮。
+    let text_left = avatar.right() + 10.0;
+    let text_right = (topic_sidebar_close_rect(head).left() - 8.0).max(text_left + 40.0);
+    let block_h = 20.0 + 16.0;
+    let text_rect = egui::Rect::from_min_max(
+        egui::pos2(text_left, content.center().y - block_h * 0.5),
+        egui::pos2(text_right, content.center().y + block_h * 0.5 + 2.0),
+    );
+    let mut text_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(text_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    text_ui.set_clip_rect(ui.clip_rect().intersect(content));
+    text_ui.spacing_mut().item_spacing.y = 1.0;
+    text_ui.add(
+        egui::Label::new(
+            egui::RichText::new(data.title)
+                .size(16.0)
+                .color(theme::text_primary()),
+        )
+        .truncate(),
+    );
+    if !data.subtitle.is_empty() {
+        text_ui.add(
+            egui::Label::new(
+                egui::RichText::new(data.subtitle)
+                    .size(12.0)
+                    .color(theme::text_muted()),
+            )
+            .truncate(),
+        );
+    }
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(head.left(), head.bottom() - 1.0),
+            Vec2::new(head.width(), 1.0),
+        ),
+        0.0,
+        theme::divider(),
+    );
+}
+
+/// 页头右端的关闭钮矩形。
+fn topic_sidebar_close_rect(head: Rect) -> Rect {
+    egui::Rect::from_center_size(
+        egui::pos2(
+            head.right() - TOPIC_SIDEBAR_PAD_X - TOPIC_SIDEBAR_CLOSE * 0.5,
+            head.center().y,
+        ),
+        Vec2::splat(TOPIC_SIDEBAR_CLOSE),
+    )
+}
+
+/// 页头右端的关闭钮：悬停圆底 + 关闭图标，返回点击响应。
+fn topic_sidebar_close(ui: &mut Ui, head: Rect) -> egui::Response {
+    let close = topic_sidebar_close_rect(head);
+    let response = ui
+        .interact(
+            close,
+            ui.scope_id().with("topic_sidebar_close"),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() {
+        ui.painter()
+            .circle_filled(close.center(), close.width() * 0.5, theme::list_hover());
+    }
+    icons::paint(ui, Icon::Close, close.shrink(6.0), theme::text_muted());
+    response
 }
 
 /// @ 提及选择器（输入框的 mention picker）：在输入条左上方弹出联系人候选。

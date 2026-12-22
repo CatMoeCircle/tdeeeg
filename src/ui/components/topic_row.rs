@@ -4,8 +4,8 @@
 //! - ui::pages::topics_panel：对话列表里展开的话题面板（list 布局 / 直通消息群组）；
 //! - ui::pages::message::topic_bar：对话页左侧话题栏、顶部 / 底部话题胶囊、右侧话题侧边栏。
 //!
-//! 方形话题头像（论坛话题 = 话题图标 emoji / 色块 + 首字母，私信话题 = 对方头像）+ 标题/时间 +
-//! 发送人/预览 + 未读角标；颜色一律走 theme，不写死深浅色。
+//! 话题头像（论坛话题 = 方形话题图标 emoji / 色块 + 首字母，私信话题 = 圆形用户头像）+
+//! 标题/时间 + 发送人/预览 + 未读角标；颜色一律走 theme，不写死深浅色。
 
 use eframe::egui::{
     self, Align, Color32, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2,
@@ -19,6 +19,10 @@ use crate::ui::components::icons::{self, Icon};
 pub const ROW_H: f32 = 68.0;
 /// 方形话题头像边长。
 pub const AVATAR: f32 = 44.0;
+/// 论坛话题头像圆角百分比（方形话题图标，约 rounded-xl）。
+const FORUM_AVATAR_RADIUS: u8 = 25;
+/// 私信话题（= 用户）头像圆角百分比：用户头像一律圆形。
+const USER_AVATAR_RADIUS: u8 = 100;
 /// 左侧图标栏单元高度（图标 36 + 标题一行）。
 pub const RAIL_CELL_H: f32 = 68.0;
 /// 行内左右内边距。
@@ -50,6 +54,16 @@ pub fn icon_color(color: i32) -> Color32 {
 /// 话题名首字母（论坛话题头像里的占位字形）。
 pub fn initial(item: &TopicItem) -> String {
     crate::store::topics::topic_initial(&item.title)
+}
+
+/// 话题头像该用哪一档圆角：私信话题画的是对方本人（用户头像 → 圆形），
+/// 论坛话题是话题图标（方形 → 25%）。
+pub fn avatar_radius_pct(item: &TopicItem) -> u8 {
+    if item.id.is_direct_messages() {
+        USER_AVATAR_RADIUS
+    } else {
+        FORUM_AVATAR_RADIUS
+    }
 }
 
 /// 方形话题头像。论坛话题画图标（emoji）或「色块 + 首字母」；私信话题画对方头像。
@@ -90,7 +104,7 @@ pub fn avatar_tinted(ui: &Ui, rect: Rect, item: &TopicItem, tint: Option<Color32
     if item.id.is_direct_messages() {
         if item.deleted {
             // 频道私信对方已注销 / 空账户：话题行头像同样画幽灵图标。
-            crate::ui::components::avatars::paint_deleted(ui, rect, 25);
+            crate::ui::components::avatars::paint_deleted(ui, rect, avatar_radius_pct(item));
         } else {
             crate::ui::components::avatars::paint(
                 ui,
@@ -98,8 +112,8 @@ pub fn avatar_tinted(ui: &Ui, rect: Rect, item: &TopicItem, tint: Option<Color32
                 &item.title,
                 item.accent,
                 item.photo.as_ref(),
-                // 话题行头像是 rounded-xl（约 25%），与聊天列表头像圆角设置无关。
-                25,
+                // 私信话题画的是对方本人：用户头像一律圆形，只有论坛话题才是方角。
+                avatar_radius_pct(item),
                 false,
                 crate::tdlib::queue::Priority::Normal,
             );
@@ -132,7 +146,7 @@ pub fn avatar_tinted(ui: &Ui, rect: Rect, item: &TopicItem, tint: Option<Color32
         }
         AvatarContent::Text => {}
     }
-    let radius = (rect.width() * 0.25).round() as u8;
+    let radius = (rect.width() * avatar_radius_pct(item) as f32 / 100.0).round() as u8;
     if item.is_general {
         // General 话题：灰底「#」；选中时底色染成强调色（选中态）。
         let fill = tint.unwrap_or_else(theme::divider);
@@ -619,4 +633,30 @@ pub fn all_topics_chip(ui: &mut Ui, active: bool) -> egui::Response {
         fg,
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::topics::TopicId;
+
+    #[test]
+    fn direct_message_topic_draws_circular_user_avatar() {
+        let item = TopicItem {
+            id: TopicId::DirectMessages(7),
+            title: "阿泽".into(),
+            ..TopicItem::default()
+        };
+        assert_eq!(avatar_radius_pct(&item), 100);
+    }
+
+    #[test]
+    fn forum_topic_keeps_square_icon_tile() {
+        let item = TopicItem {
+            id: TopicId::Forum(3),
+            title: "公告".into(),
+            ..TopicItem::default()
+        };
+        assert_eq!(avatar_radius_pct(&item), 25);
+    }
 }

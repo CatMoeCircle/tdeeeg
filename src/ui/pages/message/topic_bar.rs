@@ -6,7 +6,8 @@
 //!
 //! - [`left_rail`]：左侧 72pt 图标栏（方块图标 + 下方 9pt 名字）；
 //! - [`horizontal`]：顶部 / 底部 40pt 悬浮胶囊栏；
-//! - [`sidebar`]：右侧侧边栏内容（对话列表同款话题行，滚到接近底部回报 [`TopicBarAction::LoadMore`]）。
+//! - [`sidebar_header`] / [`sidebar_body`]：右侧侧边栏的标题行与列表内容（对话列表同款话题行，
+//!   滚到接近底部回报 [`TopicBarAction::LoadMore`]）；页头 / 面板宽度由调用方决定。
 //!
 //! 话题行 / 话题头像 / 胶囊控件都在 [`crate::ui::components::topic_row`] 里，这里只组合、不重画；
 //! 颜色一律走 [`crate::theme`]，图标走 [`crate::ui::components::icons`]。Esc 关闭话题栏、拉取 TDLib
@@ -27,7 +28,7 @@ use crate::ui::components::widgets;
 pub const BAR_H: f32 = 32.0;
 
 /// 侧边栏标题行高度（14pt 标题上下留白，底下贴 1pt 分隔线）。
-const SIDEBAR_HEAD_H: f32 = 38.0;
+pub const SIDEBAR_HEAD_H: f32 = 38.0;
 /// 侧边栏 / 悬浮栏的左右内边距。
 const SIDE_PAD: f32 = 8.0;
 /// 侧边栏滚到距内容底部这么近时回报 LoadMore。
@@ -133,15 +134,13 @@ pub fn horizontal(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
     action
 }
 
-/// 右侧话题侧边栏内容（宽度由调用方的 300pt 容器决定，面板底色 / 圆角也由调用方画）。
+/// 右侧话题侧边栏的列表内容（不画页头；面板底色 / 圆角 / 宽度都由调用方决定）。
 ///
-/// 顶部一行 14pt「话题」小标题 + 1pt 分隔线，下面是可选的「全部」入口
-/// （`show_all_topics`）与话题行列表（[`topic_row::row`]，当前话题高亮）。滚到接近
-/// 底部时回报 [`TopicBarAction::LoadMore`]，要不要真的再拉一页由 App 决定（本文件
-/// 不发请求）。
-pub fn sidebar(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
+/// 可选的「全部」入口（`show_all_topics`）与话题行列表（[`topic_row::row`]，当前话题
+/// 高亮）。滚到接近底部时回报 [`TopicBarAction::LoadMore`]，要不要真的再拉一页由 App
+/// 决定（本文件不发请求）。
+pub fn sidebar_body(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
     let mut action = TopicBarAction::None;
-    sidebar_header(ui);
     crate::ui::components::touch_scroll::prepare(ui, "topic_bar_sidebar");
     let out = crate::ui::components::touch_scroll::vertical("topic_bar_sidebar")
         .auto_shrink([false; 2])
@@ -187,7 +186,9 @@ pub fn sidebar(ui: &mut Ui, data: &TopicBarData<'_>) -> TopicBarAction {
 // ── 部件 ────────────────────────────────────────────────────
 
 /// 侧边栏顶部小标题：14pt「话题」+ 1pt 分隔线（两侧留 [`SIDE_PAD`]）。
-fn sidebar_header(ui: &mut Ui) {
+///
+/// 窄屏整页面板不用它（改画会话头像 + 会话名 / 副标题），宽屏侧栏用它。
+pub fn sidebar_header(ui: &mut Ui) {
     let (head, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), SIDEBAR_HEAD_H),
         Sense::hover(),
