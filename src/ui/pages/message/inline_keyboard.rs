@@ -7,7 +7,8 @@
 //! - 按钮是 8pt 圆角 + 1pt 描边 + 8×6 内边距 + 14pt Medium 字，标签居中并可换行；
 //! - 配色是 Telegram 原生按钮配色（见 `theme::inline_button`）：默认灰底描边、
 //!   Primary / Danger / Success 实心白字、Link 只有蓝字；
-//! - 前置 `icon_custom_emoji_id` 是 18pt 自定义 emoji；Buy 按钮右上角 12pt 信用卡角标；
+//! - 前置 `icon_custom_emoji_id` 是 18pt 自定义 emoji；有类型的按钮右上角 12pt 类型角标
+//!   （链接 / Mini App / 复制 / 支付 / 用户 / 切换内联等）；
 //! - Disabled 与回调等待中的按钮整块 50% 透明、不可点。
 //!
 //! 富文本消息里的按钮（`pageBlockButtonRow` / `richTextButton`）是另一套视觉
@@ -48,10 +49,14 @@ pub const LINE_HEIGHT: f32 = 20.0;
 pub const ICON: f32 = 18.0;
 /// 前置 emoji 与标签的间距。
 pub const ICON_GAP: f32 = 4.0;
-/// Buy 按钮额外的右内边距（= 20，覆盖 的右边 8）。
-pub const BUY_PAD_RIGHT: f32 = 20.0;
-/// Buy 角标边长。
-pub const BUY_ICON: f32 = 12.0;
+/// 类型角标的边长。
+pub const BADGE_ICON: f32 = 12.0;
+/// 类型角标距按钮右边缘。
+pub const BADGE_INSET_RIGHT: f32 = 6.0;
+/// 类型角标距按钮上边缘。
+pub const BADGE_INSET_TOP: f32 = 4.0;
+/// 带类型角标按钮额外的右内边距：给角标让位，避免标签压到角标。
+pub const BADGE_PAD_RIGHT: f32 = BADGE_ICON + BADGE_INSET_RIGHT + 2.0;
 /// 单行按钮的最小高度：20 行高 + 上下内边距 + 描边。
 pub const MIN_HEIGHT: f32 = LINE_HEIGHT + BUTTON_PAD_Y * 2.0 + BORDER * 2.0;
 /// 按钮最小宽度（极窄容器里不再继续压，宁可让文字换行）。
@@ -64,8 +69,8 @@ struct Cell {
     label: Arc<egui::Galley>,
     /// 前置自定义 emoji（`icon_custom_emoji_id`）。
     icon: Option<i64>,
-    /// Buy 按钮：右上角信用卡角标 + 额外右边距。
-    buy: bool,
+    /// 右上角的类型角标；无类型角标（回调等）为 None。
+    badge: Option<BadgeGlyph>,
     fill: Color32,
     hover: Color32,
     border: Color32,
@@ -122,8 +127,8 @@ pub fn natural_width_of(ui: &Ui, rows: &[Vec<InlineKeyboardButton>]) -> f32 {
 fn natural_button_width(ui: &Ui, button: &InlineKeyboardButton) -> f32 {
     let icon = (button.icon_custom_emoji_id > 0).then_some(button.icon_custom_emoji_id);
     let icon_w = if icon.is_some() { ICON + ICON_GAP } else { 0.0 };
-    let right = if is_buy(button) {
-        BUY_PAD_RIGHT
+    let right = if type_badge(button).is_some() {
+        BADGE_PAD_RIGHT
     } else {
         BUTTON_PAD_X
     };
@@ -144,6 +149,26 @@ fn layout_label(ui: &Ui, text: &str, wrap: f32, color: Color32) -> Arc<egui::Gal
 
 fn is_buy(button: &InlineKeyboardButton) -> bool {
     button.kind == "inlineKeyboardButtonTypeBuy"
+}
+
+/// 按钮右上角的类型角标字形。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BadgeGlyph {
+    /// Telegram 符号字体的实心字形（链接 / Web App / 复制 / 用户 / 切换内联等）。
+    Symbol(tgico::Symbol),
+    /// 买按钮沿用现有的 tgico 卡片图标。
+    Card,
+}
+
+/// 按按钮动作类型取右上角角标。
+///
+/// 图标语义与富文本按钮右侧的类型图标一致（`button_chip::type_glyph`），
+/// 但这里画在右上角；支付单独用卡片图标，回调类动作没有类型角标。
+fn type_badge(button: &InlineKeyboardButton) -> Option<BadgeGlyph> {
+    if is_buy(button) {
+        return Some(BadgeGlyph::Card);
+    }
+    crate::ui::pages::message::button_chip::type_glyph(&button.kind).map(BadgeGlyph::Symbol)
 }
 
 /// 按目标宽度排版整块键盘（不含光标处理）。
@@ -174,15 +199,19 @@ fn plan(ui: &Ui, buttons: &[Vec<InlineKeyboardButton>], inner: f32) -> Plan {
             };
             let icon = (button.icon_custom_emoji_id > 0).then_some(button.icon_custom_emoji_id);
             let icon_w = if icon.is_some() { ICON + ICON_GAP } else { 0.0 };
-            let buy = is_buy(button);
-            let right = if buy { BUY_PAD_RIGHT } else { BUTTON_PAD_X };
+            let badge = type_badge(button);
+            let right = if badge.is_some() {
+                BADGE_PAD_RIGHT
+            } else {
+                BUTTON_PAD_X
+            };
             let label_w = (width - BUTTON_PAD_X - right - icon_w - BORDER * 2.0).max(FONT_SIZE);
             let label = layout_label(ui, &button.text, label_w, text);
             height = height.max(label.size().y + BUTTON_PAD_Y * 2.0 + BORDER * 2.0);
             cells.push(Cell {
                 label,
                 icon,
-                buy,
+                badge,
                 fill,
                 hover,
                 border,
@@ -303,8 +332,8 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
 
             let content_left = button.left() + BUTTON_PAD_X;
             let content_right = button.right()
-                - if cell.buy {
-                    BUY_PAD_RIGHT
+                - if cell.badge.is_some() {
+                    BADGE_PAD_RIGHT
                 } else {
                     BUTTON_PAD_X
                 };
@@ -333,12 +362,21 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
                 cell.label.clone(),
                 cell.text,
             );
-            if cell.buy {
-                let badge = Rect::from_min_size(
-                    Pos2::new(button.right() - 6.0 - BUY_ICON, button.top() + 4.0),
-                    Vec2::splat(BUY_ICON),
+            if let Some(badge) = cell.badge {
+                let badge_rect = Rect::from_min_size(
+                    Pos2::new(
+                        button.right() - BADGE_INSET_RIGHT - BADGE_ICON,
+                        button.top() + BADGE_INSET_TOP,
+                    ),
+                    Vec2::splat(BADGE_ICON),
                 );
-                tgico::paint(ui, "card", badge, cell.text.gamma_multiply(0.8));
+                let color = cell.text.gamma_multiply(0.8);
+                match badge {
+                    BadgeGlyph::Symbol(symbol) => {
+                        tgico::paint_symbol(ui, symbol, badge_rect, color)
+                    }
+                    BadgeGlyph::Card => tgico::paint(ui, "card", badge_rect, color),
+                }
             }
 
             if hovered {
@@ -352,4 +390,60 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
         y += row.height + GAP;
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn button(kind: &str) -> InlineKeyboardButton {
+        InlineKeyboardButton {
+            kind: kind.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn type_badges_cover_bot_button_actions() {
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeUrl")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::ArrowUpRight))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeLoginUrl")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::ArrowUpRight))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeWebApp")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::Window))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeCopyText")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::Copy))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeUser")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::PersonCircle))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeSwitchInline")),
+            Some(BadgeGlyph::Symbol(tgico::Symbol::Share))
+        );
+        assert_eq!(
+            type_badge(&button("inlineKeyboardButtonTypeBuy")),
+            Some(BadgeGlyph::Card)
+        );
+    }
+
+    #[test]
+    fn callback_and_disabled_buttons_have_no_type_badge() {
+        for kind in [
+            "inlineKeyboardButtonTypeCallback",
+            "inlineKeyboardButtonTypeCallbackWithPassword",
+            "inlineKeyboardButtonTypeCallbackGame",
+            "inlineKeyboardButtonTypeDisabled",
+        ] {
+            assert_eq!(type_badge(&button(kind)), None, "{kind}");
+        }
+    }
 }

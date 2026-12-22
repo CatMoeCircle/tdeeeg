@@ -1697,7 +1697,15 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
     let text = "Void Bot 已上线：点下面的按钮开始";
     let mut view = message(id, outgoing, "Void Bot", text, date);
     view.inline_keyboard = vec![
-        vec![button("打开控制面板", "", "inlineKeyboardButtonTypeUrl", 0)],
+        vec![
+            button("打开控制面板", "", "inlineKeyboardButtonTypeUrl", 0),
+            button(
+                "打开 Mini App",
+                "buttonStylePrimary",
+                "inlineKeyboardButtonTypeWebApp",
+                0,
+            ),
+        ],
         vec![
             button("刷新状态", "", "inlineKeyboardButtonTypeCallback", 0),
             button(
@@ -1721,6 +1729,14 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
                 0,
             ),
         ],
+        vec![
+            button("复制链接", "", "inlineKeyboardButtonTypeCopyText", 0),
+            button("查看用户", "", "inlineKeyboardButtonTypeUser", 0),
+        ],
+        vec![
+            button("切换聊天", "", "inlineKeyboardButtonTypeSwitchInline", 0),
+            button("立即支付", "", "inlineKeyboardButtonTypeBuy", 0),
+        ],
         vec![{
             let mut long = button(
                 "把当前配置导出为分享链接并发送到收藏夹",
@@ -1732,10 +1748,12 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
             long.copy_text = Some("void://share/7f3".to_owned());
             long
         }],
-        vec![
-            button("立即购买", "", "inlineKeyboardButtonTypeBuy", 0),
-            button("暂不可用", "", "inlineKeyboardButtonTypeDisabled", 0),
-        ],
+        vec![button(
+            "暂不可用",
+            "",
+            "inlineKeyboardButtonTypeDisabled",
+            0,
+        )],
     ];
     view
 }
@@ -3071,6 +3089,9 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     let yesterday = today - 86_400;
     let mut views: Vec<MessageView> = Vec::new();
 
+    // 机器人内联键盘放在最前，TD_OPEN_CHAT=1005 的首屏即可完整查看各类型按钮角标。
+    views.push(inline_keyboard_msg(300, false, yesterday - 60));
+
     // ======================= 昨天 =======================
     // 加人：发送者栗子（3004）把阿泽（3003）拉进群；un1 = 栗子，un2 = 阿泽。
     // 注意 un2 的名字要靠 users 表解析（`ServiceMsg::member_names`），
@@ -3565,17 +3586,13 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(rich_text_msg(242, "栗子", today + 1240));
     // 日期实体：正文按 unix_time 重算后显示，实体用品牌色（与收到的消息一致）。
     views.push(date_entity_msg(
-        244,
+        9101,
         "栗子",
         today + 12 * 3600 + 1800,
         today + 1245,
     ));
     // 机器人动账通知：数字区域是 code 实体，验收「行内代码不加底色 + 点击复制」。
-    views.push(wallet_notice_msg(246, "快搜机器人", today + 1245));
-
-    // 机器人内联键盘（`replyMarkupInlineKeyboard`）：四种按钮样式 + 前置 emoji +
-    // 单按钮整行 / 双按钮等分 / 超长标签 / Buy 角标 / Disabled，一屏覆盖全部形态。
-    views.push(inline_keyboard_msg(300, false, today + 1250));
+    views.push(wallet_notice_msg(9103, "快搜机器人", today + 1245));
 
     let mut thread = message(243, false, "老王", "收到，我按这个顺序改", today + 1300);
     thread.reply_to = Some(ReplyPreview {
