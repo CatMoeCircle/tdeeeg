@@ -177,6 +177,9 @@ pub(super) fn text_body(
     msg_id: i64,
     selectable: bool,
 ) -> Option<TextTail> {
+    // 会话内搜索生效期间：正文 / caption 里的命中词和结果列表用同一份高亮底色，
+    // 跳过来就能看见命中位置。
+    let highlights = super::search::chat_highlight_ranges(ui.ctx(), &content.text);
     // 外层气泡在「自己发的消息」里是 right_to_left 布局；逐段绘制时会整段右对齐，
     // 这里统一放进 top_down(Align::Min) 的子 ui，保证每段都从左侧起排。
     ui.allocate_ui_with_layout(
@@ -186,9 +189,9 @@ pub(super) fn text_body(
             // 行距完全交给 line_height，关掉控件间距，避免每段之间多出默认 3pt。
             ui.spacing_mut().item_spacing.y = 0.0;
             if content.entities.is_empty() {
-                scan_body(ui, &content.text, width, msg_id, selectable)
+                scan_body(ui, &content.text, width, msg_id, selectable, &highlights)
             } else {
-                entity_body(ui, content, width, msg_id, selectable)
+                entity_body(ui, content, width, msg_id, selectable, &highlights)
             }
         },
     )
@@ -204,6 +207,7 @@ fn natural_text_width(ui: &Ui, content: &TextContent) -> f32 {
                 &content.text,
                 f32::INFINITY,
                 super::text_body_size(ui),
+                &[],
             ))
             .size()
             .x;
@@ -226,6 +230,7 @@ fn natural_text_width(ui: &Ui, content: &TextContent) -> f32 {
             quoted,
             false,
             super::text_body_size(ui),
+            &[],
         );
         let indent = if quoted { QUOTE_BAR_W + QUOTE_GAP } else { 0.0 };
         width = width.max(ui.painter().layout_job(job).size().x + indent);
@@ -247,8 +252,9 @@ fn scan_body(
     width: f32,
     msg_id: i64,
     selectable: bool,
+    highlights: &[std::ops::Range<usize>],
 ) -> Option<TextTail> {
-    let job = scan_job(text, width, super::text_body_size(ui));
+    let job = scan_job(text, width, super::text_body_size(ui), highlights);
     let galley = ui.painter().layout_job(job);
     if galley.size().x <= 0.0 || galley.size().y <= 0.0 {
         return None;
@@ -270,7 +276,12 @@ fn scan_body(
 }
 
 /// 回退路径的排版：按扫描到的链接切成若干 section（普通文字 / 链接）。
-fn scan_job(text: &str, max_w: f32, size: f32) -> egui::text::LayoutJob {
+fn scan_job(
+    text: &str,
+    max_w: f32,
+    size: f32,
+    highlights: &[std::ops::Range<usize>],
+) -> egui::text::LayoutJob {
     let plain = egui::TextFormat {
         font_id: FontId::proportional(size),
         color: theme::text_primary(),
@@ -290,15 +301,56 @@ fn scan_job(text: &str, max_w: f32, size: f32) -> egui::text::LayoutJob {
     for span in scan_links(text) {
         // scan_links 的区间都落在 char 边界上，直接切片安全。
         if span.start > cursor {
-            job.append(&text[cursor..span.start], 0.0, plain.clone());
+            append_highlighted(&mut job, text, cursor..span.start, &plain, highlights);
         }
-        job.append(&text[span.start..span.end], 0.0, link.clone());
+        append_highlighted(&mut job, text, span.start..span.end, &link, highlights);
         cursor = span.end;
     }
     if cursor < text.len() {
-        job.append(&text[cursor..], 0.0, plain);
+        append_highlighted(&mut job, text, cursor..text.len(), &plain, highlights);
     }
     job
+}
+
+/// 追加一段文字；命中搜索高亮的字节区间再切成小段，命中段套高亮底色。
+fn append_highlighted(
+    job: &mut egui::text::LayoutJob,
+    text: &str,
+    range: std::ops::Range<usize>,
+    format: &egui::TextFormat,
+    highlights: &[std::ops::Range<usize>],
+) {
+    let (from, to) = (range.start.min(text.len()), range.end.min(text.len()));
+    if highlights.is_empty() || from >= to {
+        job.append(&text[from..to], 0.0, format.clone());
+        return;
+    }
+    let mut cursor = from;
+    for highlight in highlights {
+        if highlight.end <= cursor {
+            continue;
+        }
+        if highlight.start >= to {
+            break;
+        }
+        let lo = highlight.start.max(cursor);
+        let hi = highlight.end.min(to);
+        if !text.is_char_boundary(lo) || !text.is_char_boundary(hi) {
+            continue;
+        }
+        if lo > cursor {
+            job.append(&text[cursor..lo], 0.0, format.clone());
+        }
+        if hi > lo {
+            let mut marked = format.clone();
+            marked.background = theme::brand_soft();
+            job.append(&text[lo..hi], 0.0, marked);
+        }
+        cursor = hi;
+    }
+    if cursor < to {
+        job.append(&text[cursor..to], 0.0, format.clone());
+    }
 }
 
 /// 有实体时的正文：按段落绘制，引用块段落加左侧竖条并内缩。
@@ -308,6 +360,7 @@ fn entity_body(
     width: f32,
     msg_id: i64,
     selectable: bool,
+    highlights: &[std::ops::Range<usize>],
 ) -> Option<TextTail> {
     let text = content.text.as_str();
     let map = TextMap::new(text);
@@ -356,6 +409,7 @@ fn entity_body(
             quoted,
             revealed,
             super::text_body_size(ui),
+            highlights,
         );
         // 揭示动画期间：底图保持「原文透明」的隐藏排版；另排一份可见正文，
         // 只画在中央扩散的洞口内（洞口外仍是粒子遮罩，清晰原文不会提前漏出）。
@@ -371,6 +425,7 @@ fn entity_body(
                 quoted,
                 true,
                 super::text_body_size(ui),
+                highlights,
             );
             Some(ui.painter().layout_job(visible_job))
         } else {
@@ -1086,6 +1141,7 @@ fn paragraph_job(
     quoted: bool,
     revealed: bool,
     size: f32,
+    highlights: &[std::ops::Range<usize>],
 ) -> (egui::text::LayoutJob, Vec<EntityLink>, Vec<(usize, usize)>) {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = max_w.max(1.0);
@@ -1103,17 +1159,21 @@ fn paragraph_job(
         }
         // 剧透不显示原文：文字照常排版（宽度 / 换行稳定），字形画成透明色，
         // 由同一段文字的粒子遮罩顶替（也是「原文画成透明色」）。
-        let piece = {
-            let from = map.byte(start);
-            let to = map.byte(end);
-            text.get(from..to).unwrap_or_default().to_owned()
-        };
+        let from = map.byte(start);
+        let to = map.byte(end);
         // 揭示后按普通文字排版，但不再套用 spoiler 的隐藏样式。
         let mut format_style = style;
         if revealed {
             format_style.spoiler = false;
         }
-        job.append(&piece, 0.0, style_format(format_style, quoted, size));
+        let format = style_format(format_style, quoted, size);
+        // 剧透没揭示时正文是透明的，别再往上面铺高亮底色（会露出挡不住的色块）。
+        let marks: &[std::ops::Range<usize>] = if style.spoiler && !revealed {
+            &[]
+        } else {
+            highlights
+        };
+        append_highlighted(&mut job, text, from..to, &format, marks);
         // 链接类实体（URL / 邮箱）与 @提及 / 隐藏用户名都可点：
         // 提及保持品牌色不加下划线，但同样挂手型光标并派发跳转。
         // 行内代码也走这里：把它包成「点击复制」超链接（不画链接色 / 下划线

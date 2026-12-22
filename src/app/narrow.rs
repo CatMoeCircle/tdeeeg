@@ -825,7 +825,15 @@ impl App {
             }
             BackTarget::Thread => self.thread = None,
             BackTarget::TopicsSidebar => self.topics.sidebar_open = false,
-            BackTarget::MessageSearch => self.message_detail.search.close(),
+            BackTarget::MessageSearch => {
+                if self.message_detail.search.step_back() {
+                    if let Some(chat_id) = self.selected_chat {
+                        self.apply_search_criteria(chat_id);
+                    }
+                } else {
+                    self.close_message_search();
+                }
+            }
             BackTarget::SenderPicker => {
                 self.sender_picker.open = false;
                 crate::ui::pages::message::sender_picker::close();

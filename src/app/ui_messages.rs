@@ -760,35 +760,59 @@ impl App {
         {
             self.message_detail.search_due_at = None;
             let query = self.message_detail.search.query.clone();
-            if self.message_detail.search.submit() {
-                self.search_messages(&query, Some(chat_id));
-                self.message_detail
-                    .search
-                    .set_generation(self.chat_actions.search.generation);
+            if self.message_detail.search.mode
+                == crate::ui::pages::message::search::SearchMode::Members
+            {
+                self.request_search_members(chat_id, &query);
+            } else {
+                if self.message_detail.search.submit() {
+                    self.search_messages(&query, Some(chat_id));
+                    self.message_detail
+                        .search
+                        .set_generation(self.chat_actions.search.generation);
+                }
             }
         }
-        if self.message_detail.search.open {
+        // 回包还没到（链路上仍有请求在飞）时不写结果：否则会用「空结果」覆盖刚提交的
+        // 查询，界面在结果到达前先闪一条「无结果」。pending 才是这期间的真实状态。
+        if self.message_detail.search.open && !self.chat_actions.search.pending {
             let generation = self.chat_actions.search.generation;
             let query = self.chat_actions.search.query.clone();
+            let sender = self.chat_actions.search.sender;
             let results = self
                 .chat_actions
                 .search
                 .results
                 .iter()
                 .map(|message| {
-                    (
-                        message.id,
-                        if message.text.is_empty() {
-                            message.content.kind().to_owned()
+                    // 结果快照不走消息行的整表补全：发送者按会话 / 用户缓存现查，
+                    // 别把 messageSenderChat 的占位「对方」直接端上桌。
+                    let (sender, photo, accent, deleted) = self.search_sender_meta(message);
+                    ui::pages::message::search::SearchRow {
+                        message_id: message.id,
+                        text: if message.text.is_empty() {
+                            // 媒体 / 文件的命中词通常在 caption 里：预览优先用正文摘要，
+                            // 只有摘要也为空时才退回「[图片]」这类类型标签。
+                            let plain = message.content.plain_text();
+                            if plain.is_empty() {
+                                message.content.kind().to_owned()
+                            } else {
+                                plain.to_owned()
+                            }
                         } else {
                             message.text.clone()
                         },
-                    )
+                        sender,
+                        date: message.date,
+                        accent,
+                        photo,
+                        deleted,
+                    }
                 })
                 .collect();
             self.message_detail
                 .search
-                .accept_results(generation, &query, results);
+                .accept_results(generation, &query, sender, results);
         }
 
         // UI 状态借给组件（画完原样还回，组件不持有 App）。
@@ -1025,6 +1049,23 @@ impl App {
                 crate::ui::components::toast::warning(crate::i18n::tr_owned("LimitReached"));
             }
             ui.ctx().request_repaint();
+        }
+        // 结果面板展开时点了消息区空白处：只收起列表，搜索条与查询保留，
+        // 再点搜索图标 / 输入框重新展开。
+        // 页头（返回 / 标题 / 搜索 / 更多）不算空白：点搜索图标这一帧既要展开列表，
+        // 不能再被这里立刻收起（从别的软件切回来时，按下与抬起会落在同一帧）。
+        let header_bottom = pane.top() + out.header_band_height;
+        let outside_press = ui.ctx().input(|input| input.pointer.primary_pressed())
+            && ui
+                .ctx()
+                .input(|input| input.pointer.interact_pos())
+                .is_some_and(|pos| {
+                    pos.y > header_bottom
+                        && pane.contains(pos)
+                        && !search.overlay_rect.is_some_and(|panel| panel.contains(pos))
+                });
+        if search.open && !search.results_collapsed && outside_press {
+            search.collapse_results();
         }
         // 右键预取的 TDLib 请求在借用结束后统一发出（V1：菜单权限来自 getMessageProperties）。
         for (cid, mid) in p0_prefetch_properties {
@@ -1405,11 +1446,16 @@ impl App {
                         }
                     }
                     ui::pages::message::search::SearchAction::Close => {
-                        self.chat_actions.search.query.clear();
-                        self.chat_actions.search.results.clear();
+                        self.close_message_search();
                     }
                     ui::pages::message::search::SearchAction::Select(id) => {
                         self.jump_to_message(id)
+                    }
+                    ui::pages::message::search::SearchAction::CriteriaChanged => {
+                        self.apply_search_criteria(chat_id);
+                    }
+                    ui::pages::message::search::SearchAction::JumpToDate => {
+                        self.open_search_jump_date(chat_id);
                     }
                     ui::pages::message::search::SearchAction::None => {}
                 },
@@ -1911,7 +1957,7 @@ impl App {
                 StrangerBlockConfirm {
                     chat_id,
                     user_id,
-                    // 官方 / Unigram 的屏蔽弹窗默认勾选「删除此次聊天」：确认后会话移出列表并关闭。
+                    // 屏蔽弹窗默认勾选「删除此次聊天」：确认后会话移出列表并关闭。
                     delete_chat: true,
                 },
             );
@@ -2010,7 +2056,7 @@ impl App {
             .unwrap_or_default();
         let dialog_title = crate::i18n::tr_key_fmt("BlockUserTitle", &[("0", &title)]);
         let dialog_body = crate::i18n::tr_key_fmt("BlockUserAlert", &[("0", &title)]);
-        // 「删除此次聊天」默认勾选（官方 / Unigram 同款）：勾上才在拉黑后删会话并关对话。
+        // 「删除此次聊天」默认勾选：勾上才在拉黑后删会话并关对话。
         let delete_label = crate::i18n::tr("DeleteThisChat", "Delete this chat");
         let mut delete_chat = confirm.delete_chat;
         let outcome = settings_kit::modal_dialog(
@@ -2233,7 +2279,7 @@ fn stranger_block_confirm_id() -> egui::Id {
 struct StrangerBlockConfirm {
     chat_id: i64,
     user_id: i64,
-    /// 确认后是否同时删除会话（官方 / Unigram 默认勾选）。
+    /// 确认后是否同时删除会话（默认勾选）。
     delete_chat: bool,
 }
 

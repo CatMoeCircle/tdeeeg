@@ -75,6 +75,101 @@ impl App {
         self.reply_author_label(view.sender_id, &view.sender)
     }
 
+    /// 搜索结果行的发送者显示（名字 / 头像 / 配色 / 注销），与消息行同一套解析。
+    ///
+    /// 搜索结果是一份独立的 `MessageView` 快照，不走 `resolve_message_meta` 的整表补全，
+    /// 直接用原始 `sender` 会把 `messageSenderChat` 显示成占位的「对方」。这里按
+    /// 会话表 → 转发来源 → 署名 → 用户的顺序解析：关联频道同步到讨论群的消息，
+    /// TDLib 的 sender 与转发来源都是那个频道，标题还没缓存时至少用上频道署名。
+    pub(super) fn search_sender_meta(
+        &self,
+        message: &MessageView,
+    ) -> (String, Option<crate::store::models::AvatarPhoto>, u8, bool) {
+        let them = crate::i18n::tr_owned("own.common.them").to_owned();
+        if message.outgoing {
+            return (
+                crate::i18n::tr_owned("own.common.me").to_owned(),
+                None,
+                message.accent,
+                false,
+            );
+        }
+        let signature = message
+            .signature
+            .as_deref()
+            .map(str::trim)
+            .filter(|signature| !signature.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                message
+                    .forward
+                    .as_ref()
+                    .and_then(|forward| forward.original_author.clone())
+            });
+        if message.sender_chat {
+            if let Some(chat) = self.chat_by_id(message.sender_id) {
+                if !chat.title.trim().is_empty() {
+                    return (chat.title.clone(), chat.photo.clone(), chat.accent, false);
+                }
+            }
+            if let Some(forward) = message.forward.as_ref() {
+                if !forward.from.trim().is_empty() {
+                    return (
+                        forward.from.clone(),
+                        forward.photo.clone(),
+                        forward.accent,
+                        forward.deleted,
+                    );
+                }
+            }
+            if let Some(signature) = signature {
+                return (
+                    signature,
+                    message.forward.as_ref().and_then(|f| f.photo.clone()),
+                    message
+                        .forward
+                        .as_ref()
+                        .map(|forward| forward.accent)
+                        .unwrap_or(message.accent),
+                    false,
+                );
+            }
+            return (them, message.sender_photo.clone(), message.accent, false);
+        }
+        if let Some(user) = self.users.get(&message.sender_id) {
+            let name = user.display();
+            if !name.trim().is_empty() {
+                return (name, user.photo.clone(), user.accent, user.deleted);
+            }
+        }
+        if let Some(forward) = message.forward.as_ref() {
+            if let Some(author) = forward.original_author.as_deref() {
+                if !author.trim().is_empty() {
+                    return (
+                        author.trim().to_owned(),
+                        forward.photo.clone(),
+                        forward.accent,
+                        forward.deleted,
+                    );
+                }
+            }
+        }
+        if !message.sender.trim().is_empty() && message.sender != them {
+            return (
+                message.sender.clone(),
+                message.sender_photo.clone(),
+                message.accent,
+                message.sender_deleted,
+            );
+        }
+        (
+            them,
+            message.sender_photo.clone(),
+            message.accent,
+            message.sender_deleted,
+        )
+    }
+
     /// 按发送者身份取对端强调色与回复头底纹 emoji（`MessageView.background_emoji` 的来源）。
     ///
     /// 用户发送者查 users；以群组 / 频道身份发送（含匿名管理员）查 chats。

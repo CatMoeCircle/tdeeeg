@@ -490,6 +490,14 @@ impl App {
         // 4. 完全空闲 → 200ms，TDLib 推送照样会被收。
         let video_state = super::media::video_tick_state();
         let one_frame = crate::pacing::frame_interval(ui.ctx());
+        // 会话内搜索的防抖到点要能醒来发请求：窗口安静下来时帧率降到 200ms（效率模式
+        // 500ms）一档，只靠分档唤醒会让刚输完的搜索明显迟一拍才发出去。
+        // 没有会话时（离页 / 关搜索前残留）不参与，避免拿一个永远到不了点的期限空转。
+        let search_wait = self
+            .message_detail
+            .search_due_at
+            .filter(|_| self.selected_chat.is_some())
+            .map(|at| Duration::from_secs_f64((at - self.clock).max(0.0)));
         let tier = if animating || bridge_busy || music_busy || self.wants_frames() {
             one_frame
         } else if let Some(interval) = sticker_interval {
@@ -521,6 +529,8 @@ impl App {
         };
         // 待提交的草稿 / 等待回包兜底优先于空闲置顶：到点必须能醒来发请求或收敛状态。
         let tier = draft_wait.map_or(tier, |wait| tier.min(wait));
+        // 搜索防抖同理；已过期时按一个显示帧重试，不在同一帧里空转。
+        let tier = search_wait.map_or(tier, |wait| tier.min(wait.max(one_frame)));
         // 等待要扣掉本帧已经花掉的时间（request_repaint_after 从调用这一刻起算）：
         // 用帧起点算已耗时，下一帧的唤醒时刻才正好落在「本帧起点 + 一个显示帧」，
         // 不会每帧往后再漂一段、攒够一个 vsync 就整帧丢掉（见 pacing::next_frame_wait）。
@@ -1166,6 +1176,20 @@ impl App {
             ) {
                 self.date_picker_open = false;
                 self.handle_date_picker_action(&ctx, action);
+            }
+        }
+        // 会话内搜索的「跳转到日期」日历弹窗。
+        if let Some(mut state) = self.message_detail.search.jump_date.take() {
+            let ctx = ui.ctx().clone();
+            match crate::ui::pages::message::search::date_dialog(&ctx, &mut state) {
+                crate::ui::pages::message::search::JumpDateAction::Picked {
+                    chat_id,
+                    unix_time,
+                } => self.jump_chat_to_date(chat_id, unix_time),
+                crate::ui::pages::message::search::JumpDateAction::Cancelled => {}
+                crate::ui::pages::message::search::JumpDateAction::None => {
+                    self.message_detail.search.jump_date = Some(state);
+                }
             }
         }
         // 「查看壁纸」全屏预览 + 移除确认：整窗覆盖层，放在背景冻结路径也走得到的

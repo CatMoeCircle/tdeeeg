@@ -8,8 +8,20 @@ use super::*;
 use crate::app::chat_actions::local_file;
 use crate::app::chat_actions::{message_text_for_translation, parse_translate_extra};
 use crate::data::poll_media::PollMedia;
-use crate::store::models::{ChatItem, ChatKind, MessageView, UserInfo};
+use crate::store::models::{
+    unix_now, ChatItem, ChatKind, MessageSenderId, MessageView, UserInfo,
+};
 use crate::tdlib::api::td_api as td;
+
+fn td_sender(sender: MessageSenderId) -> td::MessageSender {
+    match sender {
+        MessageSenderId::User(user_id) => td::MessageSender::messageSenderUser { user_id },
+        MessageSenderId::Chat(chat_id) => td::MessageSender::messageSenderChat { chat_id },
+    }
+}
+
+/// 会话内搜索一页的条数：够填满结果卡片滚动，又不会让 TDLib 一次找太多。
+const SEARCH_PAGE: i32 = 40;
 
 /// 定时状态 JSON → 出站声明层值（只用于 editMessageSchedulingState / sendMessage 出站包装）。
 /// 入站不做 typed 反序列化，这里按 @type 手工构造出站值。
@@ -138,33 +150,121 @@ fn apply_created_chat_details(
 impl App {
     pub(crate) fn search_messages(&mut self, query: &str, chat_id: Option<i64>) {
         let query = query.trim().to_owned();
+        let sender = self.message_detail.search.sender;
+        let empty = query.is_empty() && sender.is_none();
         let generation = self.chat_actions.search.generation.wrapping_add(1);
         self.chat_actions.search.query = query.clone();
         self.chat_actions.search.chat_id = chat_id;
+        self.chat_actions.search.sender = sender;
         self.chat_actions.search.results.clear();
-        self.chat_actions.search.pending = !query.is_empty();
+        self.chat_actions.search.pending = !empty;
         self.chat_actions.search.generation = generation;
-        if query.is_empty() {
+        if empty {
             return;
         }
         let Some(chat_id) = chat_id else { return };
         if self.mock {
             let q = query.to_lowercase();
+            let me = self.self_user_id;
             self.chat_actions.search.results = self
                 .messages
                 .iter()
-                .filter(|message| message.text.to_lowercase().contains(&q))
+                .filter(|message| {
+                    message.text.to_lowercase().contains(&q)
+                        && match sender {
+                            None => true,
+                            Some(MessageSenderId::User(id)) => {
+                                if me == Some(id) {
+                                    message.outgoing
+                                } else {
+                                    !message.sender_chat && message.sender_id == id
+                                }
+                            }
+                            Some(MessageSenderId::Chat(id)) => {
+                                message.sender_chat && message.sender_id == id
+                            }
+                        }
+                })
                 .cloned()
                 .collect();
             self.chat_actions.search.pending = false;
             return;
         }
+        // 秘密聊天没有服务端消息库：searchChatMessages 带非空查询会被 TDLib 直接拒绝，
+        // 必须走 searchSecretMessages（同样返回 foundMessages，回包在同一 key 上处理）。
+        // 它也不接受 sender_id / topic_id，筛选条件在这里一律不带。
+        let secret = self
+            .chat_by_id(chat_id)
+            .is_some_and(|chat| chat.kind == ChatKind::Secret);
+        let request = if secret {
+            crate::tdlib::api::TdRequest::from(
+                td::search_secret_messages(chat_id, query, String::new(), SEARCH_PAGE)
+                    .filter(td::SearchMessagesFilter::searchMessagesFilterEmpty),
+            )
+        } else {
+            let mut request = td::search_chat_messages(chat_id, query, 0, 0, SEARCH_PAGE)
+                .filter(td::SearchMessagesFilter::searchMessagesFilterEmpty);
+            if let Some(sender) = sender {
+                request = request.sender_id(td_sender(sender));
+            }
+            if let Some(topic) = self.message_search_topic(chat_id) {
+                request = request.topic_id(topic);
+            }
+            crate::tdlib::api::TdRequest::from(request)
+        };
         let _ = self.queue.push(
             format!("p0_search:{generation}:{chat_id}"),
             Priority::High,
-            td::search_chat_messages(chat_id, query, 0, 0, 40)
-                .filter(td::SearchMessagesFilter::searchMessagesFilterEmpty),
+            request,
         );
+    }
+
+    /// 关闭会话内搜索：清掉 App 侧缓存的查询 / 结果 / 成员候选，并作废在飞回包。
+    pub(crate) fn close_message_search(&mut self) {
+        self.message_detail.search.close();
+        self.message_detail.search_due_at = None;
+        self.chat_actions.search.query.clear();
+        self.chat_actions.search.results.clear();
+        self.chat_actions.search.pending = false;
+        self.chat_actions.search.sender = None;
+        self.chat_actions.search.member_ids.clear();
+        self.chat_actions.search.generation = self.chat_actions.search.generation.wrapping_add(1);
+        self.chat_actions.search.members_generation =
+            self.chat_actions.search.members_generation.wrapping_add(1);
+    }
+
+    /// 搜索模式切换后的收敛：成员选择 → 拉候选；按成员筛选 → 立即搜；回到文本 → 清结果。
+    pub(crate) fn apply_search_criteria(&mut self, chat_id: i64) {
+        use crate::ui::pages::message::search::SearchMode;
+        self.message_detail.search_due_at = None;
+        match self.message_detail.search.mode {
+            SearchMode::Members => {
+                self.chat_actions.search.results.clear();
+                self.chat_actions.search.pending = false;
+                self.chat_actions.search.sender = None;
+                let query = self.message_detail.search.query.clone();
+                self.request_search_members(chat_id, &query);
+            }
+            SearchMode::TextByMember => {
+                let query = self.message_detail.search.query.clone();
+                if self.message_detail.search.submit() {
+                    self.search_messages(&query, Some(chat_id));
+                    self.message_detail
+                        .search
+                        .set_generation(self.chat_actions.search.generation);
+                }
+            }
+            SearchMode::Text => {
+                self.chat_actions.search.member_ids.clear();
+                self.chat_actions.search.members_generation =
+                    self.chat_actions.search.members_generation.wrapping_add(1);
+                let query = self.message_detail.search.query.clone();
+                self.search_messages(&query, Some(chat_id));
+                self.message_detail
+                    .search
+                    .set_generation(self.chat_actions.search.generation);
+            }
+        }
     }
 
     pub(crate) fn on_p0_search_results(
@@ -195,6 +295,26 @@ impl App {
         }
         self.chat_actions.search.results = results;
         self.chat_actions.search.pending = false;
+        // 结果行的发送者可能是没缓存的频道 / 群组身份或用户：补一次实体查询，
+        // 回包进缓存后结果行按缓存重解析（搜索行每帧现查，不需要重新发请求）。
+        let mut missing_chats: Vec<i64> = Vec::new();
+        let mut missing_users: Vec<i64> = Vec::new();
+        for message in &self.chat_actions.search.results {
+            if message.sender_chat {
+                missing_chats.push(message.sender_id);
+                if message.forward_chat_id != 0 {
+                    missing_chats.push(message.forward_chat_id);
+                }
+            } else if message.sender_id > 0 {
+                missing_users.push(message.sender_id);
+            }
+        }
+        for id in missing_chats {
+            self.request_sender_chat(id);
+        }
+        for id in missing_users {
+            self.request_user(id, "search");
+        }
         if let Some(chat_id) = chat_id {
             if self.selected_chat == Some(chat_id) {
                 for result in &self.chat_actions.search.results {
@@ -203,7 +323,311 @@ impl App {
                     }
                 }
                 self.messages.sort_by_key(|message| message.id);
+                // 新并进来的命中消息同样要过一遍发送者 / 引用补全，否则跳过去那一刻
+                // 气泡上的名字还停在占位「对方」。
+                self.mark_message_meta_dirty();
             }
+        }
+    }
+
+    /// 会话内搜索失败 / 超时：收起加载态并提示，否则结果区会一直停在转圈（V3）。
+    ///
+    /// 只有回包仍属于当前这一轮查询（代数 + 会话都对得上）才改界面状态；代数已经翻页
+    /// 说明用户在等的是更新的那次搜索，旧回包的失败不该清掉它的加载态。
+    pub(crate) fn fail_message_search(&mut self, extra: &str, reason: &str) {
+        let mut parts = extra
+            .strip_prefix("p0_search:")
+            .unwrap_or_default()
+            .split(':');
+        let generation = parts.next().and_then(|value| value.parse::<u64>().ok());
+        let chat_id = parts.next().and_then(|value| value.parse::<i64>().ok());
+        eprintln!("[tdlib] 会话内搜索失败（{extra}）：{reason}");
+        let (Some(generation), Some(chat_id)) = (generation, chat_id) else {
+            return;
+        };
+        if self.chat_actions.search.generation != generation
+            || self.chat_actions.search.chat_id != Some(chat_id)
+        {
+            return;
+        }
+        self.chat_actions.search.results.clear();
+        self.chat_actions.search.pending = false;
+        crate::ui::components::toast::error(format!("搜索失败：{reason}"));
+    }
+
+    /// 当前会话的搜索话题范围：论坛话题 / 频道私信话题只在本话题内搜，与消息流一致。
+    fn message_search_topic(&self, chat_id: i64) -> Option<td::MessageTopic> {
+        let topic = self.topics.current.filter(|topic| topic.chat_id == chat_id)?;
+        match topic.id {
+            crate::store::topics::TopicId::Forum(id) => {
+                Some(td::MessageTopic::messageTopicForum { forum_topic_id: id })
+            }
+            crate::store::topics::TopicId::DirectMessages(id) => Some(
+                td::MessageTopic::messageTopicDirectMessages {
+                    direct_messages_chat_topic_id: id,
+                },
+            ),
+        }
+    }
+
+    /// 成员选择里的候选：空查询先放自己，再异步取当前会话可提及的成员。
+    ///
+    /// 请求 key 为 `p0_search_members:{generation}:{chat_id}`，回包由
+    /// [Self::on_p0_search_members] 写回；成员列表属搜索条件，不是消息结果。
+    pub(crate) fn request_search_members(&mut self, chat_id: i64, query: &str) {
+        let query = query.trim().to_owned();
+        let generation = self.chat_actions.search.members_generation.wrapping_add(1);
+        self.chat_actions.search.members_generation = generation;
+        self.chat_actions.search.chat_id = Some(chat_id);
+        self.chat_actions.search.member_ids.clear();
+        self.message_detail.search.members_pending = true;
+        if self.mock {
+            self.fill_mock_search_members(&query);
+            return;
+        }
+        if query.is_empty() {
+            if let Some(me) = self.self_user_id {
+                if self.users.contains_key(&me) {
+                    self.chat_actions
+                        .search
+                        .member_ids
+                        .push(MessageSenderId::User(me));
+                }
+            }
+        }
+        let filter = td::ChatMembersFilter::chatMembersFilterMention {
+            topic_id: self.message_search_topic(chat_id),
+        };
+        let _ = self.queue.push(
+            format!("p0_search_members:{generation}:{chat_id}"),
+            Priority::High,
+            td::search_chat_members(chat_id, query, 20).filter(filter),
+        );
+    }
+
+    /// `searchChatMembers` 回包：追加成员 id 并投影成选择器行。
+    pub(crate) fn on_p0_search_members(
+        &mut self,
+        generation: u64,
+        chat_id: i64,
+        update: &Value,
+    ) {
+        if self.chat_actions.search.members_generation != generation
+            || self.chat_actions.search.chat_id != Some(chat_id)
+            || !self.message_detail.search.open
+            || self.message_detail.search.mode
+                != crate::ui::pages::message::search::SearchMode::Members
+            || self.message_detail.search.chat_id != Some(chat_id)
+        {
+            return;
+        }
+        let me = self.self_user_id;
+        let mut seen: std::collections::HashSet<MessageSenderId> =
+            self.chat_actions.search.member_ids.iter().copied().collect();
+        for member in update
+            .get("members")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(sender) = member.get("member_id").and_then(MessageSenderId::from_json)
+            else {
+                continue;
+            };
+            if matches!(sender, MessageSenderId::User(id) if Some(id) == me) {
+                continue;
+            }
+            if seen.insert(sender) {
+                self.chat_actions.search.member_ids.push(sender);
+            }
+        }
+        self.rebuild_search_members();
+    }
+
+    /// 把成员 id 列表投影为选择器行（名字 / 头像查本地缓存，缺的排 getUser）。
+    pub(crate) fn rebuild_search_members(&mut self) {
+        if !self.message_detail.search.open
+            || self.message_detail.search.mode
+                != crate::ui::pages::message::search::SearchMode::Members
+        {
+            return;
+        }
+        let ids = self.chat_actions.search.member_ids.clone();
+        let mut rows = Vec::with_capacity(ids.len());
+        for sender in ids {
+            rows.push(self.search_member_row(sender));
+            if let MessageSenderId::User(id) = sender {
+                if !self.users.contains_key(&id) {
+                    let _ = self.queue.push(
+                        format!("search_member_user:{id}"),
+                        Priority::Low,
+                        td::get_user(id),
+                    );
+                }
+            }
+        }
+        self.message_detail.search.set_members(rows);
+    }
+
+    fn search_member_row(
+        &self,
+        sender: MessageSenderId,
+    ) -> crate::ui::pages::message::search::SearchMember {
+        use crate::ui::pages::message::search::SearchMember;
+        match sender {
+            MessageSenderId::User(user_id) => match self.users.get(&user_id) {
+                Some(user) => SearchMember {
+                    sender,
+                    name: user.display(),
+                    username: user.username.clone().unwrap_or_default(),
+                    accent: user.accent,
+                    photo: user.photo.clone(),
+                    deleted: user.deleted,
+                },
+                None => SearchMember {
+                    sender,
+                    name: crate::i18n::tr_named(
+                        "own.appdata.user_user_id",
+                        &[("user_id", &user_id.to_string())],
+                    ),
+                    username: String::new(),
+                    accent: user_id.rem_euclid(8) as u8,
+                    photo: None,
+                    deleted: false,
+                },
+            },
+            MessageSenderId::Chat(chat_id) => match self.chat_by_id(chat_id) {
+                Some(chat) => SearchMember {
+                    sender,
+                    name: chat.title.clone(),
+                    username: String::new(),
+                    accent: chat.accent,
+                    photo: chat.photo.clone(),
+                    deleted: false,
+                },
+                None => SearchMember {
+                    sender,
+                    name: crate::i18n::tr_named(
+                        "own.appdata.chat_chat_id",
+                        &[("chat_id", &chat_id.to_string())],
+                    ),
+                    username: String::new(),
+                    accent: chat_id.rem_euclid(8) as u8,
+                    photo: None,
+                    deleted: false,
+                },
+            },
+        }
+    }
+
+    /// 示例数据的成员候选：取当前会话消息里出现过的发送者 + 自己。
+    fn fill_mock_search_members(&mut self, query: &str) {
+        use crate::ui::pages::message::search::SearchMember;
+        let needle = query.to_lowercase();
+        let mut rows: Vec<SearchMember> = Vec::new();
+        let mut seen: std::collections::HashSet<MessageSenderId> =
+            std::collections::HashSet::new();
+        if needle.is_empty() {
+            if let Some(me) = self.self_user_id {
+                if let Some(user) = self.users.get(&me) {
+                    let sender = MessageSenderId::User(me);
+                    seen.insert(sender);
+                    rows.push(SearchMember {
+                        sender,
+                        name: user.display(),
+                        username: user.username.clone().unwrap_or_default(),
+                        accent: user.accent,
+                        photo: user.photo.clone(),
+                        deleted: user.deleted,
+                    });
+                }
+            }
+        }
+        for message in &self.messages {
+            if message.outgoing || message.sender_id == 0 {
+                continue;
+            }
+            let sender = if message.sender_chat {
+                MessageSenderId::Chat(message.sender_id)
+            } else {
+                MessageSenderId::User(message.sender_id)
+            };
+            if !seen.insert(sender) {
+                continue;
+            }
+            let mut row = self.search_member_row(sender);
+            if row.photo.is_none() && row.username.is_empty() {
+                row.name = message.sender.clone();
+                row.accent = message.accent;
+            }
+            if !needle.is_empty()
+                && !row.name.to_lowercase().contains(&needle)
+                && !row.username.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            rows.push(row);
+        }
+        self.chat_actions.search.member_ids = rows.iter().map(|row| row.sender).collect();
+        self.message_detail.search.set_members(rows);
+    }
+
+    /// 打开「跳转到日期」弹窗（调用方已确认当前会话）。
+    pub(crate) fn open_search_jump_date(&mut self, chat_id: i64) {
+        self.message_detail.search.jump_date = Some(
+            crate::ui::pages::message::search::JumpDateState::new(chat_id, unix_now()),
+        );
+    }
+
+    /// 按日期定位：取所选日期当天结束前的最后一条消息并跳过去。
+    pub(crate) fn jump_chat_to_date(&mut self, chat_id: i64, day_start: i64) {
+        if chat_id == 0 || self.selected_chat != Some(chat_id) {
+            return;
+        }
+        let end_of_day = day_start.saturating_add(86_399);
+        if self.mock {
+            let target = self
+                .messages
+                .iter()
+                .filter(|message| message.date <= end_of_day)
+                .max_by_key(|message| message.id)
+                .map(|message| message.id);
+            match target {
+                Some(id) => self.jump_to_message(id),
+                None => crate::ui::components::toast::info(crate::i18n::tr(
+                    "NoResult",
+                    "No results",
+                )),
+            }
+            return;
+        }
+        let generation = self.chat_actions.search.jump_generation.wrapping_add(1);
+        self.chat_actions.search.jump_generation = generation;
+        let date = end_of_day.clamp(0, i64::from(i32::MAX)) as i32;
+        let _ = self.queue.push(
+            format!("p0_jump_date:{generation}:{chat_id}"),
+            Priority::High,
+            td::get_chat_message_by_date(chat_id, date),
+        );
+    }
+
+    /// `getChatMessageByDate` 回包：message 对象直接定位；没有消息时提示。
+    pub(crate) fn on_p0_jump_date(
+        &mut self,
+        generation: u64,
+        chat_id: i64,
+        update: &Value,
+    ) {
+        if self.chat_actions.search.jump_generation != generation
+            || self.selected_chat != Some(chat_id)
+        {
+            return;
+        }
+        let message_id = crate::store::models::int_field(update, "id").unwrap_or(0);
+        if message_id > 0 {
+            self.jump_to_message(message_id);
+        } else {
+            crate::ui::components::toast::info(crate::i18n::tr("NoResult", "No results"));
         }
     }
 
@@ -1003,8 +1427,34 @@ impl App {
                 parts.next().and_then(|value| value.parse::<u64>().ok()),
                 parts.next().and_then(|value| value.parse::<i64>().ok()),
             ) {
-                if kind == "messages" {
+                // searchChatMessages 回 foundChatMessages，秘密聊天的 searchSecretMessages
+                // 回 foundMessages；两者 messages 字段同构，按同一份逻辑收。
+                if kind == "foundChatMessages" || kind == "foundMessages" {
                     self.on_p0_search_results(generation, Some(chat_id), update);
+                }
+                return true;
+            }
+        }
+        if let Some(rest) = extra.strip_prefix("p0_search_members:") {
+            let mut parts = rest.split(':');
+            if let (Some(generation), Some(chat_id)) = (
+                parts.next().and_then(|value| value.parse::<u64>().ok()),
+                parts.next().and_then(|value| value.parse::<i64>().ok()),
+            ) {
+                if kind == "chatMembers" {
+                    self.on_p0_search_members(generation, chat_id, update);
+                }
+                return true;
+            }
+        }
+        if let Some(rest) = extra.strip_prefix("p0_jump_date:") {
+            let mut parts = rest.split(':');
+            if let (Some(generation), Some(chat_id)) = (
+                parts.next().and_then(|value| value.parse::<u64>().ok()),
+                parts.next().and_then(|value| value.parse::<i64>().ok()),
+            ) {
+                if kind == "message" {
+                    self.on_p0_jump_date(generation, chat_id, update);
                 }
                 return true;
             }

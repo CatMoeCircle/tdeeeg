@@ -295,6 +295,14 @@ pub(crate) struct SearchState {
     pub chat_id: Option<i64>,
     pub pending: bool,
     pub generation: u64,
+    /// 最近一次消息搜索带上的发送者筛选（用于校验迟到回包）。
+    pub sender: Option<crate::store::models::MessageSenderId>,
+    /// 成员候选请求代号：输入变化 / 退出成员选择时递增，旧回包按它丢弃。
+    pub members_generation: u64,
+    /// 最近一次成员候选回包的发送者列表（用户信息回包后按它重建行）。
+    pub member_ids: Vec<crate::store::models::MessageSenderId>,
+    /// 「跳转到日期」请求代号。
+    pub jump_generation: u64,
 }
 
 #[derive(Clone, Default)]
@@ -3176,8 +3184,8 @@ fn all_can_forward(
 
 /// `forwardMessages` 的 (send_copy, remove_caption) 参数。
 ///
-/// TDLib 文档明确 remove_caption 在 send_copy=false 时被忽略；官方 Unigram 也使用
-/// `sendCopy || removeCaptions`，所以「隐藏说明」必须同时走复制发送。
+/// TDLib 文档明确 remove_caption 在 send_copy=false 时被忽略，所以「隐藏说明」必须
+/// 同时走复制发送（`sendCopy || removeCaptions`）。
 fn forward_copy_flags(options: &ForwardOptions) -> (bool, bool) {
     (
         options.send_copy || options.remove_captions,

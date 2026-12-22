@@ -612,6 +612,8 @@ impl App {
                 self.fail_pinned_request(&key);
             } else if key.starts_with("gsearch_") {
                 self.fail_global_search(&key);
+            } else if key.starts_with("p0_search:") {
+                self.fail_message_search(&key, "请求超时");
             } else if key.starts_with("music_queue:") {
                 self.music_queue_request = None;
             } else if key.starts_with("group_edit:") {

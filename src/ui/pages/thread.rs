@@ -93,6 +93,10 @@ pub enum ThreadAction {
 /// 随后作为浮层盖在它上面，因此滚动时消息会从胶囊背后穿过（磨砂玻璃生效）。
 pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> Vec<ThreadAction> {
     let mut actions = Vec::new();
+    // 线程内搜索同样把命中词交给正文排版（评论正文里也标高亮，方便定位）。
+    let chat_highlight = (state.search.open && !state.search.submitted_query.is_empty())
+        .then_some(state.search.submitted_query.as_str());
+    search::set_chat_highlight(ui.ctx(), chat_highlight);
     // 顶栏「更多」菜单的判定状态：线程页的频道与普通消息区用同一套菜单（状态由 App 登记）。
     let chat_menu_state = header_menu::state(ui.ctx())
         .unwrap_or_else(|| header_menu::ChatMenuState::new(header_menu::ChatMenuKind::Channel, 0));
@@ -148,10 +152,34 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     // 本帧画出来的行矩形：搜索结果 / 引用跳转只滚到已经存在的消息。
     let mut row_rects: Vec<(i64, egui::Rect)> = Vec::new();
     let scroll_salt = ("comment-thread-scroll", data.root.id);
+    // 线程内搜索面板展开时，评论滚动区不吃落在面板上的滚轮 / 拖拽（同会话页规则）。
+    let search_overlay = state.search.overlay_rect;
+    let overlay_hovered = state.search.open
+        && !state.search.results_collapsed
+        && search_overlay.is_some_and(|rect| {
+            ui.ctx()
+                .input(|input| input.pointer.interact_pos())
+                .is_some_and(|pos| rect.contains(pos))
+        });
+    let scroll_source = if overlay_hovered {
+        egui::scroll_area::ScrollSource {
+            mouse_wheel: false,
+            ..Default::default()
+        }
+    } else {
+        egui::scroll_area::ScrollSource::default()
+    };
     crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
-        input::composer_touch::captures_touch(ui.ctx(), start)
+        state
+            .search
+            .open
+            .then_some(search_overlay)
+            .flatten()
+            .is_some_and(|rect| rect.contains(start))
+            || input::composer_touch::captures_touch(ui.ctx(), start)
     });
     let scroll_output = crate::ui::components::touch_scroll::vertical(scroll_salt)
+        .scroll_source(scroll_source)
         .max_height(pane.height().max(80.0))
         .auto_shrink([false, false])
         .stick_to_bottom(stick_to_bottom)
@@ -272,7 +300,11 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
         }
         HeaderAction::Search => {
             if state.search.open {
-                state.search.close();
+                if state.search.results_collapsed {
+                    state.search.expand_results();
+                } else {
+                    state.search.close();
+                }
             } else {
                 state.search.open(None);
             }
@@ -293,7 +325,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     // 只搜已经加载的评论（线程按页往下拉，窗口里是第一条评论起的连续一段）：
     // 和普通会话搜索同一个搜索条，命中后用行矩形直接滚过去，不触发 TDLib 请求。
     if state.search.open {
-        let action = search::bar(ui, state.search);
+        let action = search::bar(ui, state.search, search::BarOptions::default());
         match action {
             SearchAction::QueryChanged => refresh_search_hits(state.search, data.comments),
             SearchAction::Submit => {
@@ -305,9 +337,13 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
                     *state.scroll_to_message = Some(id);
                 }
             }
-            SearchAction::Close | SearchAction::None | SearchAction::Select(_) => {}
+            SearchAction::Close
+            | SearchAction::None
+            | SearchAction::Select(_)
+            | SearchAction::CriteriaChanged
+            | SearchAction::JumpToDate => {}
         }
-        let result_action = search::results(ui, state.search, 140.0);
+        let result_action = search::results(ui, state.search, search::panel_height(pane.height()));
         if let SearchAction::Select(id) = result_action {
             *state.scroll_to_message = Some(id);
         }
@@ -364,6 +400,11 @@ fn refresh_search_hits(state: &mut SearchUiState, comments: &[MessageView]) {
             message_id: comment.id,
             preview,
             ranges,
+            sender: comment.sender.clone(),
+            date: comment.date,
+            accent: comment.accent,
+            photo: comment.sender_photo.clone(),
+            deleted: comment.sender_deleted,
         });
     }
     state.selected = if state.hits.is_empty() { None } else { Some(0) };

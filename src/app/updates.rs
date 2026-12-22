@@ -521,6 +521,37 @@ impl App {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            // 会话内搜索：成员候选失败收起加载态；跳日期 404 表示该日期之前没有消息。
+            if let Some(rest) = extra.strip_prefix("p0_search_members:") {
+                let mut parts = rest.split(':');
+                let generation = parts.next().and_then(|value| value.parse::<u64>().ok());
+                let chat_id = parts.next().and_then(|value| value.parse::<i64>().ok());
+                if let (Some(generation), Some(chat_id)) = (generation, chat_id) {
+                    if self.chat_actions.search.members_generation == generation
+                        && self.chat_actions.search.chat_id == Some(chat_id)
+                    {
+                        self.message_detail.search.members_pending = false;
+                        self.rebuild_search_members();
+                    }
+                }
+                eprintln!("[tdlib] 会话内成员候选失败 {code} ({extra}): {message}");
+                return;
+            }
+            if extra.starts_with("p0_jump_date:") {
+                eprintln!("[tdlib] 跳转到日期失败 {code} ({extra}): {message}");
+                if code == 404 {
+                    crate::ui::components::toast::info(crate::i18n::tr("NoResult", "No results"));
+                } else {
+                    crate::ui::components::toast::error(format!("操作失败：{message}"));
+                }
+                return;
+            }
+            // 会话内消息搜索失败：收起结果区的转圈并提示（不能落进通用「操作失败」后
+            // 把 pending 留在原地，那样搜索条会永久转圈）。
+            if extra.starts_with("p0_search:") {
+                self.fail_message_search(&extra, &message);
+                return;
+            }
             if extra.starts_with("callback_query:") {
                 self.on_bot_callback_error(&extra, code, &message);
                 return;
@@ -1275,6 +1306,9 @@ impl App {
                     }
                     if extra.starts_with("profile_user:") {
                         self.rebuild_profile_members();
+                    }
+                    if extra.starts_with("search_member_user:") {
+                        self.rebuild_search_members();
                     }
                     self.ensure_profile_custom_emojis();
                     if extra == "get_me" || self.self_user_id == Some(id) {

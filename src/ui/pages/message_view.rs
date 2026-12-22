@@ -341,6 +341,11 @@ pub fn show(
     hooks: &mut dyn FnMut(&mut Ui, MessageViewHookSlot<'_>),
 ) -> MessageViewOutput {
     let mut actions: Vec<MessageViewAction> = Vec::new();
+    // 会话内搜索生效期间，正文里的命中词也要标同一份高亮（滚到消息处就能定位）。
+    // 每帧按当前提交的查询重设；关闭搜索 / 清空查询即撤掉。
+    let chat_highlight = (state.search.open && !state.search.submitted_query.is_empty())
+        .then_some(state.search.submitted_query.as_str());
+    search::set_chat_highlight(ui.ctx(), chat_highlight);
     // 文本选区按会话隔离：切会话时消息 id 会复用，旧选区必须丢弃。
     message::text_selection::set_chat(ui.ctx(), data.chat_id);
     // 引用入口（V1）：Saved / Secret 会话不允许引用，触控工具条也不画这一项。
@@ -499,7 +504,32 @@ pub fn show(
     // 触控竖向手势由消息滚动区仲裁：起点落在正文 / 媒体 / 横向滚动块上都先归列表，
     // 避免上一帧的子控件拖拽层（尤其是文本选择）抢走按下帧。
     let scroll_salt = ("chat-messages", data.account_id, data.chat_id);
+    // 搜索条 / 结果卡片悬浮在消息之上（同层，画在滚动区之后）：指针落在它们上面时，
+    // 消息列表这一帧既不吃滚轮也不接管拖拽，否则在结果里滚动会带着背后的消息一起动。
+    // 矩形取上一帧画出来的那份（浮层本帧要等消息区画完才轮到）。
+    // 结果卡片收起时只有搜索条还在，所以收起时整个浮层都不算（别拿上一帧的卡片矩形
+    // 挡住消息区滚轮）。
+    let search_overlay = state.search.overlay_rect;
+    let overlay_hovered = search_overlay.is_some_and(|rect| {
+        // 收起态只有搜索条本身还在；按条高截一下，别拿上一帧的整块矩形。
+        let active = if state.search.results_collapsed {
+            rect.intersect(egui::Rect::from_min_max(
+                pane.min,
+                egui::pos2(pane.max.x, pane.top() + 48.0),
+            ))
+        } else {
+            rect
+        };
+        ui.ctx()
+            .input(|input| input.pointer.interact_pos())
+            .is_some_and(|pos| active.contains(pos))
+    });
     let mut area = crate::ui::components::touch_scroll::vertical(scroll_salt)
+        .scroll_source(egui::scroll_area::ScrollSource {
+            drag: egui::scroll_area::DragScroll::Always,
+            mouse_wheel: !overlay_hovered,
+            ..Default::default()
+        })
         // 跳转 / 置底的缓动由 `scroll_motion` 自己驱动（距离自适应 + ease-in-out），
         // 这里关掉 egui 内置动画；缓动期间同时关掉 stick_to_bottom，免得贴底把视口拽走。
         .animated(!data.initial_pending && !data.force_bottom && focus.is_none())
@@ -523,7 +553,8 @@ pub fn show(
     }
     // 选区激活时，从选区正文 / 手柄 / 工具条起手的触摸归选区，不能让纵向滚动仲裁把拖动抢走。
     crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
-        message::text_selection::captures_touch(ui.ctx(), start)
+        search_overlay.is_some_and(|rect| rect.contains(start))
+            || message::text_selection::captures_touch(ui.ctx(), start)
             || input::composer_touch::captures_touch(ui.ctx(), start)
     });
     let scroll = area.show(&mut messages_ui, |ui| {
@@ -934,7 +965,13 @@ pub fn show(
         }
         HeaderAction::Search => {
             if state.search.open {
-                state.search.close();
+                // 结果列表被「点空白」收起后，再点搜索图标是重新展开列表；
+                // 列表开着时点它才是关闭搜索。
+                if state.search.results_collapsed {
+                    state.search.expand_results();
+                } else {
+                    state.search.close();
+                }
             } else {
                 state.search.open(Some(data.chat_id));
             }
@@ -982,14 +1019,22 @@ pub fn show(
     }
 
     // 消息搜索条 + 结果列表（搜索请求 / 防抖由 App 分发动作后处理）。
-    let search_action = search::bar(ui, &mut *state.search);
+    let search_action = search::bar(
+        ui,
+        &mut *state.search,
+        search::BarOptions {
+            can_filter_member: matches!(data.kind, ChatKind::Group),
+            can_jump_date: true,
+        },
+    );
     if search_action != SearchAction::None {
         actions.push(MessageViewAction::Search(search_action));
     }
-    if state.search.open {
-        let result_action = search::results(ui, state.search, 140.0);
-        if let SearchAction::Select(id) = result_action {
-            actions.push(MessageViewAction::Search(SearchAction::Select(id)));
+    if state.search.open && !state.search.results_collapsed {
+        let result_action =
+            search::results(ui, &mut *state.search, search::panel_height(pane.height()));
+        if result_action != SearchAction::None {
+            actions.push(MessageViewAction::Search(result_action));
         }
     }
 
