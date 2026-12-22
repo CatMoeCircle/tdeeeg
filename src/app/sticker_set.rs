@@ -135,7 +135,13 @@ impl App {
     }
 
     /// 复用转发选择器后的发送：把同一条链接发给选中的会话。
-    pub(crate) fn share_sticker_link(&mut self, chat_ids: &[i64], link: &str, comment: &str) {
+    pub(crate) fn share_sticker_link(
+        &mut self,
+        chat_ids: &[i64],
+        topics: &[(i64, crate::store::topics::TopicId)],
+        link: &str,
+        comment: &str,
+    ) {
         if self.mock {
             crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
             return;
@@ -150,22 +156,42 @@ impl App {
             format!("{}\n{link}", comment.trim())
         };
         for chat_id in chat_ids.iter().copied().filter(|id| *id != 0) {
-            let content = td::InputMessageContent::inputMessageText {
-                text: td::FormattedText::formattedText {
-                    text: text.clone(),
-                    entities: Vec::new(),
-                },
-                link_preview_options: None,
-                clear_draft: false,
-            };
-            let key = format!("sticker_dialog_share_link:{chat_id}:{}", unix_now());
-            if !self
-                .queue
-                .push(key, Priority::High, td::send_message(chat_id, content))
-            {
-                crate::ui::components::toast::error(crate::i18n::tr_owned(
-                    "own.appdata.the_request_queue_is_full_try_again_later",
-                ));
+            let mut selected: Vec<_> = topics
+                .iter()
+                .filter(|(id, _)| *id == chat_id)
+                .map(|(_, topic)| Some(*topic))
+                .collect();
+            if selected.is_empty() {
+                let default_topic = self
+                    .chat_by_id(chat_id)
+                    .filter(|chat| chat.is_forum_group())
+                    .map(|_| crate::store::topics::TopicId::Forum(1));
+                selected.push(default_topic);
+            }
+            for topic in selected {
+                let content = td::InputMessageContent::inputMessageText {
+                    text: td::FormattedText::formattedText {
+                        text: text.clone(),
+                        entities: Vec::new(),
+                    },
+                    link_preview_options: None,
+                    clear_draft: false,
+                };
+                let mut request = td::send_message(chat_id, content);
+                if let Some(topic) = topic {
+                    request =
+                        request.topic_id(crate::app::chat_actions::forward_topic_input(topic));
+                }
+                let key = format!(
+                    "sticker_dialog_share_link:{chat_id}:{}:{}",
+                    crate::app::chat_actions::forward_topic_key(topic),
+                    unix_now()
+                );
+                if !self.queue.push(key, Priority::High, request) {
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.appdata.the_request_queue_is_full_try_again_later",
+                    ));
+                }
             }
         }
     }

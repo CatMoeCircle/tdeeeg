@@ -6,14 +6,16 @@ use eframe::egui::{self, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::data::icons::Icon;
 use crate::store::message::MessageView;
-use crate::store::models::ChatItem;
+use crate::store::models::{ChatItem, ChatKind};
+use crate::store::topics::{TopicId, TopicItem};
 use crate::ui::pages::message::schedule_dialog::ScheduleRequest;
 
 use crate::theme;
-use crate::ui::components::icons;
 use crate::ui::components::settings_kit::{self, ModalChoice, ModalOutcome};
+use crate::ui::components::{icons, topic_row, widgets};
+use crate::ui::pages::chat_list::avatar_radius_for;
 
-use super::common::{chat_row, note, text_field, visible_chats};
+use super::common::{chat_row, note, text_field, visible_chats, ChatRowHit};
 use super::state::{ForwardDraft, ForwardOptions, P0Action, P0Data};
 
 pub(super) fn render_forward(
@@ -46,49 +48,49 @@ pub(super) fn render_forward(
         460.0,
         |ui| {
             let mut draft = draft_cell.borrow_mut();
-            text_field(
-                &mut *ui,
-                "forward-search",
-                &mut draft.query,
-                "Search",
-                false,
-                128,
-                -1.0,
+            let content_top = ui.cursor().min.y;
+            let content_left = ui.max_rect().left();
+            let content_width = ui.available_width();
+            render_forward_targets(&mut *ui, &mut draft, data, &actions_out);
+            let content_rect = Rect::from_min_size(
+                Pos2::new(content_left, content_top),
+                Vec2::new(
+                    content_width,
+                    (ui.min_rect().bottom() - content_top).max(1.0),
+                ),
             );
-            ui.add_space(6.0);
-            if draft.share_link.is_none() {
-                note(
-                    &mut *ui,
-                    &crate::i18n::tr_owned("own.overlays.messages_selected")
-                        .replacen("{}", &draft.message_ids.len().to_string(), 1),
-                    theme::text_faint(),
-                );
-            }
-            ui.add_space(2.0);
-            let chats = visible_chats(data.forward_chats, &draft.query, data.selected_chat);
-            if chats.is_empty() {
-                note(&mut *ui, "own.overlays.no_chats_to_forward_to", theme::text_muted());
-            } else {
-                // 列表放在固定高度的内层滚动区：外层 modal body 因此不会长出滚动条，
-                // 卡片宽度不会被滚动条撑宽（否则右侧会多出 20+ 的空白，和底栏对不齐）。
-                let budget =
-                    (ctx.viewport_rect().height() * 0.85 - 56.0 - 64.0 - 100.0).clamp(160.0, 420.0);
-                let mut toggled = None;
-                let list_w = ui.available_width();
-                crate::ui::components::touch_scroll::prepare(ui, "p0-forward-targets");
-                crate::ui::components::touch_scroll::vertical("p0-forward-targets")
-                    .max_height(budget)
-                    .max_width(list_w)
-                    .auto_shrink([false, true])
-                    .show(&mut *ui, |ui| {
-                        for chat in chats {
-                            if chat_row(ui, chat, draft.selected.contains(&chat.id)) {
-                                toggled = Some(chat.id);
-                            }
-                        }
-                    });
-                if let Some(chat_id) = toggled {
-                    draft.toggle_target(chat_id);
+            let topic_open = draft.topic_chat.is_some();
+            let anim = ctx.animate_bool_with_time(
+                egui::Id::unique("p0-forward-topic-panel"),
+                topic_open,
+                0.22,
+            );
+            let eased = crate::ui::components::page_swipe::ease_out_quint(anim);
+            if let Some(panel_chat) = draft.topic_chat.or(draft.topic_last) {
+                if topic_open || anim > 0.001 {
+                    // 话题面板从右侧滑入；目标列表保留在下面，面板用卡片底色盖住可见部分。
+                    let x = content_rect.left() + (1.0 - eased) * content_rect.width();
+                    let visible = Rect::from_min_max(
+                        Pos2::new(x.max(content_rect.left()), content_rect.top()),
+                        content_rect.max,
+                    );
+                    if visible.width() > 0.5 {
+                        ui.painter().rect_filled(visible, 0.0, theme::card_bg());
+                        let panel_rect = Rect::from_min_size(
+                            Pos2::new(x, content_rect.top()),
+                            content_rect.size(),
+                        );
+                        let mut panel_ui =
+                            ui.new_child(egui::UiBuilder::new().max_rect(panel_rect));
+                        panel_ui.set_clip_rect(content_rect);
+                        render_topic_panel(
+                            &mut panel_ui,
+                            &mut draft,
+                            data,
+                            panel_chat,
+                            content_rect.height(),
+                        );
+                    }
                 }
             }
         },
@@ -111,9 +113,11 @@ pub(super) fn render_forward(
     if let Some(choice) = take_send_menu_choice(ctx) {
         if !draft.selected.is_empty() {
             let chat_ids: Vec<i64> = draft.selected.iter().copied().collect();
+            let topics = draft.target_topics();
             match choice {
                 SendMenuChoice::Schedule => actions.push(P0Action::OpenForwardSchedule {
                     chat_ids,
+                    topics,
                     message_ids: draft.message_ids.clone(),
                     comment: draft.comment.trim().to_owned(),
                     options: ForwardOptions::default(),
@@ -129,6 +133,7 @@ pub(super) fn render_forward(
                     if other == SendMenuChoice::WhenOnline {
                         actions.push(P0Action::ShareScheduled {
                             chat_ids,
+                            topics,
                             message_ids: draft.message_ids.clone(),
                             comment: draft.comment.trim().to_owned(),
                             options,
@@ -137,6 +142,7 @@ pub(super) fn render_forward(
                     } else {
                         actions.push(P0Action::Forward {
                             chat_ids,
+                            topics,
                             message_ids: draft.message_ids.clone(),
                             comment: draft.comment.trim().to_owned(),
                             options,
@@ -245,6 +251,270 @@ fn take_send_menu_choice(ctx: &egui::Context) -> Option<SendMenuChoice> {
     SEND_MENU_CHOICE.with(|slot| slot.borrow_mut().take())
 }
 
+fn render_forward_targets(
+    ui: &mut Ui,
+    draft: &mut ForwardDraft,
+    data: &P0Data<'_>,
+    actions: &RefCell<Vec<P0Action>>,
+) {
+    text_field(
+        ui,
+        "forward-search",
+        &mut draft.query,
+        "Search",
+        false,
+        128,
+        -1.0,
+    );
+    ui.add_space(6.0);
+    if draft.share_link.is_none() {
+        note(
+            ui,
+            &crate::i18n::tr_owned("own.overlays.messages_selected").replacen(
+                "{}",
+                &draft.message_ids.len().to_string(),
+                1,
+            ),
+            theme::text_faint(),
+        );
+    }
+    ui.add_space(2.0);
+    let chats = visible_chats(data.forward_chats, &draft.query, data.selected_chat);
+    if chats.is_empty() {
+        note(
+            ui,
+            "own.overlays.no_chats_to_forward_to",
+            theme::text_muted(),
+        );
+        return;
+    }
+    let budget =
+        (ui.ctx().viewport_rect().height() * 0.85 - 56.0 - 64.0 - 100.0).clamp(160.0, 420.0);
+    let list_w = ui.available_width();
+    crate::ui::components::touch_scroll::prepare(ui, "p0-forward-targets");
+    crate::ui::components::touch_scroll::vertical("p0-forward-targets")
+        .max_height(budget)
+        .max_width(list_w)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for chat in chats {
+                let selected = draft.selected.contains(&chat.id);
+                let has_more = data.forward_topic_chats.contains(&chat.id);
+                let subtitle = forward_target_subtitle(draft, data, chat);
+                // 目标行头像与对话列表同一口径：话题群方形、用户圆形；没有设置快照时按圆形。
+                let avatar_radius = data
+                    .settings
+                    .map_or(100, |settings| avatar_radius_for(chat, settings));
+                let hit = chat_row(
+                    ui,
+                    chat,
+                    selected,
+                    subtitle.as_deref(),
+                    has_more,
+                    avatar_radius,
+                );
+                // 话题面板打开时，底层列表只保留绘制，不抢面板的点击。
+                if draft.topic_chat.is_some() {
+                    continue;
+                }
+                match hit {
+                    ChatRowHit::More => {
+                        draft.open_topic_panel(chat.id);
+                        actions
+                            .borrow_mut()
+                            .push(P0Action::LoadForwardTopics { chat_id: chat.id });
+                    }
+                    ChatRowHit::Row => draft.toggle_target(chat.id),
+                    ChatRowHit::None => {}
+                }
+            }
+        });
+}
+
+/// 目标行副标题：话题目标显示已选话题，满足长度上限后改成数量；其余按会话类型显示。
+fn forward_target_subtitle(
+    draft: &ForwardDraft,
+    data: &P0Data<'_>,
+    chat: &ChatItem,
+) -> Option<String> {
+    if data.forward_topic_chats.contains(&chat.id) {
+        let topics = draft.topics_for(chat.id);
+        if topics.is_empty() {
+            return Some(crate::i18n::tr("General", "General"));
+        }
+        let joined = topics
+            .iter()
+            .map(|topic| topic.title.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if joined.chars().count() > 24 {
+            return Some(crate::i18n::tr_named(
+                "own.overlays.topics_selected",
+                &[("count", &topics.len().to_string())],
+            ));
+        }
+        return Some(joined);
+    }
+    let membership = data.membership?;
+    match chat.kind {
+        ChatKind::Channel => membership_count(chat, membership)
+            .map(|count| crate::i18n::tr_plural("Subscribers", "{n} 位订阅者", count as i64)),
+        ChatKind::Group => membership_count(chat, membership)
+            .map(|count| crate::i18n::tr_plural("Members", "{n} 位成员", count as i64)),
+        ChatKind::Private | ChatKind::Bot | ChatKind::Secret => {
+            let is_contact = chat
+                .user_id
+                .is_some_and(|id| data.contacts.iter().any(|contact| contact.id == id));
+            Some(if is_contact {
+                crate::i18n::tr("Contacts", "Contacts")
+            } else {
+                crate::i18n::tr("own.overlays.not_a_contact", "陌生人")
+            })
+        }
+        ChatKind::Saved => None,
+    }
+}
+
+fn membership_count(
+    chat: &ChatItem,
+    membership: &crate::store::membership::MembershipStore,
+) -> Option<i32> {
+    chat.supergroup_id
+        .and_then(|id| membership.supergroup(id))
+        .map(|info| info.member_count)
+        .or_else(|| {
+            chat.basic_group_id
+                .and_then(|id| membership.basic_group(id))
+                .map(|info| info.member_count)
+        })
+        .filter(|count| *count > 0)
+}
+
+fn render_topic_panel(
+    ui: &mut Ui,
+    draft: &mut ForwardDraft,
+    data: &P0Data<'_>,
+    chat_id: i64,
+    height: f32,
+) {
+    let mut back = false;
+    ui.horizontal(|ui| {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+        if response.hovered() {
+            ui.painter().rect_filled(rect, 8.0, theme::list_hover());
+        }
+        icons::paint(
+            ui,
+            Icon::ChevronLeft,
+            rect.shrink(4.0),
+            theme::text_primary(),
+        );
+        back = response.clicked();
+        if !data.forward_topic_title.is_empty() {
+            widgets::text_left_vcenter(
+                ui,
+                rect.right() + 8.0,
+                rect.center().y,
+                data.forward_topic_title,
+                15.0,
+                theme::text_primary(),
+            );
+        }
+    });
+    if back {
+        draft.close_topic_panel();
+        return;
+    }
+    ui.add_space(6.0);
+    let budget = (height - 40.0).clamp(120.0, 420.0);
+    let list_w = ui.available_width();
+    let empty = draft.topics_for(chat_id).is_empty();
+    let mut picked: Option<(TopicId, String, bool)> = None;
+    crate::ui::components::touch_scroll::prepare(ui, "p0-forward-topics");
+    crate::ui::components::touch_scroll::vertical("p0-forward-topics")
+        .max_height(budget)
+        .max_width(list_w)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let topics = data.forward_topic_items;
+            let has_general = topics
+                .iter()
+                .any(|topic| topic.is_general || topic.id == TopicId::Forum(1));
+            if data.forward_topic_is_forum && !has_general {
+                let general = TopicItem {
+                    id: TopicId::Forum(1),
+                    title: crate::i18n::tr("General", "General"),
+                    is_general: true,
+                    ..Default::default()
+                };
+                if topic_row_compact(ui, &general, empty) {
+                    picked = Some((general.id, general.title, true));
+                }
+            }
+            for topic in topics {
+                let is_general = topic.is_general || topic.id == TopicId::Forum(1);
+                let selected = if is_general {
+                    empty
+                } else {
+                    draft.has_topic(chat_id, topic.id)
+                };
+                if topic_row_compact(ui, topic, selected) {
+                    picked = Some((topic.id, topic.title.clone(), is_general));
+                }
+            }
+            if data.forward_topic_loading && topics.is_empty() {
+                ui.add_space(12.0);
+                ui.vertical_centered(|ui| widgets::spinner(ui, 20.0));
+            }
+        });
+    if let Some((id, title, is_general)) = picked {
+        draft.toggle_topic(chat_id, id, title, is_general);
+    }
+}
+
+fn topic_row_compact(ui: &mut Ui, item: &TopicItem, selected: bool) -> bool {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
+    let row = rect.shrink2(Vec2::new(4.0, 1.0));
+    if selected {
+        ui.painter().rect_filled(row, 10.0, theme::brand_soft());
+    } else if response.hovered() {
+        ui.painter().rect_filled(row, 10.0, theme::list_hover());
+    }
+    let avatar = Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), Vec2::splat(28.0));
+    topic_row::avatar(ui, avatar, item);
+    let check = Pos2::new(rect.right() - 22.0, rect.center().y);
+    if selected {
+        ui.painter().circle_filled(check, 9.5, theme::brand());
+        icons::paint(
+            ui,
+            Icon::Check,
+            Rect::from_center_size(check, Vec2::splat(13.0)),
+            theme::on_brand(),
+        );
+    } else {
+        ui.painter()
+            .circle_stroke(check, 9.0, Stroke::new(1.5, theme::divider()));
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_max(
+                Pos2::new(avatar.right() + 10.0, rect.top() + 4.0),
+                Pos2::new(check.x - 18.0, rect.bottom() - 4.0),
+            ))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.add(
+        egui::Label::new(
+            egui::RichText::new(item.title.as_str())
+                .size(14.0)
+                .color(theme::text_primary()),
+        )
+        .truncate(),
+    );
+    response.clicked()
+}
+
 /// 分享弹窗底栏：
 /// 左边「添加评论…」胶囊输入框，右边圆形发送按钮；未选会话时发送按钮置灰，
 /// 右键发送按钮弹出「更多选项」（静默发送 / 复制发送 / 定时消息 / 在线时发送）。
@@ -330,14 +600,18 @@ fn forward_footer(
     if response.clicked() && enabled {
         let chat_ids: Vec<i64> = draft.selected.iter().copied().collect();
         if let Some(link) = draft.share_link.clone() {
+            let topics = draft.target_topics();
             actions.push(P0Action::ShareLink {
                 chat_ids,
+                topics,
                 link,
                 comment: draft.comment.trim().to_owned(),
             });
         } else {
+            let topics = draft.target_topics();
             actions.push(P0Action::Forward {
                 chat_ids,
+                topics,
                 message_ids: draft.message_ids.clone(),
                 comment: draft.comment.trim().to_owned(),
                 options: ForwardOptions::default(),

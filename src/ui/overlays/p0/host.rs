@@ -1,7 +1,6 @@
 //! 宿主：P0Ui 状态机、打开/关闭弹窗、消息菜单动作归并、模态分派。
 
-use std::collections::BTreeSet;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use eframe::egui::{self, Pos2};
 
@@ -143,6 +142,9 @@ impl P0Ui {
             share_link: None,
             query: String::new(),
             selected: BTreeSet::new(),
+            topics: BTreeMap::new(),
+            topic_chat: None,
+            topic_last: None,
             comment: String::new(),
         }));
     }
@@ -157,6 +159,9 @@ impl P0Ui {
             share_link: Some(link),
             query: String::new(),
             selected: BTreeSet::new(),
+            topics: BTreeMap::new(),
+            topic_chat: None,
+            topic_last: None,
             comment: String::new(),
         }));
     }
@@ -165,6 +170,7 @@ impl P0Ui {
     pub fn open_forward_schedule(
         &mut self,
         chat_ids: Vec<i64>,
+        topics: Vec<(i64, crate::store::topics::TopicId)>,
         message_ids: Vec<i64>,
         comment: String,
         options: ForwardOptions,
@@ -176,6 +182,7 @@ impl P0Ui {
         self.dialog = Some(P0Dialog::ShareSchedule {
             draft: ScheduleDraft::new(now),
             chat_ids: normalize_ids(chat_ids),
+            topics,
             message_ids: normalize_ids(message_ids),
             comment,
             options,
@@ -457,12 +464,14 @@ impl P0Ui {
             P0Dialog::ShareSchedule {
                 mut draft,
                 chat_ids,
+                topics,
                 message_ids,
                 comment,
                 options,
             } => {
                 let share = crate::ui::pages::message::schedule_dialog::ShareForward {
                     chat_ids: chat_ids.clone(),
+                    topics: topics.clone(),
                     message_ids: message_ids.clone(),
                     comment: comment.clone(),
                     options: options.clone(),
@@ -477,6 +486,7 @@ impl P0Ui {
                 self.dialog = Some(P0Dialog::ShareSchedule {
                     draft,
                     chat_ids,
+                    topics,
                     message_ids,
                     comment,
                     options,

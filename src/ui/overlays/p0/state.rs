@@ -1,12 +1,13 @@
 //! 草稿类型与对外枚举：各弹窗的表单状态、只读渲染数据、P0Dialog / P0Action。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{Rect, Vec2};
 
 use crate::data::poll_media::PollMediaTarget;
 use crate::store::message::MessageView;
 use crate::store::models::{AvatarPhoto, ChatItem, ContactItem};
+use crate::store::topics::{TopicId, TopicItem};
 use crate::ui::pages::message::actions::MessageAction;
 use crate::ui::pages::message::poll_dialog::PollDraft;
 use crate::ui::pages::message::schedule_dialog::{
@@ -44,6 +45,15 @@ pub struct CreateDraft {
     pub members: BTreeSet<i64>,
 }
 
+/// 转发目标里用户明确勾选的一个话题。
+///
+/// 标题随目标一起保存：话题面板关闭后，目标行副标题还要显示已选话题名。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForwardTopicChoice {
+    pub id: TopicId,
+    pub title: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForwardDraft {
     pub message_ids: Vec<i64>,
@@ -52,16 +62,77 @@ pub struct ForwardDraft {
     pub query: String,
     /// 已勾选的目标会话（多选：点行体只切换勾选，发送走底部按钮）。
     pub selected: BTreeSet<i64>,
+    /// 需要话题的目标会话 -> 已明确勾选的话题；空 / 缺失表示通用话题。
+    pub topics: BTreeMap<i64, Vec<ForwardTopicChoice>>,
+    /// 当前展开话题面板的目标会话；None = 会话列表。
+    pub topic_chat: Option<i64>,
+    /// 上一个展开过话题面板的会话：关闭动画期间仍要绘制这个面板。
+    pub topic_last: Option<i64>,
     /// 随转发一起发出的评论（ChooseChatsPopup 的 ShareComment 输入框）。
     pub comment: String,
 }
 
 impl ForwardDraft {
-    /// 切换一个目标会话的勾选状态。
+    /// 切换一个目标会话的勾选状态；只勾选时该目标使用通用话题。
     pub fn toggle_target(&mut self, chat_id: i64) {
         if !self.selected.remove(&chat_id) {
             self.selected.insert(chat_id);
+        } else {
+            self.topics.remove(&chat_id);
+            if self.topic_chat == Some(chat_id) {
+                self.topic_chat = None;
+            }
         }
+    }
+
+    /// 打开话题面板；进入对话本身也把目标勾上，未选话题时默认通用话题。
+    pub fn open_topic_panel(&mut self, chat_id: i64) {
+        self.selected.insert(chat_id);
+        self.topic_chat = Some(chat_id);
+        self.topic_last = Some(chat_id);
+    }
+
+    /// 关闭话题面板（保留 topic_last 供滑出动画使用）。
+    pub fn close_topic_panel(&mut self) {
+        self.topic_chat = None;
+    }
+
+    pub fn topics_for(&self, chat_id: i64) -> &[ForwardTopicChoice] {
+        self.topics.get(&chat_id).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn has_topic(&self, chat_id: i64, topic: TopicId) -> bool {
+        self.topics_for(chat_id).iter().any(|item| item.id == topic)
+    }
+
+    /// 勾选 / 取消一个话题；通用话题按「清空明确话题」处理。
+    pub fn toggle_topic(&mut self, chat_id: i64, topic: TopicId, title: String, is_general: bool) {
+        self.selected.insert(chat_id);
+        if is_general {
+            self.topics.remove(&chat_id);
+            return;
+        }
+        let list = self.topics.entry(chat_id).or_default();
+        if let Some(index) = list.iter().position(|item| item.id == topic) {
+            list.remove(index);
+        } else {
+            list.push(ForwardTopicChoice { id: topic, title });
+        }
+        if list.is_empty() {
+            self.topics.remove(&chat_id);
+        }
+    }
+
+    /// 本次发送需要附带目标话题的会话列表；同一会话可重复出现（多话题）。
+    pub fn target_topics(&self) -> Vec<(i64, TopicId)> {
+        self.selected
+            .iter()
+            .flat_map(|id| {
+                self.topics_for(*id)
+                    .iter()
+                    .map(move |topic| (*id, topic.id))
+            })
+            .collect()
     }
 }
 
@@ -779,14 +850,28 @@ pub struct DeleteRequest {
 #[derive(Clone, Default)]
 pub struct P0Data<'a> {
     pub contacts: &'a [ContactItem],
+    /// 成员数 / 订阅数查询：转发目标副标题用；未加载时按未知处理。
+    pub membership: Option<&'a crate::store::membership::MembershipStore>,
     /// 完整会话列表的借用（删除弹窗查当前会话类型等）；转发候选见 `forward_chats`。
     pub chats: &'a [&'a ChatItem],
     /// 转发 / 分享弹窗的候选：App 已按 `can_forward_to` 去掉当前账户不能发言的会话；
     /// `chats` 仍保留完整列表，删除弹窗要靠它查当前会话类型。
     pub forward_chats: &'a [&'a ChatItem],
+    /// 转发弹窗当前展开话题选择的目标会话标题（未展开时为空）。
+    pub forward_topic_title: &'a str,
+    /// 需要先选话题的目标会话：论坛群 / 频道私信等。
+    pub forward_topic_chats: &'a [i64],
+    /// 当前目标是否为论坛群：没有现成话题时仍可提供 General 话题。
+    pub forward_topic_is_forum: bool,
+    /// 当前目标已加载的话题；`topic_chat` 为空时忽略。
+    pub forward_topic_items: &'a [TopicItem],
+    pub forward_topic_loading: bool,
     pub messages: &'a [MessageView],
     pub scheduled: &'a [ScheduledMessageView],
     pub selected_chat: Option<i64>,
+    /// 外观设置快照：转发目标行的头像圆角与对话列表同一口径（chat_list::avatar_radius_for）。
+    /// 未提供时按圆形绘制，不允许退回方角。
+    pub settings: Option<&'a crate::settings::Settings>,
     /// 当前私聊对方的显示名（群 / 频道 / 收藏为 None）；
     /// 删除弹窗的「同时为 XXX 删除」要用它，也是取对方 first_name。
     pub peer_name: Option<String>,
@@ -836,6 +921,7 @@ pub enum P0Dialog {
     ShareSchedule {
         draft: ScheduleDraft,
         chat_ids: Vec<i64>,
+        topics: Vec<(i64, TopicId)>,
         message_ids: Vec<i64>,
         comment: String,
         options: ForwardOptions,
@@ -947,19 +1033,27 @@ pub enum P0Action {
     },
     Forward {
         chat_ids: Vec<i64>,
+        /// 需要指定目标话题的会话 -> 话题；其余会话发到默认话题。
+        topics: Vec<(i64, TopicId)>,
         message_ids: Vec<i64>,
         comment: String,
         options: ForwardOptions,
     },
+    /// 展开转发弹窗里的目标话题列表；App 负责按需拉取。
+    LoadForwardTopics {
+        chat_id: i64,
+    },
     /// 分享链接模式（复用转发选择器）：向选中的会话发送同一条链接。
     ShareLink {
         chat_ids: Vec<i64>,
+        topics: Vec<(i64, TopicId)>,
         link: String,
         comment: String,
     },
     /// 分享弹窗里选了「定时消息」：按时间发出同一批转发。
     ShareScheduled {
         chat_ids: Vec<i64>,
+        topics: Vec<(i64, TopicId)>,
         message_ids: Vec<i64>,
         comment: String,
         options: ForwardOptions,
@@ -968,6 +1062,7 @@ pub enum P0Action {
     /// 分享弹窗「发送」右键 →「定时消息」：打开定时表单（对话框由宿主替换）。
     OpenForwardSchedule {
         chat_ids: Vec<i64>,
+        topics: Vec<(i64, TopicId)>,
         message_ids: Vec<i64>,
         comment: String,
         options: ForwardOptions,

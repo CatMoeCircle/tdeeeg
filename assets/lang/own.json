@@ -2759,6 +2759,18 @@
     "zh-CN": "已选择 {} 条消息",
     "zh-TW": "已選擇 {} 條訊息"
   },
+  "own.overlays.topics_selected": {
+    "en": "{count} topics selected",
+    "ru": "Выбрано тем: {count}",
+    "zh-CN": "已勾选 {count} 个话题",
+    "zh-TW": "已勾選 {count} 個話題"
+  },
+  "own.overlays.not_a_contact": {
+    "en": "Stranger",
+    "ru": "Незнакомец",
+    "zh-CN": "陌生人",
+    "zh-TW": "陌生人"
+  },
   "own.overlays.minutes_ago": {
     "en": "{} minutes ago",
     "ru": "{} мин. назад",

@@ -181,9 +181,26 @@ pub(super) fn pos2(x: f32, y: f32) -> Pos2 {
     Pos2::new(x, y)
 }
 
+/// 转发目标行的点击结果：主体 / 右侧二级箭头 / 未点中。
+pub(super) enum ChatRowHit {
+    None,
+    Row,
+    More,
+}
+
 /// 分享/转发弹窗的会话行：
-/// 36pt 头像（真实照片，缺省渐变首字母）+ 标题 + 右侧多选圆勾。
-pub(super) fn chat_row(ui: &mut Ui, chat: &ChatItem, selected: bool) -> bool {
+/// 36pt 头像（真实照片，缺省渐变首字母）+ 标题 / 副标题 + 右侧多选圆勾。
+///
+/// avatar_radius 由调用方按对话列表同一口径算好（chat_list::avatar_radius_for）：
+/// 话题群方形、用户圆形，弹窗里的形状与列表里必须一致。
+pub(super) fn chat_row(
+    ui: &mut Ui,
+    chat: &ChatItem,
+    selected: bool,
+    subtitle: Option<&str>,
+    has_more: bool,
+    avatar_radius: u8,
+) -> ChatRowHit {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
     let row = rect.shrink2(Vec2::new(4.0, 1.0));
@@ -194,7 +211,7 @@ pub(super) fn chat_row(ui: &mut Ui, chat: &ChatItem, selected: bool) -> bool {
     }
     let avatar = Rect::from_min_size(rect.min + Vec2::new(12.0, 6.0), Vec2::splat(36.0));
     // 与对话列表同一套头像管线：有照片走 avatars 缓存/下载，没有才铺渐变首字母。
-    crate::ui::pages::chat_list::paint_avatar(ui, avatar, chat, 100);
+    crate::ui::pages::chat_list::paint_avatar(ui, avatar, chat, avatar_radius);
     if chat.shows_online_dot() {
         let center = Pos2::new(avatar.right() - 3.0, avatar.bottom() - 3.0);
         ui.painter().circle_filled(center, 6.0, theme::card_bg());
@@ -202,6 +219,31 @@ pub(super) fn chat_row(ui: &mut Ui, chat: &ChatItem, selected: bool) -> bool {
     }
 
     let check = Pos2::new(rect.right() - 22.0, rect.center().y);
+    let more_rect = has_more.then(|| {
+        Rect::from_center_size(
+            Pos2::new(check.x - 24.0, rect.center().y),
+            Vec2::splat(20.0),
+        )
+    });
+    let more_response = more_rect.map(|more_rect| {
+        let more_response = ui.interact(
+            more_rect,
+            ui.make_persistent_id(("forward-topic-more", chat.id)),
+            Sense::click(),
+        );
+        // 论坛 / 频道私信目标还有下一层话题选择，用 chevron 明确提示。
+        icons::paint(
+            ui,
+            Icon::ChevronRight,
+            more_rect.shrink(3.0),
+            if more_response.hovered() {
+                theme::text_primary()
+            } else {
+                theme::text_faint()
+            },
+        );
+        more_response
+    });
     if selected {
         ui.painter().circle_filled(check, 10.0, theme::brand());
         icons::paint(
@@ -219,10 +261,14 @@ pub(super) fn chat_row(ui: &mut Ui, chat: &ChatItem, selected: bool) -> bool {
         egui::UiBuilder::new()
             .max_rect(Rect::from_min_max(
                 pos2(avatar.right() + 12.0, rect.top() + 4.0),
-                pos2(check.x - 22.0, rect.bottom() - 4.0),
+                pos2(
+                    check.x - if has_more { 38.0 } else { 22.0 },
+                    rect.bottom() - 4.0,
+                ),
             ))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            .layout(egui::Layout::top_down(egui::Align::Min)),
     );
+    child.add_space(if subtitle.is_some() { 4.0 } else { 13.0 });
     child.add(
         egui::Label::new(
             egui::RichText::new(tr(&chat.title))
@@ -231,5 +277,22 @@ pub(super) fn chat_row(ui: &mut Ui, chat: &ChatItem, selected: bool) -> bool {
         )
         .truncate(),
     );
-    response.clicked()
+    if let Some(subtitle) = subtitle {
+        child.add_space(1.0);
+        child.add(
+            egui::Label::new(
+                egui::RichText::new(subtitle)
+                    .size(12.0)
+                    .color(theme::text_muted()),
+            )
+            .truncate(),
+        );
+    }
+    if more_response.is_some_and(|response| response.clicked()) {
+        ChatRowHit::More
+    } else if response.clicked() {
+        ChatRowHit::Row
+    } else {
+        ChatRowHit::None
+    }
 }

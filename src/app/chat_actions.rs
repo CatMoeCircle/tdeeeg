@@ -2050,23 +2050,28 @@ impl App {
         let Some(from_chat_id) = self.selected_chat else {
             return;
         };
+        // TDLib 的 remove_caption 只在 send_copy 为真时生效；官方客户端也按
+        // sendCopy || removeCaptions 组参数，否则「隐藏说明」会被静默忽略。
+        let (send_copy, remove_caption) = forward_copy_flags(options);
+        let mut request =
+            td::forward_messages(to_chat_id, from_chat_id, ids, send_copy, remove_caption)
+                .options(share_send_options(options, schedule));
+        if let Some(topic) = topic {
+            request = request.topic_id(forward_topic_input(topic));
+        }
         let _ = self.queue.push(
             format!(
-                "p0_forward:{from_chat_id}:{to_chat_id}:{}",
-                ids.iter()
+                "p0_forward:{from_chat_id}:{to_chat_id}:{}:{}",
+                forward_topic_key(topic),
+                request
+                    .message_ids
+                    .iter()
                     .map(|id| id.to_string())
                     .collect::<Vec<_>>()
                     .join(",")
             ),
             Priority::High,
-            td::forward_messages(
-                to_chat_id,
-                from_chat_id,
-                ids,
-                options.send_copy,
-                options.remove_captions,
-            )
-            .options(share_send_options(options, schedule)),
+            request,
         );
     }
 
@@ -2076,6 +2081,7 @@ impl App {
     pub(crate) fn send_share_comment(
         &mut self,
         chat_id: i64,
+        topic: Option<crate::store::topics::TopicId>,
         comment: &str,
         options: &ForwardOptions,
         schedule: Option<&ScheduleRequest>,
@@ -2089,10 +2095,19 @@ impl App {
             link_preview_options: None,
             clear_draft: true,
         };
+        let mut request =
+            td::send_message(chat_id, content).options(share_send_options(options, schedule));
+        if let Some(topic) = topic {
+            request = request.topic_id(forward_topic_input(topic));
+        }
         let _ = self.queue.push(
-            format!("p0_share_comment:{chat_id}:{}", unix_now()),
+            format!(
+                "p0_share_comment:{chat_id}:{}:{}",
+                forward_topic_key(topic),
+                unix_now()
+            ),
             Priority::High,
-            td::send_message(chat_id, content).options(share_send_options(options, schedule)),
+            request,
         );
     }
 
@@ -2127,6 +2142,7 @@ impl App {
     pub(crate) fn forward_shared_messages(
         &mut self,
         chat_ids: &[i64],
+        topics: &[(i64, crate::store::topics::TopicId)],
         message_ids: &[i64],
         comment: &str,
         options: &ForwardOptions,
@@ -2139,9 +2155,42 @@ impl App {
         if chat_ids.is_empty() {
             return;
         }
+        // 同一目标可以勾多个话题：每个话题发一次；没有明确话题时发默认话题。
+        let mut topics_by_chat: HashMap<i64, Vec<crate::store::topics::TopicId>> = HashMap::new();
+        for (chat_id, topic) in topics {
+            topics_by_chat.entry(*chat_id).or_default().push(*topic);
+        }
         for chat_id in &chat_ids {
-            self.send_share_comment(*chat_id, comment, options, schedule);
-            self.forward_messages_with(*chat_id, message_ids.to_vec(), options, schedule);
+            let selected = topics_by_chat.get(chat_id);
+            match selected {
+                Some(topics) if !topics.is_empty() => {
+                    for topic in topics {
+                        self.send_share_comment(*chat_id, Some(*topic), comment, options, schedule);
+                        self.forward_messages_with(
+                            *chat_id,
+                            Some(*topic),
+                            message_ids.to_vec(),
+                            options,
+                            schedule,
+                        );
+                    }
+                }
+                _ => {
+                    // 论坛目标只勾选会话时明确落到通用话题；其他目标不带 topic。
+                    let default_topic = self
+                        .chat_by_id(*chat_id)
+                        .filter(|chat| chat.is_forum_group())
+                        .map(|_| crate::store::topics::TopicId::Forum(1));
+                    self.send_share_comment(*chat_id, default_topic, comment, options, schedule);
+                    self.forward_messages_with(
+                        *chat_id,
+                        default_topic,
+                        message_ids.to_vec(),
+                        options,
+                        schedule,
+                    );
+                }
+            }
         }
         crate::ui::components::toast::success(
             self.forward_toast_text(&chat_ids, message_ids.len()),
@@ -2951,5 +3000,123 @@ impl App {
             return true;
         }
         self.on_p0_ext_response(kind, extra, update)
+    }
+}
+
+pub(crate) fn forward_topic_input(topic: crate::store::topics::TopicId) -> td::MessageTopic {
+    match topic {
+        crate::store::topics::TopicId::Forum(id) => {
+            td::MessageTopic::messageTopicForum { forum_topic_id: id }
+        }
+        crate::store::topics::TopicId::DirectMessages(id) => {
+            td::MessageTopic::messageTopicDirectMessages {
+                direct_messages_chat_topic_id: id,
+            }
+        }
+    }
+}
+
+/// 队列 key 里的目标话题标识：同一会话的多个话题不能互相顶掉。
+pub(crate) fn forward_topic_key(topic: Option<crate::store::topics::TopicId>) -> String {
+    match topic {
+        Some(crate::store::topics::TopicId::Forum(id)) => format!("f{id}"),
+        Some(crate::store::topics::TopicId::DirectMessages(id)) => format!("d{id}"),
+        None => "general".to_string(),
+    }
+}
+
+fn all_can_forward(
+    ids: &[i64],
+    results: &HashMap<i64, crate::store::permissions::MessageProps>,
+) -> bool {
+    ids.iter()
+        .all(|id| results.get(id).is_some_and(|props| props.can_forward()))
+}
+
+/// `forwardMessages` 的 (send_copy, remove_caption) 参数。
+///
+/// TDLib 文档明确 remove_caption 在 send_copy=false 时被忽略；官方 Unigram 也使用
+/// `sendCopy || removeCaptions`，所以「隐藏说明」必须同时走复制发送。
+fn forward_copy_flags(options: &ForwardOptions) -> (bool, bool) {
+    (
+        options.send_copy || options.remove_captions,
+        options.remove_captions,
+    )
+}
+
+#[cfg(test)]
+mod forward_option_tests {
+    use super::*;
+
+    #[test]
+    fn remove_captions_implies_copy_send() {
+        let plain = ForwardOptions::default();
+        assert_eq!(forward_copy_flags(&plain), (false, false));
+
+        let copy = ForwardOptions {
+            send_copy: true,
+            ..ForwardOptions::default()
+        };
+        assert_eq!(forward_copy_flags(&copy), (true, false));
+
+        let remove = ForwardOptions {
+            remove_captions: true,
+            ..ForwardOptions::default()
+        };
+        assert_eq!(forward_copy_flags(&remove), (true, true));
+
+        let both = ForwardOptions {
+            send_copy: true,
+            remove_captions: true,
+            ..ForwardOptions::default()
+        };
+        assert_eq!(forward_copy_flags(&both), (true, true));
+    }
+
+    #[test]
+    fn forward_requires_every_selected_message_forwardable() {
+        let mut results = HashMap::new();
+        results.insert(
+            10,
+            crate::store::permissions::MessageProps {
+                can_be_forwarded: Some(true),
+                ..Default::default()
+            },
+        );
+        results.insert(
+            11,
+            crate::store::permissions::MessageProps {
+                can_be_forwarded: Some(true),
+                ..Default::default()
+            },
+        );
+        assert!(all_can_forward(&[10, 11], &results));
+
+        results.insert(
+            11,
+            crate::store::permissions::MessageProps {
+                can_be_forwarded: Some(false),
+                ..Default::default()
+            },
+        );
+        assert!(!all_can_forward(&[10, 11], &results));
+        assert!(!all_can_forward(&[10, 12], &results));
+    }
+
+    #[test]
+    fn forward_draft_keeps_target_topics() {
+        let mut draft = crate::ui::overlays::p0::ForwardDraft::default();
+        let first = crate::store::topics::TopicId::Forum(42);
+        let second = crate::store::topics::TopicId::Forum(43);
+        draft.toggle_target(1201);
+        draft.toggle_topic(1201, first, "公告".to_string(), false);
+        draft.toggle_topic(1201, second, "闲聊".to_string(), false);
+        assert_eq!(draft.target_topics(), vec![(1201, first), (1201, second)]);
+
+        draft.toggle_topic(1201, first, "公告".to_string(), false);
+        assert_eq!(draft.target_topics(), vec![(1201, second)]);
+
+        draft.toggle_target(1201);
+        assert!(draft.target_topics().is_empty());
     }
 }

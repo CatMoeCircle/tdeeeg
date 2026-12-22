@@ -325,6 +325,19 @@ impl App {
             .copied()
             .filter(|chat| self.can_forward_to_chat(chat.id))
             .collect();
+        // 需要先选话题的目标：优先用话题模式（supergroup 回包后才知道），
+        // 再退回会话自身的论坛 / 频道私信标记，避免目标列表把两段式入口当成普通会话。
+        let forward_topic_chats: Vec<i64> = forward_chats
+            .iter()
+            .filter_map(|chat| {
+                // 只读已缓存的话题模式；真正点开目标时再由 topic_mode 按需拉 supergroup。
+                let mode = self.topics.modes.get(&chat.id).copied();
+                (chat.is_forum_group()
+                    || chat.is_direct_messages_group
+                    || mode.is_some_and(|info| info.is_direct_messages || !info.mode.is_none()))
+                .then_some(chat.id)
+            })
+            .collect();
         // 私聊对方的显示名（删除弹窗「同时为 XXX 删除」用；群 / 频道 / 收藏为 None）。
         let peer_name = self
             .selected_chat
@@ -333,13 +346,45 @@ impl App {
             .and_then(|chat| chat.user_id)
             .and_then(|user_id| self.users.get(&user_id))
             .map(|user| user.display());
+        // 转发弹窗当前展开的论坛目标：只借该会话已加载的话题列表给 P0 绘制。
+        let forward_topic_chat = match self.p0_ui.dialog.as_ref() {
+            Some(crate::ui::overlays::p0::P0Dialog::Forward(draft)) => {
+                draft.topic_chat.or(draft.topic_last)
+            }
+            _ => None,
+        };
+        // 从本帧完整会话表取（含归档），避免在这里再借整个 self。
+        let forward_topic_chat_item =
+            forward_topic_chat.and_then(|id| chats.iter().copied().find(|chat| chat.id == id));
+        let forward_topic_title = forward_topic_chat_item
+            .map(|chat| chat.title.as_str())
+            .unwrap_or_default();
+        let forward_topic_is_forum =
+            forward_topic_chat_item.is_some_and(|chat| chat.is_forum_group());
+        let forward_topic_list = forward_topic_chat.and_then(|id| self.topics.lists.get(&id));
+        let forward_topic_items = forward_topic_list
+            .map(|list| list.items.as_slice())
+            .unwrap_or(&[]);
+        let forward_topic_loading = forward_topic_list.is_some_and(|list| list.loading);
+        // 待写剪贴板的内容（消息链接等 TDLib 回包产物）：拿到 Context 的这一帧统一复制。
+        for text in std::mem::take(&mut self.clipboard_pending) {
+            ui.ctx().copy_text(text);
+        }
         let data = P0Data {
             contacts: &self.contacts,
+            membership: Some(&self.membership),
             chats: &chats,
             forward_chats: &forward_chats,
+            forward_topic_title,
+            forward_topic_chats: &forward_topic_chats,
+            forward_topic_is_forum,
+            forward_topic_items,
+            forward_topic_loading,
             messages: &self.messages,
             scheduled: &scheduled,
             selected_chat: self.selected_chat,
+            // 转发目标行的头像圆角跟随外观设置（与对话列表同一口径）。
+            settings: Some(&self.settings),
             peer_name,
             scheduled_loading: false,
             message_area: Some(message_area),
@@ -347,10 +392,6 @@ impl App {
             // 清单弹窗的 Premium 横幅用：与菜单锁同源（composer_premium）。
             is_premium: self.composer_premium(),
         };
-        // 待写剪贴板的内容（消息链接等 TDLib 回包产物）：拿到 Context 的这一帧统一复制。
-        for text in std::mem::take(&mut self.clipboard_pending) {
-            ui.ctx().copy_text(text);
-        }
         let actions = self.p0_ui.render(ui.ctx(), &data);
         for action in actions {
             self.handle_p0_action(ui.ctx(), action);
@@ -615,24 +656,41 @@ impl App {
             }
             P0Action::Forward {
                 chat_ids,
+                topics,
                 message_ids,
                 comment,
                 options,
             } => {
-                self.forward_shared_messages(&chat_ids, &message_ids, &comment, &options, None);
+                self.forward_shared_messages(
+                    &chat_ids,
+                    &topics,
+                    &message_ids,
+                    &comment,
+                    &options,
+                    None,
+                );
                 self.p0_ui.clear_selection();
                 self.p0_ui.close_dialog();
             }
+            P0Action::LoadForwardTopics { chat_id } => {
+                let is_direct_messages = self.topic_mode(chat_id).is_direct_messages
+                    || self
+                        .chat_by_id(chat_id)
+                        .is_some_and(|chat| chat.is_direct_messages_group);
+                self.ensure_topic_list(chat_id, is_direct_messages);
+            }
             P0Action::ShareLink {
                 chat_ids,
+                topics,
                 link,
                 comment,
             } => {
-                self.share_sticker_link(&chat_ids, &link, &comment);
+                self.share_sticker_link(&chat_ids, &topics, &link, &comment);
                 self.p0_ui.close_dialog();
             }
             P0Action::OpenForwardSchedule {
                 chat_ids,
+                topics,
                 message_ids,
                 comment,
                 options,
@@ -641,6 +699,7 @@ impl App {
                 if !chat_ids.is_empty() && !message_ids.is_empty() {
                     self.p0_ui.open_forward_schedule(
                         chat_ids,
+                        topics,
                         message_ids,
                         comment,
                         options,
@@ -650,6 +709,7 @@ impl App {
             }
             P0Action::ShareScheduled {
                 chat_ids,
+                topics,
                 message_ids,
                 comment,
                 mut options,
@@ -658,6 +718,7 @@ impl App {
                 options.silent |= request.silent();
                 self.forward_shared_messages(
                     &chat_ids,
+                    &topics,
                     &message_ids,
                     &comment,
                     &options,

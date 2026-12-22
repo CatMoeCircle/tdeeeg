@@ -185,6 +185,7 @@ enum FormMode {
 /// 分享弹窗带过来的转发目标（定时发送时使用）。
 pub struct ShareForward {
     pub chat_ids: Vec<i64>,
+    pub topics: Vec<(i64, crate::store::topics::TopicId)>,
     pub message_ids: Vec<i64>,
     pub comment: String,
     pub options: crate::ui::overlays::p0::ForwardOptions,
@@ -418,6 +419,7 @@ fn push_schedule_action(
             };
             actions.borrow_mut().push(P0Action::ShareScheduled {
                 chat_ids: share.chat_ids.clone(),
+                topics: share.topics.clone(),
                 message_ids: share.message_ids.clone(),
                 comment: share.comment.clone(),
                 options: share.options.clone(),
