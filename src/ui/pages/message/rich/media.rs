@@ -49,7 +49,8 @@ use eframe::egui::{
 
 use crate::store::models::AvatarPhoto;
 use crate::store::rich::{
-    RichAudio, RichBlock, RichCaption, RichDocument, RichMap, RichPhoto, RichVideo, RichVoice,
+    RichAudio, RichBlock, RichCaption, RichDocument, RichDocumentMediaKind, RichMap, RichPhoto,
+    RichVideo, RichVoice,
 };
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
@@ -712,7 +713,6 @@ fn paint_wave(ui: &Ui, rect: Rect, bars: &[u8], progress: f32) {
 /// 就是图标 + 文字，没有背景）。
 fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool {
     let width = ctx.width.max(120.0);
-    let message_id = ctx.msg.id.max(0) as u64;
     let download_ui = super::super::media::download_ui_state(ui.ctx());
     let progress = download_ui
         .as_ref()
@@ -729,7 +729,7 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         .map(|state| state.style)
         .unwrap_or_default();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
-    let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
 
     let icon_rect = Rect::from_center_size(
         pos2(rect.left() + ROW_PAD_X + ICON_BOX * 0.5, rect.center().y),
@@ -754,9 +754,14 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         paint_icon_box(ui, icon_rect, icon, theme::brand_soft(), theme::brand());
     }
 
-    // 右侧下载钮：未下载 → 入现有下载队列；失败 → 立即重试；下载中 → 通用 loader；
-    // 完成 → 打开文件。按钮盒 28、图标 16 居中：把「图标右缘」钉在
-    // `right - ROW_PAD_X`，和左侧图标块对称。
+    // 这个文件块的真实介质：视频 / 动图 / 音频点开走应用内查看器与播放器（播放器自己
+    // 走流式与下载），其余文件保留下载 → 外部打开的既有行为。TDLib 只有 `pageBlockDocument`
+    // 一种文件块，机器人常把视频、动图、音频塞进来（收藏里的全样式样例就是这样）。
+    let kind = document.media_kind();
+    let media = kind != RichDocumentMediaKind::File;
+
+    // 右侧钮：媒体 → 播放；文件 → 未下载入队列、失败重试、下载中 loader、完成打开文件。
+    // 按钮盒 28、图标 16 居中：把「图标右缘」钉在 `right - ROW_PAD_X`，和左侧图标块对称。
     let button_rect = Rect::from_center_size(
         pos2(rect.right() - ROW_PAD_X - 8.0, rect.center().y),
         Vec2::splat(28.0),
@@ -768,59 +773,24 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
             Sense::click(),
         )
         .on_hover_cursor(CursorIcon::PointingHand);
-    if button.hovered() {
+    let button_hovered = button.hovered();
+    if button_hovered {
         ui.painter()
             .circle_filled(button_rect.center(), 14.0, theme::hover_bg());
     }
     if button.clicked() {
-        match state {
-            LoadState::Ready => super::super::media::emit_action(
-                ui.ctx(),
-                super::super::media::MediaActionEvent::OpenFile {
-                    message_id,
-                    file_id: document.file_id,
-                },
-            ),
-            LoadState::Failed => {
-                let _ = media_cache::request(
-                    ui,
-                    button_rect,
-                    document.file_id,
-                    crate::tdlib::queue::Priority::Normal,
-                );
-                super::super::media::emit_action(
-                    ui.ctx(),
-                    super::super::media::MediaActionEvent::Retry {
-                        message_id,
-                        file_id: document.file_id,
-                    },
-                );
-            }
-            LoadState::Idle | LoadState::Unavailable if document.file_id > 0 => {
-                let _ = media_cache::request(
-                    ui,
-                    button_rect,
-                    document.file_id,
-                    crate::tdlib::queue::Priority::Normal,
-                );
-                super::super::media::emit_action(
-                    ui.ctx(),
-                    super::super::media::MediaActionEvent::Download {
-                        message_id,
-                        file_id: document.file_id,
-                    },
-                );
-            }
-            _ => {}
-        }
+        activate_document(ui, ctx, document, kind, state, button_rect);
     }
     let button_icon_rect = Rect::from_center_size(button_rect.center(), Vec2::splat(16.0));
-    let icon_color = if button.hovered() {
+    let icon_color = if button_hovered {
         theme::brand()
     } else {
         theme::text_muted()
     };
-    if state == LoadState::Pending {
+    if media {
+        // 媒体块不需要下载钮：播放器按需拉流 / 下载，点一下就是播放。
+        icons::paint(ui, media_file_icon(kind), button_icon_rect, icon_color);
+    } else if state == LoadState::Pending {
         let ratio = document_download_ratio(progress, document.file_size);
         crate::ui::components::loaders::paint(
             ui,
@@ -841,13 +811,19 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
         };
         icons::paint(ui, icon, button_icon_rect, icon_color);
     }
-    let hint = match state {
-        LoadState::Ready => crate::i18n::tr("OpenFile", "OpenFile"),
-        LoadState::Failed => crate::i18n::tr("Retry", "Retry"),
-        LoadState::Pending => crate::i18n::tr("Downloading", "Downloading"),
-        _ => crate::i18n::tr("Download", "DownloadsTabs"),
+    let hint = match (media, state) {
+        (true, _) => crate::i18n::tr("OpenFile", "OpenFile"),
+        (false, LoadState::Ready) => crate::i18n::tr("OpenFile", "OpenFile"),
+        (false, LoadState::Failed) => crate::i18n::tr("Retry", "Retry"),
+        (false, LoadState::Pending) => crate::i18n::tr("Downloading", "Downloading"),
+        (false, _) => crate::i18n::tr("Download", "DownloadsTabs"),
     };
     let _ = button.on_hover_text(hint);
+
+    // 卡片本体也是热区（按钮占着右端，指针在按钮上时不重复触发）。
+    if response.clicked() && !button_hovered {
+        activate_document(ui, ctx, document, kind, state, button_rect);
+    }
 
     let text_left = icon_rect.right() + 10.0;
     let text_width = (button_rect.left() - 10.0 - text_left).max(40.0);
@@ -879,6 +855,83 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
     }
     super::draw_caption(ui, &document.caption, ctx);
     true
+}
+
+/// 文件块的一次点击（卡片本体或右侧钮共用）。
+///
+/// 媒体块（视频 / 动图 / 音频）直接发内部查看器 / 播放器事件：打不打得开、要不要先下载
+/// 由 `App::open_rich_video` / `open_rich_audio` 判定并给 toast，UI 不自己开外部程序。
+/// 普通文件维持原路：未下载入下载队列 → 失败重试 → 已下载交给系统默认程序打开。
+fn activate_document(
+    ui: &Ui,
+    ctx: &BlockCtx,
+    document: &RichDocument,
+    kind: RichDocumentMediaKind,
+    state: LoadState,
+    anchor: Rect,
+) {
+    let message_id = ctx.msg.id.max(0) as u64;
+    if kind != RichDocumentMediaKind::File {
+        match kind {
+            RichDocumentMediaKind::Audio => {
+                super::super::media::emit_open_rich_audio(ui.ctx(), message_id, document.file_id)
+            }
+            RichDocumentMediaKind::Image => {
+                super::super::media::emit_open_rich_photo(ui.ctx(), message_id, document.file_id)
+            }
+            _ => super::super::media::emit_open_rich_video(ui.ctx(), message_id, document.file_id),
+        }
+        return;
+    }
+    match state {
+        LoadState::Ready => super::super::media::emit_action(
+            ui.ctx(),
+            super::super::media::MediaActionEvent::OpenFile {
+                message_id,
+                file_id: document.file_id,
+            },
+        ),
+        LoadState::Failed => {
+            let _ = media_cache::request(
+                ui,
+                anchor,
+                document.file_id,
+                crate::tdlib::queue::Priority::Normal,
+            );
+            super::super::media::emit_action(
+                ui.ctx(),
+                super::super::media::MediaActionEvent::Retry {
+                    message_id,
+                    file_id: document.file_id,
+                },
+            );
+        }
+        LoadState::Idle | LoadState::Unavailable if document.file_id > 0 => {
+            let _ = media_cache::request(
+                ui,
+                anchor,
+                document.file_id,
+                crate::tdlib::queue::Priority::Normal,
+            );
+            super::super::media::emit_action(
+                ui.ctx(),
+                super::super::media::MediaActionEvent::Download {
+                    message_id,
+                    file_id: document.file_id,
+                },
+            );
+        }
+        _ => {}
+    }
+}
+
+/// 媒体文件块右侧钮图标：图片 → 展开查看，视频 / 动图 → 播放，音频 → 音符。
+fn media_file_icon(kind: RichDocumentMediaKind) -> Icon {
+    match kind {
+        RichDocumentMediaKind::Audio => Icon::Music,
+        RichDocumentMediaKind::Image => Icon::Maximize2,
+        _ => Icon::Play,
+    }
 }
 
 /// 文件类型 → Lucide 图标（Lucide 没有通用 `File`，未知类型用 `FileText`）。

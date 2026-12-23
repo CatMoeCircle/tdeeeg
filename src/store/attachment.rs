@@ -275,9 +275,19 @@ fn extension(name: &str) -> String {
 const IMAGE_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "tif", "tiff", "ico",
 ];
+/// 是否图片扩展名（富文本文件块按真实介质接查看器用；与 [classify] 同一份表）。
+pub fn is_image_extension(ext: &str) -> bool {
+    IMAGE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
 /// 是否视频扩展名（投票弹窗判断「图片还是视频」用；与 [classify] 同一份表）。
 pub fn is_video_extension(ext: &str) -> bool {
     VIDEO_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+/// 是否音频扩展名（富文本文件块按真实介质接播放器用；与 [classify] 同一份表）。
+pub fn is_audio_extension(ext: &str) -> bool {
+    AUDIO_EXTS.contains(&ext.to_ascii_lowercase().as_str())
 }
 
 /// 常见视频扩展名。

@@ -2704,6 +2704,16 @@ fn collect_rich_photos(
                     collect_rich_photos(&item.blocks, group_caption, out);
                 }
             }
+            // 图片也可能被机器人塞进 `pageBlockDocument`（收藏样例的 `.jpg` 就是），
+            // 点开必须进同一个应用内查看器。拼贴 / 幻灯片只把 Photo / Video 当格子画，
+            // 文档不是可见格子，所以只在组外收，避免列表里多出看不见的条目。
+            RichBlock::Document(document)
+                if group_caption.is_none()
+                    && document.media_kind()
+                        == crate::store::rich::RichDocumentMediaKind::Image =>
+            {
+                push_rich_document_photo(document, out)
+            }
             _ => {}
         }
     }
@@ -2774,6 +2784,32 @@ fn push_rich_photo(
     });
 }
 
+/// 图片文件块 → 查看器的一项：整份文件当大图档（file_id 就是 `document.document.id`），
+/// 文档自带的缩略图只做兜底档（大图没下好时先给预览）。
+fn push_rich_document_photo(
+    document: &crate::store::rich::RichDocument,
+    out: &mut Vec<RichPhotoEntry>,
+) {
+    if document.file_id <= 0 && document.local_path.is_none() {
+        return;
+    }
+    let mut candidates = vec![crate::store::models::AvatarPhoto {
+        id: i64::from(document.file_id.max(0)),
+        mini: None,
+        file_id: document.file_id.max(0),
+        local_path: document.local_path.clone(),
+    }];
+    if let Some(thumb) = document.thumb.clone() {
+        if thumb.file_id != document.file_id {
+            candidates.push(thumb);
+        }
+    }
+    out.push(RichPhotoEntry {
+        candidates,
+        caption: document.caption.text.plain(),
+    });
+}
+
 /// 把一条富消息里的视频 / 动图块按显示顺序拍平成查看器播放列表。
 ///
 /// 只收带可播放文件句柄或本地路径的块；拼贴 / 幻灯片里的视频同样算一组，
@@ -2810,6 +2846,20 @@ fn collect_rich_videos(
                     collect_rich_videos(message_id, &item.blocks, group_caption, out);
                 }
             }
+            // 机器人常把视频 / 动图塞进 `pageBlockDocument`（收藏样例的 `.mp4` 就是这样）：
+            // 它们在气泡里是文件卡，点开却必须进同一个查看器，播放列表也得包含它们。
+            // 拼贴 / 幻灯片只把 Photo / Video 当格子画（`TileRef::from_block`），文档不是
+            // 可见格子，所以只在组外（`group_caption` 为空）收，避免列表里多出看不见的条目。
+            RichBlock::Document(document)
+                if group_caption.is_none()
+                    && matches!(
+                        document.media_kind(),
+                        crate::store::rich::RichDocumentMediaKind::Video
+                            | crate::store::rich::RichDocumentMediaKind::Animation
+                    ) =>
+            {
+                push_rich_document_video(message_id, document, out)
+            }
             _ => {}
         }
     }
@@ -2839,5 +2889,28 @@ fn push_rich_video(
         height: video.height,
         animation: video.animation,
         caption,
+    });
+}
+
+/// 文件块里的视频 / 动图 → 查看器播放列表的一项（字段取自文档本身）。
+fn push_rich_document_video(
+    message_id: i64,
+    document: &crate::store::rich::RichDocument,
+    out: &mut Vec<RichVideoEntry>,
+) {
+    if document.file_id <= 0 && document.local_path.is_none() {
+        return;
+    }
+    out.push(RichVideoEntry {
+        message_id,
+        file_id: document.file_id,
+        file_size: document.file_size.max(0),
+        local_path: document.local_path.clone(),
+        file_name: document.file_name.clone(),
+        // 文件块没有视频宽高；查看器用解码出的首帧尺寸（`start_rich_video_entry` 里补）。
+        width: 0,
+        height: 0,
+        animation: document.media_kind() == crate::store::rich::RichDocumentMediaKind::Animation,
+        caption: document.caption.text.plain(),
     });
 }

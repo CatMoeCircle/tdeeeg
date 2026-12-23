@@ -541,6 +541,68 @@ pub struct RichDocument {
     pub caption: RichCaption,
 }
 
+/// 富文本文件块的「真实介质」。
+///
+/// TDLib 只有 `pageBlockDocument` 一种文件块，但机器人也会把图片、视频、动图、音频塞进
+/// 这个块（收藏里的全样式样例：`6a7c7ed3c42fbuD2.jpg`、`413b3825ef972abc2a.mp4`、`*.gif`、
+/// `*.mp3`）。这些块以前只能按文件卡打开（交给系统默认程序）；现在按 mime / 扩展名分辨
+/// 出来，接到应用内现有的查看器与音乐播放器。其余（log / zip / pdf …）仍是普通文件卡，
+/// 照旧交给系统默认程序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RichDocumentMediaKind {
+    /// 图片（`image/*` 或图片扩展名，GIF 除外）：应用内图片查看器。
+    Image,
+    /// 视频（`video/*` 或视频扩展名）。
+    Video,
+    /// 动图（GIF：`image/gif` 或 `.gif`；TDLib 也常把 GIF 塞成 `video/mp4`）。
+    Animation,
+    /// 音频（`audio/*` 或音频扩展名）。
+    Audio,
+    /// 普通文件：不是媒体，点击照旧交给系统。
+    File,
+}
+
+impl RichDocument {
+    /// 按 mime 优先、扩展名兜底判定这个文件块该走哪个应用内播放器。
+    ///
+    /// 两者都由 Telegram / 发送端填写，可能为空或 `application/octet-stream`
+    /// （样例里的 `.mp4` / `.jpg` 就是 octet-stream），所以扩展名必须参与判断。
+    pub fn media_kind(&self) -> RichDocumentMediaKind {
+        let mime = self.mime_type.trim().to_ascii_lowercase();
+        let extension = self
+            .file_name
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        if mime == "image/gif" || extension == "gif" {
+            return RichDocumentMediaKind::Animation;
+        }
+        if mime.starts_with("video/") || crate::store::attachment::is_video_extension(&extension) {
+            return RichDocumentMediaKind::Video;
+        }
+        if mime.starts_with("audio/") || crate::store::attachment::is_audio_extension(&extension) {
+            return RichDocumentMediaKind::Audio;
+        }
+        // SVG 不是位图：应用内图片管线（image 解码 / 纹理）不认，留作文件交给浏览器看。
+        if !mime.contains("svg")
+            && (mime.starts_with("image/")
+                || crate::store::attachment::is_image_extension(&extension))
+        {
+            return RichDocumentMediaKind::Image;
+        }
+        RichDocumentMediaKind::File
+    }
+
+    /// 文件名去掉扩展名，当音频标题用（文件块没有 `title` 字段）。
+    pub fn audio_title(&self) -> String {
+        let name = self.file_name.trim();
+        match name.rsplit_once('.') {
+            Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
+            _ => name.to_owned(),
+        }
+    }
+}
+
 /// 地图（`pageBlockMap`）。
 #[derive(Debug, Clone, Default)]
 pub struct RichMap {

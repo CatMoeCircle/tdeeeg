@@ -212,9 +212,45 @@ fn collect_rich_audios(
                     collect_rich_audios(&item.blocks, message_id, chat_id, out);
                 }
             }
+            // `pageBlockDocument` 里的音频（机器人把 mp3 当文件块发）也进同一个播放器；
+            // 文件块没有 title / performer / duration，标题用文件名去掉扩展名。
+            RichBlock::Document(document)
+                if document.media_kind() == crate::store::rich::RichDocumentMediaKind::Audio =>
+            {
+                out.push(rich_document_track(document, message_id, chat_id))
+            }
             _ => {}
         }
     }
+}
+
+/// 文件块里的音频 → 统一音乐播放器曲目。
+fn rich_document_track(
+    document: &crate::store::rich::RichDocument,
+    message_id: i64,
+    chat_id: i64,
+) -> MusicTrack {
+    let file_id = document.file_id.max(0);
+    let mut track = MusicTrack::new(
+        file_id,
+        message_id,
+        document.audio_title(),
+        String::new(),
+        Duration::from_secs(0),
+        document.file_size.max(0),
+    )
+    .with_chat(chat_id);
+    if let Some(path) = document
+        .local_path
+        .clone()
+        .or_else(|| crate::store::media_files::get(file_id))
+    {
+        track = track.with_local_path(path);
+    }
+    if let Some(cover) = document.thumb.clone() {
+        track = track.with_cover(cover);
+    }
+    track
 }
 
 /// 聊天音频搜索请求的在飞身份；响应必须精确匹配 key 才能更新播放队列。
