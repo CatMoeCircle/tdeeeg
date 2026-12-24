@@ -822,6 +822,19 @@ mod tests {
         events
     }
 
+    fn touch_move(pos: Pos2) -> Vec<Event> {
+        vec![
+            Event::PointerMoved(pos),
+            Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: TouchId(0),
+                phase: TouchPhase::Move,
+                pos,
+                force: None,
+            },
+        ]
+    }
+
     fn arrow_right(pressed: bool, repeat: bool) -> Vec<Event> {
         vec![Event::Key {
             key: egui::Key::ArrowRight,
@@ -873,6 +886,36 @@ mod tests {
                 .any(|action| matches!(action, Action::Fullscreen(_))),
             "{actions:?}"
         );
+    }
+
+    #[test]
+    fn touch_move_after_hold_started_keeps_rate_until_release() {
+        let ctx = Context::default();
+        let view = view();
+        let mut state = ViewerState::default();
+        warmup(&ctx, &view, &mut state);
+        let start = Pos2::new(200.0, 400.0);
+
+        assert!(frame(&ctx, &view, &mut state, raw(110.0, touch_start(start))).is_empty());
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(110.5, vec![])),
+            vec![Action::Rate(HOLD_RATE)]
+        );
+        assert!(state.hold.is_active());
+
+        // 已经加速后移动超过 8pt：不恢复倍速，继续 2x。
+        let moved = Pos2::new(330.0, 480.0);
+        assert!(frame(&ctx, &view, &mut state, raw(110.6, touch_move(moved))).is_empty());
+        assert!(state.hold.is_active());
+        assert!(frame(&ctx, &view, &mut state, raw(110.7, vec![])).is_empty());
+        assert!(state.hold.is_active());
+
+        // 抬手才恢复，且不触发播放 / 暂停或全屏。
+        assert_eq!(
+            frame(&ctx, &view, &mut state, raw(110.8, touch_end(moved))),
+            vec![Action::Rate(1.25)]
+        );
+        assert!(!state.hold.is_active());
     }
 
     #[test]

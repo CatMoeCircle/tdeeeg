@@ -361,7 +361,8 @@ enum HoldPhase {
 
 /// 触控视频长按加速：0.5 秒长按进入临时倍速，松手恢复；短按不拦截原有轻点。
 ///
-/// 与全局触摸长按共用时长与位移阈值；只跟踪按下序号（egui 的 `press_start_time`），
+/// 与全局触摸长按共用时长与触发前位移阈值：位移只在进入加速前过滤误触，
+/// 已加速后移动手指不打断 2x（抬手 / 第二根手指才恢复）。只跟踪按下序号（egui 的 `press_start_time`），
 /// 不依赖 `Response::long_touched`，因此可以比 egui 的 0.8 秒长按更早触发，
 /// 同时自行屏蔽这次按压在 0.8 秒点击窗口内被 egui 判成点击的情况。
 #[derive(Clone, Copy, Debug, Default)]
@@ -456,7 +457,9 @@ impl HoldTracker {
                 }
             }
             HoldPhase::Active { restore_rate } => {
-                if cancelled {
+                // 已进入加速：移动超过长按容忍距离仍继续 2x，只有第二根手指落下才取消；
+                // 抬手在上面的 `!sample.down` 分支恢复。
+                if sample.multi {
                     self.phase = HoldPhase::Swallow;
                     self.suppress_click = true;
                     action = HoldAction::Stop { restore_rate };
@@ -712,6 +715,30 @@ mod tests {
         let up = release(sample, 10.9);
         assert_eq!(tracker.update(&up), HoldAction::None);
         assert!(!tracker.suppresses_click());
+    }
+
+    #[test]
+    fn movement_after_activation_keeps_speed_until_release() {
+        let mut tracker = HoldTracker::default();
+        let mut sample = touch(10.0);
+        tracker.update(&sample);
+        sample.now = 10.5;
+        assert_eq!(tracker.update(&sample), HoldAction::Start);
+        assert!(tracker.is_active());
+
+        sample.now = 10.6;
+        sample.position = Some(Pos2::new(190.0, 140.0));
+        assert_eq!(tracker.update(&sample), HoldAction::None);
+        assert!(tracker.is_active());
+
+        sample.now = 10.8;
+        sample.position = Some(Pos2::new(260.0, 200.0));
+        assert_eq!(tracker.update(&sample), HoldAction::None);
+        assert!(tracker.is_active());
+
+        let up = release(sample, 11.0);
+        assert_eq!(tracker.update(&up), HoldAction::Stop { restore_rate: 1.25 });
+        assert!(!tracker.is_active());
     }
 
     #[test]
