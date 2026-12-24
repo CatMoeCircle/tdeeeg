@@ -27,6 +27,9 @@ impl App {
     }
 
     /// AI 模式下消息页在绘制前预留的输入条高度。
+    ///
+    /// 上下文用量行已经画进卡片内部，卡片的实测高度已包含它；
+    /// 这里再加 26pt 会让输入框到屏幕底边多出一条空白。
     pub(crate) fn ai_composer_height(&self) -> f32 {
         self.ai_input.height_hint()
     }

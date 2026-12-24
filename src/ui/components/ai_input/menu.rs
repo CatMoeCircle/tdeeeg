@@ -40,7 +40,6 @@ impl super::AiInputState {
         } else {
             String::new()
         };
-        self.focus_requested = true;
     }
 
     pub(super) fn close_menus(&mut self) {
@@ -169,6 +168,16 @@ impl super::AiInputState {
         open: AiInputMenu,
         now: Instant,
     ) -> Vec<AiInputAction> {
+        // 软键盘是独立面板压在窗口底部，viewport 本身不扣键盘：菜单必须按键盘上沿定位，
+        // 否则手机上会画到键盘后面。
+        #[cfg(target_os = "android")]
+        let viewport = {
+            let mut viewport = ui.ctx().viewport_rect();
+            let ppp = ui.ctx().pixels_per_point();
+            viewport.max.y -= crate::app_lifecycle::ime_inset_points(ppp);
+            viewport
+        };
+        #[cfg(not(target_os = "android"))]
         let viewport = ui.ctx().viewport_rect();
         let rows = self.rows();
         let panel_rect = menu_rect(bar_rect, open, &rows, viewport);

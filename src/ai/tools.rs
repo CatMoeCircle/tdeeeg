@@ -373,7 +373,7 @@ fn build_tools() -> Vec<ToolMeta> {
             returns_list: false,
             needs_approval: false,
             risk: None,
-            desc: "按本地路径读取一张图片：长边超过 720 压缩到 720、质量 80%，转换后的图片会作为一条独立的图片消息直接附上（工具结果只回路径与尺寸，不含 base64），下一轮就能看到画面。支持 jpg / jpeg / png / webp / gif / bmp / webm / mp4 / m4v / mov；动图（webm / mp4 / gif / webp 等）一律只取首帧；tgs 动画贴纸不支持。路径一般来自 get_message 的 image_paths",
+            desc: "按本地路径读取一张图片：长边超过 720 压缩到 720、质量 80%，转换后的图片会作为一条独立的图片消息直接附上（工具结果只回路径与尺寸，不含 base64），下一轮就能看到画面。支持 jpg / jpeg / png / webp / gif / bmp；gif / webp 动图只取首帧；视频容器（mp4 / mov / webm）与 tgs 动画贴纸不支持。路径一般来自 get_message 的 image_paths",
             params: leak_params(vec![p(
                 "path",
                 ParamKind::String,

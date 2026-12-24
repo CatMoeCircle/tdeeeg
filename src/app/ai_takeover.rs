@@ -56,7 +56,7 @@ impl App {
         text: &str,
         now: f64,
     ) {
-        let Some(chat_cfg) = cfg.chat(chat_title) else {
+        let Some(chat_cfg) = cfg.chat(chat_id, chat_title) else {
             return;
         };
         if !cfg.enabled || !chat_cfg.enabled || text.trim().is_empty() {
@@ -173,11 +173,11 @@ impl App {
             self.ai_takeover.pending.remove(&chat_id);
             return;
         };
-        let Some(chat_cfg) = cfg.chat(&chat_title).cloned() else {
+        let Some(chat_cfg) = cfg.chat(chat_id, &chat_title).cloned() else {
             self.ai_takeover.pending.remove(&chat_id);
             return;
         };
-        let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
+        let Some((endpoint, format, api_key, model, headers)) = self.ai_takeover_target() else {
             self.ai_takeover_status(
                 &chat_title,
                 "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai",
@@ -198,6 +198,8 @@ impl App {
         std::thread::Builder::new()
             .name("ai-takeover".to_string())
             .spawn(move || {
+                let headers =
+                    crate::ai::protocol::parse_custom_headers(&headers).unwrap_or_default();
                 let client = ChatClient {
                     format,
                     endpoint: &endpoint,
@@ -207,8 +209,7 @@ impl App {
                     effort: None,
                     max_output_tokens: Some(800),
                     hosted_web_search: false,
-                    // 接管回复只走默认头（含 APP 来源字段）；供应商自定义头用于正式 AI 对话。
-                    headers: &[],
+                    headers: &headers,
                 };
                 let result = client.generate(&messages).map(|reply| reply.text);
                 let _ = tx.send(result);
@@ -220,7 +221,7 @@ impl App {
     }
 
     /// 解析接管用的供应商 / 模型（第一个可用供应商的第一个模型）。
-    pub(crate) fn ai_takeover_target(&self) -> Option<(String, Format, String, String)> {
+    pub(crate) fn ai_takeover_target(&self) -> Option<(String, Format, String, String, String)> {
         let extra = &self.settings.ai_extra;
         let provider = extra
             .providers
@@ -232,6 +233,7 @@ impl App {
             Format::of_index(provider.format),
             provider.api_key.clone(),
             model.id.clone(),
+            provider.headers.clone(),
         ))
     }
 

@@ -338,6 +338,8 @@ impl App {
         self.autosave
             .retarget(&self.settings, self.accounts.settings_path(id));
         self.activate_account_runtime(id);
+        // AI 会话库 / API Key 都按账户目录存放：切账户后立即重载，不能沿用上一个账户。
+        self.ai_ensure_store();
         self.apply_auth_state();
         self.start_inactive_tdlibs();
         self.splash_start = std::time::Instant::now();
@@ -362,6 +364,7 @@ impl App {
         if let Some(scoped) = persist::load_account_settings(&dir) {
             scoped.apply_to(&mut self.settings);
         }
+        self.settings.ai_extra.ensure_defaults();
     }
 
     /// 启动 / 切换时用 accounts.json 的缓存恢复身份，避免每次都等 getMe。

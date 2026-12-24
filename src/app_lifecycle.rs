@@ -839,7 +839,7 @@ pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeBackPre
 /// `paths_json` 是 JSON 字符串数组（缓存目录里的临时 .md 文件路径）；`error` 为空表示正常。
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "system" fn Java_com_tdeeeg_egui_TdeeegActivity_nativeOnSkillFilesPicked(
+pub extern "system" fn Java_com_catmoecircle_tdeeeg_TdeeegActivity_nativeOnSkillFilesPicked(
     env: *mut core::ffi::c_void,
     _this: *mut core::ffi::c_void,
     paths_json: jni_sys::jstring,

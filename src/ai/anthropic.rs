@@ -46,9 +46,12 @@ fn thinking_budget(effort: &str) -> u32 {
 pub fn body(c: &ChatClient, messages: &[ChatMessage], stream: bool) -> Result<Value, String> {
     let effort = c.effort_on();
     let budget = effort.map(thinking_budget);
-    // extended thinking：预算算在 max_tokens 之外，必须留出余量（budget < max_tokens）
+    // extended thinking 的预算包含在 max_tokens 内，且必须留出正文余量：
+    // 不能超过模型声明的输出上限，否则 Anthropic 会直接返回 400。
     let base = c.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-    let max_tokens = base + budget.unwrap_or(0);
+    let max_tokens = base.max(1024);
+    let budget = budget.map(|wanted| wanted.min(max_tokens.saturating_sub(1024)));
+    let budget = budget.filter(|budget| *budget >= 1024);
 
     let system = messages
         .iter()

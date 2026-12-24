@@ -12,7 +12,9 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::host::{AiActivityEntry, AiEvent, AiHost, EntryPatch, HostRequest, SnapshotKind};
-use super::protocol::{ChatClient, ChatMessage, ChatStreamEvent, ChatToolCall, ChatUsage, Format};
+use super::protocol::{
+    ChatClient, ChatMessage, ChatReply, ChatStreamEvent, ChatToolCall, ChatUsage, Format,
+};
 use super::{prompts, tools};
 
 /// 单轮最多调用模型 8 次（防跑飞）。
@@ -454,7 +456,17 @@ fn call_model(
         };
         let result = client.stream(messages, cancel, &mut emit_stream);
         let reply = match result {
-            Ok(reply) => reply,
+            Ok(reply) => {
+                if !cancel.load(Ordering::Relaxed) {
+                    if let Err(error) = has_reply_content(&reply) {
+                        if !received && attempt == 0 {
+                            return generate_once(cfg, messages, &tool_ids, emit);
+                        }
+                        return Err(error);
+                    }
+                }
+                reply
+            }
             Err(error) => {
                 if cancel.load(Ordering::Relaxed) {
                     return Ok(empty_call());
@@ -527,6 +539,28 @@ fn call_model(
                 ..Default::default()
             }));
         }
+        // 供应商侧执行的工具（Responses 的 web_search_call 等）在流里也会先发
+        // ToolInputStart，活动条已经画成 running；流结束后必须补 ok，否则搜索跑完了
+        // 工具条还一直转圈（非流式路径不建这个条目，所以只在流式这里收尾）。
+        for call in reply
+            .tool_calls
+            .iter()
+            .filter(|call| call.provider_executed == Some(true))
+        {
+            if let Some(entry_id) = tool_entries.get(&call.id) {
+                emit(AiEvent::EntryUpdate {
+                    id: entry_id.clone(),
+                    patch: EntryPatch::Status("ok".into()),
+                });
+                let detail = serde_json::to_string(&call.arguments).unwrap_or_default();
+                if !detail.is_empty() && detail != "{}" {
+                    emit(AiEvent::EntryUpdate {
+                        id: entry_id.clone(),
+                        patch: EntryPatch::Output(detail),
+                    });
+                }
+            }
+        }
         for call in reply
             .tool_calls
             .iter()
@@ -583,6 +617,7 @@ fn generate_once(
         headers: &custom_headers,
     };
     let reply = client.generate(messages)?;
+    has_reply_content(&reply)?;
     if !reply.reasoning.is_empty() {
         emit(AiEvent::EntryAdd(AiActivityEntry {
             id: next_id("think"),
@@ -623,6 +658,21 @@ fn generate_once(
         thought_ms: None,
         reasoning_meta: reply.reasoning_meta,
     })
+}
+
+/// 模型必须给出正文或至少一个由客户端执行的工具调用；全空回复按失败处理，
+/// 不能让界面弹出「本轮完成」却什么都没显示。
+fn has_reply_content(reply: &ChatReply) -> Result<(), String> {
+    let has_text = !reply.text.trim().is_empty();
+    let has_client_tool = reply
+        .tool_calls
+        .iter()
+        .any(|call| call.provider_executed != Some(true));
+    if has_text || has_client_tool {
+        Ok(())
+    } else {
+        Err("AI 对话失败: 模型返回了空回复（没有正文或工具调用）".to_string())
+    }
 }
 
 fn record_usage(

@@ -479,6 +479,9 @@ fn image_paths_of(message: &Value) -> Vec<String> {
         }
         _ => {}
     }
+    // get_message 只把 read_image 真正能解的格式交出去：动图 / 视频贴纸的主文件是
+    // mp4/webm，硬塞给 read_image 必然报错。
+    out.retain(|path| READ_IMAGE_EXTS.contains(&ext_of(path).as_str()));
     out
 }
 
@@ -601,18 +604,33 @@ fn fetch_history(
     let mut from = from_message_id.unwrap_or(0);
     let mut out: Vec<Value> = Vec::new();
     let mut truncated = false;
-    for size in tools::page_sizes(limit) {
+    let mut attempts = 0usize;
+    while out.len() < limit && attempts < 32 {
+        attempts += 1;
+        let remaining = limit - out.len();
+        // 续页的锚点消息会再次返回：多要一条，扣掉锚点后仍能拿满 remaining。
+        let size = if from == 0 {
+            remaining.min(tools::TD_PAGE_MAX)
+        } else {
+            (remaining + 1).min(tools::TD_PAGE_MAX)
+        };
         let response = call_td(host, history_request(chat_id, thread, from, size))?;
-        let page = messages_of(&response);
+        let mut page = messages_of(&response);
+        if from != 0 {
+            page.retain(|message| int_field(message, "id") != Some(from));
+        }
         if let Some(oldest) = page.last().and_then(|m| int_field(m, "id")) {
             from = oldest;
         }
         let got = page.len();
         out.extend(page);
-        if got < size {
+        if got == 0 {
             truncated = false;
             break;
         }
+        truncated = true;
+    }
+    if out.len() >= limit {
         truncated = true;
     }
     Ok((out, truncated, from))
@@ -1051,7 +1069,15 @@ fn tool_search_messages(
     let mut from = 0i64;
     let mut out: Vec<Value> = Vec::new();
     let mut truncated = false;
-    for size in tools::page_sizes(limit) {
+    let mut attempts = 0usize;
+    while out.len() < limit && attempts < 32 {
+        attempts += 1;
+        let remaining = limit - out.len();
+        let size = if from == 0 {
+            remaining.min(tools::TD_PAGE_MAX)
+        } else {
+            (remaining + 1).min(tools::TD_PAGE_MAX)
+        };
         let mut request = json!({
             "@type": "searchChatMessages",
             "chat_id": chat_id,
@@ -1067,16 +1093,22 @@ fn tool_search_messages(
             Ok(v) => v,
             Err(e) => return e,
         };
-        let page = messages_of(&response);
+        let mut page = messages_of(&response);
+        if from != 0 {
+            page.retain(|message| int_field(message, "id") != Some(from));
+        }
         if let Some(oldest) = page.last().and_then(|m| int_field(m, "id")) {
             from = oldest;
         }
         let got = page.len();
         out.extend(page);
-        if got < size {
+        if got == 0 {
             truncated = false;
             break;
         }
+        truncated = true;
+    }
+    if out.len() >= limit {
         truncated = true;
     }
     let mut cache = NameCache::default();
@@ -1707,7 +1739,12 @@ fn tool_get_member_rights(
 fn hosted_web_search_supported(endpoint: &str, format: usize) -> bool {
     match format {
         2 => true,                                // anthropic
-        1 => endpoint.contains("api.openai.com"), // openai-responses
+        1 => {
+            // OpenAI Responses 协议的 web_search 是标准托管工具；第三方 Responses
+            // 网关只要声明该协议即可尝试，不认识的供应商会返回明确错误（可关掉搜索开关）。
+            let _ = endpoint;
+            true
+        }
         _ => false,
     }
 }

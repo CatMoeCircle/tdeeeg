@@ -19,6 +19,8 @@ pub struct AiInputConfig {
     pub selected_provider: usize,
     /// 0 = 使用默认 18pt 圆角。
     pub radius: f32,
+    /// 上方与 AI 文案区无缝相接：只在下面两个角画圆角（上方两个角是直角）。
+    pub joined_top: bool,
     /// 初始思考档位：None = 默认取 medium。
     /// 设置页预览按 传 "high"（预览里显示最高档，与 一致）。
     pub default_effort: Option<String>,
@@ -40,6 +42,7 @@ impl Default for AiInputConfig {
             groups: Vec::new(),
             selected_provider: 0,
             radius: 0.0,
+            joined_top: false,
             default_effort: None,
             preview: false,
         }

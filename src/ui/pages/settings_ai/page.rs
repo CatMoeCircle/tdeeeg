@@ -311,6 +311,7 @@ fn ai_input_preview(ui: &mut Ui, switch_button: bool) {
         selected_provider: 0,
         // 圆角跟随主题（`--pb-radius: var(--app-radius-xl)` 的下限值）。
         radius: 0.0,
+        joined_top: false,
         // 预览传 `default-effort="high"`：预览停在最高档，方便看清刻度。
         default_effort: Some("high".to_string()),
         preview: true,

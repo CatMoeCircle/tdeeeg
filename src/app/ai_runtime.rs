@@ -107,6 +107,8 @@ pub(crate) struct AiUi {
     cancel: Option<Arc<AtomicBool>>,
     pending_host: HashMap<u64, PendingHost>,
     pending_td: HashMap<String, u64>,
+    /// 宿主 TDLib 回包标识的轮次代际：旧轮次的迟到回包不得匹配到新一轮同 id 请求。
+    host_epoch: u64,
     approval_host_id: Option<u64>,
     /// AI 翻译请求回包（chat_id, message_id, 结果）
     translate_rx: Option<Receiver<(i64, i64, Result<String, String>)>>,
@@ -150,6 +152,7 @@ impl Default for AiUi {
             cancel: None,
             pending_host: HashMap::new(),
             pending_td: HashMap::new(),
+            host_epoch: 0,
             approval_host_id: None,
             translate_rx: None,
             auto_tr_queue: Vec::new(),
@@ -286,7 +289,10 @@ impl App {
         let provider = extra
             .providers
             .iter()
-            .find(|provider| provider.name == payload.provider)
+            .find(|provider| {
+                provider.name == payload.provider
+                    || crate::i18n::tr_owned(&provider.name) == payload.provider
+            })
             .or_else(|| extra.providers.get(extra.selected_provider))
             .cloned()
             .ok_or_else(|| "未配置 AI 供应商：请先在设置 → AI 里添加供应商和模型".to_string())?;
@@ -294,6 +300,11 @@ impl App {
             .models
             .iter()
             .find(|model| model.id == payload.model)
+            .or_else(|| {
+                provider.models.iter().find(|model| {
+                    !model.name.trim().is_empty() && model.name.trim() == payload.model
+                })
+            })
             .cloned()
             .ok_or_else(|| {
                 crate::i18n::tr_fmt(
@@ -410,8 +421,10 @@ impl App {
             && (!extra.search_endpoint.trim().is_empty()
                 || provider.endpoint.contains("deepseek.com"));
         let format = provider.format;
-        let hosted_web_search = search_on
-            && (format == 2 || (format == 1 && provider.endpoint.contains("api.openai.com")));
+        // OpenAI Responses 的 web_search 是协议级工具；自建 / 第三方 Responses 网关
+        // （例如本机 magpie）也实现了它。不能再只认 api.openai.com，否则用户开了搜索、
+        // 选了 Responses 网关也会被静默去掉工具。
+        let hosted_web_search = search_on && (format == 2 || format == 1);
         let enabled = self.ai_enabled_tools(&extra, &model, client_search || hosted_web_search);
         let effort = {
             let value = payload.effort_value.trim();
@@ -484,6 +497,11 @@ impl App {
         self.ai.join = Some(join);
         self.ai.cancel = Some(cancel);
         self.ai.active_chat = chat_id;
+        self.ai.host_epoch = self.ai.host_epoch.wrapping_add(1);
+        // 引用目标已被这一轮消费：不清理会让后续每次 AI 请求都继续引用同一条消息。
+        self.chat_actions.composer.reply_to = None;
+        self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = None;
         let turn = self.ai.turn_mut(chat_id);
         turn.conversation_id = conversation_id;
         turn.entries.clear();
@@ -588,7 +606,8 @@ impl App {
         }
         if self.ai.any_busy() && self.ai.last_persist.elapsed() >= Duration::from_millis(800) {
             self.ai.last_persist = Instant::now();
-            self.ai_persist_turn(true);
+            let chat_id = self.ai.active_chat;
+            self.ai_persist_turn(chat_id);
         }
         if self.ai.any_busy() {
             // 引擎线程可能正卡在宿主调用上等这一帧；跑着的时候保持 20fps 轮询。
@@ -785,21 +804,30 @@ impl App {
         if let Some(join) = self.ai.join.take() {
             let _ = join.join();
         }
-        self.ai.active_chat = 0;
         if error.is_some() || stopped {
-            self.ai_persist_turn(true);
+            // 先按本轮 chat_id 落盘最终现场，再清 active_chat（否则查不到 turns）。
+            self.ai_persist_turn(chat_id);
         } else {
             let _ = self.ai.store.clear_turn(chat_id);
         }
-        if error.is_none() && !stopped {
-            toast::success("own.appdata.i_finished_this_turn");
+        self.ai.active_chat = 0;
+        match (error, stopped) {
+            (Some(error), _) => {
+                eprintln!("[ai] 本轮失败：{error}");
+                // 供应商错误体可能很长：日志留全文，界面只显示前 300 字，避免 toast 撑满屏幕。
+                let mut shown: String = error.chars().take(300).collect();
+                if error.chars().count() > 300 {
+                    shown.push('…');
+                }
+                toast::error(shown);
+            }
+            (None, false) => toast::success("own.appdata.i_finished_this_turn"),
+            (None, true) => {}
         }
     }
 
     /// 活动条中断现场落盘（800ms 节流由调用方控制）。
-    fn ai_persist_turn(&mut self, force: bool) {
-        let _ = force;
-        let chat_id = self.ai.active_chat;
+    fn ai_persist_turn(&mut self, chat_id: i64) {
         let Some(turn) = self.ai.turns.get(&chat_id) else {
             return;
         };
@@ -839,7 +867,7 @@ impl App {
                 request,
                 timeout_ms,
             } => {
-                let extra = format!("aihost:{id}");
+                let extra = format!("aihost:{}:{id}", self.ai.host_epoch);
                 let mut value = request;
                 if let Value::Object(map) = &mut value {
                     map.insert("@extra".to_string(), Value::String(extra.clone()));
@@ -1029,14 +1057,24 @@ impl App {
             .retain(|_, id| self.ai.pending_host.contains_key(id));
     }
 
-    /// TDLib 回包（@extra = aihost:id）。
+    /// TDLib 回包（@extra = aihost:epoch:id）。
     pub(crate) fn ai_on_tdlib_response(&mut self, extra: &str, update: &Value) {
-        let Some(id) = extra
-            .strip_prefix("aihost:")
-            .and_then(|rest| rest.parse::<u64>().ok())
-        else {
+        let Some(rest) = extra.strip_prefix("aihost:") else {
             return;
         };
+        let mut parts = rest.split(':');
+        let (Some(epoch), Some(id)) = (parts.next(), parts.next()) else {
+            return;
+        };
+        if parts.next().is_some() {
+            return;
+        }
+        let (Ok(epoch), Ok(id)) = (epoch.parse::<u64>(), id.parse::<u64>()) else {
+            return;
+        };
+        if epoch != self.ai.host_epoch {
+            return;
+        }
         self.ai.pending_td.remove(extra);
         let kind = update
             .get("@type")
@@ -1252,28 +1290,17 @@ impl App {
 }
 
 impl App {
-    /// 活动条占用的高度（消息区底部要先扣掉它，否则会盖住最后一条消息）。
+    /// 活动条占用的**底部布局**高度：只算收起态（头行 + 审批行）。
+    ///
+    /// 展开的详细内容向上浮在消息区上，不占底部布局，
+    /// 展开/收起不会让消息列表和输入框跳位置。
     pub(crate) fn ai_strip_reserved_height(&self, chat_id: i64) -> f32 {
         if !self.ai_strip_visible(chat_id) {
             return 0.0;
         }
         let turn = self.ai.turn(chat_id);
-        let mut height = 36.0;
-        if turn.map(|turn| turn.approval.is_some()).unwrap_or(false) {
-            height += 36.0;
-        }
-
-        if turn
-            .map(|turn| !turn.busy && !turn.entries.is_empty())
-            .unwrap_or(false)
-        {
-            height += 18.0;
-        }
-        if self.ai_strip.expanded {
-            // 展开态列表上限 240 + 头/思考/审批/边距，留足高度让输入条不被顶出视口。
-            height += 500.0;
-        }
-        height
+        let approval = turn.map(|turn| turn.approval.is_some()).unwrap_or(false);
+        self.ai_strip.collapsed_height(approval)
     }
 
     /// 活动条条目（消息区把这份只读数据交给 `ai_activity_strip::entry`）。
@@ -1443,7 +1470,7 @@ impl App {
             .ai
             .store
             .turn(chat_id)
-            .filter(|snapshot| snapshot.conversation_id == conversation_id && !snapshot.busy);
+            .filter(|snapshot| snapshot.conversation_id == conversation_id);
         let entries = snapshot
             .and_then(|snapshot| {
                 serde_json::from_value::<Vec<crate::ai::host::AiActivityEntry>>(snapshot.entries)
@@ -1563,6 +1590,7 @@ impl App {
     /// 接管页候选私聊：从会话列表筛「私聊 / 非机器人 / 非已注销」，最多 40 条。
     pub(crate) fn ai_refresh_takeover_candidates(&mut self) {
         let mut candidates: Vec<String> = Vec::new();
+        let mut candidate_chats: Vec<i64> = Vec::new();
         for chat in self.chats.sorted() {
             if !matches!(chat.kind, ChatKind::Private) {
                 continue;
@@ -1582,14 +1610,31 @@ impl App {
             if chat.title.trim().is_empty() {
                 continue;
             }
-            if !candidates.iter().any(|title| title == &chat.title) {
-                candidates.push(chat.title.clone());
-            }
+            candidates.push(chat.title.clone());
+            candidate_chats.push(chat.id);
             if candidates.len() >= 40 {
                 break;
             }
         }
         self.settings.ai_extra.takeover_candidates = candidates;
+        self.settings.ai_extra.takeover_candidate_chats = candidate_chats;
+        // 旧配置只有标题：按唯一标题尽力补一次 chat_id，之后运行时只认 id。
+        for takeover in &mut self.settings.ai_extra.takeover_chats {
+            if takeover.chat_id != 0 {
+                continue;
+            }
+            let matches: Vec<i64> = self
+                .chats
+                .sorted()
+                .into_iter()
+                .filter(|chat| matches!(chat.kind, ChatKind::Private))
+                .filter(|chat| chat.title == takeover.title)
+                .map(|chat| chat.id)
+                .collect();
+            if let [chat_id] = matches.as_slice() {
+                takeover.chat_id = *chat_id;
+            }
+        }
     }
 
     /// 接管页头像：按会话标题索引真实头像与强调色，供设置页绘制。
@@ -1650,11 +1695,15 @@ impl App {
         let api_key = provider.api_key.clone();
         let format = crate::ai::protocol::Format::of_index(provider.format);
         let model_id = model.id.clone();
+        let custom_headers = provider.headers.clone();
         crate::ui::pages::message::translation::begin_request(message_id);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("ai-translate".to_string())
             .spawn(move || {
+                let headers =
+                    crate::ai::protocol::parse_custom_headers(&custom_headers)
+                        .unwrap_or_default();
                 let messages = vec![
                     crate::ai::protocol::ChatMessage {
                         role: "system".into(),
@@ -1678,8 +1727,7 @@ impl App {
                     effort: None,
                     max_output_tokens: Some(4096),
                     hosted_web_search: false,
-                    // 翻译请求只走默认头（含 APP 来源字段）；供应商自定义头用于正式 AI 对话。
-                    headers: &[],
+                    headers: &headers,
                 };
                 let result = client.generate(&messages).map(|reply| reply.text.trim().to_string());
                 let _ = tx.send((chat_id, message_id, result));
@@ -1927,7 +1975,7 @@ impl App {
                 crate::ai::takeover::compress_messages(&old, &lines, prompt)
             }
         };
-        let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() else {
+        let Some((endpoint, format, api_key, model, headers)) = self.ai_takeover_target() else {
             self.ai_takeover_status(&job.title, "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai");
             return;
         };
@@ -1938,6 +1986,8 @@ impl App {
         std::thread::Builder::new()
             .name("ai-takeover-job".to_string())
             .spawn(move || {
+                let headers =
+                    crate::ai::protocol::parse_custom_headers(&headers).unwrap_or_default();
                 let client = crate::ai::protocol::ChatClient {
                     format,
                     endpoint: &endpoint,
@@ -1947,8 +1997,7 @@ impl App {
                     effort: None,
                     max_output_tokens: Some(2400),
                     hosted_web_search: false,
-                    // 接管任务只走默认头（含 APP 来源字段）。
-                    headers: &[],
+                    headers: &headers,
                 };
                 let result = client.generate(&messages).map(|reply| reply.text);
                 let _ = tx.send((kind, title, result));

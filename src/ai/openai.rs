@@ -157,7 +157,7 @@ impl ChatStream {
         let v: Value = ev
             .json()
             .ok_or_else(|| "AI 对话失败: 流式数据不是 JSON".to_string())?;
-        if let Some(err) = v.get("error") {
+        if let Some(err) = v.get("error").filter(|err| !err.is_null()) {
             let msg = err
                 .get("message")
                 .and_then(|m| m.as_str())
@@ -238,7 +238,9 @@ impl ChatStream {
                 }
                 let acc = &mut self.calls[idx];
                 if let Some(id) = c.get("id").and_then(|x| x.as_str()) {
-                    acc.id = id.to_string();
+                    if !id.is_empty() && acc.id.is_empty() {
+                        acc.id = id.to_string();
+                    }
                 }
                 if let Some(f) = c.get("function") {
                     if let Some(name) = f.get("name").and_then(|x| x.as_str()) {
@@ -304,7 +306,7 @@ fn tool_event_id(acc: &CallAcc, idx: usize) -> String {
 }
 
 pub fn parse_chat_reply(v: &Value) -> Result<ChatReply, String> {
-    if let Some(err) = v.get("error") {
+    if let Some(err) = v.get("error").filter(|err| !err.is_null()) {
         let msg = err
             .get("message")
             .and_then(|m| m.as_str())
@@ -527,9 +529,13 @@ impl ResponsesStream {
         };
         if kind == "error" || kind == "response.failed" {
             let msg = v
-                .get("error")
-                .and_then(|e| e.get("message"))
+                .pointer("/response/error/message")
                 .and_then(|m| m.as_str())
+                .or_else(|| {
+                    v.get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(|m| m.as_str())
+                })
                 .or_else(|| v.get("message").and_then(|m| m.as_str()))
                 .unwrap_or("供应商返回错误");
             return Err(format!("AI 对话失败: {msg}"));

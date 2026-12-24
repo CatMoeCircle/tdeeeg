@@ -2621,6 +2621,18 @@
     "zh-CN": "缓存 {}（命中 {hit}%）",
     "zh-TW": "快取 {}（命中 {hit}%）"
   },
+  "own.overlays.cache_hit_rate": {
+    "en": "Cache hit {hit}%",
+    "ru": "Попаданий в кэш {hit}%",
+    "zh-CN": "缓存命中 {hit}%",
+    "zh-TW": "快取命中 {hit}%"
+  },
+  "own.overlays.token_count": {
+    "en": "{n} tok",
+    "ru": "{n} ток.",
+    "zh-CN": "{n} tok",
+    "zh-TW": "{n} tok"
+  },
   "own.overlays.failed": {
     "en": "Failed",
     "ru": "Не удалось скачать",

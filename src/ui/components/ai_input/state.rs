@@ -8,6 +8,7 @@ use super::types::{
 };
 use super::{ease_in_out_quint, COMPOSER_OUTER_V, DEFAULT_COMPOSER_HEIGHT};
 use eframe::egui::Id;
+use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 impl super::AiInputState {
@@ -50,6 +51,10 @@ impl super::AiInputState {
             target_h: 0.0,
             max_alpha: 0.0,
             typing_energy: 0.0,
+            sparks: Vec::new(),
+            spark_due: 0.0,
+            spark_rng: 0x9e37_79b9,
+            spark_was_active: false,
             focus_requested: false,
             last_height: 0.0,
         }
@@ -97,7 +102,9 @@ impl super::AiInputState {
     /// 业务层在绘制前预留滚动区用的高度估算：优先用上一帧实际值，首帧给安全默认值。
     pub fn height_hint(&self) -> f32 {
         if self.last_height > 0.0 {
-            self.last_height + COMPOSER_OUTER_V
+            // 输入卡最高只有 MAX_TEXT_H + 工具栏 + 附件行；这里给一个上限，
+            // 避免布局约束异常时把上一帧的临时高度带进下一帧，形成无限撑高。
+            self.last_height.clamp(60.0, 300.0) + COMPOSER_OUTER_V
         } else {
             DEFAULT_COMPOSER_HEIGHT
         }
@@ -255,7 +262,7 @@ impl super::AiInputState {
         }
         let (provider, model) = self
             .current()
-            .map(|(group, model)| (group.name.clone(), model.name.clone()))
+            .map(|(group, model)| (group.name.clone(), model.id.clone()))
             .unwrap_or_default();
         let head = self
             .text
@@ -525,6 +532,39 @@ impl super::AiInputState {
         let press_target = if self.pressed { 0.96 } else { 1.0 };
         self.press += (press_target - self.press) * (1.0 - (-dt / 0.05).exp());
         self.typing_energy *= (-dt / 0.8).exp();
+
+        // 粒子按帧推进位置：速度只乘在位移上，不乘在绝对时间上，
+        // 这样打字能量变化时粒子不会整体跳位。
+        let spark_active = self.effort_maxed() || self.typing_energy > 0.02;
+        if spark_active && !self.spark_was_active {
+            self.sparks.clear();
+            self.spark_due = 0.0;
+            let count = if self.effort_maxed() { 44 } else { 16 };
+            for _ in 0..count {
+                let mut spark = new_spark(&mut self.spark_rng);
+                spark.age = spark_rand(&mut self.spark_rng) * spark.span;
+                self.sparks.push(spark);
+            }
+        } else if spark_active {
+            let speed = 1.0 + self.typing_energy * 4.0;
+            let step = dt * speed;
+            for spark in &mut self.sparks {
+                spark.age += step;
+            }
+            self.sparks.retain(|spark| spark.age < spark.span);
+            self.spark_due += dt;
+            while self.spark_due > 0.09 {
+                self.spark_due -= 0.09;
+                if self.sparks.len() < 60 {
+                    let spark = new_spark(&mut self.spark_rng);
+                    self.sparks.push(spark);
+                }
+            }
+        } else if !self.sparks.is_empty() {
+            self.sparks.clear();
+            self.spark_due = 0.0;
+        }
+        self.spark_was_active = spark_active;
     }
 
     pub(super) fn needs_repaint(&self, now: Instant) -> bool {
@@ -547,6 +587,37 @@ impl super::AiInputState {
             || pop_active
             || self.effort_maxed()
             || self.typing_energy > 0.02
+    }
+}
+
+/// 输入卡上的一粒漂浮光点；位置归一化到卡片宽高，跨帧按 age 推进。
+#[derive(Debug, Clone)]
+pub(super) struct AiSpark {
+    pub(super) x: f32,
+    pub(super) age: f32,
+    pub(super) span: f32,
+    pub(super) sway: f32,
+    pub(super) phase: f32,
+    pub(super) r: f32,
+}
+
+fn spark_rand(state: &mut u32) -> f32 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    (x as f64 / u32::MAX as f64) as f32
+}
+
+fn new_spark(state: &mut u32) -> AiSpark {
+    AiSpark {
+        x: spark_rand(state),
+        age: 0.0,
+        span: 2.4 + spark_rand(state) * 2.4,
+        sway: (spark_rand(state) - 0.5) * 10.0,
+        phase: spark_rand(state) * TAU,
+        r: 0.9 + spark_rand(state) * 1.1,
     }
 }
 
@@ -597,6 +668,10 @@ pub struct AiInputState {
     pub(super) target_h: f32,
     pub(super) max_alpha: f32,
     pub(super) typing_energy: f32,
+    pub(super) sparks: Vec<AiSpark>,
+    pub(super) spark_due: f32,
+    pub(super) spark_rng: u32,
+    pub(super) spark_was_active: bool,
     pub(super) focus_requested: bool,
     /// 上一帧输入卡的实际高度（pt）；0 = 还没绘制过（业务层布局提示用）。
     pub(super) last_height: f32,

@@ -29,7 +29,10 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
     // 固定页头（与其它二级页一致，不随内容滚动）：返回圆钮 + 标题 + 右侧搜索框。
     let mut search_changed = false;
     let back = kit::page_header(ui, "own.common.all_ai_sessions", |right| {
-        let (rect, _) = right.allocate_exact_size(Vec2::new(224.0, 30.0), Sense::hover());
+        // 窄屏页头右侧可分配区只有约 300pt：固定 224 会压住标题。
+        let width = right.ctx().viewport_rect().width();
+        let search_w = if width < 480.0 { 150.0 } else { 224.0 };
+        let (rect, _) = right.allocate_exact_size(Vec2::new(search_w, 30.0), Sense::hover());
         if conv_search_box(right, rect, &mut extra.conv_query) {
             search_changed = true;
         }
@@ -199,9 +202,22 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                     if i < extra.conversations.len() {
                         let title = extra.conv_edit_title.trim().to_owned();
                         if !title.is_empty() && title != extra.conversations[i].title {
-                            extra.conversations[i].title = title;
-                            note = Some(crate::i18n::tr_owned("own.legacy.renamed_local_record_only"));
-                            changed = true;
+                            #[cfg(feature = "demo")]
+                            {
+                                extra.conversations[i].title = title;
+                                note = Some(crate::i18n::tr_owned(
+                                    "own.legacy.renamed_local_record_only",
+                                ));
+                                changed = true;
+                            }
+                            #[cfg(not(feature = "demo"))]
+                            {
+                                commands.push(SettingsCommand::AiConversationRename {
+                                    chat_id: extra.conversations[i].chat_id,
+                                    id: extra.conversations[i].id.clone(),
+                                    title,
+                                });
+                            }
                         }
                     }
                     extra.conv_edit = None;

@@ -213,11 +213,14 @@ impl App {
         self.ai.auto_tr_pending.insert((chat_id, message_id));
         self.ai.auto_tr_last = now;
         if self.settings.net_extra.provider_chat == 3 {
-            if let Some((endpoint, format, api_key, model)) = self.ai_takeover_target() {
+            if let Some((endpoint, format, api_key, model, headers)) = self.ai_takeover_target() {
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::Builder::new()
                     .name("ai-auto-translate".to_string())
                     .spawn(move || {
+                        let headers =
+                            crate::ai::protocol::parse_custom_headers(&headers)
+                                .unwrap_or_default();
                         let messages = vec![
                             crate::ai::protocol::ChatMessage {
                                 role: "system".into(),
@@ -239,8 +242,7 @@ impl App {
                             effort: None,
                             max_output_tokens: Some(4096),
                             hosted_web_search: false,
-                            // 自动翻译只走默认头（含 APP 来源字段）；供应商自定义头用于正式 AI 对话。
-                            headers: &[],
+                            headers: &headers,
                         };
                         let result = client.generate(&messages).map(|reply| reply.text.trim().to_string());
                         let _ = tx.send((chat_id, message_id, result));

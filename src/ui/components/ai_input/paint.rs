@@ -14,12 +14,17 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Margin, Pos2, Rect, Sense, Stroke, StrokeKind,
     Ui, Vec2,
 };
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 use std::time::Instant;
 
 impl super::AiInputState {
     /// 渲染一帧并返回业务动作。浮层用 egui Area 挂在当前 Ui 之外，不会被消息列表裁剪。
-    pub fn show(&mut self, ui: &mut Ui, config: &AiInputConfig) -> Vec<AiInputAction> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        config: &AiInputConfig,
+        context: Option<&crate::ui::components::ai_context_info::AiContextData>,
+    ) -> Vec<AiInputAction> {
         self.sync(config);
         let now = Instant::now();
         self.update_glow_target();
@@ -47,18 +52,24 @@ impl super::AiInputState {
         let drag_active = ui.input(|input| !input.raw.hovered_files.is_empty());
         let quote = self.quote.clone();
         let attachments = self.attachments.clone();
-        let card = egui::Frame::new()
+        let border = Stroke::new(
+            1.0,
+            if drag_active {
+                theme::brand()
+            } else {
+                theme::divider()
+            },
+        );
+        // 输入卡保持半透明表面 + 描边 + 阴影 + 四角圆角。
+        // 上方的白色内容区是独立一块，不与输入卡共用一张卡。
+        // 拼接到上方文案区时会改用相同的不透明表面，避免交界处透底程度不同。
+        // 表面色一律走 theme。
+        let frame = egui::Frame::new()
             .fill(theme::composer_surface())
-            .stroke(Stroke::new(
-                1.0,
-                if drag_active {
-                    theme::brand()
-                } else {
-                    theme::divider()
-                },
-            ))
+            .stroke(border)
+            .shadow(theme::glass_shadow());
+        let card = frame
             .corner_radius(CornerRadius::same(radius as u8))
-            .shadow(theme::glass_shadow())
             .inner_margin(Margin {
                 left: CARD_PAD_X as i8,
                 right: CARD_PAD_X as i8,
@@ -128,6 +139,9 @@ impl super::AiInputState {
                     !config.preview,
                     &mut actions,
                 );
+                if let Some(context) = context {
+                    crate::ui::components::ai_context_info::show(ui, context, false);
+                }
             });
 
         self.last_height = card.response.rect.height();
@@ -168,6 +182,7 @@ impl super::AiInputState {
                 self.created_at,
                 maxed,
                 self.typing_energy,
+                &self.sparks,
             );
         }
 
@@ -204,7 +219,14 @@ impl super::AiInputState {
             Pos2::new(icon_rect.right() + 6.0, rect.top() + 3.0),
             Vec2::new(text_w, 20.0),
         );
-        paint_truncated_raw(ui, label_rect.center(), &text, 12.0, theme::brand(), text_w);
+        paint_truncated_raw(
+            ui,
+            Pos2::new(label_rect.left(), label_rect.center().y),
+            &text,
+            12.0,
+            theme::brand(),
+            text_w,
+        );
         let label = ui.interact(label_rect, self.id.with("quote_jump"), Sense::click());
         let label_clicked = label.clicked();
         label.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -254,7 +276,7 @@ impl super::AiInputState {
         );
         paint_truncated_raw(
             ui,
-            label_rect.center(),
+            Pos2::new(label_rect.left(), label_rect.center().y),
             &name,
             12.0,
             theme::text_primary(),
@@ -503,7 +525,14 @@ pub(super) fn label_at(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32
 
 pub(super) fn paint_centered_raw(ui: &Ui, center: Pos2, text: &str, size: f32, color: Color32) {
     let width = measure_raw(ui, text, size);
-    paint_truncated_raw(ui, center, text, size, color, width);
+    paint_truncated_raw(
+        ui,
+        Pos2::new(center.x - width * 0.5, center.y),
+        text,
+        size,
+        color,
+        width,
+    );
 }
 
 fn tool_button(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, on: bool, interactive: bool) -> bool {
@@ -829,31 +858,36 @@ pub(super) fn hash01(mut value: u32) -> f32 {
     value as f32 / u32::MAX as f32
 }
 
-fn paint_sparkles(ui: &mut Ui, card: Rect, now: Instant, epoch: Instant, maxed: bool, energy: f32) {
+fn paint_sparkles(
+    ui: &mut Ui,
+    card: Rect,
+    now: Instant,
+    epoch: Instant,
+    maxed: bool,
+    energy: f32,
+    sparks: &[super::state::AiSpark],
+) {
     let previous = ui.clip_rect();
     let clip = previous.intersect(card);
     ui.set_clip_rect(clip);
     let time = now.duration_since(epoch).as_secs_f32();
-    let count = if maxed { 44 } else { 16 };
-    let speed = 1.0 + energy * 4.0;
-    for i in 0..count {
-        let seed = i as u32 + 1;
-        let x0 = hash01(seed.wrapping_mul(17)) * card.width();
-        let phase = hash01(seed.wrapping_mul(31)) * TAU;
+    for spark in sparks {
+        let k = (spark.age / spark.span).clamp(0.0, 1.0);
+        let x0 = spark.x * card.width();
         let span = card.height() + 30.0;
-        let travel = (time * (18.0 + hash01(seed) * 16.0) * speed
-            + hash01(seed.wrapping_mul(53)) * span)
-            % span;
-        let y = card.bottom() + 8.0 - travel;
-        let x =
-            card.left() + x0 + (time * (1.2 + energy) + phase).sin() * (3.0 + hash01(seed) * 7.0);
+        let travel = k * span;
+        let y = card.bottom() + 3.0 - travel;
+        let x = card.left() + x0 + (time * 1.2 + spark.phase).sin() * spark.sway;
         let life = (travel / span * PI).sin().max(0.0);
         let edge = ((y - card.top()) / 14.0)
             .min((card.bottom() - y) / 14.0)
             .clamp(0.0, 1.0);
-        let twinkle = 0.72 + 0.28 * (time * 5.0 + phase).sin();
-        let alpha = life * edge * twinkle * if maxed { 0.72 } else { 0.40 + energy * 0.20 };
-        let radius = 0.8 + hash01(seed.wrapping_mul(71)) * 1.2;
+        let twinkle = 0.72 + 0.28 * (time * 5.0 + spark.phase).sin();
+        let alpha = life
+            * edge
+            * twinkle
+            * (if maxed { 0.72 } else { 0.40 + energy * 0.20 }).clamp(0.0, 1.0);
+        let radius = spark.r * twinkle * (1.0 + energy * 0.35);
         if alpha > 0.01 {
             ui.painter().circle_filled(
                 Pos2::new(x, y),

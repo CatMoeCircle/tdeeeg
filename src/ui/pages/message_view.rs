@@ -373,7 +373,10 @@ pub fn show(
     } else if data.membership.is_some() {
         membership_bar::BAR_HEIGHT
     } else if data.ai_mode {
-        data.ai_composer_height + data.ai_strip_height
+        // 只留「活动条 + 输入卡实际内容 + 底部 8pt」：ai_composer_height 里的
+        // 上下 20pt 外边距在 AI 卡这里由本函数自己给，重复算会多出一截空白。
+        let composer_content = (data.ai_composer_height - 20.0).max(60.0);
+        data.ai_strip_height + composer_content + 8.0
     } else {
         input::height_for_context(ui, state.draft, data.show_ai_switch, data.input_context)
     };
@@ -551,11 +554,28 @@ pub fn show(
         area = area.vertical_scroll_offset(offset);
         ui.ctx().request_repaint();
     }
+    // 活动条浮在消息列表上面：在它区域里起手的手势不能再滚到底下的消息列表。
+    let strip_area_captures = |pos: egui::Pos2| -> bool {
+        if !data.ai_mode || data.ai_strip.is_none() {
+            return false;
+        }
+        let band_bottom = pane.bottom() - bottom_safe;
+        let band_top = band_bottom - bar_height - tag_bottom_h;
+        let strip_bottom = band_top + data.ai_strip_height;
+        let approval = data
+            .ai_strip
+            .as_ref()
+            .map(|strip| strip.approval.is_some())
+            .unwrap_or(false);
+        let strip_top = (strip_bottom - state.ai_strip.full_height(approval)).max(pane.top());
+        pos.y <= strip_bottom && pos.y >= strip_top
+    };
     // 选区激活时，从选区正文 / 手柄 / 工具条起手的触摸归选区，不能让纵向滚动仲裁把拖动抢走。
     crate::ui::components::touch_scroll::prepare_excluding(&messages_ui, scroll_salt, |start| {
         search_overlay.is_some_and(|rect| rect.contains(start))
             || message::text_selection::captures_touch(ui.ctx(), start)
             || input::composer_touch::captures_touch(ui.ctx(), start)
+            || strip_area_captures(start)
     });
     let scroll = area.show(&mut messages_ui, |ui| {
         if data.initial_pending || data.preview_skeleton {
@@ -1275,11 +1295,65 @@ pub fn show(
                 }
                 if data.ai_mode && data.membership.is_none() && !data.dm_blocked && !footer_notice {
                     if let Some(strip_data) = data.ai_strip.as_ref() {
-                        ai_strip_actions.extend(ai_activity_strip::entry(
-                            ui,
-                            &mut *state.ai_strip,
-                            strip_data,
-                        ));
+                        // 展开的详细内容向上浮在消息区上，不占底部布局：
+                        // 底部永远只按「收起头行 + 输入框」预留，消息和输入框不跳位置。
+                        let approval = strip_data.approval.is_some();
+                        let expanded = state.ai_strip.expanded;
+                        // 固定 Id：band_ui 每帧重建，用 scope_id 会每帧变成新动画、永远停在 0。
+                        let anim = ui.ctx().animate_bool_responsive(
+                            egui::Id::unique("ai_strip_expand_anim"),
+                            expanded,
+                        );
+                        if (0.0..1.0).contains(&anim) {
+                            ui.ctx().request_repaint();
+                        }
+                        state.ai_strip.render_expanded = anim > 0.01;
+                        let collapsed = state.ai_strip.collapsed_height(approval);
+                        // 顶部边界：展开到顶部时不能爬到页头 / 置顶卡上面去。
+                        let top_limit = (scroll_rect.top() + 4.0).max(pane.top() + 4.0);
+                        let room = (band.top() - top_limit).max(collapsed);
+                        let full = state.ai_strip.full_height(approval).clamp(collapsed, room);
+                        let height = collapsed + (full - collapsed) * anim;
+                        // 子 UI 给到整个可用高度（不裁剪布局），只把可见区域裁到动画高度：
+                        // 否则 ScrollArea 会被容器高度二次限制，量到的自身高度永远只有收起那么高。
+                        // 白色内容块和输入卡之间留一道缝：输入卡四角是圆的，
+                        // 内容块贴死在圆角上会像「被切掉一块」。物理像素 → pt：
+                        // 设备上 6pt 会放大成 ~18px，太宽，这里给 3pt。
+                        // 白色内容块贴在这一块底部预留（收起条 32pt）之上，
+                        // 输入卡从预留之下开始画，否则输入卡会顶进活动条的位置、
+                        // 底下的统计行被顶上去，看起来「底部一大截空白」。
+                        let strip_bottom = band.top() + data.ai_strip_height - 3.0;
+                        // 折叠头行本身 32pt；上方再留 4pt 呼吸，白色块总高 = 高度 + 4。
+                        let strip_top = (strip_bottom - height).max(top_limit);
+                        let area = egui::Rect::from_min_max(
+                            egui::pos2(band.left(), strip_top),
+                            egui::pos2(band.right(), strip_bottom),
+                        );
+                        let clip = egui::Rect::from_min_max(
+                            egui::pos2(band.left(), strip_top),
+                            egui::pos2(band.right(), strip_bottom),
+                        );
+                        // 必须画在消息列表**上面**：消息 ScrollArea 在本块之后才排版，
+                        // 用普通子 UI 会被消息盖住（展开后只剩一片空白）。
+                        egui::Area::new(egui::Id::unique("ai_strip_overlay"))
+                            .order(egui::Order::Foreground)
+                            .interactable(true)
+                            .fixed_pos(area.min)
+                            .show(ui.ctx(), |area_ui| {
+                                let mut strip_ui = area_ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(area)
+                                        .layout(egui::Layout::bottom_up(egui::Align::Min)),
+                                );
+                                // 不能再和 area_ui.clip_rect() 相交：Area 的裁剪矩形来自上一帧
+                                // 内容大小，收起态只有一条很窄的矩形，会让整条画不出来。
+                                strip_ui.set_clip_rect(clip);
+                                ai_strip_actions.extend(ai_activity_strip::entry(
+                                    &mut strip_ui,
+                                    &mut *state.ai_strip,
+                                    strip_data,
+                                ));
+                            });
                     }
                 }
                 if let Some(bar) = data.membership {
@@ -1296,14 +1370,23 @@ pub fn show(
                     // 组件只画卡片内部几何。四个值直接复用普通输入条的常量，两种输入框才对得齐；
                     // 上下 10 正好用掉 height_hint 预留的 COMPOSER_OUTER_V，卡片不会再顶到边上。
                     let band_rect = ui.available_rect_before_wrap();
+                    // 输入卡保持自己的圆角与描边，从活动条的预留高度之下开始画；
+                    // 若从 band.top 开始，活动条预留的 32pt 会被卡片吃进去，
+                    // 底下的统计行被顶上去、下面留一大截空白。
+                    let joined_top = false;
+                    let strip_reserved = if data.ai_strip.is_some() {
+                        data.ai_strip_height
+                    } else {
+                        0.0
+                    };
                     let card_rect = egui::Rect::from_min_max(
                         egui::pos2(
                             band_rect.left() + input::OUTER_PAD_X,
-                            band_rect.top() + input::PAD_TOP,
+                            band_rect.top() + strip_reserved,
                         ),
                         egui::pos2(
                             band_rect.right() - input::OUTER_PAD_X,
-                            band_rect.bottom() - input::PAD_BOTTOM,
+                            band_rect.bottom() - 8.0,
                         ),
                     );
                     let mut card_ui = ui.new_child(
@@ -1312,8 +1395,13 @@ pub fn show(
                             .layout(egui::Layout::top_down(egui::Align::Min)),
                     );
                     if let Some(composer_data) = data.ai_input.as_ref() {
+                        let mut composer_data = crate::ui::components::ai_input::AiComposerData {
+                            config: composer_data.config.clone(),
+                            context: composer_data.context,
+                        };
+                        composer_data.config.joined_top = joined_top;
                         ai_composer_requests =
-                            ai_input::entry(&mut card_ui, &mut *state.ai_input, composer_data);
+                            ai_input::entry(&mut card_ui, &mut *state.ai_input, &composer_data);
                     }
                     ui.allocate_rect(card_rect, Sense::hover());
                     InputOutcome::default()

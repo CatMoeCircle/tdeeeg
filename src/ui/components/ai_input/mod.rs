@@ -61,7 +61,6 @@ const MENU_MAX_H: f32 = 288.0;
 const MODEL_MENU_W: f32 = 280.0;
 const EFFORT_MENU_W: f32 = 248.0;
 const EFFORT_MENU_H: f32 = 102.0;
-const SLIDER_W: f32 = 220.0;
 const SLIDER_H: f32 = 22.0;
 const SLIDER_EDGE: f32 = 11.0;
 

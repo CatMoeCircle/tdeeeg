@@ -28,7 +28,6 @@ const PAD_X: f32 = 24.0;
 const ROW_H: f32 = 56.0;
 const LIST_MAX_H: f32 = 360.0;
 const ROW_PAD_X: f32 = 16.0;
-const ROW_PAD_Y: f32 = 10.0;
 const ICON_BTN: f32 = 28.0;
 const CONFIRM_W: f32 = 360.0;
 const CONFIRM_H: f32 = 150.0;
@@ -135,11 +134,23 @@ pub fn format_updated_at(now: f64, updated_at: u64) -> String {
     if secs < 60 {
         crate::i18n::tr_owned("own.overlays.just_now")
     } else if secs < 3600 {
-        crate::i18n::tr_owned("own.overlays.minutes_ago").replacen("{}", &(secs / 60).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.minutes_ago").replacen(
+            "{}",
+            &(secs / 60).to_string(),
+            1,
+        )
     } else if secs < 86_400 {
-        crate::i18n::tr_owned("own.overlays.hours_ago").replacen("{}", &(secs / 3600).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.hours_ago").replacen(
+            "{}",
+            &(secs / 3600).to_string(),
+            1,
+        )
     } else if secs < 7 * 86_400 {
-        crate::i18n::tr_owned("own.overlays.days_ago").replacen("{}", &(secs / 86_400).to_string(), 1)
+        crate::i18n::tr_owned("own.overlays.days_ago").replacen(
+            "{}",
+            &(secs / 86_400).to_string(),
+            1,
+        )
     } else {
         unix_date(updated_at)
     }
@@ -180,13 +191,6 @@ pub fn row_meta(row: &AiConversationRow, now: f64) -> String {
 
 // ── 绘制辅助 ───────────────────────────────────────────────────────
 
-fn text_width(ui: &Ui, text: &str, size: f32) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_string(), FontId::proportional(size), Color32::WHITE)
-        .size()
-        .x
-}
-
 /// 左上角锚点的单行省略文字（超出 max_w 时用 '…' 收尾）
 fn draw_elided(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w: f32) {
     if text.is_empty() || max_w <= 0.0 {
@@ -208,18 +212,17 @@ fn draw_elided(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w:
     ui.painter().galley(pos, galley, color);
 }
 
-#[inline]
-fn baseline(center_y: f32, size: f32) -> f32 {
-    center_y - size * 0.62
-}
-
-/// 居中文字（先量再画，保证水平居中）
+/// 居中文字：按翻译后的实际 galley 宽高定位，水平、垂直都真正在 center 上。
 fn centered_text(ui: &Ui, center: Pos2, text: &str, size: f32, color: Color32) {
-    let w = text_width(ui, text, size);
-    widgets::text(
+    let translated = crate::i18n::tr_owned(text);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(translated.clone(), FontId::proportional(size), color);
+    let size_vec = galley.size();
+    widgets::raw_text(
         ui,
-        Pos2::new(center.x - w * 0.5, baseline(center.y, size)),
-        text,
+        Pos2::new(center.x - size_vec.x * 0.5, center.y - size_vec.y * 0.5),
+        &translated,
         size,
         color,
     );
@@ -365,13 +368,12 @@ impl AiConversationDialogState {
                             theme::text_primary(),
                         );
                         let subtitle = if chat_title.trim().is_empty() {
-                            crate::i18n::tr_owned("own.overlays.conversations_follow_the_current_chat")
-                        } else {
-                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch").replacen(
-                                "{}",
-                                chat_title.trim(),
-                                1,
+                            crate::i18n::tr_owned(
+                                "own.overlays.conversations_follow_the_current_chat",
                             )
+                        } else {
+                            crate::i18n::tr_owned("own.overlays.onversations_follow_the_current_ch")
+                                .replacen("{}", chat_title.trim(), 1)
                         };
                         draw_elided(
                             ui,
@@ -435,9 +437,10 @@ impl AiConversationDialogState {
                             ),
                             theme::on_brand(),
                         );
-                        widgets::text(
+                        widgets::text_left_vcenter(
                             ui,
-                            Pos2::new(new_rect.left() + 28.0, baseline(new_rect.center().y, 13.0)),
+                            new_rect.left() + 28.0,
+                            new_rect.center().y,
                             "own.common.new_chat",
                             13.0,
                             theme::on_brand(),
@@ -503,6 +506,7 @@ impl AiConversationDialogState {
 
         // 3) 删除二次确认小卡（画在最上层，独立 Area）
         if let Some(id) = self.delete_confirm.clone() {
+            let confirm_w = CONFIRM_W.min((screen.width() - 32.0).max(280.0));
             let title = rows
                 .iter()
                 .find(|r| r.id == id)
@@ -520,10 +524,10 @@ impl AiConversationDialogState {
                         .shadow(theme::popover_shadow())
                         .inner_margin(Margin::same(0))
                         .show(ui, |ui| {
-                            ui.set_width(CONFIRM_W);
+                            ui.set_width(confirm_w);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             let (card, _) = ui.allocate_exact_size(
-                                Vec2::new(CONFIRM_W, CONFIRM_H),
+                                Vec2::new(confirm_w, CONFIRM_H),
                                 Sense::hover(),
                             );
                             let text_left = card.left() + 24.0;
@@ -672,7 +676,13 @@ fn draw_row(
         );
         ui.painter()
             .rect_filled(badge, CornerRadius::same(6), theme::brand());
-        centered_text(ui, badge.center(), "own.common.current", 11.0, theme::on_brand());
+        centered_text(
+            ui,
+            badge.center(),
+            "own.common.current",
+            11.0,
+            theme::on_brand(),
+        );
     } else {
         let open_rect = Rect::from_min_size(
             Pos2::new(pill_right - 44.0, center_y - 11.0),
@@ -730,9 +740,32 @@ fn draw_row(
             }
         }
     } else {
+        // 标题 + 副标题按真实行高组成一个整体，在行高里垂直居中；固定偏移在
+        // 安卓 / 不同字体回退时会让两行整体偏上、像「歪了」。
+        let title_h = ui
+            .painter()
+            .layout_no_wrap(
+                row.title.clone(),
+                FontId::proportional(14.0),
+                theme::text_primary(),
+            )
+            .size()
+            .y;
+        let meta = row_meta(row, now);
+        let meta_h = ui
+            .painter()
+            .layout_no_wrap(
+                meta.clone(),
+                FontId::proportional(11.0),
+                theme::text_muted(),
+            )
+            .size()
+            .y;
+        let total_h = title_h + 2.0 + meta_h;
+        let text_top = center_y - total_h * 0.5;
         draw_elided(
             ui,
-            Pos2::new(text_left, rect.top() + ROW_PAD_Y + 1.0),
+            Pos2::new(text_left, text_top),
             &row.title,
             14.0,
             theme::text_primary(),
@@ -740,8 +773,8 @@ fn draw_row(
         );
         draw_elided(
             ui,
-            Pos2::new(text_left, rect.top() + ROW_PAD_Y + 19.0),
-            &row_meta(row, now),
+            Pos2::new(text_left, text_top + title_h + 2.0),
+            &meta,
             11.0,
             theme::text_muted(),
             text_w,

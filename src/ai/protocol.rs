@@ -230,8 +230,17 @@ impl<'a> ChatClient<'a> {
     }
 
     fn post(&self, path: &str, body: &serde_json::Value) -> Result<ureq::Response, String> {
-        let url = format!("{}{}", self.endpoint.trim_end_matches('/'), path);
         let agent = http_client()?;
+        self.post_with(agent, path, body)
+    }
+
+    fn post_with(
+        &self,
+        agent: &ureq::Agent,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<ureq::Response, String> {
+        let url = format!("{}{}", self.endpoint.trim_end_matches('/'), path);
         let mut req = agent.post(&url);
         for (name, value) in self.request_headers() {
             // 名字 / 值都已在 parse_custom_headers 校验过，默认头是常量；ureq 的
@@ -260,7 +269,10 @@ impl<'a> ChatClient<'a> {
             ),
             Format::Anthropic => ("/messages", anthropic::body(self, messages, false)?),
         };
-        let resp = self.post(path, &body)?;
+        // 非流式请求（翻译 / 接管 / 总结 / 搜索）可能等模型完整生成，
+        // 不能复用流式的短读超时客户端。
+        let agent = generate_client()?;
+        let resp = self.post_with(agent, path, &body)?;
         let text = resp
             .into_string()
             .map_err(|e| format!("AI 对话失败: 读取响应失败: {e}"))?;
@@ -321,7 +333,8 @@ impl<'a> ChatClient<'a> {
                 {
                     // 读超时只是「这段时间没有新块」：继续等，同时有机会响应停止。
                     silent_rounds += 1;
-                    if silent_rounds > 480 {
+                    // 连续 12 个 10s 读间隔没有数据 = 2 分钟无响应，报错让用户重试。
+                    if silent_rounds > 12 {
                         return Err("AI 对话失败: 长时间没有收到数据".to_string());
                     }
                     continue;
@@ -381,7 +394,7 @@ impl StreamState {
     }
 }
 
-/// 对话用的 HTTP 客户端：不设总超时，只限连接与单次读间隔（5s 读超时用于检查停止）。
+/// 流式对话用的 HTTP 客户端：不设总超时，只限连接与单次读间隔（10s 读超时用于检查停止）。
 fn http_client() -> Result<&'static ureq::Agent, String> {
     static CLIENT: OnceLock<Result<ureq::Agent, String>> = OnceLock::new();
     CLIENT
@@ -390,7 +403,24 @@ fn http_client() -> Result<&'static ureq::Agent, String> {
             Ok(ureq::AgentBuilder::new()
                 .user_agent(&ua)
                 .timeout_connect(Duration::from_secs(20))
-                .timeout_read(Duration::from_secs(5))
+                // 只用于流式：响应头最多等 10s，body 的每段读取超时用于周期检查取消。
+                .timeout_read(Duration::from_secs(10))
+                .build())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// 非流式请求：连接 20s、总时长 5 分钟、不限制单次读间隔。
+fn generate_client() -> Result<&'static ureq::Agent, String> {
+    static CLIENT: OnceLock<Result<ureq::Agent, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            let ua = crate::ai::user_agent();
+            Ok(ureq::AgentBuilder::new()
+                .user_agent(&ua)
+                .timeout_connect(Duration::from_secs(20))
+                .timeout(Duration::from_secs(300))
                 .build())
         })
         .as_ref()

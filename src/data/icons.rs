@@ -150,4 +150,7 @@ pub enum Icon {
     Keyboard,
     // —— 安卓视频查看器：全屏按钮改为旋转屏幕 ——
     RotateCw,
+    // —— AI 活动条：思考用大脑、工具调用用扳手（Lucide brain / wrench）——
+    Brain,
+    Wrench,
 }

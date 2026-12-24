@@ -254,6 +254,9 @@ pub enum McpRiskAction {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AiTakeoverChat {
+    /// 稳定的会话 id：autoreply 只按它匹配；旧配置为 0 时按标题迁移一次。
+    #[serde(default)]
+    pub chat_id: i64,
     pub title: String,
     pub enabled: bool,
     /// 卡片是否展开（仅界面状态，不持久化）
@@ -393,6 +396,12 @@ pub struct AiExtra {
     pub takeover_chats: Vec<AiTakeoverChat>,
     /// 可添加的私聊候选（生产默认空，demo 才灌入演示数据）
     pub takeover_candidates: Vec<String>,
+    /// 与 takeover_candidates 一一对应的 chat_id（仅界面状态，由 App 刷新）
+    #[serde(skip)]
+    pub takeover_candidate_chats: Vec<i64>,
+    /// 一次性迁移标志：把 22–8 的默认时段改为全天，之后不再自动改写用户时段。
+    #[serde(default)]
+    pub takeover_hours_migrated: bool,
     #[serde(skip)]
     pub takeover_query: String,
 }
@@ -406,8 +415,8 @@ impl AiExtra {
             self.collapse_tool_calls = true;
             self.takeover_activation = 0;
             self.takeover_idle_minutes = 15;
-            self.takeover_hour_from = 22;
-            self.takeover_hour_to = 8;
+            self.takeover_hour_from = 0;
+            self.takeover_hour_to = 0;
             // 仅 demo 构建灌入演示列表；生产构建保留真实用户输入，默认 Vec 为空。
             #[cfg(feature = "demo")]
             {
@@ -417,6 +426,14 @@ impl AiExtra {
                 }
                 self.conversations = default_conversations();
                 self.tools = default_tools();
+            }
+        }
+        if !self.takeover_hours_migrated {
+            self.takeover_hours_migrated = true;
+            // 旧默认值（界面从未暴露过时段）实际把白天挡掉了；迁移成全天。
+            if self.takeover_hour_from == 22 && self.takeover_hour_to == 8 {
+                self.takeover_hour_from = 0;
+                self.takeover_hour_to = 0;
             }
         }
         // 工具清单是运行时注册表的镜像（生产构建同样填充；用户关掉的工具在运行时被过滤）。

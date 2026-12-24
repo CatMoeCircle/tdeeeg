@@ -23,7 +23,7 @@ pub fn preview(ui: &mut Ui, id: egui::Id, config: &AiInputConfig) {
     let mut state = ui
         .ctx()
         .data_mut(|data| data.get_temp_mut_or_default::<AiInputState>(id).clone());
-    state.show(ui, config);
+    state.show(ui, config, None);
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
 }
 
@@ -32,10 +32,8 @@ pub fn entry(
     state: &mut AiInputState,
     data: &AiComposerData,
 ) -> Vec<AiComposerRequest> {
-    let actions = state.show(ui, &data.config);
-    let requests = composer_requests(actions);
-    if let Some(context) = data.context.as_ref() {
-        crate::ui::components::ai_context_info::show(ui, context, false);
-    }
-    requests
+    // 用量行画在卡片**内部**底部：放在卡片外面会多占一条 24pt，输入框到屏幕
+    // 底边就空出一大截。
+    let actions = state.show(ui, &data.config, data.context.as_ref());
+    composer_requests(actions)
 }

@@ -449,7 +449,13 @@ pub fn ai_takeover_page(
         if let Some(ci) = add {
             if ci < extra.takeover_candidates.len() {
                 let name = extra.takeover_candidates.remove(ci);
+                let chat_id = if ci < extra.takeover_candidate_chats.len() {
+                    extra.takeover_candidate_chats.remove(ci)
+                } else {
+                    0
+                };
                 extra.takeover_chats.push(AiTakeoverChat {
+                    chat_id,
                     title: name.clone(),
                     enabled: cfg!(feature = "demo"),
                     delay_sec: 6,

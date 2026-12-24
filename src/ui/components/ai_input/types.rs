@@ -101,15 +101,26 @@ pub fn set_ai_mode(extra: &mut AiExtra, on: bool) {
 /// `chat_id`：当前会话 id（0 = 没进会话，不显示会话管理钮）；
 /// `quote`：AI 模式引用回复的显示名。
 pub fn composer_config(extra: &AiExtra, chat_id: i64, quote: Option<String>) -> AiInputConfig {
+    let groups = groups_from_settings(extra);
+    // 分组会跳过没有模型的供应商，设置里的原始供应商下标不能直接当分组下标用。
+    let selected_provider = extra
+        .providers
+        .iter()
+        .enumerate()
+        .filter(|(_, provider)| !provider.models.is_empty())
+        .position(|(index, _)| index == extra.selected_provider)
+        .unwrap_or(0)
+        .min(groups.len().saturating_sub(1));
     AiInputConfig {
         chat_id,
         placeholder: crate::i18n::tr_owned("own.common.ask_anything"),
         busy: false,
         switch_button: extra.switch_button,
         quote,
-        groups: groups_from_settings(extra),
-        selected_provider: extra.selected_provider,
+        groups,
+        selected_provider,
         radius: 0.0,
+        joined_top: false,
         default_effort: None,
         preview: false,
     }

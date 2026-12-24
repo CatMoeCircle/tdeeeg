@@ -19,7 +19,9 @@ use crate::ui::components::icons::{self, Icon};
 /// 正文与图标的字号 / 尺寸（text-[13px]、图标 1.1em）。
 const FONT_SIZE: f32 = 13.0;
 const ICON_SIZE: f32 = 14.0;
-const ICON_GAP: f32 = 6.0;
+/// 图标左缘落在活动条统一的图标列（距块左 15pt），文字落到统一正文列（40pt）：
+/// 15 + 14 + 11 = 40，和内容区其它行（Bot / Settings 图标 + 正文）同一列。
+const ICON_GAP: f32 = 11.0;
 /// 呼吸周期与深度。
 const BREATH_PERIOD: f64 = 1.6;
 const BREATH_DEPTH: f32 = 0.45;
@@ -122,7 +124,7 @@ impl ThoughtLineState {
         let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(ICON_GAP, 0.0);
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
-            icons::paint(ui, Icon::Sparkles, icon_rect, icon_color);
+            icons::paint(ui, Icon::Brain, icon_rect, icon_color);
             let job = egui::text::LayoutJob::single_section(
                 text.clone(),
                 egui::TextFormat {

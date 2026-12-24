@@ -11,6 +11,7 @@ use crate::settings::ai::{AiExtra, AiTakeoverChat};
 /// 某个私聊的接管配置（从设置项映射，运行时只读）。
 #[derive(Debug, Clone)]
 pub struct ChatConfig {
+    pub chat_id: i64,
     pub title: String,
     pub mode: usize,
     pub instructions: String,
@@ -46,15 +47,22 @@ impl Config {
         }
     }
 
-    pub fn chat(&self, title: &str) -> Option<&ChatConfig> {
+    pub fn chat(&self, chat_id: i64, title: &str) -> Option<&ChatConfig> {
         self.chats
             .iter()
-            .find(|chat| chat.title == title && chat.enabled)
+            .find(|chat| chat.enabled && chat.chat_id != 0 && chat.chat_id == chat_id)
+            .or_else(|| {
+                // 旧配置没有 chat_id：按标题兜底，迁移后（或重新添加后）走 id。
+                self.chats
+                    .iter()
+                    .find(|chat| chat.enabled && chat.chat_id == 0 && chat.title == title)
+            })
     }
 }
 
 fn chat_config(chat: &AiTakeoverChat) -> ChatConfig {
     ChatConfig {
+        chat_id: chat.chat_id,
         title: chat.title.clone(),
         mode: chat.mode,
         instructions: chat.instructions.clone(),
