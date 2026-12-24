@@ -250,31 +250,19 @@ pub(super) fn text_galley(
     max_width: f32,
     wrap: TextWrapMode,
 ) -> Arc<egui::Galley> {
-    let mut rich = RichText::new(text).size(size).color(color);
-    if strong {
-        rich = rich.strong();
-    }
-    WidgetText::from(rich).into_galley(
-        ui,
-        Some(wrap),
-        max_width.max(1.0),
-        FontId::proportional(size),
-    )
+    // semibold 落到系统真的 Bold 面（egui 的 FontId 没有字重，`.strong()` 只改颜色）。
+    let rich = RichText::new(text).size(size).color(color);
+    let font = if strong {
+        crate::theme::bold_font(size)
+    } else {
+        FontId::proportional(size)
+    };
+    WidgetText::from(rich).into_galley(ui, Some(wrap), max_width.max(1.0), font)
 }
 
-/// 画已排好的文字；semibold 用 0.4pt 偏移重绘模拟（默认字体族没有 bold 字重）。
-pub(super) fn paint_galley(
-    ui: &Ui,
-    pos: Pos2,
-    galley: &Arc<egui::Galley>,
-    color: Color32,
-    strong: bool,
-) {
+/// 画已排好的文字（字重在建 galley 时已经定好，这里只负责绘制）。
+pub(super) fn paint_galley(ui: &Ui, pos: Pos2, galley: &Arc<egui::Galley>, color: Color32) {
     ui.painter().galley(pos, galley.clone(), color);
-    if strong {
-        ui.painter()
-            .galley(pos + Vec2::new(0.4, 0.0), galley.clone(), color);
-    }
     crate::ui::components::emoji::overlay_galley(ui, galley.as_ref(), pos);
 }
 
@@ -320,6 +308,6 @@ pub(super) fn draw_line(
         },
         rect.center().y - galley.size().y * 0.5,
     );
-    paint_galley(ui, pos, &galley, color, strong);
+    paint_galley(ui, pos, &galley, color);
     Rect::from_min_size(pos, galley.size())
 }

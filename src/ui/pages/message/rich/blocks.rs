@@ -19,14 +19,15 @@
 //! 展开态 / 复选框态走 [`super::BlockCtx::flag`] / [`super::BlockCtx::set_flag`]。
 //!
 //!
-//! - 项目没有 bold 字体：标题的「加粗」用 [`emphatic`] 加深前景 + 略大字号近似；
+//! - 标题的「加粗」落到系统真的 Bold 字体面（`theme::TextWeight::Bold`，
+//!   egui 的 FontId 没有字重）；
 //! - 图标集没有 `ChevronUp`：details 用 `ChevronRight`→`ChevronDown` 的折叠语义代替
 //! 180° 旋转，可展开引用明确是 `rotate-180`，改用 `icons::paint_rotated`
 //!   把 `ChevronDown` 直接转 180°；
 //! - 没有语法高亮库：代码块只做等宽 + 语言标签 + 复制，不做 token 着色；
 //! - 没有 WebView：`Embedded` / `EmbeddedPost` 降级成可点击链接卡（`ui.ctx().open_url`）；
 //! - 表格不压缩字体：自然宽超宽时改用横向滚动
-//! - `Title` 与 `Header` 同为 28pt，没有 bold 字体无法再加重（Times 系列标题字）
+//! - `Title` 与 `Header` 同为 28pt，靠 Bold 字重区分（Times 系列标题字）
 //! - RTL 只覆盖 details 的 chevron 一侧与列表标记列一侧，表格 / 对齐仍按 LTR 处理
 //!   （行内双向文本由 `inline` 负责）。
 
@@ -131,7 +132,7 @@ pub fn draw(ui: &mut Ui, block: &RichBlock, ctx: &BlockCtx) -> bool {
             true
         }
         RichBlock::Title(text) => {
-            // 与 Header 同档字号，但字重更重（emphatic 更深），视觉上仍是「页面标题」。
+            // 与 Header 同档字号，但字重更重（Bold 面），视觉上仍是「页面标题」。
             heading(ui, text, 28.0, true, ctx);
             true
         }
@@ -263,16 +264,6 @@ pub fn draw(ui: &mut Ui, block: &RichBlock, ctx: &BlockCtx) -> bool {
 }
 
 // ───────────────────────────── 基础样式 ─────────────────────────────
-
-/// 强调色：项目没有 bold 字体，用前景再压深/提亮一档近似「粗体」（同
-/// `src/ui/message/text.rs::emphatic` 的做法；那边是私有函数，这里保留同款实现）。
-fn emphatic(color: Color32) -> Color32 {
-    if theme::is_dark() {
-        theme::blend(color, Color32::WHITE, 0.35)
-    } else {
-        theme::blend(color, Color32::BLACK, 0.55)
-    }
-}
 
 /// 给定宽度下换行后的文本高度（垂直对齐 / 行数判断用）。
 fn wrapped_height(ui: &Ui, text: &str, size: f32, wrap_width: f32) -> f32 {
@@ -412,14 +403,13 @@ fn paragraph(ui: &mut Ui, text: &RichText, ctx: &BlockCtx) {
 
 /// 标题类：单行不可折行的「大字号块」。
 ///
-/// `heavy = true` 时用 [`emphatic`] 加深前景，近似 的 SemiBold。
+/// `heavy = true` 时用 Bold 字体面。
 fn heading(ui: &mut Ui, text: &RichText, size: f32, heavy: bool, ctx: &BlockCtx) {
     let mut opts = inline::TextOpts::body(ctx.width).with_size(size);
-    opts.color = if heavy {
-        emphatic(theme::text_primary())
-    } else {
-        theme::text_primary()
-    };
+    // 标题使用 Bold 字体面，不靠加深颜色模拟加粗。
+    if heavy {
+        opts = opts.with_weight(theme::TextWeight::Bold);
+    }
     let _ = inline::draw(ui, text, &opts);
 }
 
@@ -428,8 +418,9 @@ fn section_heading(ui: &mut Ui, text: &RichText, size: i32, ctx: &BlockCtx) {
     let size = (24.0 - (size.clamp(1, 6) - 1) as f32 * 2.0).clamp(12.0, 24.0);
     // 给 section heading 上下各 2pt（`ProcessText` 的 Margin）。
     ui.add_space(2.0);
-    let mut opts = inline::TextOpts::body(ctx.width).with_size(size);
-    opts.color = emphatic(theme::text_primary());
+    let opts = inline::TextOpts::body(ctx.width)
+        .with_size(size)
+        .with_weight(theme::TextWeight::Bold);
     let _ = inline::draw(ui, text, &opts);
     ui.add_space(2.0);
 }
@@ -1018,8 +1009,9 @@ fn details(ui: &mut Ui, header: &RichText, blocks: &[RichBlock], is_open: bool, 
             .max_rect(text_rect)
             .layout(Layout::top_down(Align::Min)),
     );
-    let mut opts = inline::TextOpts::body(text_rect.width()).with_size(14.0);
-    opts.color = emphatic(theme::text_primary());
+    let opts = inline::TextOpts::body(text_rect.width())
+        .with_size(14.0)
+        .with_weight(theme::TextWeight::Bold);
     let _ = inline::draw(&mut text_ui, header, &opts);
 
     if response.clicked() {
@@ -1680,11 +1672,9 @@ fn draw_table_grid(ui: &mut Ui, table: &RichTable, layout: &TableLayout, pad: (f
         let mut opts = inline::TextOpts::body(inner.width()).with_size(TABLE_FONT_SIZE);
         opts.align = align;
         opts.meta_tail = false;
-        opts.color = if cell.is_header {
-            emphatic(theme::text_primary())
-        } else {
-            theme::text_primary()
-        };
+        if cell.is_header {
+            opts = opts.with_weight(theme::TextWeight::Bold);
+        }
         // 表格格里的 `richTextButton` 是「嵌在文字里的按钮」（象棋棋子就是这种），
         // 没有底色 / 内边距，自定义 emoji 保持原色。
         let _ = inline::draw(&mut text_ui, text, &opts);
@@ -1860,8 +1850,9 @@ fn related_articles(
     ctx: &BlockCtx,
 ) {
     if !header.is_empty() {
-        let mut opts = inline::TextOpts::body(ctx.width).with_size(13.0);
-        opts.color = emphatic(theme::text_primary());
+        let opts = inline::TextOpts::body(ctx.width)
+            .with_size(13.0)
+            .with_weight(theme::TextWeight::Bold);
         let _ = inline::draw(ui, header, &opts);
         ui.add_space(6.0);
     }

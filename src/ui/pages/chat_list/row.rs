@@ -2,7 +2,8 @@
 
 use super::context_menu::{ChatMenuRequest, CHAT_MENU_REQUEST};
 use super::metrics::{
-    badge_width, galley_w, layout_single, paint_text, unread_text, AVATAR, ROW_PAD,
+    badge_width, galley_w, layout_single, layout_single_weighted, paint_text, paint_text_weighted,
+    unread_text, AVATAR, ROW_PAD,
 };
 use super::*;
 use crate::settings::Settings;
@@ -199,7 +200,15 @@ pub fn paint_unread_badge(ui: &Ui, rect: Rect, unread: i32, muted: bool, plus99:
     };
     ui.painter().rect_filled(rect, rect.height() * 0.5, color);
     let label = unread_text(unread, plus99);
-    let g = layout_single(ui, &label, 10.0, Color32::WHITE, f32::INFINITY);
+    // 角标数字使用 Bold 字体面。
+    let g = layout_single_weighted(
+        ui,
+        &label,
+        10.0,
+        Color32::WHITE,
+        f32::INFINITY,
+        theme::TextWeight::Bold,
+    );
     ui.painter().galley(
         Pos2::new(
             rect.center().x - g.size().x * 0.5,
@@ -403,7 +412,7 @@ pub fn chat_row(
     } else {
         item.title.as_str()
     };
-    let title_w = paint_text(
+    let title_w = paint_text_weighted(
         ui,
         Pos2::new(title_x, line_top),
         title,
@@ -414,6 +423,8 @@ pub fn chat_row(
             theme::text_primary()
         },
         title_max,
+        // 会话名使用 Bold 字体面。
+        theme::TextWeight::Bold,
     );
     let mut bx = title_x + title_w + 4.0;
     for badge in badges.iter() {

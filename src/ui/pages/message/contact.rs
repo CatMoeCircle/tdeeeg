@@ -143,7 +143,8 @@ fn card(
     // 名字在左、电话在下面，整块在头像高度里垂直居中。
     let text_left = avatar_rect.right() + GAP;
     let text_w = (rect.right() - PAD_R - text_left).max(16.0);
-    let name_galley = ellipsized(ui, name, FontId::proportional(NAME_SIZE), text_w);
+    // 联系人卡片姓名使用系统 Medium 字体面。
+    let name_galley = ellipsized(ui, name, theme::medium_font(NAME_SIZE), text_w);
     let phone_galley =
         show_phone.then(|| ellipsized(ui, phone, FontId::proportional(PHONE_SIZE), text_w));
     let name_h = name_galley.size().y;
@@ -153,12 +154,6 @@ fn card(
         .unwrap_or(0.0);
     let mut y = rect.top() + PAD_V + ((AVATAR - (name_h + phone_h)) * 0.5).max(0.0);
     let painter = ui.painter();
-    // egui 没有字重：0.3pt 偏移重绘一次模拟半粗。
-    painter.galley(
-        Pos2::new(text_left + 0.3, y),
-        name_galley.clone(),
-        accent_color,
-    );
     painter.galley(Pos2::new(text_left, y), name_galley, accent_color);
     y += name_h;
     if let Some(galley) = phone_galley {

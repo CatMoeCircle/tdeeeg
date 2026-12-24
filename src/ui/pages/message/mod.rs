@@ -2715,7 +2715,14 @@ fn forward_block(ui: &mut Ui, msg: &MessageView) {
         {
             label.push_str(&format!(" ({signature})"));
         }
-        ui.add(egui::Label::new(RichText::new(label).size(12.0).strong().color(color)).truncate());
+        ui.add(
+            egui::Label::new(
+                RichText::new(label)
+                    .font(theme::bold_font(12.0))
+                    .color(color),
+            )
+            .truncate(),
+        );
     });
     let rect = egui::Rect::from_min_max(
         egui::pos2(ui.min_rect().left(), before),

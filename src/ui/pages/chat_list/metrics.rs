@@ -1,6 +1,6 @@
 //! 会话行 / 归档行的尺寸常量、文本测量与未读角标度量（行高、头像边长、正文排版、99+ 角标宽）。
 
-use eframe::egui::{self, Color32, FontId, Galley, Pos2, Ui};
+use eframe::egui::{self, Color32, Galley, Pos2, Ui};
 use std::sync::Arc;
 
 /// 会话行高度：p-2.5 mb-0.5 = 10 + 48(头像) + 10 + 2 = 70。
@@ -19,10 +19,29 @@ pub(super) fn layout_single(
     color: Color32,
     max_w: f32,
 ) -> Arc<Galley> {
+    layout_single_weighted(
+        ui,
+        text,
+        size,
+        color,
+        max_w,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`layout_single`]，并指定字重（会话标题使用 Bold）。
+pub(super) fn layout_single_weighted(
+    ui: &Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: crate::theme::TextWeight,
+) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: crate::theme::font(size, weight),
             color,
             ..Default::default()
         },
@@ -37,7 +56,17 @@ pub(super) fn layout_single(
 }
 
 pub(super) fn galley_w(ui: &Ui, text: &str, size: f32) -> f32 {
-    layout_single(ui, text, size, Color32::WHITE, f32::INFINITY)
+    galley_w_weighted(ui, text, size, crate::theme::TextWeight::Regular)
+}
+
+/// 同 [`galley_w`]，并指定字重（角标数字要按实际绘制字重量宽）。
+pub(super) fn galley_w_weighted(
+    ui: &Ui,
+    text: &str,
+    size: f32,
+    weight: crate::theme::TextWeight,
+) -> f32 {
+    layout_single_weighted(ui, text, size, Color32::WHITE, f32::INFINITY, weight)
         .size()
         .x
 }
@@ -50,7 +79,28 @@ pub(super) fn paint_text(
     color: Color32,
     max_w: f32,
 ) -> f32 {
-    let g = layout_single(ui, text, size, color, max_w);
+    paint_text_weighted(
+        ui,
+        pos,
+        text,
+        size,
+        color,
+        max_w,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`paint_text`]，并指定字重。
+pub(super) fn paint_text_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: crate::theme::TextWeight,
+) -> f32 {
+    let g = layout_single_weighted(ui, text, size, color, max_w, weight);
     let w = g.size().x;
     ui.painter().galley(pos, g, color);
     w
@@ -68,5 +118,11 @@ pub(super) fn unread_text(unread: i32, plus99: bool) -> String {
 
 pub(super) fn badge_width(ui: &Ui, unread: i32, plus99: bool) -> f32 {
     // min-w-4.5 px-1.5：文本 10px + 左右各 6，最小 18。
-    (galley_w(ui, &unread_text(unread, plus99), 10.0) + 12.0).max(18.0)
+    (galley_w_weighted(
+        ui,
+        &unread_text(unread, plus99),
+        10.0,
+        crate::theme::TextWeight::Bold,
+    ) + 12.0)
+        .max(18.0)
 }

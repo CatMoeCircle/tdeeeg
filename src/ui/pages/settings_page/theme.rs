@@ -59,7 +59,7 @@ fn section_header_badge(ui: &mut Ui, label: &str, dark: bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
     let g = ui.painter().layout_no_wrap(
         label.to_uppercase(),
-        egui::FontId::proportional(14.0),
+        theme::bold_font(14.0),
         theme::text_muted(),
     );
     let label_w = g.size().x;

@@ -2,7 +2,7 @@
 
 use super::paint::{
     action_tile_bg, action_tile_hover_bg, card_border, card_glass, card_row_hover, copy_button_bg,
-    copy_button_fg, galley_w, paint_text, paint_wrapped, wrapped_height,
+    copy_button_fg, galley_w, paint_text, paint_text_weighted, paint_wrapped, wrapped_height,
 };
 use super::state::{ProfileOutcome, ProfileUiAction, ProfileUiState};
 use crate::store::message::TextEntity;
@@ -316,25 +316,21 @@ pub(super) fn info_card(
                 max_w,
             )
         } else {
-            paint_text(
+            // 主用户名使用 Bold 字体面。
+            let weight = if row.bold {
+                theme::TextWeight::Bold
+            } else {
+                theme::TextWeight::Regular
+            };
+            paint_text_weighted(
                 ui,
                 Pos2::new(text_x, row_rect.top() + pad),
                 &row.value,
                 14.0,
                 info_value_color(data, row),
                 max_w,
+                weight,
             );
-            if row.bold {
-                // 主用户名 `text-sm font-bold`：同上，用 0.4pt 偏移重绘模拟加粗。
-                paint_text(
-                    ui,
-                    Pos2::new(text_x + 0.4, row_rect.top() + pad),
-                    &row.value,
-                    14.0,
-                    info_value_color(data, row),
-                    max_w,
-                );
-            }
             20.0
         };
         // 手机号 / 用户名整行可点复制；ID 行有右侧「复制」按钮，点文本仍可复制

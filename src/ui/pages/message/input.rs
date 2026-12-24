@@ -1753,8 +1753,14 @@ fn draw_mode_banner(ui: &mut Ui, rect: Rect, context: &InputContext<'_>) -> bool
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     text_ui.spacing_mut().item_spacing.y = 0.0;
-    text_ui
-        .add(egui::Label::new(RichText::new(label).size(12.0).strong().color(accent)).truncate());
+    text_ui.add(
+        egui::Label::new(
+            RichText::new(label)
+                .font(theme::bold_font(12.0))
+                .color(accent),
+        )
+        .truncate(),
+    );
     text_ui.add(
         egui::Label::new(
             RichText::new(&context.preview)

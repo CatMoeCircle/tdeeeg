@@ -131,9 +131,7 @@ fn venue_body(ui: &mut Ui, loc: &LocationMsg, msg: &MessageView, width: f32) {
     );
     icons::paint(ui, Icon::MapPin, pin_rect, MAP_PIN);
     let pos = Pos2::new(row.left() + 24.0, row.center().y - galley.size().y * 0.5);
-    // egui 没有字重：0.3pt 偏移重绘一次模拟半粗。
     let painter = ui.painter();
-    painter.galley(pos + Vec2::new(0.3, 0.0), galley.clone(), title_color);
     painter.galley(pos, galley, title_color);
 
     // 外层纵向排布，间距 4pt。

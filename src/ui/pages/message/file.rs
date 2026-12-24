@@ -22,8 +22,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, CursorIcon, FontId, Galley, Layout, Pos2, Rect, Sense,
-    Stroke, Ui, Vec2,
+    self, Align, Color32, CornerRadius, CursorIcon, Galley, Layout, Pos2, Rect, Sense, Stroke, Ui,
+    Vec2,
 };
 
 use crate::store::message::{FileItem, MessageContent, MessageView};
@@ -60,8 +60,6 @@ const META_SIZE: f32 = 11.5;
 const ARTIST_SIZE: f32 = 12.0;
 /// 音频状态行字号 10pt。
 const STATUS_SIZE: f32 = 10.0;
-/// 半粗的模拟偏移：默认字体没有中黑体，同色偏移叠画一遍加粗。
-const WEIGHT_OFFSET: f32 = 0.35;
 /// 音频第二行的行高（6pt 轨道 ≈ 22pt）。
 const ROW_H: f32 = 22.0;
 /// 标题行 / 状态行的固定行高（用固定矩形摆放，保证封面与三行文本严格居中对齐）。
@@ -182,8 +180,8 @@ fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option
         }
         _ => {}
     }
-    let name_w = text_width(ui, name, TITLE_SIZE) + WEIGHT_OFFSET;
-    let meta_w = text_width(ui, &meta, META_SIZE);
+    let name_w = text_width(ui, name, TITLE_SIZE, crate::theme::TextWeight::Medium);
+    let meta_w = text_width(ui, &meta, META_SIZE, crate::theme::TextWeight::Regular);
     let col_w = name_w.max(meta_w).clamp(TEXT_MIN, TEXT_MAX);
     let fixed = DOC_ICON + GAP + DL_GAP + DL_W;
     let card_w = fixed_width
@@ -453,9 +451,14 @@ pub(super) fn audio(
         }
     }
 
-    let title_w = text_width(ui, &title, TITLE_SIZE) + WEIGHT_OFFSET;
-    let artist_w = text_width(ui, &performer, ARTIST_SIZE);
-    let status_w = text_width(ui, &status, STATUS_SIZE);
+    let title_w = text_width(ui, &title, TITLE_SIZE, crate::theme::TextWeight::Medium);
+    let artist_w = text_width(
+        ui,
+        &performer,
+        ARTIST_SIZE,
+        crate::theme::TextWeight::Regular,
+    );
+    let status_w = text_width(ui, &status, STATUS_SIZE, crate::theme::TextWeight::Regular);
     let col_w = title_w
         .max(artist_w)
         .max(status_w)
@@ -751,10 +754,29 @@ fn audio_state(ctx: &egui::Context, _now: f64, msg_id: u64, _duration: i32) -> A
 
 /// 单行截断文本排版（超宽补省略号，列宽即 max_w）。
 fn layout_single(ui: &Ui, text: &str, size: f32, color: Color32, max_w: f32) -> Arc<Galley> {
+    layout_single_weighted(
+        ui,
+        text,
+        size,
+        color,
+        max_w,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 `layout_single`，并指定字重（音频 / 文件标题使用 Medium）。
+fn layout_single_weighted(
+    ui: &Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: crate::theme::TextWeight,
+) -> Arc<Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: crate::theme::font(size, weight),
             color,
             ..Default::default()
         },
@@ -767,16 +789,18 @@ fn layout_single(ui: &Ui, text: &str, size: f32, color: Color32, max_w: f32) -> 
     ui.painter().layout_job(job)
 }
 
-/// 画一行截断文本并返回行高；medium = true 时按 0.35pt 偏移叠画一遍模拟半粗。
+/// 画一行截断文本并返回行高；medium = true 时用 Medium 字体面（系统没有中黑面时
+/// 按 CSS 规则退回常规）。
 fn paint_line(ui: &mut Ui, text: &str, size: f32, color: Color32, medium: bool, width: f32) -> f32 {
-    let galley = layout_single(ui, text, size, color, width);
+    let weight = if medium {
+        crate::theme::TextWeight::Medium
+    } else {
+        crate::theme::TextWeight::Regular
+    };
+    let galley = layout_single_weighted(ui, text, size, color, width, weight);
     let height = galley.size().y;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width.max(1.0), height), Sense::hover());
     ui.painter().galley(rect.min, galley.clone(), color);
-    if medium {
-        ui.painter()
-            .galley(rect.min + Vec2::new(WEIGHT_OFFSET, 0.0), galley, color);
-    }
     height
 }
 
@@ -787,24 +811,29 @@ fn paint_center_line(ui: &Ui, row: Rect, text: &str, size: f32, color: Color32) 
     ui.painter().galley(pos, galley, color);
 }
 
-/// 同 paint_center_line，但用同色 0.35pt 偏移叠画模拟半粗（音频标题用）。
+/// 同 paint_center_line，但换到 Medium 字体面（音频标题用）。
 fn paint_center_line_medium(ui: &Ui, row: Rect, text: &str, size: f32, color: Color32) {
-    let galley = layout_single(ui, text, size, color, row.width());
+    let galley = layout_single_weighted(
+        ui,
+        text,
+        size,
+        color,
+        row.width(),
+        crate::theme::TextWeight::Medium,
+    );
     let pos = Pos2::new(row.left(), row.center().y - galley.size().y * 0.5);
-    ui.painter()
-        .galley(pos + Vec2::new(WEIGHT_OFFSET, 0.0), galley.clone(), color);
     ui.painter().galley(pos, galley, color);
 }
 
-/// 量单行文本宽度（用于内容驱动的卡片宽度）。
-fn text_width(ui: &Ui, text: &str, size: f32) -> f32 {
+/// 量单行文本宽度（用于内容驱动的卡片宽度）；字重要和实际绘制一致，否则宽度会差。
+fn text_width(ui: &Ui, text: &str, size: f32, weight: crate::theme::TextWeight) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
     ui.painter()
         .layout_no_wrap(
             text.to_owned(),
-            FontId::proportional(size),
+            crate::theme::font(size, weight),
             Color32::PLACEHOLDER,
         )
         .size()

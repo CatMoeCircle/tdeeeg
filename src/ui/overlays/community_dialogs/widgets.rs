@@ -75,7 +75,6 @@ pub(super) fn paint_chat_row(
             Pos2::new(content_right - time_width, block_top + 3.0),
             &galley,
             theme::text_faint(),
-            false,
         );
     }
 
@@ -132,7 +131,6 @@ pub(super) fn paint_chat_row(
             ),
             &galley,
             foreground,
-            false,
         );
         preview_right = badge_rect.left() - 8.0;
     }

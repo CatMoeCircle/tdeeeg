@@ -1274,12 +1274,16 @@ fn install_desktop_platform_fonts(fonts: &mut FontDefinitions) {
     // 字重面：font-weight 500 / 700 只能靠换字体面表达（egui 的 FontId 没有字重）。
     // 找不到对应字重时返回 None —— 页面继续用常规字体族，不会退化成假粗体。
     for (key, weight) in [(MEDIUM_FAMILY, Weight::MEDIUM), (BOLD_FAMILY, Weight::BOLD)] {
-        if let Some((_, data)) = load_weight_face(&db, weight) {
-            fonts.font_data.insert(key.to_string(), Arc::new(data));
-            fonts.families.insert(
-                FontFamily::Name(key.into()),
-                vec![key.to_string(), CJK_FONT_NAME.to_string()],
-            );
+        match load_weight_face(&db, weight) {
+            Some((family, data)) => {
+                eprintln!("[theme] 字重面 {key}：{family}");
+                fonts.font_data.insert(key.to_string(), Arc::new(data));
+                fonts.families.insert(
+                    FontFamily::Name(key.into()),
+                    vec![key.to_string(), CJK_FONT_NAME.to_string()],
+                );
+            }
+            None => eprintln!("[theme] 系统没有 {weight:?} 字重面，{key} 退回常规"),
         }
     }
     // 等宽面：地址 / 二维码地址带都用 `ui-monospace, …, Consolas, monospace`
@@ -1574,9 +1578,46 @@ fn load_sparkle_face(db: &Database) -> Option<(String, FontData)> {
     })
 }
 
+/// 文本字重（对应 CSS `font-weight` 的几档常用值）。
+///
+/// egui 0.38 的 `FontId` 只有字号、没有字重（`epaint` 的 `font_id.rs` 里 weight 仍是
+/// TODO），`RichText::strong()` 也只是换成 `strong_text_color`——**只改颜色、不改字重**。
+/// 所以「加粗」只能靠换字体面表达：这里映射到系统里真的 Medium / Bold 面
+/// （见 [`MEDIUM_FAMILY`] / [`BOLD_FAMILY`]），系统没有对应字重时按 CSS 规则退回常规。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextWeight {
+    /// 400：正文。
+    #[default]
+    Regular,
+    /// 500：系统有 Medium 面时才真的变粗（只有 400/700 的字体按 CSS 规则仍是 400）。
+    Medium,
+    /// 600 / 700：落到 Bold 面（CSS 对 600 同样优先匹配 700）。
+    Bold,
+}
+
+/// 按字重取 FontId；系统没有对应字体面时退回常规比例字体。
+pub fn font(size: f32, weight: TextWeight) -> eframe::egui::FontId {
+    match weight_family(weight) {
+        Some(family) => eframe::egui::FontId::new(size, family),
+        None => eframe::egui::FontId::proportional(size),
+    }
+}
+
+/// 字重对应的具名字体族；系统没有这个字重的字体面时为 None。
+fn weight_family(weight: TextWeight) -> Option<FontFamily> {
+    let name = match weight {
+        TextWeight::Regular => return None,
+        TextWeight::Medium => MEDIUM_FAMILY,
+        TextWeight::Bold => BOLD_FAMILY,
+    };
+    let fonts = FONTS.get()?;
+    let family = FontFamily::Name(name.into());
+    fonts.families.contains_key(&family).then_some(family)
+}
+
 /// 中等字重的 FontId（对应CSS `font-weight: 500`）；系统没有 Medium 面时退回常规。
 pub fn medium_font(size: f32) -> eframe::egui::FontId {
-    named_or_proportional(MEDIUM_FAMILY, size)
+    font(size, TextWeight::Medium)
 }
 
 /// 等级徽章数字用的字体面（`ui::components::rating_badge` 从它取字形轮廓）。
@@ -1686,7 +1727,7 @@ fn leak_face(db: &Database, id: fontdb::ID) -> Option<ttf_parser::Face<'static>>
 
 /// 粗体 FontId（对应CSS `font-weight: 700`）；系统没有 Bold 面时退回常规。
 pub fn bold_font(size: f32) -> eframe::egui::FontId {
-    named_or_proportional(BOLD_FAMILY, size)
+    font(size, TextWeight::Bold)
 }
 
 /// 等宽 FontId（对应CSS `font-family: ui-monospace, …, Consolas, monospace`）。
@@ -1716,20 +1757,6 @@ pub fn mono_bold_font(size: f32) -> eframe::egui::FontId {
             eframe::egui::FontId::new(size, FontFamily::Name(MONO_BOLD_FAMILY.into()))
         }
         _ => mono_font(size),
-    }
-}
-
-/// 命中具名字重族就用它，否则退回常规比例字体。
-fn named_or_proportional(family: &str, size: f32) -> eframe::egui::FontId {
-    match FONTS.get() {
-        Some(fonts)
-            if fonts
-                .families
-                .contains_key(&FontFamily::Name(family.into())) =>
-        {
-            eframe::egui::FontId::new(size, FontFamily::Name(family.into()))
-        }
-        _ => eframe::egui::FontId::proportional(size),
     }
 }
 

@@ -84,8 +84,7 @@ pub(super) fn link_url_blue() -> Color32 {
     }
 }
 
-/// 单行截断 + 微粗：`font-semibold`。默认字体族没有 bold 字重
-/// 用 0.4pt 偏移重绘模拟（同 ui::pages::message::poll / raw 的加粗降级做法）。
+/// 单行截断 + 微粗：`font-semibold`，落到系统真的 Bold 字体面。
 pub(super) fn truncated_bold(
     ui: &Ui,
     pos: Pos2,
@@ -94,8 +93,7 @@ pub(super) fn truncated_bold(
     color: Color32,
     max_w: f32,
 ) {
-    truncated(ui, pos, text, size, color, max_w);
-    truncated(ui, pos + Vec2::new(0.4, 0.0), text, size, color, max_w);
+    truncated_weighted(ui, pos, text, size, color, max_w, theme::TextWeight::Bold);
 }
 
 /// 宫格可用宽度与单格宽度：cols 列、列间距 gap，按当前可用宽度均分。
@@ -126,19 +124,46 @@ pub(super) fn corner_pct(radius: f32, side: f32) -> u8 {
 
 /// 左上角锚点的单行省略文字。
 pub(super) fn truncated(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w: f32) {
+    truncated_weighted(
+        ui,
+        pos,
+        text,
+        size,
+        color,
+        max_w,
+        theme::TextWeight::Regular,
+    );
+}
+
+/// 同 `truncated`，并指定字重。
+pub(super) fn truncated_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: theme::TextWeight,
+) {
     if max_w <= 0.0 || text.is_empty() {
         return;
     }
-    let job = ellipsis_job(text, size, color, max_w);
+    let job = ellipsis_job(text, size, color, max_w, weight);
     let galley = ui.painter().layout_job(job);
     ui.painter().galley(pos, galley, color);
 }
 
-fn ellipsis_job(text: &str, size: f32, color: Color32, max_w: f32) -> egui::text::LayoutJob {
+fn ellipsis_job(
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: theme::TextWeight,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: theme::font(size, weight),
             color,
             ..Default::default()
         },

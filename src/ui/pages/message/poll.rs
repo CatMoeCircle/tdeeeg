@@ -1482,7 +1482,7 @@ fn set_revoting_state(ctx: &egui::Context, msg_id: i64, value: bool) {
 
 // ── 文本绘制 ────────────────────────────────────────────────────────
 
-/// 画一段自动换行文字（返回占用高度）；bold 用 0.4pt 偏移重绘模拟微粗
+/// 画一段自动换行文字（返回占用高度）；bold 换到系统真的 Bold 字体面
 /// （egui 的 RichText::strong() 只改颜色，没有粗体字形）。
 fn paragraph(
     ui: &mut Ui,
@@ -1498,16 +1498,15 @@ fn paragraph(
         return 0.0;
     }
     let wrap = (width - x_off).max(32.0);
-    let galley = ui
-        .painter()
-        .layout(text.to_owned(), FontId::proportional(size), color, wrap);
+    let font = if bold {
+        theme::bold_font(size)
+    } else {
+        FontId::proportional(size)
+    };
+    let galley = ui.painter().layout(text.to_owned(), font, color, wrap);
     let height = galley.size().y;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let pos = rect.min + Vec2::new(x_off, 0.0);
-    if bold {
-        ui.painter()
-            .galley(pos + Vec2::new(0.4, 0.0), galley.clone(), color);
-    }
     ui.painter().galley(pos, galley, color);
     height
 }

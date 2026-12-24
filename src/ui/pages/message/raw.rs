@@ -609,7 +609,7 @@ fn header_row(ui: &mut Ui, icon: Icon, title: &str, width: f32) {
     let title = crate::i18n::tr_owned(title);
     let galley = ui
         .painter()
-        .layout(title, FontId::proportional(14.0), color, text_w);
+        .layout(title, theme::bold_font(14.0), color, text_w);
     let height = (galley.size().y + 12.0).max(32.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let center = Pos2::new(rect.left() + 16.0, rect.center().y);
@@ -630,11 +630,10 @@ fn header_row(ui: &mut Ui, icon: Icon, title: &str, width: f32) {
         theme::brand(),
     );
     let pos = Pos2::new(rect.left() + 44.0, rect.center().y - galley.size().y * 0.5);
-    painter.galley(pos + Vec2::new(0.4, 0.0), galley.clone(), color);
     painter.galley(pos, galley, color);
 }
 
-/// 画一段自动换行文字（返回占用高度）；bold 用 0.4pt 偏移重绘模拟微粗
+/// 画一段自动换行文字（返回占用高度）；bold 换到系统真的 Bold 字体面
 /// （egui 的 RichText::strong() 只改颜色，没有粗体字形）。
 fn paragraph(
     ui: &mut Ui,
@@ -650,16 +649,15 @@ fn paragraph(
         return 0.0;
     }
     let wrap = (width - x_off).max(32.0);
-    let galley = ui
-        .painter()
-        .layout(text.to_owned(), FontId::proportional(size), color, wrap);
+    let font = if bold {
+        theme::bold_font(size)
+    } else {
+        FontId::proportional(size)
+    };
+    let galley = ui.painter().layout(text.to_owned(), font, color, wrap);
     let height = galley.size().y;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let pos = rect.min + Vec2::new(x_off, 0.0);
-    if bold {
-        ui.painter()
-            .galley(pos + Vec2::new(0.4, 0.0), galley.clone(), color);
-    }
     ui.painter().galley(pos, galley, color);
     height
 }
@@ -671,16 +669,15 @@ fn centered_paragraph(ui: &mut Ui, width: f32, text: &str, size: f32, color: Col
         return;
     }
     let wrap = (width - 24.0).max(60.0);
-    let galley = ui
-        .painter()
-        .layout(text.to_owned(), FontId::proportional(size), color, wrap);
+    let font = if bold {
+        theme::bold_font(size)
+    } else {
+        FontId::proportional(size)
+    };
+    let galley = ui.painter().layout(text.to_owned(), font, color, wrap);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
     let x = rect.left() + ((width - galley.size().x) * 0.5).max(0.0);
     let pos = Pos2::new(x, rect.top());
-    if bold {
-        ui.painter()
-            .galley(pos + Vec2::new(0.4, 0.0), galley.clone(), color);
-    }
     ui.painter().galley(pos, galley, color);
 }
 

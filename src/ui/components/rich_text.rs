@@ -602,8 +602,6 @@ fn format(style: Style, options: &Options) -> egui::TextFormat {
     } else if style.custom_emoji {
         // 自定义 emoji：替代字符不画字形，只保留排版占位（贴图在 [paint] 里叠）。
         Color32::TRANSPARENT
-    } else if style.bold || options.bold {
-        emphatic(base)
     } else {
         base
     };
@@ -615,6 +613,9 @@ fn format(style: Style, options: &Options) -> egui::TextFormat {
         } else {
             FontId::monospace((options.size - 1.0).max(1.0))
         }
+    } else if style.bold || options.bold {
+        // 加粗落到系统真的 Bold 面，不靠加深颜色模拟。
+        theme::bold_font(options.size)
     } else {
         FontId::proportional(options.size)
     };
@@ -643,15 +644,6 @@ fn format(style: Style, options: &Options) -> egui::TextFormat {
         strikethrough,
         line_height: Some(options.line_height),
         ..Default::default()
-    }
-}
-
-/// 加粗降级：egui 默认字体族没有 bold 字重，用「浅色加深 / 深色提亮」制造强调。
-fn emphatic(color: Color32) -> Color32 {
-    if theme::is_dark() {
-        theme::blend(color, Color32::WHITE, 0.35)
-    } else {
-        theme::blend(color, Color32::BLACK, 0.55)
     }
 }
 

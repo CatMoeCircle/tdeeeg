@@ -280,8 +280,7 @@ pub fn header(ui: &mut Ui, info: &HeaderInfo<'_>) -> HeaderAction {
     text_ui.add(
         egui::Label::new(
             RichText::new(info.title)
-                .size(18.0)
-                .strong()
+                .font(theme::bold_font(18.0))
                 .color(theme::text_primary()),
         )
         .truncate(),

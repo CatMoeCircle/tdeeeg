@@ -75,7 +75,6 @@ pub(super) fn confirm_delete_modal(
         ),
         &desc_galley,
         theme::text_muted(),
-        false,
     );
 
     // 底部按钮：取消（ghost）+ 删除（红底白字），右对齐、间距 8。

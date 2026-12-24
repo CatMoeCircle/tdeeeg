@@ -62,6 +62,8 @@ pub struct TextOpts {
     /// 这段文字是「消息最后一行」的候选：画完把末行位置记给状态行
     /// （只有根级段落 / 说明文字会置 true，嵌套容器里的文字不置）。
     pub meta_tail: bool,
+    /// 基础字重（标题块用 Bold；行内 bold 样式仍是逐段覆盖）。
+    pub weight: theme::TextWeight,
 }
 
 impl TextOpts {
@@ -76,6 +78,7 @@ impl TextOpts {
             quoted: false,
             centered: false,
             meta_tail: false,
+            weight: theme::TextWeight::Regular,
         }
     }
 
@@ -92,7 +95,14 @@ impl TextOpts {
             quoted: false,
             centered: false,
             meta_tail: false,
+            weight: theme::TextWeight::Regular,
         }
+    }
+
+    /// 指定字重的一份副本（标题 / 小节标题等 `font-semibold` 角色）。
+    pub fn with_weight(mut self, weight: theme::TextWeight) -> Self {
+        self.weight = weight;
+        self
     }
 
     /// 指定字号的一份副本（标题等）。
@@ -168,7 +178,7 @@ pub fn draw(ui: &mut Ui, text: &RichText, opts: &TextOpts) -> egui::Response {
     let content_max = (available - indent).max(8.0);
     let base_h = size * LINE_FACTOR;
 
-    let mut measure = Measure::new(ui, size, opts.color);
+    let mut measure = Measure::new(ui, size, opts.color, opts.weight);
     let (mut lines, truncated) = layout(&items, content_max, base_h, opts.max_lines, &mut measure);
 
     // 行数截断：`max_lines` 给摘要 / 预览用，末行补省略号（Telegram 同）。
@@ -275,7 +285,7 @@ pub fn measure(ui: &Ui, text: &RichText, opts: &TextOpts) -> TextMetrics {
     let available = usable_width(ui, opts.width);
     let content_max = (available - indent).max(8.0);
     let base_h = size * LINE_FACTOR;
-    let mut measure = Measure::new(ui, size, opts.color);
+    let mut measure = Measure::new(ui, size, opts.color, opts.weight);
 
     // 自然宽度 = 各硬换行段内所有 item 宽度之和的最大值；最窄宽度 = 最宽 item。
     // 空格不计入「最窄宽度」：断行时行尾空格会被丢掉，不该把列撑宽。
@@ -704,17 +714,20 @@ struct Measure {
     painter: egui::Painter,
     size: f32,
     color: Color32,
+    /// 基础字重（`TextOpts::weight`；行内 bold 样式仍逐段覆盖）。
+    weight: theme::TextWeight,
     text: HashMap<(String, Style, bool), Arc<egui::Galley>>,
     space: HashMap<Style, Arc<egui::Galley>>,
     math: HashMap<String, Arc<egui::Galley>>,
 }
 
 impl Measure {
-    fn new(ui: &Ui, size: f32, color: Color32) -> Self {
+    fn new(ui: &Ui, size: f32, color: Color32, weight: theme::TextWeight) -> Self {
         Self {
             painter: ui.painter().clone(),
             size,
             color,
+            weight,
             text: HashMap::new(),
             space: HashMap::new(),
             math: HashMap::new(),
@@ -733,8 +746,12 @@ impl Measure {
             // Bold 等宽面（`theme::mono_bold_font` 在没有 Bold 面时退回常规等宽）。
             // 字号跟正文一致（只叠 Monospace，不缩字号）。
             theme::mono_bold_font(self.size)
+        } else if style.bold {
+            // 粗体实体：落到系统真的 Bold 面（只有 400/700 的字体族按 CSS 规则匹配 700），
+            // 不靠加深颜色模拟。
+            theme::bold_font(size)
         } else {
-            FontId::proportional(size)
+            theme::font(size, self.weight)
         }
     }
 
@@ -756,9 +773,6 @@ impl Measure {
             theme::blend(base, theme::link(), 0.35)
         } else if linked {
             theme::link()
-        } else if style.bold {
-            // 加粗降级：egui 默认字体族没有 bold 字重（`text.rs::emphatic` 同款私有实现）。
-            emphatic(base)
         } else {
             base
         };
@@ -1375,16 +1389,6 @@ fn paint_lines(
 }
 
 // ───────────────────────── 主题色（`text.rs` 私有实现的本文件版本）─────────────
-
-/// 加粗降级：egui 默认字体族没有 bold 字重，用「浅色加深 / 深色提亮」制造强调。
-/// `text.rs::emphatic` 是私有的，这里保持一致（粗体实际用 SemiBold 表现）。
-fn emphatic(color: Color32) -> Color32 {
-    if theme::is_dark() {
-        theme::blend(color, Color32::WHITE, 0.35)
-    } else {
-        theme::blend(color, Color32::BLACK, 0.55)
-    }
-}
 
 /// `<mark>` 高亮底：硬编码 PaleGoldenrod（不跟主题），本项目按主题色走
 /// 取「主题色淡底再压一档」，浅色 / 深色下都读得清。

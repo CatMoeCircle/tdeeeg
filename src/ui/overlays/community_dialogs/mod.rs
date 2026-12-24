@@ -22,7 +22,7 @@
 //!
 //! 已知降级：
 //! - backdrop-blur-sm 遮罩：egui 没有对话框后处理模糊，和 kit::modal_dialog 一样只压暗；
-//! - 字体没有 bold 字重：semibold 用「0.4pt 偏移重绘」模拟（同 ui::pages::profile_content）；
+//! - 字体没有 bold 字重的问题已由 `theme::bold_font`（系统 Bold 字体面）解决；
 //! - 图标缺 Camera / ShieldCheck / Inbox / UserMinus / Settings2，用近似 Lucide 图标兜底，
 //!   详见各调用点注释。
 //!

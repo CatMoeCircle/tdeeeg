@@ -70,7 +70,7 @@ fn section_header(ui: &mut Ui, label: &str, lock: bool) {
     let text = crate::i18n::tr_owned(label).to_uppercase();
     let g = ui
         .painter()
-        .layout_no_wrap(text, FontId::proportional(12.0), theme::text_muted());
+        .layout_no_wrap(text, theme::bold_font(12.0), theme::text_muted());
     let w = g.size().x;
     ui.painter().galley(
         Pos2::new(rect.left(), rect.center().y - g.size().y * 0.5),

@@ -30,11 +30,34 @@ pub fn raw_text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) ->
 }
 
 pub fn text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32 {
+    text_weighted(
+        ui,
+        pos,
+        content,
+        size,
+        color,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`text`]，按 [`crate::theme::TextWeight`] 落到真的 Medium / Bold 字体面。
+///
+/// egui 的 `FontId` 没有字重，`RichText::strong()` 只改颜色，所以「标题 / 强调」
+/// 必须走这里，否则只能得到「换了个颜色」的假加粗（见 `theme::TextWeight`）。
+pub fn text_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    content: &str,
+    size: f32,
+    color: Color32,
+    weight: crate::theme::TextWeight,
+) -> f32 {
     // release 构建不需要原文（标记代码整段编不进去），用 cfg 避免 unused 警告。
     #[cfg(debug_assertions)]
     let original = content;
     let content = crate::i18n::tr_owned(content);
-    let width = crate::ui::components::emoji::paint_text(ui, pos, &content, size, color);
+    let width =
+        crate::ui::components::emoji::paint_text_weighted(ui, pos, &content, size, color, weight);
     // debug：没走到任何语言包的文案画一条橙色下划线（悬停显示调用点），
     // 对应egui 调试模式下标记 ID 冲突红框的思路。整段只在 debug 构建编译。
     #[cfg(debug_assertions)]
@@ -89,8 +112,27 @@ pub fn wrap_galley(
     color: Color32,
     max_width: f32,
 ) -> std::sync::Arc<egui::Galley> {
+    wrap_galley_translated(
+        ui,
+        content,
+        size,
+        color,
+        max_width,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`wrap_galley`]，并指定字重。
+pub fn wrap_galley_translated(
+    ui: &Ui,
+    content: &str,
+    size: f32,
+    color: Color32,
+    max_width: f32,
+    weight: crate::theme::TextWeight,
+) -> std::sync::Arc<egui::Galley> {
     let content = crate::i18n::tr_owned(content);
-    wrap_galley_raw(ui, &content, size, color, max_width)
+    wrap_galley_weighted(ui, &content, size, color, max_width, weight)
 }
 
 /// 已翻译文案的换行 galley（动态拼接的字符串走这里，避免二次翻译）。
@@ -101,9 +143,28 @@ pub fn wrap_galley_raw(
     color: Color32,
     max_width: f32,
 ) -> std::sync::Arc<egui::Galley> {
+    wrap_galley_weighted(
+        ui,
+        content,
+        size,
+        color,
+        max_width,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 已翻译文案的换行 galley，并指定字重（`font-weight`）。
+pub fn wrap_galley_weighted(
+    ui: &Ui,
+    content: &str,
+    size: f32,
+    color: Color32,
+    max_width: f32,
+    weight: crate::theme::TextWeight,
+) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple(
         content.to_owned(),
-        FontId::proportional(size),
+        crate::theme::font(size, weight),
         color,
         max_width.max(8.0),
     );
@@ -504,10 +565,31 @@ pub fn avatar_row_with_subtitle(
 
 /// 单行省略号绘制（不走 `tr_owned`：调用方给的已是最终文案）。
 pub fn paint_truncated(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32, max_w: f32) {
+    paint_truncated_weighted(
+        ui,
+        pos,
+        content,
+        size,
+        color,
+        max_w,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`paint_truncated`]，并指定字重（标题等需要加粗的场景使用）。
+pub fn paint_truncated_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    content: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: crate::theme::TextWeight,
+) {
     let mut job = egui::text::LayoutJob::single_section(
         content.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: crate::theme::font(size, weight),
             color,
             ..Default::default()
         },

@@ -341,12 +341,14 @@ fn row_rect(ui: &mut Ui, height: f32, sense: Sense) -> (Rect, egui::Response) {
 fn section_header(ui: &mut Ui, title: &str) {
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), SECTION_H), Sense::hover());
-    crate::ui::components::emoji::paint_text(
+    // chatSections 标题是 `text-xs font-semibold`。
+    crate::ui::components::emoji::paint_text_weighted(
         ui,
         Pos2::new(rect.left() + LIST_PAD_L + ROW_PAD, rect.top() + 8.0),
         title,
         12.0,
         theme::text_faint(),
+        theme::TextWeight::Bold,
     );
 }
 

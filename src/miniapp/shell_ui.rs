@@ -29,6 +29,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 
 use crate::miniapp::platform::{ButtonChrome, SecondaryButtonPosition, WindowChrome};
 use crate::miniapp::theme::ThemePalette;
+use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 
 /// 标题栏高度（逻辑点， 40）。
@@ -262,8 +263,12 @@ pub fn show(
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 title_ui.add(
-                    egui::Label::new(RichText::new(&chrome.title).size(14.0).strong().color(fg))
-                        .truncate(),
+                    egui::Label::new(
+                        RichText::new(&chrome.title)
+                            .font(theme::bold_font(14.0))
+                            .color(fg),
+                    )
+                    .truncate(),
                 );
             }
 

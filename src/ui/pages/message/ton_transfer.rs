@@ -566,7 +566,7 @@ fn draw_card(
     let amount = format_gram_amount(data.amount, outgoing);
     let top = card.top() + 66.0 * scale;
     let line_h = 18.0 * scale;
-    let whole_font = FontId::proportional(16.0 * scale);
+    let whole_font = theme::bold_font(16.0 * scale);
     let frac_font = FontId::proportional(12.0 * scale);
     let whole = painter.layout_no_wrap(
         format!("{}{}", amount.sign, amount.whole),
@@ -579,16 +579,18 @@ fn draw_card(
     let total = whole.size().x + frac.size().x + gap + unit.size().x;
     let mut x = card.center().x - total * 0.5;
     let base_y = top + (line_h - whole.size().y) * 0.5;
-    paint_bold(&painter, Pos2::new(x, base_y), &whole);
-    x += whole.size().x;
+    let whole_w = whole.size().x;
+    let whole_h = whole.size().y;
+    painter.galley(Pos2::new(x, base_y), whole, CARD_TEXT);
+    x += whole_w;
     painter.galley(
-        Pos2::new(x, base_y + whole.size().y - frac.size().y),
+        Pos2::new(x, base_y + whole_h - frac.size().y),
         frac.clone(),
         CARD_TEXT,
     );
     x += frac.size().x + gap;
     painter.galley(
-        Pos2::new(x, base_y + whole.size().y - unit.size().y),
+        Pos2::new(x, base_y + whole_h - unit.size().y),
         unit,
         CARD_CYAN,
     );
@@ -690,11 +692,6 @@ fn draw_card(
     );
 
     let _ = theme::brand();
-}
-
-fn paint_bold(painter: &egui::Painter, pos: Pos2, galley: &std::sync::Arc<egui::Galley>) {
-    painter.galley(pos + Vec2::new(0.4, 0.0), galley.clone(), CARD_TEXT);
-    painter.galley(pos, galley.clone(), CARD_TEXT);
 }
 
 fn animated_background(ui: &Ui, card: Rect, id: i64) -> f32 {
@@ -1310,7 +1307,7 @@ fn detail_body(
     let amount = format_gram_amount(state.amount, state.outgoing);
     let whole = ui.painter().layout_no_wrap(
         format!("{}{}", amount.sign, amount.whole),
-        FontId::proportional(18.0),
+        theme::bold_font(18.0),
         tone,
     );
     let frac =
@@ -1325,16 +1322,18 @@ fn detail_body(
         ui.allocate_exact_size(Vec2::new(width, whole.size().y.max(22.0)), Sense::hover());
     let mut x = amount_row.center().x - total * 0.5;
     let base = amount_row.top() + (amount_row.height() - whole.size().y) * 0.5;
-    paint_bold_color(ui.painter(), Pos2::new(x, base), &whole, tone);
-    x += whole.size().x;
+    let whole_w = whole.size().x;
+    let whole_h = whole.size().y;
+    ui.painter().galley(Pos2::new(x, base), whole, tone);
+    x += whole_w;
     ui.painter().galley(
-        Pos2::new(x, base + whole.size().y - frac.size().y),
+        Pos2::new(x, base + whole_h - frac.size().y),
         frac.clone(),
         tone,
     );
     x += frac.size().x + gap;
     ui.painter().galley(
-        Pos2::new(x, base + whole.size().y - unit.size().y),
+        Pos2::new(x, base + whole_h - unit.size().y),
         unit,
         theme::text_muted(),
     );
@@ -1387,16 +1386,6 @@ fn detail_body(
 
     ui.add_space(12.0);
     detail_table(ui, state, transaction, loading, error, now, copy_clicked);
-}
-
-fn paint_bold_color(
-    painter: &egui::Painter,
-    pos: Pos2,
-    galley: &std::sync::Arc<egui::Galley>,
-    color: Color32,
-) {
-    painter.galley(pos + Vec2::new(0.35, 0.0), galley.clone(), color);
-    painter.galley(pos, galley.clone(), color);
 }
 
 fn detail_table(

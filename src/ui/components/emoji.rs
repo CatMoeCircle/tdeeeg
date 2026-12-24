@@ -572,16 +572,43 @@ fn flush_run(
 ///
 /// 组合 emoji（国旗 / ZWJ 家庭 / 肤色 / 键帽）按 grapheme cluster 整串塑形后贴一张
 /// 彩色位图；字体没有对应连字时退回逐码位绘制。
-pub fn paint_text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32 {
-    let painted = paint_text_inner(ui, pos, content, size, color);
+///
+/// `weight` 决定落在哪个字体面（egui 的 FontId 没有字重，见 [`crate::theme::TextWeight`]）。
+pub fn paint_text_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    content: &str,
+    size: f32,
+    color: Color32,
+    weight: crate::theme::TextWeight,
+) -> f32 {
+    let font = crate::theme::font(size, weight);
+    let painted = paint_text_inner(ui, pos, content, &font, size, color);
     // 所有走 emoji 混排的文字（含 widgets::text）最终都到这里：
     // 统一补「文案键」标记线，页面自绘也覆盖得到。
     crate::ui::components::widgets::paint_i18n_marker(ui, pos, content, painted, size);
     painted
 }
 
-fn paint_text_inner(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32 {
-    let font = egui::FontId::proportional(size);
+pub fn paint_text(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32) -> f32 {
+    paint_text_weighted(
+        ui,
+        pos,
+        content,
+        size,
+        color,
+        crate::theme::TextWeight::Regular,
+    )
+}
+
+fn paint_text_inner(
+    ui: &Ui,
+    pos: Pos2,
+    content: &str,
+    font: &egui::FontId,
+    size: f32,
+    color: Color32,
+) -> f32 {
     let painter = ui.painter();
     let mut x = pos.x;
     let start = x;
@@ -595,7 +622,7 @@ fn paint_text_inner(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32
         let first = chars.next().unwrap_or(' ');
         if chars.next().is_none() {
             if is_emoji(first) {
-                x += flush_run(painter, &mut run, x, pos.y, &font, color);
+                x += flush_run(painter, &mut run, x, pos.y, font, color);
                 x += paint_char(ui, first, x, pos.y, size);
             } else if !is_sequence_modifier(first as u32) {
                 run.push(first);
@@ -604,7 +631,7 @@ fn paint_text_inner(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32
         }
         if let Some(gid) = shaped_single_glyph(cluster) {
             if let Some(tex) = texture_for_glyph(ui.ctx(), gid) {
-                x += flush_run(painter, &mut run, x, pos.y, &font, color);
+                x += flush_run(painter, &mut run, x, pos.y, font, color);
                 paint_glyph(ui, &tex, x, pos.y, size);
                 x += advance(size);
                 continue;
@@ -613,7 +640,7 @@ fn paint_text_inner(ui: &Ui, pos: Pos2, content: &str, size: f32, color: Color32
         // 字体没有该组合的连字：整簇交给 egui / 系统字体链，避免拆坏组合序列。
         run.push_str(cluster);
     }
-    x += flush_run(painter, &mut run, x, pos.y, &font, color);
+    x += flush_run(painter, &mut run, x, pos.y, font, color);
     x - start
 }
 

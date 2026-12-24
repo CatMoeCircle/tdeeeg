@@ -27,9 +27,9 @@ pub(crate) fn section_header(ui: &mut Ui, label: &str) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
     let text = crate::i18n::tr_owned(label).to_uppercase();
     // text-sm（14）font-semibold uppercase tracking-wider text-gray-500
-    let g =
-        ui.painter()
-            .layout_no_wrap(text, egui::FontId::proportional(14.0), theme::text_muted());
+    let g = ui
+        .painter()
+        .layout_no_wrap(text, theme::bold_font(14.0), theme::text_muted());
     let w = g.size().x;
     ui.painter().galley(
         Pos2::new(rect.left(), rect.center().y - g.size().y * 0.5),

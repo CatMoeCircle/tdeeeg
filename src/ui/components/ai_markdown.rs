@@ -12,7 +12,7 @@
 //! - 不做语法高亮、不执行任何原始 HTML 语义。
 //!
 //! 降级约定（与 ui::pages::message::text 一致）：egui 内置字体族没有 bold 字重，
-//! 粗体用「浅色压暗 / 深色提亮」强调色近似（见 emphatic）。
+//! 粗体 / 标题换到系统真的 Bold 字面（egui 的 FontId 没有字重，见 `theme::TextWeight`）。
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Margin, Sense, Stroke, Ui, Vec2,
@@ -447,32 +447,26 @@ pub fn paint(ui: &mut Ui, blocks: &[MdBlock], base_size: f32) {
     }
 }
 
-fn emphatic(color: Color32) -> Color32 {
-    if theme::is_dark() {
-        theme::blend(color, Color32::WHITE, 0.35)
-    } else {
-        theme::blend(color, Color32::BLACK, 0.55)
-    }
-}
-
 fn format_of(style: &InlineStyle, size: f32, heading: bool) -> egui::TextFormat {
     let base = theme::text_primary();
-    let mut color = match style {
+    let color = match style {
         InlineStyle::Link(_) => theme::brand(),
         _ => base,
     };
-    let mut font_id = FontId::new(size, FontFamily::Proportional);
+    // 标题 / 粗体使用系统 Bold 字体面
+    //（egui 的 FontId 没有字重，见 `theme::TextWeight`）。
+    let mut font_id = theme::font(size, theme::TextWeight::Regular);
     let mut background = Color32::TRANSPARENT;
     let mut italics = false;
     let mut underline = Stroke::NONE;
     let mut strikethrough = Stroke::NONE;
 
     if heading {
-        color = emphatic(base);
+        font_id = theme::bold_font(size);
     }
     match style {
         InlineStyle::Plain => {}
-        InlineStyle::Bold => color = emphatic(color),
+        InlineStyle::Bold => font_id = theme::bold_font(size),
         InlineStyle::Italic => italics = true,
         InlineStyle::Underline => underline = Stroke::new(1.0, color),
         InlineStyle::Strike => strikethrough = Stroke::new(1.0, color),
@@ -517,14 +511,6 @@ fn paint_spans(ui: &mut Ui, spans: &[InlineSpan], size: f32, heading: bool) -> f
     let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
     ui.painter()
         .galley(rect.min, galley.clone(), theme::text_primary());
-    if heading {
-        // 没有 bold 字重：把同一段再偏移 0.6pt 画一遍，视觉上加粗（只用于标题）
-        ui.painter().galley(
-            rect.min + Vec2::new(0.6, 0.0),
-            galley,
-            emphatic(theme::text_primary()),
-        );
-    }
     rect.height()
 }
 

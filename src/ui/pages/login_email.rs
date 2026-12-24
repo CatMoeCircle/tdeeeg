@@ -37,8 +37,7 @@ pub fn address_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
             ui.label(
                 RichText::new(&title)
-                    .size(20.0)
-                    .strong()
+                    .font(theme::bold_font(20.0))
                     .color(theme::text_primary()),
             );
             ui.add_space(8.0);
@@ -101,8 +100,7 @@ pub fn code_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
             ui.add_space(8.0);
             ui.label(
                 RichText::new(&title)
-                    .size(20.0)
-                    .strong()
+                    .font(theme::bold_font(20.0))
                     .color(theme::text_primary()),
             );
             ui.add_space(8.0);

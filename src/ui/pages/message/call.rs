@@ -81,7 +81,8 @@ fn call_body(ui: &mut Ui, msg: &MessageView, call: &CallMsg, width: f32) {
     let text_w = (width - text_x).max(48.0);
     let title_galley = ui.painter().layout(
         title,
-        FontId::proportional(TITLE_SIZE),
+        // 通话标题使用 Bold 字体面。
+        theme::bold_font(TITLE_SIZE),
         theme::text_primary(),
         text_w,
     );
@@ -116,11 +117,6 @@ fn call_body(ui: &mut Ui, msg: &MessageView, call: &CallMsg, width: f32) {
 
     // 文本块整体垂直居中：标题（15pt 微粗）+ 2pt + 状态行。
     let title_pos = Pos2::new(rect.left() + text_x, rect.center().y - text_h * 0.5);
-    painter.galley(
-        title_pos + Vec2::new(0.35, 0.0),
-        title_galley.clone(),
-        theme::text_primary(),
-    );
     painter.galley(title_pos, title_galley, theme::text_primary());
 
     // 状态行：方向箭头 + 状态文案；箭头对齐状态行首行中线（换行时不会掉到第二行）。

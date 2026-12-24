@@ -314,12 +314,14 @@ fn action_header(
         Rect::from_center_size(back_center, Vec2::splat(icon_size)),
         theme::text_primary(),
     );
-    widgets::text(
+    // 页头标题走 Bold 字体面。
+    widgets::text_weighted(
         ui,
         Pos2::new(back_hit.right() + title_gap, cy - title_size * 0.55),
         title,
         title_size,
         theme::text_primary(),
+        theme::TextWeight::Bold,
     );
     let mut right = ui.new_child(
         egui::UiBuilder::new()
@@ -2715,7 +2717,8 @@ where
                     let mut job = egui::text::LayoutJob::single_section(
                         crate::i18n::tr_owned(title),
                         egui::TextFormat {
-                            font_id: FontId::proportional(16.0),
+                            // ModalDialog 的 h3 是 `text-base font-semibold`。
+                            font_id: theme::bold_font(16.0),
                             color: theme::text_primary(),
                             ..Default::default()
                         },

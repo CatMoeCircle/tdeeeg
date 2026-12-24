@@ -253,6 +253,27 @@ pub(super) fn paint_text(
     color: Color32,
     max_w: f32,
 ) -> f32 {
+    paint_text_weighted(
+        ui,
+        pos,
+        text,
+        size,
+        color,
+        max_w,
+        theme::TextWeight::Regular,
+    )
+}
+
+/// 同 [`paint_text`]，并指定字重（`font-bold` 的主用户名等）。
+pub(super) fn paint_text_weighted(
+    ui: &Ui,
+    pos: Pos2,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+    weight: theme::TextWeight,
+) -> f32 {
     if std::env::var_os("TD_PROFILE_DEBUG").is_some() {
         eprintln!(
             "[profile-debug] paint_text enter len={} max_w={}",
@@ -263,7 +284,7 @@ pub(super) fn paint_text(
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: theme::font(size, weight),
             color,
             ..Default::default()
         },

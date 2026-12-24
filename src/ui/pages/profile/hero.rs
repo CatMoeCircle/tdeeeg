@@ -282,7 +282,8 @@ pub(super) fn identity_column(
     let mut name_job = egui::text::LayoutJob::single_section(
         title.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(name_size),
+            // `text-2xl font-bold`：落到系统真的 Bold 面（egui 的 FontId 没有字重）。
+            font_id: theme::bold_font(name_size),
             color: theme::text_primary(),
             ..Default::default()
         },
@@ -337,16 +338,9 @@ pub(super) fn identity_column(
         bx += 26.0 * scale;
     }
 
-    // `text-2xl font-bold`：默认字体族没有 bold 字重，用 0.4pt 偏移重绘模拟
-    // （同 ui::pages::message::poll / raw 的加粗降级做法）。
     let name_pos = Pos2::new(bx, name_y + 2.0 * scale);
     ui.painter()
         .galley(name_pos, name_g.clone(), theme::text_primary());
-    ui.painter().galley(
-        name_pos + Vec2::new(0.4 * scale, 0.0),
-        name_g.clone(),
-        theme::text_primary(),
-    );
     bx += name_g.size().x + 6.0 * scale;
 
     if !data.deleted

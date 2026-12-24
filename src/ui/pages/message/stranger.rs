@@ -212,17 +212,15 @@ pub fn action_bar(ui: &mut Ui, actions: &StrangerActions) -> Option<StrangerActi
             );
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        // 按钮文字使用 Bold 字体面。
         let galley = ui
             .painter()
-            .layout_no_wrap(label, FontId::proportional(13.0), color);
+            .layout_no_wrap(label, theme::bold_font(13.0), color);
         let pos = Pos2::new(
             rect.center().x - galley.size().x * 0.5,
             rect.center().y - galley.size().y * 0.5,
         );
-        // egui 没有真实 SemiBold 字重：与 service 实体一致，再叠 0.3pt 近似加粗。
-        ui.painter().galley(pos, galley.clone(), color);
-        ui.painter()
-            .galley(pos + Vec2::new(0.3, 0.0), galley, color);
+        ui.painter().galley(pos, galley, color);
         if response.clicked() {
             clicked = Some(action);
         }
@@ -301,7 +299,8 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
     };
     let title_g = ui.painter().layout(
         title,
-        FontId::proportional(title_size),
+        // 标题使用 Bold 字体面。
+        theme::bold_font(title_size),
         value_color,
         max_content_w,
     );
@@ -439,11 +438,6 @@ pub fn account_card(ui: &mut Ui, data: &StrangerAccountData, outer_w: f32) -> Re
     let mut y = card_rect.top() + 10.0;
 
     let title_pos = Pos2::new(cx - layout.title_g.size().x * 0.5, y);
-    painter.galley(
-        title_pos + Vec2::new(0.35, 0.0),
-        layout.title_g.clone(),
-        value_color,
-    );
     painter.galley(title_pos, layout.title_g.clone(), value_color);
     y += layout.title_g.size().y + 2.0;
 

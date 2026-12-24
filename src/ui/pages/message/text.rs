@@ -18,7 +18,7 @@
 //!
 //! - 斜体：TextFormat::italics 由 epaint 用字形倾斜实现，可用（未降级）；
 //! - 下划线 / 删除线：TextFormat::{underline, strikethrough} 可用（未降级）；
-//! - 加粗：默认字体族没有 bold 字重，降级为「浅色加深 / 深色提亮」的强调色；
+//! - 加粗：egui 的 FontId 没有字重，换到系统真的 Bold 字体面（见 `theme::TextWeight`）；
 //! - 代码 / 预格式化：没有独立代码块容器，降级为等宽字体 + 淡底的内联段；
 //! - 引用块：按段落近似，整段加左侧品牌色竖条 + 6pt 内缩（不折叠、没有展开按钮）；
 //! - 自定义 emoji 原样显示；数学公式只用等宽字体（不做公式排版）。
@@ -1536,8 +1536,6 @@ fn style_format(style: Style, quoted: bool, size: f32) -> egui::TextFormat {
     } else if style.spoiler {
         // 字形透明：占位方块只负责排版，视觉由粒子遮罩顶替。
         egui::Color32::TRANSPARENT
-    } else if style.bold {
-        emphatic(base)
     } else {
         base
     };
@@ -1551,7 +1549,13 @@ fn style_format(style: Style, quoted: bool, size: f32) -> egui::TextFormat {
             FontId::monospace((size * MONO_SIZE / TEXT_SIZE).max(6.0))
         }
     } else {
-        FontId::proportional(size)
+        // 粗体实体落到系统真的 Bold 面（见 `theme::TextWeight`）；
+        // 不靠加深颜色模拟加粗。
+        if style.bold {
+            theme::bold_font(size)
+        } else {
+            FontId::proportional(size)
+        }
     };
     // 行内代码不铺底色（只有等宽字体 +）。
     let background = egui::Color32::TRANSPARENT;
@@ -1576,15 +1580,6 @@ fn style_format(style: Style, quoted: bool, size: f32) -> egui::TextFormat {
         strikethrough,
         line_height: Some(size * 1.4),
         ..Default::default()
-    }
-}
-
-/// 加粗降级：egui 默认字体族没有 bold 字重，用「浅色加深 / 深色提亮」制造强调。
-fn emphatic(color: egui::Color32) -> egui::Color32 {
-    if theme::is_dark() {
-        theme::blend(color, egui::Color32::WHITE, 0.35)
-    } else {
-        theme::blend(color, egui::Color32::BLACK, 0.55)
     }
 }
 
