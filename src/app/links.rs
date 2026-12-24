@@ -49,14 +49,14 @@ impl App {
         }
         // 隐藏用户实体 / 显式 tg://user?id=：直接按 user id 建私聊。
         if let Some(user_id) = parse_user_id_link(target) {
-            self.link_open_private_chat(user_id);
+            self.link_open_private_chat(user_id, true);
             return;
         }
         // @用户名（TDLib textEntityTypeMention 的可见文本）。
         if let Some(username) = target.strip_prefix('@') {
             let username = username.trim();
             if !username.is_empty() {
-                self.link_search_chat(username, String::new(), false);
+                self.link_search_chat(username, String::new(), true);
             }
             return;
         }
@@ -139,7 +139,7 @@ impl App {
     }
 
     /// 按 user id 建私聊（tg://user?id= / 隐藏用户名实体）。
-    fn link_open_private_chat(&mut self, user_id: i64) {
+    fn link_open_private_chat(&mut self, user_id: i64, profile: bool) {
         if user_id <= 0 {
             return;
         }
@@ -148,7 +148,7 @@ impl App {
         self.link_requests.insert(
             extra.clone(),
             LinkRequest::OpenChat {
-                profile: false,
+                profile,
                 draft: String::new(),
             },
         );
@@ -443,7 +443,7 @@ impl App {
             }
             "internalLinkTypeSavedMessages" => {
                 if let Some(user_id) = self.self_user_id {
-                    self.link_open_private_chat(user_id);
+                    self.link_open_private_chat(user_id, false);
                 } else {
                     crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.your_own_profile_hasn_t_finished_loading_yet"));
                 }
