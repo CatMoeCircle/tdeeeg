@@ -1,8 +1,7 @@
-//! Emoji 偏好（最近使用 / 肤色），按账户持久化。
+//! Emoji 偏好（最近使用 / 肤色），跟随应用持久化（全局 settings.json）。
 //!
-//! Settings::emoji 是当前账户的运行时视图；AccountSettings::emoji
-//! （src/settings/account_scope.rs）负责把这份状态写进 <账户目录>/account.json，
-//! 切换账户时与 profile / 壁纸一起换掉。纯数据（目录、搜索、肤色变体）在
+//! 外观偏好不随账号切换：Settings::emoji 直接写进 <数据目录>/settings.json，
+//! 与主题 / 壁纸 / 气泡设置一致。纯数据（目录、搜索、肤色变体）在
 //! src/data/emoji.rs。
 
 use crate::data::emoji::EmojiRef;

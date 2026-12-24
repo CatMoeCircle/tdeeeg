@@ -13,33 +13,36 @@ impl App {
         let mut loaded = persist::load();
         let accounts = AccountRegistry::load(&data_dir);
 
-        // v1 → v2：把旧全局文件里的资料 / 壁纸分发给每个账户，全局文件回到
-        // “只存应用级偏好”；之后账户级设置只从 <账户目录>/account.json 读。
-        if loaded.schema_version < persist::SCHEMA_VERSION {
-            let scoped = crate::settings::AccountSettings::from_settings(&loaded.settings);
-            for account in accounts.records() {
-                let dir = crate::accounts::account_dir(&data_dir, &account.id);
-                if persist::account_config_path(&dir).exists() {
-                    continue;
-                }
-                if let Err(error) = persist::save_account_settings(&dir, &scoped) {
-                    eprintln!("[settings] 迁移账户设置 {} 失败: {error}", account.id);
-                }
+        let active_id = accounts.active_id().to_owned();
+        let active_dir = crate::accounts::account_dir(&data_dir, &active_id);
+
+        // v2 及更早版本把 AI 供应商 Key / 搜索 Key 按账户放在 <账户目录>/ai/secrets.json：
+        // 一次性并入应用级密钥库（活动账户优先，其它账户只补缺失项）；MCP 令牌仍留账户内。
+        let mut legacy_secret_dirs = vec![active_dir.clone()];
+        for account in accounts.records() {
+            let dir = crate::accounts::account_dir(&data_dir, &account.id);
+            if dir != active_dir {
+                legacy_secret_dirs.push(dir);
             }
         }
-        // 全局文件不承载账户级字段：v1 迁移后、以及任何手改 / 导入的 v2 文件
-        // 都先清回默认值，再由活动账户的 account.json 覆盖。
-        crate::settings::AccountSettings::reset(&mut loaded.settings);
-        if loaded.schema_version < persist::SCHEMA_VERSION {
-            if let Err(error) = persist::save(&loaded.settings) {
-                eprintln!("[settings] 保存全局配置失败: {error}");
-            }
+        if crate::ai::secrets::SecretsStore::migrate_legacy_global_secrets(
+            &data_dir,
+            &legacy_secret_dirs,
+        ) {
+            eprintln!("[ai] 已将旧版按账户存放的供应商 Key / 搜索 Key 迁移到全局 AI 密钥库");
         }
 
-        let active_dir = crate::accounts::account_dir(&data_dir, accounts.active_id());
+        // v1 / v2 → v3：外观回到全局，账号字段写入各账户 account.json（规则见
+        // settings::persist::migrate_settings_scope）。
+        persist::migrate_settings_scope(&data_dir, &accounts, &mut loaded);
+        // 全局文件不承载账号级字段：手改 / 导入 / v1、v2 文件都先复位，再由活动账户覆盖。
+        crate::settings::AccountSettings::reset(&mut loaded.settings);
         if let Some(scoped) = persist::load_account_settings(&active_dir) {
             scoped.apply_to(&mut loaded.settings);
         }
+        loaded.settings.emoji.sanitize();
+        // 账号级 AI 偏好（工具清单 / 默认提示词等）在载入账户后补齐默认；全局供应商不受影响。
+        loaded.settings.ai_extra.ensure_defaults();
         let settings = loaded.settings;
         let autosave =
             persist::Autosave::for_account(&settings, accounts.settings_path(accounts.active_id()));

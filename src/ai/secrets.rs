@@ -1,8 +1,13 @@
-//! AI 敏感项本地存储（API Key / 搜索 Key）。
+//! AI 敏感项本地存储（API Key / 搜索 Key / MCP 令牌）。
 //!
-//! settings.json 里的 AI Key 字段带 #[serde(skip)]（不随配置导出/泄露）；但 AI 每次
-//! 启动都要用，所以单独落一份 <账户目录>/ai/secrets.json，Unix 上限制 0600。
-//! 只保存用户自己输入的 key，不做任何演示注入。
+//! 作用域：
+//! - **AI 供应商 Key / 联网搜索 Key 跟随应用**：写 <数据目录>/ai/secrets.json，
+//!   所有账户共用同一套供应商配置（token 供应商不随账号切换）；
+//! - **MCP 服务器令牌 / 环境变量 / 请求头跟随账号**：写 <账户目录>/ai/secrets.json，
+//!   因为 MCP 服务器清单本身属于账号级 AI 工具设置。
+//!
+//! settings.json 里的 AI Key 字段带 #[serde(skip)]（不随配置导出/泄露）。
+//! 只保存用户自己输入的 key，不做任何演示注入；Unix 上限制 0600。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +47,11 @@ impl SecretsStore {
             .unwrap_or_default();
         data.version = 1;
         Self { path, data }
+    }
+
+    /// 应用级 AI 密钥库（<数据目录>/ai/secrets.json）：供应商 Key / 搜索 Key。
+    pub fn open_global(data_dir: &Path) -> Self {
+        Self::open(&data_dir.join("ai"))
     }
 
     pub fn empty() -> Self {
@@ -87,6 +97,45 @@ impl SecretsStore {
             return false;
         }
         self.data.search_key = key.to_string();
+        true
+    }
+
+    /// 把按账户存放的供应商 Key / 搜索 Key 一次性并入全局密钥库。
+    ///
+    /// - 全局文件已存在时什么都不做（避免复活用户删过的 Key）；
+    /// - 传入的目录按优先级排列（当前活动账户在第一位，同供应商以它为准）；
+    /// - MCP 令牌仍留在各账户自己的 secrets.json，不复制到全局。
+    pub fn migrate_legacy_global_secrets(data_dir: &Path, legacy_account_dirs: &[PathBuf]) -> bool {
+        let dir = data_dir.join("ai");
+        let path = dir.join("secrets.json");
+        if path.exists() {
+            return false;
+        }
+        let mut merged = AiSecrets::default();
+        for account_dir in legacy_account_dirs {
+            let legacy = Self::open(&account_dir.join("ai"));
+            for (name, key) in legacy.data.providers {
+                if !key.trim().is_empty() {
+                    merged.providers.entry(name).or_insert(key);
+                }
+            }
+            if merged.search_key.trim().is_empty() {
+                merged.search_key = legacy.data.search_key;
+            }
+        }
+        let mut store = Self { path, data: merged };
+        store.data.version = 1;
+        store.save();
+        true
+    }
+
+    /// 用当前设置里的供应商 Key 全量替换：清空 Key 或删除供应商时同步移除旧条目，
+    /// 避免旧 Key 在重启 / 新建同名供应商后复活。返回是否发生变化。
+    pub fn replace_provider_keys(&mut self, keys: HashMap<String, String>) -> bool {
+        if self.data.providers == keys {
+            return false;
+        }
+        self.data.providers = keys;
         true
     }
 

@@ -135,7 +135,10 @@ pub(crate) struct AiUi {
     history_seq: u64,
     active_chat: i64,
     last_persist: Instant,
+    /// 账号级 AI 密钥（MCP 令牌 / 环境变量 / 请求头）。
     secrets: crate::ai::secrets::SecretsStore,
+    /// 应用级 AI 密钥（供应商 Key / 联网搜索 Key）；切换账号不重载、不覆盖。
+    app_secrets: crate::ai::secrets::SecretsStore,
     last_secrets_sync: Instant,
 }
 
@@ -171,6 +174,7 @@ impl Default for AiUi {
             active_chat: 0,
             last_persist: Instant::now(),
             secrets: crate::ai::secrets::SecretsStore::empty(),
+            app_secrets: crate::ai::secrets::SecretsStore::empty(),
             last_secrets_sync: Instant::now(),
         }
     }
@@ -221,20 +225,27 @@ impl App {
         let dir = self.accounts.active_dir().join("ai");
         self.ai.store = ConversationStore::open(&dir);
         self.ai.secrets = crate::ai::secrets::SecretsStore::open(&dir);
-        // 启动时把落盘的 Key 填回设置里的内存字段（settings.json 里 Key 是 skip 的）。
+        // 供应商 Key / 搜索 Key 跟随应用：从 <数据目录>/ai/secrets.json 读取，
+        // 切换账号后仍使用同一套 token 供应商配置。
+        self.ai.app_secrets = crate::ai::secrets::SecretsStore::open_global(&self.data_dir);
+        // settings.json 里的 Key 是 skip 的；这里必须覆盖而不是「空才填」，
+        // 否则清理提供商 / 改 Key 后内存还会残留旧值。
         for provider in &mut self.settings.ai_extra.providers {
-            if provider.api_key.trim().is_empty() {
-                if let Some(key) = self.ai.secrets.provider_key(&provider.name) {
-                    provider.api_key = key.to_string();
-                }
-            }
+            provider.api_key = self
+                .ai
+                .app_secrets
+                .provider_key(&provider.name)
+                .unwrap_or_default()
+                .to_string();
         }
-        if self.settings.ai_extra.search_key_draft.trim().is_empty() {
-            if let Some(key) = self.ai.secrets.search_key() {
-                self.settings.ai_extra.search_key_draft = key.to_string();
-                self.settings.ai_extra.search_key_saved = true;
-            }
-        }
+        self.settings.ai_extra.search_key_draft = self
+            .ai
+            .app_secrets
+            .search_key()
+            .unwrap_or_default()
+            .to_string();
+        self.settings.ai_extra.search_key_saved =
+            !self.settings.ai_extra.search_key_draft.trim().is_empty();
         // MCP 的令牌 / 环境变量 / 请求头值只在 secrets.json 里；启动或切账户后回填到
         // settings 的内存字段（#[serde(skip)]），设置页和运行时都从内存读。
         for server in &mut self.settings.ai_extra.mcp_servers {
@@ -700,21 +711,25 @@ impl App {
         }
     }
 
-    /// 把设置里用户刚填的 Key 落进 secrets.json（settings.json 不存 Key）。
+    /// 把设置里用户刚填的供应商 / 搜索 Key 落进应用级 secrets.json（settings.json 不存 Key）。
     fn ai_sync_secrets(&mut self) {
         let mut changed = false;
+        let mut keys = HashMap::new();
         for provider in &self.settings.ai_extra.providers {
+            let name = provider.name.trim();
             let key = provider.api_key.trim();
-            if !key.is_empty() && self.ai.secrets.provider_key(&provider.name) != Some(key) {
-                changed |= self.ai.secrets.set_provider_key(&provider.name, key);
+            if !name.is_empty() && !key.is_empty() {
+                keys.insert(name.to_string(), key.to_string());
             }
         }
+        changed |= self.ai.app_secrets.replace_provider_keys(keys);
+        // 搜索 Key 是显式「保存」动作：输入框清空不一定代表删除，不能每秒自动清掉旧 Key。
         let search = self.settings.ai_extra.search_key_draft.trim();
-        if !search.is_empty() && self.ai.secrets.search_key() != Some(search) {
-            changed |= self.ai.secrets.set_search_key(search);
+        if !search.is_empty() && self.ai.app_secrets.search_key() != Some(search) {
+            changed |= self.ai.app_secrets.set_search_key(search);
         }
         if changed {
-            self.ai.secrets.save();
+            self.ai.app_secrets.save();
         }
     }
 
@@ -2048,7 +2063,7 @@ impl App {
 }
 
 impl App {
-    /// 把当前设置里的全部 MCP 值整体写入 secrets.json（保存 / 删除服务器后调用）。
+    /// 把当前设置里的全部 MCP 值整体写入账号级 secrets.json（保存 / 删除服务器后调用）。
     pub(crate) fn ai_sync_mcp_secrets(&mut self) {
         self.ai_ensure_store();
         let mut map = HashMap::new();
@@ -2283,13 +2298,13 @@ impl App {
         }
     }
 
-    /// 保存搜索 API Key（设置页「AI 工具」）：内存 + secrets.json 同时写。
+    /// 保存搜索 API Key（设置页「AI 工具」）：内存 + 应用级 secrets.json 同时写。
     pub(crate) fn ai_save_search_key(&mut self, key: &str) {
         let key = key.trim().to_string();
         self.settings.ai_extra.search_key_draft = key.clone();
         self.settings.ai_extra.search_key_saved = !key.is_empty();
-        self.ai.secrets.set_search_key(&key);
-        self.ai.secrets.save();
+        self.ai.app_secrets.set_search_key(&key);
+        self.ai.app_secrets.save();
         if key.is_empty() {
             toast::warning("搜索 Key 已清空");
         } else {

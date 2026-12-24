@@ -34,7 +34,9 @@ pub mod server;
 pub mod storage;
 pub mod wallet;
 
-pub use account_scope::{AccountSettings, ACCOUNT_SETTINGS_FILE};
+pub use account_scope::{
+    AccountSettings, ACCOUNT_SETTINGS_FILE, ACCOUNT_SETTINGS_REVISION,
+};
 pub use emoji::EmojiPreferences;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -445,7 +447,7 @@ pub struct Settings {
     /// 同时登录所有账户 / 只登录当前账户。
     pub account_mode: AccountMode,
 
-    /// emoji 最近使用 / 肤色（账户级，随 account.json 持久化，见 settings::emoji）。
+    /// emoji 最近使用 / 肤色（外观/界面偏好，跟随应用写全局 settings.json，见 settings::emoji）。
     pub emoji: EmojiPreferences,
 
     // ── 列表类 mock 数据（文件夹 / 设备 / 钱包流水）──

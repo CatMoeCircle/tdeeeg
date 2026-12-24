@@ -178,18 +178,9 @@ impl App {
         self.proxy_applied = false;
         self.main_loaded = false;
         self.profile = initial_profile();
-        self.settings.profile = Default::default();
-        self.settings.account_extra = Default::default();
-        self.settings.security_extra = Default::default();
-        self.settings.storage_extra = Default::default();
-        self.settings.net_extra = Default::default();
-        self.settings.wallet_extra = Default::default();
-        self.settings.wallet.stars_balance = 0;
+        // 只复位账号级设置；外观 / 代理 / 语言 / AI 供应商等应用级偏好保持不动。
+        crate::settings::AccountSettings::reset(&mut self.settings);
         self.server = crate::settings::server::ServerSettings::default();
-        self.settings.folders.clear();
-        self.settings.devices.clear();
-        self.settings.privacy = Default::default();
-        self.settings.wallet = Default::default();
         self.query.clear();
         self.reset_global_search();
         self.draft.clear();

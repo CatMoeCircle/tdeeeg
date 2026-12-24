@@ -237,7 +237,7 @@ impl AccountRegistry {
         allocate_numeric_id(&mut self.file, &self.root)
     }
 
-    /// 账户级设置文件（profile / 壁纸等，见 settings::AccountSettings）。
+    /// 账户级设置文件（资料 / 通知 / 隐私 / 存储 / 翻译 / 钱包 / AI 托管与工具等，见 settings::AccountSettings）。
     pub fn settings_path(&self, id: &str) -> Option<PathBuf> {
         self.account_dir(id)
             .map(|dir| dir.join(crate::settings::ACCOUNT_SETTINGS_FILE))
