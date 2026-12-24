@@ -154,10 +154,10 @@ rodio = { version = "0.23", default-features = false, features = [
 # 它是 FFI 绑定，构建需要 FFmpeg 9.1 的开发文件（头文件 + 库）；由 packaging 的脚本自动准备好并导出
 # FFMPEG_DIR：Windows 见 packaging/ffmpeg/fetch-windows.ps1，Android 见 packaging/ffmpeg/build-android.sh，
 # Linux / macOS 见 packaging/ffmpeg/build-host.sh。
-# 解码只需要 4 个库（avcodec / avformat / swscale / swresample）；Windows 的 avfilter 由
-# build.rs 显式链接 Windows 精简 shared 构建里的 avfilter DLL，Android 交叉构建关闭 avfilter（见
-# packaging/ffmpeg/build-android.sh）。Linux / macOS 在下面的 target 段额外启用 avfilter
-# feature：ASS 字幕与 Windows 使用同一套技术栈（FFmpeg avfilter 的 libass `ass` 滤镜）。
+# 解码需要 avcodec / avformat / swscale / swresample；avfilter 提供 ASS 字幕与保调 `atempo`：
+# Windows 由 build.rs 显式链接精简 shared 构建里的 avfilter DLL；Android 构建产出 libavfilter.a，
+# 由 build.rs 显式静态链接；Linux / macOS 在下面的 target 段启用 avfilter feature（ass + atempo
+# 与 Windows 使用同一套技术栈）。
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"] }
 
 # ASS/SSA 字幕渲染：Windows / Linux / macOS 都走 FFmpeg avfilter 里的 libass（ass 滤镜，

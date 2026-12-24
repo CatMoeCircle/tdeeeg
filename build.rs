@@ -34,6 +34,9 @@ fn main() {
     //   cannot locate symbol "AMediaFormat_delete" referenced by libtdeeeg_lib.so
     // 然后整个 .so 加载失败、Activity 起不来。这里显式把它加进 DT_NEEDED。
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        // FFmpeg avfilter：ASS 字幕直接走独立 libass.so，但保调变速 atempo 属于
+        // libavfilter，由 packaging/ffmpeg/build-android.sh 随其余 FFmpeg 静态库编译。
+        println!("cargo:rustc-link-lib=static=avfilter");
         println!("cargo:rustc-link-lib=dylib=mediandk");
         // 安卓 ASS 字幕走独立的 libass.so（libass-android 0.5.1 预构建，打包脚本
         // 自动铺到 packaging/bin/android-<abi>/）。直接链接动态库，运行时不 dlopen；

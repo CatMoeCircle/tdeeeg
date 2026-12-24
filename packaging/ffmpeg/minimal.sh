@@ -12,7 +12,9 @@ FFMPEG_MINIMAL_SUBTITLE_DECODERS="ass,ssa,subrip,webvtt,movtext"
 FFMPEG_MINIMAL_DEMUXERS="mov,matroska,ogg,mp3,flac,wav,aac,mpegts,mpegps,avi,flv,hls,rtsp,rtp,sdp,webvtt,srt,ass"
 FFMPEG_MINIMAL_PARSERS="h264,hevc,av1,vp8,vp9,mpeg4video,mpegvideo,vc1,h263,aac,aac_latm,ac3,opus,vorbis,flac,mpegaudio,dca"
 FFMPEG_MINIMAL_PROTOCOLS="file,http,https,tcp,tls,udp,rtp,rtmp,rtmps,crypto,data,cache"
-FFMPEG_MINIMAL_FILTERS="ass,scale,format"
+# atempo: playback speed without changing pitch (WSOLA); aformat/abuffer/abuffersink are
+# built-in audio graph endpoints and need no explicit entry.
+FFMPEG_MINIMAL_FILTERS="ass,scale,format,atempo"
 # Marker placed in <prefix>/lib so a build with old/full flags is never reused
 # after this whitelist changes. Also travels with the ccache-style artifact caches.
-FFMPEG_MINIMAL_MARKER=".ffmpeg-minimal-v1"
+FFMPEG_MINIMAL_MARKER=".ffmpeg-minimal-v2"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 用 Android NDK 交叉编译 FFmpeg 静态库（默认 arm64-v8a），给 Rust 侧的 ffmpeg-sys-next
-# 链接。只产出库文件（libavcodec / libavformat / libswscale / libswresample / libavutil），
-# 不编 avdevice / postproc / avfilter，也不编 ffmpeg/ffprobe 可执行文件。
+# 链接。只产出库文件（libavcodec / libavformat / libavfilter / libswscale / libswresample /
+# libavutil），不编 avdevice / postproc，也不编 ffmpeg/ffprobe 可执行文件。
 #
 # 硬解：--enable-mediacodec + --enable-jni，Rust 侧用 h264_mediacodec / hevc_mediacodec
 # 等 decoder 走 MediaCodec（Surface 零拷贝需要 av_jni_set_java_vm 传 JavaVM）。
@@ -22,7 +22,7 @@
 # 产物：$PREFIX/lib/libav*.a（默认 target/ffmpeg-android-arm64-91/lib，随 FFMPEG_VERSION 走）。
 # Rust 侧链接：build.rs / .cargo/config 里加
 #   cargo:rustc-link-search=native=<PREFIX>/lib
-#   cargo:rustc-link-lib=static=avcodec（avformat/swscale/swresample/avutil 同理）
+#   cargo:rustc-link-lib=static=avcodec（avformat/avfilter/swscale/swresample/avutil 同理）
 # 再按需 -lz -lm -llog（mediacodec 走 NDK 的 libandroid / liblog）。
 #
 # 环境变量：
@@ -165,12 +165,13 @@ fi
 LIBVPX_PREFIX="$VPX_PREFIX" NDK="$NDK" API="$API" LIBVPX_VERSION="$LIBVPX_VERSION" \
   bash "$ROOT/packaging/ffmpeg/build-libvpx-android.sh" ${VPX_FORCE_ARGS[@]+"${VPX_FORCE_ARGS[@]}"}
 
-# 已经编译过同一版本（5 个静态库 + libvpx 齐全，且 FFmpeg 配置里启用了 libvpx）
+# 已经编译过同一版本（6 个静态库 + libvpx 齐全，且 FFmpeg 配置里启用了 libvpx）
 # 就跳过 make：整条链路可反复跑，只有源码 / 版本 / PREFIX / 依赖变了才会重新编译
 # （--force 可强制）。
 if [ "$FORCE" = 0 ] && [ -f "$PREFIX/lib/$FFMPEG_MINIMAL_MARKER" ] \
    && [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
-   && [ -f "$PREFIX/lib/libavutil.a" ] && [ -f "$PREFIX/lib/libswscale.a" ] \
+   && [ -f "$PREFIX/lib/libavfilter.a" ] && [ -f "$PREFIX/lib/libavutil.a" ] \
+   && [ -f "$PREFIX/lib/libswscale.a" ] \
    && [ -f "$PREFIX/lib/libswresample.a" ] && [ -f "$PREFIX/lib/libvpx.a" ] \
    && grep -qE '^CONFIG_LIBVPX(_VP9_DECODER)?=yes' "$SRC/ffbuild/config.mak" 2>/dev/null \
    && ffmpeg_android_has_libvpx_vp9 "$PREFIX"; then
@@ -257,9 +258,9 @@ cd "$SRC"
   --disable-doc \
   --disable-debug \
   --disable-avdevice \
-  --disable-avfilter \
   --enable-avcodec \
   --enable-avformat \
+  --enable-avfilter \
   --enable-avutil \
   --enable-swscale \
   --enable-swresample \
@@ -273,6 +274,7 @@ cd "$SRC"
   --disable-nonfree \
   --enable-decoder="$FFMPEG_MINIMAL_VIDEO_DECODERS,$FFMPEG_MINIMAL_AUDIO_DECODERS,$FFMPEG_MINIMAL_SUBTITLE_DECODERS,$MC_DECODERS" \
   --enable-parser="$FFMPEG_MINIMAL_PARSERS" \
+  --enable-filter="$FFMPEG_MINIMAL_FILTERS" \
   --extra-cflags="--sysroot=$(win_path "$SYSROOT") -fPIC -D__ANDROID_API__=$API -O2 -I$(win_path "$VPX_PREFIX/include")" \
   --extra-ldflags="--sysroot=$(win_path "$SYSROOT") -fPIC -L$(win_path "$VPX_PREFIX/lib")" \
   --pkg-config="$(win_path "$PKG_CONFIG_BIN")" \
@@ -293,7 +295,7 @@ step "5/6 安装库与头文件" "复制到 $PREFIX"
 # Windows 的 make install 会把几十个头文件拼成一条超长命令行，触发
 # sh 的 32K 限制后报 unexpected EOF；这里按库目录复制同样内容。
 mkdir -p "$PREFIX/lib" "$PREFIX/include"
-for lib in avcodec avformat avutil swscale swresample; do
+for lib in avcodec avformat avfilter avutil swscale swresample; do
   cp "$SRC/lib$lib/lib$lib.a" "$PREFIX/lib/"
   mkdir -p "$PREFIX/include/lib$lib"
   cp "$SRC/lib$lib"/*.h "$PREFIX/include/lib$lib/"

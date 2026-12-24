@@ -21,11 +21,12 @@
 //! - **位置时钟**由 UI 线程写（play/pause/seek 立即生效，进度条不等解码线程），
 //!   解码线程只读它做节流：帧的 pts 早于「时钟 + 5ms」就发布，落后太多就丢帧
 //!   （与视频壁纸 `layout/video_wallpaper.rs` 的丢旧帧策略一致）。
-//! - 音频随播放时钟同倍率重采样：rodio 按设备时钟拉数据，`AudioSource` 每输出一帧
-//!   就按当前 `rate` 推进源 PCM 游标；`AudioQueue` 容量固定（约 2 秒源 PCM），
-//!   队列满时解码线程停手，天然形成背压。
+//! - 保调变速：rodio 按设备时钟拉数据，独立音频生产线程在 1× 时原样透传 PCM；
+//!   其余倍率通过 FFmpeg `atempo`（WSOLA 时间伸缩）保持音高。`AudioQueue` 容量固定
+//!   （约 2 秒源 PCM），队列满时解码线程停手，天然形成背压。
 //! - 锁只保护小状态（clock / 帧槽 / 事件 / PCM 队列 / 字幕），所有 FFmpeg 调用都在
-//!   解码线程内完成，锁内不碰 FFI。
+//!   各自独占线程内完成；`atempo` 在 `ffmpeg-audio` 线程执行，rodio 回调只从有界
+//!   预缓冲出队，锁内不碰 FFI。
 //!
 //! # 当前实现的边界（TODO，按优先级）
 //!
@@ -988,17 +989,16 @@ pub fn pause_for_background() {
     }
 }
 
-/// 音频队列每次最多交给音源的源帧数。
-const AUDIO_SOURCE_LOOKAHEAD_FRAMES: usize = 2_048;
-
+/// 音频源内部队列的初始容量。
+const AUDIO_SOURCE_LOOKAHEAD_FRAMES: usize = 6_144;
 /// 音频样本队列：解码线程 try_push，AudioSource 按帧成批取走。
 ///
-/// 空队列不阻塞音频线程，直接补静音（见 AudioSource）；close 丢弃缓存并保持静音，
-/// 等待下一次 reset 后继续复用同一个音源。
+/// 空队列不阻塞音频线程，直接补静音（见 AudioSource）。片尾只标记结束而保留已排队的
+/// PCM 供尾部 flush；卸载时 `close` 丢弃缓存并保持静音，等待下一次 reset 复用音源。
 struct AudioQueue {
     samples: Mutex<VecDeque<f32>>,
-    /// 预留给「阻塞式写入」的唤醒（当前只做 try_push，保留字段便于后续换实现）。
     wake: Condvar,
+    ring: Mutex<Weak<AudioRing>>,
     closed: AtomicBool,
     sample_rate: AtomicU32,
     /// 当前播放倍速（f64 位模式）；AudioSource 在音频线程无锁读取。
@@ -1009,6 +1009,8 @@ struct AudioQueue {
     first_pts_us: AtomicI64,
     /// 本 generation 是否等待视频首帧 PTS 作为播放时间原点；切音轨 / 纯音频为 false。
     anchor_to_video: AtomicBool,
+    /// 最近一次音频队列变化：生产者线程据此醒来而不用空转。
+    changed: AtomicU64,
     capacity: usize,
 }
 
@@ -1024,12 +1026,14 @@ impl AudioQueue {
         Self {
             samples: Mutex::new(VecDeque::new()),
             wake: Condvar::new(),
+            ring: Mutex::new(Weak::new()),
             closed: AtomicBool::new(false),
             sample_rate: AtomicU32::new(48_000),
             playback_rate: AtomicU64::new(1.0_f64.to_bits()),
             generation: AtomicU64::new(0),
             first_pts_us: AtomicI64::new(i64::MIN),
             anchor_to_video: AtomicBool::new(false),
+            changed: AtomicU64::new(0),
             capacity: AUDIO_QUEUE_SECONDS as usize * 48_000 * 2,
         }
     }
@@ -1050,7 +1054,15 @@ impl AudioQueue {
         } else {
             1.0
         };
-        self.playback_rate.store(rate.to_bits(), Ordering::Release);
+        let bits = rate.to_bits();
+        if self.playback_rate.load(Ordering::Acquire) != bits {
+            self.playback_rate.store(bits, Ordering::Release);
+            self.changed.fetch_add(1, Ordering::Release);
+            self.wake.notify_all();
+            if let Some(ring) = self.attached_ring() {
+                ring.set_rate(rate);
+            }
+        }
     }
 
     fn playback_rate(&self) -> f64 {
@@ -1070,6 +1082,20 @@ impl AudioQueue {
         self.closed.load(Ordering::Acquire)
     }
 
+    fn attach_ring(&self, ring: &Arc<AudioRing>) {
+        *lock_mutex(&self.ring) = Arc::downgrade(ring);
+    }
+
+    fn attached_ring(&self) -> Option<Arc<AudioRing>> {
+        lock_mutex(&self.ring).upgrade()
+    }
+
+    fn sync_ring_generation(&self) {
+        if let Some(ring) = self.attached_ring() {
+            ring.clear_for_generation(self.generation());
+        }
+    }
+
     /// 新会话接管：清掉旧会话残留并解除 close；由解码线程收到 Attach 时调用，
     /// 确保不会误删新会话刚解出的开头 PCM。
     fn reset_with_anchor(&self, anchor_to_video: bool) {
@@ -1080,6 +1106,10 @@ impl AudioQueue {
         self.anchor_to_video
             .store(anchor_to_video, Ordering::Release);
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.changed.fetch_add(1, Ordering::Release);
+        drop(samples);
+        self.sync_ring_generation();
+        self.wake.notify_all();
     }
 
     /// 写入样本，返回实际写入的个数（队列满时可能少写，调用方下一轮续写）。
@@ -1105,6 +1135,7 @@ impl AudioQueue {
             }
         }
         drop(queue);
+        self.changed.fetch_add(1, Ordering::Release);
         self.wake.notify_all();
         written
     }
@@ -1118,7 +1149,7 @@ impl AudioQueue {
         self.anchor_to_video.load(Ordering::Acquire)
     }
 
-    /// 一次锁内跳过过时的旧帧，再把最多 `max_frames` 个立体声帧直接追加到 `output`。
+    /// 一次锁内跳过过时的旧帧，再把队列里全部立体声帧直接追加到 `output`。
     ///
     /// generation 与调用方不一致时不消费队列，交由 AudioSource 重置后重新取。
     fn take_frames(
@@ -1171,10 +1202,45 @@ impl AudioQueue {
     fn clear_with_anchor(&self, anchor_to_video: bool) {
         let mut samples = lock_mutex(&self.samples);
         samples.clear();
+        self.closed.store(false, Ordering::Release);
         self.first_pts_us.store(i64::MIN, Ordering::Release);
         self.anchor_to_video
             .store(anchor_to_video, Ordering::Release);
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.changed.fetch_add(1, Ordering::Release);
+        drop(samples);
+        self.sync_ring_generation();
+        self.wake.notify_all();
+    }
+
+    /// 当前会话到达片尾：只标记「不会再有新样本」，不清空已排队的 PCM，也不推进
+    /// generation，让 AudioSource / atempo 能把尾部缓冲完整播放出来。
+    fn finish(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.changed.fetch_add(1, Ordering::Release);
+        self.wake.notify_all();
+    }
+
+    /// Seek 生效前就推进代次：UI 从 Ended 重播时先重启音频流，不能等解码线程处理
+    /// 异步 Seek。解码线程稍后的 `clear_with_anchor` 会再推进一次，音源看到任一
+    /// 新代次都会清掉旧 PCM、EOS 与 atempo 状态。
+    fn begin_seek(&self, anchor_to_video: bool) {
+        let mut samples = lock_mutex(&self.samples);
+        samples.clear();
+        self.closed.store(false, Ordering::Release);
+        self.first_pts_us.store(i64::MIN, Ordering::Release);
+        self.anchor_to_video
+            .store(anchor_to_video, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.changed.fetch_add(1, Ordering::Release);
+        drop(samples);
+        self.sync_ring_generation();
+        self.wake.notify_all();
+    }
+
+    /// 片尾 / 循环重启：生成新代次并解除结束标记。
+    fn restart(&self, anchor_to_video: bool) {
+        self.reset_with_anchor(anchor_to_video);
     }
 
     fn close(&self) {
@@ -1183,17 +1249,29 @@ impl AudioQueue {
         self.closed.store(true, Ordering::Release);
         self.first_pts_us.store(i64::MIN, Ordering::Release);
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.changed.fetch_add(1, Ordering::Release);
         drop(samples);
+        self.sync_ring_generation();
         self.wake.notify_all();
+    }
+
+    fn changed_at(&self) -> u64 {
+        self.changed.load(Ordering::Acquire)
+    }
+
+    fn wake_wait(&self, since: u64, timeout: Duration) {
+        let guard = lock_mutex(&self.samples);
+        if self.changed_at() == since {
+            let _ = self.wake.wait_timeout(guard, timeout);
+        }
     }
 }
 
-/// 解码线程 → rodio 的桥：把 PCM 队列包成一个 rodio::Source，并在音频线程做连续
-/// 变速率重采样。
+/// 解码线程 → rodio 的桥：把 PCM 队列包成一个 rodio::Source。
 ///
 /// 声道数锁定 2（解码线程已按标准矩阵下混，见 downmix_stereo）；采样率在打开时固定
-/// （rodio 的音源声明后不能改），因此由本类型保持对外采样率不变、内部按倍率决定每个
-/// 输出帧从源 PCM 取哪个位置。
+/// （rodio 的音源声明后不能变）。1× 原样透传，非 1× 由 `atempo` 在音频线程做保调
+/// 时间伸缩。
 ///
 /// 不能直接依赖 `Player::set_speed`：rodio mixer 的 `UniformSourceIterator` 在添加音源时
 /// 就固定了输入采样率，当前音源不报告 span 边界时，之后改播放器倍速不会改变实际消费率。
@@ -1206,15 +1284,16 @@ struct AudioSource {
     frames: VecDeque<[f32; 2]>,
     /// `frames.front()` 对应的源帧下标；帧被取出或跳过时前移。
     buffer_start: u64,
-    /// 下一输出帧对应的源 PCM 位置（单位：帧）。随播放倍速推进。
-    cursor: f64,
-    /// 本 generation 是否已用视频首帧 / 当前时钟完成音频起点对齐。
-    anchored: bool,
-    /// 一帧的两个声道分两次交给 rodio。
-    pending_right: Option<f32>,
-    /// 是否已经取到过源数据；初次解码等待期间不能推进游标，否则会吞掉开头。
-    started: bool,
     closed: bool,
+    /// 当前 generation 从视频首帧 / 当前时钟起算已经取走的源帧数。
+    source_cursor: f64,
+    /// 已在对齐起点之前消耗掉的输出帧数（用于延后音频起点直到源游标归零）。
+    audio_lead_frames: u64,
+    /// 当前 generation 是否已完成音频起点对齐。
+    aligned: bool,
+    /// 倍率上限到 2× 的保调时间伸缩器；1× 旁路。
+    stretcher: TempoStretcher,
+    target_rate: f64,
 }
 
 impl AudioSource {
@@ -1228,11 +1307,12 @@ impl AudioSource {
             generation,
             frames: VecDeque::with_capacity(AUDIO_SOURCE_LOOKAHEAD_FRAMES),
             buffer_start: 0,
-            cursor: 0.0,
-            anchored: false,
-            pending_right: None,
-            started: false,
             closed,
+            source_cursor: 0.0,
+            audio_lead_frames: 0,
+            aligned: false,
+            stretcher: TempoStretcher::new(sample_rate.get() as u32),
+            target_rate: 1.0,
         }
     }
 
@@ -1240,11 +1320,21 @@ impl AudioSource {
         self.generation = generation;
         self.frames.clear();
         self.buffer_start = 0;
-        self.cursor = 0.0;
-        self.anchored = false;
-        self.pending_right = None;
-        self.started = false;
         self.closed = closed;
+        self.source_cursor = 0.0;
+        self.audio_lead_frames = 0;
+        self.aligned = false;
+        self.stretcher.reset();
+    }
+
+    fn ensure_generation(&mut self) -> bool {
+        let generation = self.queue.generation();
+        if generation != self.generation {
+            self.reset_stream(generation, self.queue.is_closed());
+            true
+        } else {
+            false
+        }
     }
 
     fn discard_before(&mut self, index: u64) {
@@ -1274,67 +1364,25 @@ impl AudioSource {
         batch.added_frames
     }
 
-    fn advance_after_underrun(&mut self, rate: f64) {
-        if self.started {
-            // 已开始播放后欠载：输出静音的同时仍按原倍速消耗源时间轴，恢复数据时跳过
-            // 已经过去的源帧，避免卡顿后音频永久落在画面后面。
-            self.cursor += rate;
-        }
-    }
-
-    fn try_anchor(&mut self) -> bool {
-        let Some(base_pts_us) = self.queue.first_pts_us() else {
-            return false;
-        };
-        let Some(shared) = self.shared.upgrade() else {
-            return false;
-        };
-        let origin_us = if self.queue.anchor_to_video() {
-            let current_epoch = shared.video_epoch.load(Ordering::Acquire);
-            let Some((origin_epoch, pts_ms)) = shared.video_origin() else {
-                return false;
-            };
-            if origin_epoch != current_epoch {
-                return false;
-            }
-            pts_ms.saturating_mul(1_000)
-        } else {
-            shared.position_ms().saturating_mul(1_000)
-        };
-        self.cursor = origin_us.saturating_sub(base_pts_us) as f64 * self.sample_rate.get() as f64
-            / 1_000_000.0;
-        self.anchored = true;
-        self.started = true;
-        true
-    }
-
-    fn next_stereo_frame(&mut self) -> [f32; 2] {
+    /// 取下一帧已按视频首帧对齐的源 PCM；尚未对齐或欠载时返回 None。
+    fn next_source_frame(&mut self) -> Option<[f32; 2]> {
         for _ in 0..4 {
             if self.queue.generation() != self.generation {
                 self.reset_stream(self.queue.generation(), self.queue.is_closed());
                 continue;
             }
 
-            if !self.anchored && !self.try_anchor() {
-                return [0.0, 0.0];
-            }
-            let rate = self.queue.playback_rate();
-            if self.cursor < -1e-9 {
-                // 音频内容起点晚于视频首帧：先按同一倍率走时钟，游标到 0 再出声。
-                self.cursor += rate;
-                return [0.0, 0.0];
-            }
-            let need_index = self.cursor.max(0.0).floor() as u64;
-            let fraction = self.cursor - need_index as f64;
-            self.discard_before(need_index);
+            let need_index = self.source_cursor.max(0.0);
+            let integer = need_index.floor() as u64;
+            let fraction = need_index - integer as f64;
+            self.discard_before(integer);
 
-            // 非整数位置需要当前帧与下一帧做线性插值；整数位置只取当前帧。
-            let target_end = need_index.saturating_add(if fraction > 1e-9 { 2 } else { 1 });
+            let target_end = integer.saturating_add(if fraction > 1e-9 { 2 } else { 1 });
             while !self.closed
                 && self.buffer_start.saturating_add(self.frames.len() as u64) < target_end
             {
-                let skip = if self.frames.is_empty() && self.buffer_start < need_index {
-                    need_index - self.buffer_start
+                let skip = if self.frames.is_empty() && self.buffer_start < integer {
+                    integer - self.buffer_start
                 } else {
                     0
                 };
@@ -1350,9 +1398,8 @@ impl AudioSource {
             if self.queue.generation() != self.generation {
                 continue;
             }
-            if self.buffer_start == need_index {
+            if self.buffer_start == integer {
                 if let Some(current) = self.frames.front().copied() {
-                    self.started = true;
                     let sample = if fraction > 1e-9 {
                         if let Some(next) = self.frames.get(1).copied() {
                             let fraction = fraction as f32;
@@ -1364,49 +1411,250 @@ impl AudioSource {
                             let tail = (1.0 - fraction) as f32;
                             [current[0] * tail, current[1] * tail]
                         } else {
-                            self.advance_after_underrun(rate);
-                            return [0.0, 0.0];
+                            return None;
                         }
                     } else {
                         current
                     };
-                    self.cursor += rate;
-                    return sample;
+                    self.frames.pop_front();
+                    self.buffer_start = self.buffer_start.saturating_add(1);
+                    self.source_cursor += 1.0;
+                    return Some(sample);
                 }
             }
             if self.closed {
-                // close 只发生在卸载；播放器对象会被下一次 load 复用，不能因暂时关闭
-                // 就让 rodio 永久判源结束。后续 Attach 会以新 generation 重新唤醒。
-                return [0.0, 0.0];
+                return None;
             }
-            self.advance_after_underrun(rate);
-            return [0.0, 0.0];
+            return None;
         }
-        [0.0, 0.0]
+        None
+    }
+
+    fn anchor_cursor(&self) -> Option<f64> {
+        let base_pts_us = self.queue.first_pts_us()?;
+        let origin_us = if self.queue.anchor_to_video() {
+            let shared = self.shared.upgrade()?;
+            let current_epoch = shared.video_epoch.load(Ordering::Acquire);
+            let (origin_epoch, pts_ms) = shared.video_origin()?;
+            if origin_epoch != current_epoch {
+                return None;
+            }
+            pts_ms.saturating_mul(1_000)
+        } else {
+            // 纯音频没有视频首帧：以音频内容自身起点为时间轴原点。
+            0
+        };
+        Some(
+            origin_us.saturating_sub(base_pts_us) as f64 * self.sample_rate.get() as f64
+                / 1_000_000.0,
+        )
+    }
+
+    fn next_stereo_frame(&mut self) -> Option<[f32; 2]> {
+        self.ensure_generation();
+        let target_rate = self.queue.playback_rate();
+        if !self.aligned {
+            let Some(cursor) = self.anchor_cursor() else {
+                return None;
+            };
+            self.source_cursor = cursor;
+            self.aligned = true;
+            if cursor < -1e-9 {
+                self.audio_lead_frames = ((-cursor).ceil().max(0.0) / target_rate).ceil() as u64;
+                self.source_cursor = 0.0;
+            }
+        }
+
+        let lead = self.audio_lead_frames;
+        if (target_rate - 1.0).abs() <= 1e-9 {
+            self.stretcher.set_tempo(target_rate);
+            if lead > 0 {
+                self.audio_lead_frames -= 1;
+                return Some([0.0, 0.0]);
+            }
+            if let Some(frame) = self.stretcher.pop_input() {
+                return Some(frame);
+            }
+            let generation = self.generation;
+            let next = self.next_source_frame();
+            if self.generation != generation {
+                return None;
+            }
+            return next;
+        }
+
+        self.stretcher.set_tempo(target_rate);
+        let closed = self.closed;
+        let mut output: Option<[f32; 2]> = None;
+        let input_water = self.sample_rate.get() as usize / 24 * 2;
+        let target_input = input_water.max(TempoStretcher::INPUT_CHUNK_FRAMES * 2);
+        while lead == 0
+            && self.stretcher.input_len() < target_input
+            && self.stretcher.output_len() < TempoStretcher::OUTPUT_LOW_WATER
+        {
+            let generation = self.generation;
+            let Some(frame) = self.next_source_frame() else {
+                break;
+            };
+            if self.generation != generation {
+                break;
+            }
+            self.stretcher.push_input(frame);
+        }
+        if lead == 0 {
+            self.stretcher
+                .next_frame(closed, lead, &mut |frame| output = Some(frame));
+        }
+        if lead > 0 {
+            self.audio_lead_frames = self.audio_lead_frames.saturating_sub(1);
+            return Some([0.0, 0.0]);
+        }
+        output
+    }
+
+    fn fill_batch(&mut self, limit: usize) -> Vec<[f32; 2]> {
+        let mut batch = Vec::with_capacity(limit);
+        while batch.len() < limit {
+            let Some(frame) = self.next_stereo_frame() else {
+                break;
+            };
+            batch.push(frame);
+        }
+        batch
     }
 }
 
-impl Iterator for AudioSource {
+/// 独立生产线程与 rodio 音源之间的有界预缓冲。
+struct AudioRing {
+    frames: Mutex<VecDeque<[f32; 2]>>,
+    changing: Condvar,
+    generation: AtomicU64,
+    epoch: AtomicU64,
+    playback_rate: AtomicU64,
+    running: AtomicBool,
+}
+
+const AUDIO_RING_LOW_WATER: usize = 2_048;
+const AUDIO_RING_HIGH_WATER: usize = 8_192;
+
+impl AudioRing {
+    fn new(generation: u64) -> Self {
+        Self {
+            frames: Mutex::new(VecDeque::with_capacity(AUDIO_RING_HIGH_WATER)),
+            changing: Condvar::new(),
+            generation: AtomicU64::new(generation),
+            epoch: AtomicU64::new(0),
+            playback_rate: AtomicU64::new(1.0_f64.to_bits()),
+            running: AtomicBool::new(true),
+        }
+    }
+
+    fn len(&self) -> usize {
+        lock_mutex(&self.frames).len()
+    }
+
+    fn append(&self, generation: u64, rate: f64, batch: &[[f32; 2]]) {
+        let mut frames = lock_mutex(&self.frames);
+        if self.generation.load(Ordering::Acquire) != generation
+            || f64::from_bits(self.playback_rate.load(Ordering::Acquire)) != rate
+        {
+            return;
+        }
+        frames.extend(batch.iter().copied());
+        if frames.len() > AUDIO_RING_HIGH_WATER {
+            let excess = frames.len() - AUDIO_RING_HIGH_WATER;
+            frames.drain(..excess);
+        }
+    }
+
+    fn clear_for_generation(&self, generation: u64) {
+        let mut frames = lock_mutex(&self.frames);
+        frames.clear();
+        self.generation.store(generation, Ordering::Release);
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        self.changing.notify_all();
+    }
+
+    fn rate_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    fn set_rate(&self, rate: f64) {
+        let bits = rate.to_bits();
+        if self.playback_rate.load(Ordering::Acquire) != bits {
+            let mut frames = lock_mutex(&self.frames);
+            frames.clear();
+            self.epoch.fetch_add(1, Ordering::AcqRel);
+            self.playback_rate.store(bits, Ordering::Release);
+            self.changing.notify_all();
+        }
+    }
+
+    fn take_prepared(&self, expected_epoch: u64) -> Vec<[f32; 2]> {
+        let mut frames = lock_mutex(&self.frames);
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            frames.clear();
+            return Vec::new();
+        }
+        let mut batch = Vec::with_capacity(AUDIO_RING_LOW_WATER.min(frames.len()));
+        while batch.len() < AUDIO_RING_LOW_WATER {
+            let Some(frame) = frames.pop_front() else {
+                break;
+            };
+            batch.push(frame);
+        }
+        if !batch.is_empty() {
+            self.changing.notify_one();
+        }
+        batch
+    }
+
+    fn stop(&self) {
+        self.running.store(false, Ordering::Release);
+        self.changing.notify_all();
+    }
+}
+
+/// 实时音频线程只从 `AudioRing` 弹帧；FFmpeg 对齐、WSOLA 与分配都在独立线程完成。
+struct AudioSourcePlayer {
+    ring: Arc<AudioRing>,
+    sample_rate: SampleRate,
+    pending_right: Option<f32>,
+    ready: VecDeque<[f32; 2]>,
+    ready_epoch: u64,
+    ready_rate: u64,
+}
+
+impl Iterator for AudioSourcePlayer {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
+        let epoch = self.ring.rate_epoch();
+        let rate = self.ring.playback_rate.load(Ordering::Acquire);
+        if epoch != self.ready_epoch || rate != self.ready_rate {
+            self.ready.clear();
+            self.pending_right = None;
+            self.ready_epoch = epoch;
+            self.ready_rate = rate;
+        }
         if let Some(right) = self.pending_right.take() {
             return Some(right);
         }
-        let frame = self.next_stereo_frame();
-        self.pending_right = Some(frame[1]);
-        Some(frame[0])
+        if self.ready.is_empty() {
+            self.ready = self.ring.take_prepared(epoch).into();
+        }
+        let [left, right] = self.ready.pop_front().unwrap_or([0.0, 0.0]);
+        self.pending_right = Some(right);
+        Some(left)
     }
 }
 
-impl Source for AudioSource {
-    /// 保持单一无限 span：对外采样率不变，倍率变化全部由本类型连续处理。
+impl Source for AudioSourcePlayer {
     fn current_span_len(&self) -> Option<usize> {
         None
     }
 
     fn channels(&self) -> ChannelCount {
-        // 下混后固定双声道，非零常量（H12「编译期恒成立」例外）。
         ChannelCount::new(2).expect("stereo is non-zero")
     }
 
@@ -1419,9 +1667,49 @@ impl Source for AudioSource {
     }
 
     fn try_seek(&mut self, _: Duration) -> Result<(), rodio::source::SeekError> {
-        // 定位由播放器统一控制（clock + 解码线程 seek + AudioQueue::clear），rodio 不需要
-        // 自己跳：队列里的样本已经都是新位置的。
         Ok(())
+    }
+}
+
+struct AudioProducer {
+    source: AudioSource,
+    ring: Arc<AudioRing>,
+}
+
+impl AudioProducer {
+    fn run(mut self) {
+        let queue = Arc::clone(&self.source.queue);
+        let ring = self.ring.clone();
+        while ring.running.load(Ordering::Acquire) {
+            let generation = queue.generation();
+            if generation != self.source.generation {
+                ring.clear_for_generation(generation);
+                self.source.reset_stream(generation, queue.is_closed());
+            }
+            let rate = queue.playback_rate();
+            if (rate - self.source.target_rate).abs() > 1e-9 {
+                self.source.target_rate = rate;
+                // 倍率刚变时先填充一小段，ring 空窗不会把前一倍率的旧输出拖到新倍率。
+                let warm = self.source.sample_rate.get() as usize / 8;
+                let batch = self.source.fill_batch(warm);
+                ring.append(generation, rate, &batch);
+                continue;
+            }
+            let desired = AUDIO_RING_HIGH_WATER.saturating_sub(ring.len());
+            let before_rate_epoch = ring.rate_epoch();
+            let batch = self.source.fill_batch(desired);
+            if batch.is_empty() {
+                queue.wake_wait(queue.changed_at(), Duration::from_millis(20));
+                continue;
+            }
+            if ring.generation.load(Ordering::Acquire) == generation
+                && ring.rate_epoch() == before_rate_epoch
+                && queue.generation() == generation
+                && queue.playback_rate() == rate
+            {
+                ring.append(generation, rate, &batch);
+            }
+        }
     }
 }
 
@@ -1431,8 +1719,9 @@ impl Source for AudioSource {
 /// `ui/pages/music_player/backend.rs` 的 RodioBackend）。
 struct AudioOutput {
     _device: MixerDeviceSink,
-    /// 用 Arc 包一层：Shared 里只留弱引用，后台暂停时能从别的线程直接 pause。
     player: Arc<Player>,
+    ring: Arc<AudioRing>,
+    producer: Option<JoinHandle<()>>,
 }
 
 impl AudioOutput {
@@ -1443,6 +1732,24 @@ impl AudioOutput {
         let mixer = device.mixer().clone();
         let rate =
             SampleRate::new(queue.sample_rate()).ok_or_else(|| "音频采样率无效".to_string())?;
+        let ring = Arc::new(AudioRing::new(queue.generation()));
+        let initial_rate = queue.playback_rate();
+        ring.set_rate(initial_rate);
+        queue.attach_ring(&ring);
+        let producer_ring = Arc::clone(&ring);
+        let mut producer_source =
+            AudioSource::new(Arc::clone(&queue), rate, Arc::downgrade(&shared));
+        producer_source.target_rate = initial_rate;
+        let producer = thread::Builder::new()
+            .name("ffmpeg-audio".to_string())
+            .spawn(move || {
+                AudioProducer {
+                    source: producer_source,
+                    ring: producer_ring,
+                }
+                .run()
+            })
+            .map_err(|error| format!("启动音频处理线程失败：{error}"))?;
         let (player, player_queue) = Player::new();
         let player = Arc::new(player);
         // 新 Player 默认立即播放；视频预滚等首帧期间必须先保持暂停，由 start_playback
@@ -1450,12 +1757,23 @@ impl AudioOutput {
         player.pause();
         // 顺序与 RodioBackend 一致：先 append 音源再接 mixer。Mixer 只在 add 那一刻读一次
         // 声道数 / 采样率，空队列接进去会拿到默认值，整段 PCM 会错位。
-        player.append(AudioSource::new(queue, rate, Arc::downgrade(&shared)));
+        player.append(AudioSourcePlayer {
+            ring: Arc::clone(&ring),
+            sample_rate: rate,
+            pending_right: None,
+            ready: VecDeque::new(),
+            ready_epoch: ring.rate_epoch(),
+            ready_rate: ring.playback_rate.load(Ordering::Acquire),
+        });
         mixer.add(player_queue);
         shared.set_audio_player(&player);
+        // 起播后若 producer 还没填满首缓冲，Player 的回调会先补零；不阻塞 UI，
+        // 让 producer 自己把首块填到低水位。
         Ok(Self {
             _device: device,
             player,
+            ring,
+            producer: Some(producer),
         })
     }
 
@@ -1473,6 +1791,16 @@ impl AudioOutput {
 
     fn stop(&self) {
         self.player.stop();
+        self.ring.stop();
+    }
+}
+
+impl Drop for AudioOutput {
+    fn drop(&mut self) {
+        self.ring.stop();
+        if let Some(producer) = self.producer.take() {
+            let _ = producer.join();
+        }
     }
 }
 
@@ -3417,7 +3745,7 @@ impl DemuxWorker {
                         self.shared.clear_video_origin();
                         // 循环时音频源必须继续拉流：reset 会清空队列并保持未关闭，
                         // 再确保 rodio Player 处于播放态（防止上一次 EOS 让输出停在暂停）。
-                        self.shared.audio.reset_with_anchor(anchor_to_video);
+                        self.shared.audio.restart(anchor_to_video);
                         if let Some(player) = lock_mutex(&self.shared.audio_player)
                             .as_ref()
                             .and_then(Weak::upgrade)
@@ -3442,6 +3770,7 @@ impl DemuxWorker {
             }
         }
         self.shared.ended.store(true, Ordering::Relaxed);
+        self.shared.audio.finish();
         {
             let mut clock = lock_mutex(&self.shared.clock);
             clock.set_position(duration);
@@ -4654,6 +4983,8 @@ impl FFmpegPlayer {
             return Ok(());
         }
         if self.state == PlayerState::Ended {
+            // 不能等异步 Seek 才解除 closed：音频线程可能在那之前一直读到旧代次的
+            // EOS / closed 状态并输出静音。先同步推进代次，解码线程收到 Seek 后再清一次。
             self.seek_ms(0)?;
         }
         if self.state == PlayerState::Playing {
@@ -4819,8 +5150,14 @@ impl FFmpegPlayer {
                 lock_mutex(&self.shared.clock).play();
             }
         }
+        let ended = self.state == PlayerState::Ended;
         lock_mutex(&self.shared.clock).set_position(target);
         self.shared.ended.store(false, Ordering::Relaxed);
+        if ended {
+            let anchor_to_video = self.kind == MediaKind::Video
+                && !self.shared.video_unavailable.load(Ordering::Acquire);
+            self.shared.audio.begin_seek(anchor_to_video);
+        }
         self.shared.read_ahead_ms.store(target, Ordering::Relaxed);
         self.subtitle_text_cache = None;
         if let Some(output) = &self.audio_output {
@@ -4906,7 +5243,7 @@ impl FFmpegPlayer {
         Ok(())
     }
 
-    /// 倍速：播放时钟与音频源重采样同步改速，音量保持不变。
+    /// 倍速：播放时钟与音频源保调时间伸缩同步改速，音量保持不变。
     pub fn set_rate(&mut self, rate: f64) -> Result<(), String> {
         let rate = clamp_rate(rate)?;
         if self.uri.is_none() {
@@ -5074,6 +5411,26 @@ impl FFmpegPlayer {
         self.subtitle_text_cache = subtitle;
 
         events
+    }
+
+    #[cfg(test)]
+    fn audio_debug_stats(&self) -> (usize, bool, u64, u64, u64) {
+        match &self.audio_output {
+            Some(output) => (
+                output.ring.len(),
+                self.shared.audio.is_closed(),
+                self.shared.audio.generation(),
+                output.ring.rate_epoch(),
+                output.ring.playback_rate.load(Ordering::Acquire),
+            ),
+            None => (
+                0,
+                self.shared.audio.is_closed(),
+                self.shared.audio.generation(),
+                0,
+                0,
+            ),
+        }
     }
 
     /// 当前播放位置（毫秒）。直接读时钟，不等 poll。
@@ -6187,6 +6544,536 @@ fn clamp_rate(rate: f64) -> Result<f64, String> {
     Ok(rate.clamp(MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE))
 }
 
+/// FFmpeg avfilter 的最小 opaque 句柄集合。
+///
+/// `ffmpeg-sys-next` 的默认特性未生成 avfilter 绑定，且这里只需稳定 C API，
+/// 因此与 `ass_render.rs` 一样直接声明 FFI；不展开库内部结构体，保证 9.1 系列 ABI 兼容。
+mod avfilter_ffi {
+    use std::ffi::{c_char, c_int, c_uint, c_void};
+
+    use ffmpeg_sys_next as sys;
+
+    #[repr(C)]
+    pub struct AVFilterGraph {
+        _opaque: [u8; 0],
+    }
+
+    #[repr(C)]
+    pub struct AVFilterContext {
+        _opaque: [u8; 0],
+    }
+
+    #[repr(C)]
+    pub struct AVFilter {
+        _opaque: [u8; 0],
+    }
+
+    pub const AV_BUFFERSRC_FLAG_KEEP_REF: c_int = 1 << 3;
+
+    extern "C" {
+        pub fn avfilter_graph_alloc() -> *mut AVFilterGraph;
+        pub fn avfilter_graph_free(graph: *mut *mut AVFilterGraph);
+        pub fn avfilter_get_by_name(name: *const c_char) -> *const AVFilter;
+        pub fn avfilter_graph_create_filter(
+            filt_ctx: *mut *mut AVFilterContext,
+            filt: *const AVFilter,
+            name: *const c_char,
+            args: *const c_char,
+            opaque: *mut c_void,
+            graph_ctx: *mut AVFilterGraph,
+        ) -> c_int;
+        pub fn avfilter_link(
+            src: *mut AVFilterContext,
+            srcpad: c_uint,
+            dst: *mut AVFilterContext,
+            dstpad: c_uint,
+        ) -> c_int;
+        pub fn avfilter_graph_config(graph: *mut AVFilterGraph, log_ctx: *mut c_void) -> c_int;
+        pub fn avfilter_graph_send_command(
+            graph: *mut AVFilterGraph,
+            target: *const c_char,
+            cmd: *const c_char,
+            arg: *const c_char,
+            res: *mut c_char,
+            res_len: c_int,
+            flags: c_int,
+        ) -> c_int;
+        pub fn av_buffersrc_add_frame_flags(
+            ctx: *mut AVFilterContext,
+            frame: *mut sys::AVFrame,
+            flags: c_int,
+        ) -> c_int;
+        pub fn av_buffersink_get_frame(
+            ctx: *mut AVFilterContext,
+            frame: *mut sys::AVFrame,
+        ) -> c_int;
+    }
+}
+
+/// 解码线程 → rodio 的保调变速器：`atempo` 以 WSOLA 改倍率而不改采样率 / 音高。
+///
+/// 只在音频线程使用；`1×` 直接旁路，避免无谓的 WSOLA 固定延迟和失真。倍率变化
+/// （含 1× ↔ 非 1×）会重建 graph，避免旧 graph 内残留 PCM 带着旧速度继续输出。
+/// 输入固定为 packed f32 双声道（与 `downmix_stereo` 输出一致），输出采样率不变。
+struct TempoStretcher {
+    graph: *mut avfilter_ffi::AVFilterGraph,
+    source: *mut avfilter_ffi::AVFilterContext,
+    sink: *mut avfilter_ffi::AVFilterContext,
+    input: *mut sys::AVFrame,
+    output: *mut sys::AVFrame,
+    sample_rate: u32,
+    tempo: f64,
+    bypassed: bool,
+    started: bool,
+    failed: bool,
+    flushed: bool,
+    input_queue: VecDeque<[f32; 2]>,
+    output_queue: VecDeque<[f32; 2]>,
+    input_pts: i64,
+}
+
+impl TempoStretcher {
+    fn push_input(&mut self, frame: [f32; 2]) {
+        self.input_queue.push_back(frame);
+    }
+
+    fn pop_input(&mut self) -> Option<[f32; 2]> {
+        self.input_queue.pop_front()
+    }
+
+    fn input_len(&self) -> usize {
+        self.input_queue.len()
+    }
+
+    fn output_len(&self) -> usize {
+        self.output_queue.len()
+    }
+
+    fn new(sample_rate: u32) -> Self {
+        Self {
+            graph: ptr::null_mut(),
+            source: ptr::null_mut(),
+            sink: ptr::null_mut(),
+            input: ptr::null_mut(),
+            output: ptr::null_mut(),
+            sample_rate: sample_rate.max(8_000),
+            tempo: 1.0,
+            bypassed: true,
+            started: false,
+            failed: false,
+            flushed: false,
+            input_queue: VecDeque::new(),
+            output_queue: VecDeque::new(),
+            input_pts: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.free_graph();
+        self.bypassed = true;
+        self.started = false;
+        self.flushed = false;
+        self.input_queue.clear();
+        self.output_queue.clear();
+        self.input_pts = 0;
+        self.tempo = 1.0;
+        self.failed = false;
+    }
+
+    fn set_tempo(&mut self, tempo: f64) {
+        let changed = (self.tempo - tempo).abs() > 1e-9;
+        self.tempo = tempo;
+        if self.bypassed && (tempo - 1.0).abs() > 1e-9 {
+            self.bypassed = false;
+            self.started = false;
+            self.flushed = false;
+            self.input_pts = 0;
+            self.failed = false;
+        } else if !self.bypassed && (tempo - 1.0).abs() <= 1e-9 {
+            // 预填到 input_queue 的 PCM 已成为 playback clock 的一部分，切回 1× 也
+            // 必须先放完，不能连同 cursor 一起丢弃造成跳音。
+            self.free_graph();
+            self.bypassed = true;
+            self.started = false;
+            self.flushed = false;
+            self.output_queue.clear();
+            self.input_pts = 0;
+            self.tempo = 1.0;
+            self.failed = false;
+        } else if changed && !self.bypassed {
+            // 倍率切换保留输入队列：已从 AudioQueue 取出的 PCM 不能丢。只重建
+            // 已产生的 WSOLA 输出与图，源游标仍由 AudioSource 按实际输入推进。
+            self.clear_output_queue();
+            self.rebuild_graph_keep_input();
+        } else if !self.bypassed && self.tempo != 1.0 && self.graph.is_null() && !self.failed {
+            self.rebuild_graph_keep_input();
+        }
+    }
+
+    fn rebuild_graph(&mut self) {
+        self.free_graph();
+        self.bypassed = false;
+        self.started = false;
+        self.flushed = false;
+        self.failed = false;
+        self.input_queue.clear();
+        self.output_queue.clear();
+        self.input_pts = 0;
+    }
+
+    fn rebuild_graph_keep_input(&mut self) {
+        let input = std::mem::take(&mut self.input_queue);
+        self.rebuild_graph();
+        self.input_queue = input;
+    }
+
+    fn free_graph(&mut self) {
+        unsafe {
+            if !self.input.is_null() {
+                sys::av_frame_free(&mut self.input);
+            }
+            if !self.output.is_null() {
+                sys::av_frame_free(&mut self.output);
+            }
+            if !self.graph.is_null() {
+                avfilter_ffi::avfilter_graph_free(&mut self.graph);
+            }
+        }
+        self.source = ptr::null_mut();
+        self.sink = ptr::null_mut();
+    }
+
+    fn ensure_graph(&mut self) -> bool {
+        if self.failed {
+            return false;
+        }
+        if !self.graph.is_null() {
+            return true;
+        }
+        let rate = self.sample_rate;
+        let filter =
+            match unsafe { avfilter_ffi::avfilter_get_by_name(b"atempo\0".as_ptr().cast()) } {
+                filter if !filter.is_null() => filter,
+                _ => {
+                    self.failed = true;
+                    return false;
+                }
+            };
+        let abuffer =
+            match unsafe { avfilter_ffi::avfilter_get_by_name(b"abuffer\0".as_ptr().cast()) } {
+                filter if !filter.is_null() => filter,
+                _ => {
+                    self.failed = true;
+                    return false;
+                }
+            };
+        let abuffersink =
+            match unsafe { avfilter_ffi::avfilter_get_by_name(b"abuffersink\0".as_ptr().cast()) } {
+                filter if !filter.is_null() => filter,
+                _ => {
+                    self.failed = true;
+                    return false;
+                }
+            };
+        let graph = unsafe { avfilter_ffi::avfilter_graph_alloc() };
+        if graph.is_null() {
+            self.failed = true;
+            return false;
+        }
+        let source_args =
+            format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=flt:channel_layout=stereo");
+        let sink_args = CString::new(format!(
+            "sample_formats=flt:samplerates={rate}:channel_layouts=stereo"
+        ));
+        let source_args = match CString::new(source_args) {
+            Ok(args) => args,
+            Err(_) => {
+                let mut graph = graph;
+                unsafe { avfilter_ffi::avfilter_graph_free(&mut graph) };
+                self.failed = true;
+                return false;
+            }
+        };
+        let sink_args = match sink_args {
+            Ok(args) => args,
+            Err(_) => {
+                let mut graph = graph;
+                unsafe { avfilter_ffi::avfilter_graph_free(&mut graph) };
+                self.failed = true;
+                return false;
+            }
+        };
+        let mut source = ptr::null_mut();
+        let mut sink = ptr::null_mut();
+        let mut tempo_ctx = ptr::null_mut();
+        let created = (|| -> c_int {
+            let rc = unsafe {
+                avfilter_ffi::avfilter_graph_create_filter(
+                    &mut source,
+                    abuffer,
+                    b"in\0".as_ptr().cast(),
+                    source_args.as_ptr(),
+                    ptr::null_mut(),
+                    graph,
+                )
+            };
+            if rc < 0 {
+                return rc;
+            }
+            let rc = unsafe {
+                avfilter_ffi::avfilter_graph_create_filter(
+                    &mut tempo_ctx,
+                    filter,
+                    b"tempo\0".as_ptr().cast(),
+                    b"tempo=1.0\0".as_ptr().cast(),
+                    ptr::null_mut(),
+                    graph,
+                )
+            };
+            if rc < 0 {
+                return rc;
+            }
+            let rc = unsafe {
+                avfilter_ffi::avfilter_graph_create_filter(
+                    &mut sink,
+                    abuffersink,
+                    b"out\0".as_ptr().cast(),
+                    sink_args.as_ptr(),
+                    ptr::null_mut(),
+                    graph,
+                )
+            };
+            if rc < 0 {
+                return rc;
+            }
+            let rc = unsafe { avfilter_ffi::avfilter_link(source, 0, tempo_ctx, 0) };
+            if rc < 0 {
+                return rc;
+            }
+            let rc = unsafe { avfilter_ffi::avfilter_link(tempo_ctx, 0, sink, 0) };
+            if rc < 0 {
+                return rc;
+            }
+            unsafe { avfilter_ffi::avfilter_graph_config(graph, ptr::null_mut()) }
+        })();
+        if created < 0 {
+            let mut graph = graph;
+            unsafe { avfilter_ffi::avfilter_graph_free(&mut graph) };
+            self.failed = true;
+            return false;
+        }
+        let input = unsafe { sys::av_frame_alloc() };
+        let output = unsafe { sys::av_frame_alloc() };
+        if input.is_null() || output.is_null() {
+            if !input.is_null() {
+                let mut frame = input;
+                unsafe { sys::av_frame_free(&mut frame) };
+            }
+            if !output.is_null() {
+                let mut frame = output;
+                unsafe { sys::av_frame_free(&mut frame) };
+            }
+            let mut graph = graph;
+            unsafe { avfilter_ffi::avfilter_graph_free(&mut graph) };
+            self.failed = true;
+            return false;
+        }
+        self.graph = graph;
+        self.source = source;
+        self.sink = sink;
+        self.input = input;
+        self.output = output;
+        self.apply_tempo();
+        !self.failed
+    }
+
+    fn apply_tempo(&mut self) {
+        if self.graph.is_null() {
+            return;
+        }
+        if let Ok(value) = CString::new(format!("{:.6}", self.tempo)) {
+            let rc = unsafe {
+                avfilter_ffi::avfilter_graph_send_command(
+                    self.graph,
+                    b"tempo\0".as_ptr().cast(),
+                    b"tempo\0".as_ptr().cast(),
+                    value.as_ptr(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                )
+            };
+            if rc < 0 {
+                self.failed = true;
+            }
+        } else {
+            self.failed = true;
+        }
+    }
+
+    fn clear_output_queue(&mut self) {
+        self.output_queue.clear();
+        self.input_pts = 0;
+        self.started = false;
+        self.flushed = false;
+        if self.output.is_null() || self.sink.is_null() {
+            return;
+        }
+        while unsafe { avfilter_ffi::av_buffersink_get_frame(self.sink, self.output) } >= 0 {
+            unsafe { sys::av_frame_unref(self.output) };
+        }
+    }
+
+    fn feed_frame(&mut self, frame: &[[f32; 2]]) -> bool {
+        if frame.is_empty() || self.input.is_null() || self.source.is_null() {
+            return false;
+        }
+        unsafe {
+            sys::av_frame_unref(self.input);
+            (*self.input).format = sys::AVSampleFormat::AV_SAMPLE_FMT_FLT as c_int;
+            (*self.input).sample_rate = self.sample_rate as c_int;
+            (*self.input).nb_samples = frame.len() as c_int;
+            (*self.input).pts = self.input_pts;
+            (*self.input).ch_layout.order = sys::AVChannelOrder::AV_CHANNEL_ORDER_NATIVE;
+            (*self.input).ch_layout.nb_channels = 2;
+            (*self.input).ch_layout.u.mask = sys::AV_CH_LAYOUT_STEREO as u64;
+            if sys::av_frame_get_buffer(self.input, 0) < 0 {
+                return false;
+            }
+            if sys::av_frame_make_writable(self.input) < 0 {
+                return false;
+            }
+            let data = (*self.input).data[0];
+            let linesize = (*self.input).linesize[0] as usize;
+            if data.is_null() || linesize < frame.len() * 2 * std::mem::size_of::<f32>() {
+                return false;
+            }
+            let samples = std::slice::from_raw_parts_mut(data as *mut f32, frame.len() * 2);
+            for (index, [left, right]) in frame.iter().enumerate() {
+                samples[index * 2] = *left;
+                samples[index * 2 + 1] = *right;
+            }
+            self.input_pts = self.input_pts.saturating_add(frame.len() as i64);
+            avfilter_ffi::av_buffersrc_add_frame_flags(
+                self.source,
+                self.input,
+                avfilter_ffi::AV_BUFFERSRC_FLAG_KEEP_REF,
+            ) >= 0
+        }
+    }
+
+    fn drain_output(&mut self) -> bool {
+        if self.output.is_null() || self.sink.is_null() {
+            return false;
+        }
+        let mut produced = false;
+        loop {
+            let rc = unsafe { avfilter_ffi::av_buffersink_get_frame(self.sink, self.output) };
+            if rc < 0 {
+                break;
+            }
+            let nb_samples = unsafe { (*self.output).nb_samples.max(0) as usize };
+            let data = unsafe { (*self.output).data[0] };
+            let linesize = unsafe { (*self.output).linesize[0] };
+            let format_ok = unsafe {
+                (*self.output).format == sys::AVSampleFormat::AV_SAMPLE_FMT_FLT as c_int
+                    && (*self.output).ch_layout.nb_channels == 2
+            };
+            if !format_ok {
+                self.failed = true;
+                unsafe { sys::av_frame_unref(self.output) };
+                break;
+            }
+            if !data.is_null() && linesize > 0 && nb_samples > 0 {
+                let samples = unsafe {
+                    std::slice::from_raw_parts(
+                        data as *const f32,
+                        (nb_samples * 2).min(linesize as usize / std::mem::size_of::<f32>()),
+                    )
+                };
+                for chunk in samples.chunks_exact(2) {
+                    self.output_queue.push_back([chunk[0], chunk[1]]);
+                }
+                produced = true;
+            }
+            unsafe { sys::av_frame_unref(self.output) };
+        }
+        produced
+    }
+
+    /// 向 graph 持续喂入输入队列，并在需要时把输出补到队列里；源关闭后做最终 EOF flush。
+    fn next_frame(
+        &mut self,
+        closed: bool,
+        lead_frames: u64,
+        write: &mut dyn FnMut([f32; 2]),
+    ) -> bool {
+        if self.bypassed {
+            return false;
+        }
+        if !self.ensure_graph() {
+            return false;
+        }
+        if lead_frames > 0 {
+            return false;
+        }
+        let target = Self::INPUT_CHUNK_FRAMES;
+        // 高、低水位之间留滞回区：低于低水位才补到高水位，避免每次只剩尾数就喂入
+        // 一小块，把 WSOLA 的连续窗口切碎。
+        let want_output = self.output_queue.len() < Self::OUTPUT_LOW_WATER;
+        while (want_output || self.output_queue.is_empty())
+            && self.output_queue.len() < Self::OUTPUT_HIGH_WATER
+            && !self.input_queue.is_empty()
+        {
+            let chunk_len = target.min(self.input_queue.len());
+            let mut input = Vec::with_capacity(target);
+            for _ in 0..chunk_len {
+                if let Some(frame) = self.input_queue.pop_front() {
+                    input.push(frame);
+                }
+            }
+            if !self.feed_frame(&input) {
+                self.failed = true;
+                break;
+            }
+            self.started = true;
+            self.drain_output();
+            if self.failed {
+                break;
+            }
+        }
+        if closed && self.input_queue.is_empty() && !self.source.is_null() && !self.flushed {
+            unsafe {
+                avfilter_ffi::av_buffersrc_add_frame_flags(self.source, ptr::null_mut(), 0);
+            }
+            self.drain_output();
+            self.flushed = true;
+        }
+        if let Some(frame) = self.output_queue.pop_front() {
+            write(frame);
+            true
+        } else {
+            false
+        }
+    }
+
+    const INPUT_CHUNK_FRAMES: usize = 1_024;
+    /// `atempo` 在 48 kHz 下的 WSOLA 窗口约 2048 帧；输出低于低水位时补到高水位，
+    /// 让 WSOLA 连续处理数个完整输入块，避免每轮耗尽后再喂料造成顿挫。
+    const OUTPUT_LOW_WATER: usize = 2_048;
+    const OUTPUT_HIGH_WATER: usize = 4_096;
+}
+
+impl Drop for TempoStretcher {
+    fn drop(&mut self) {
+        self.free_graph();
+    }
+}
+
+// 安全性：TempoStretcher 只作为 AudioSource 的字段随 rodio 音频线程独占移动，
+// 内部 opaque 指针不会在多个线程间并发访问。
+unsafe impl Send for TempoStretcher {}
+
 /// 音量收边。
 fn clamp_volume(volume: f32) -> f32 {
     if volume.is_finite() {
@@ -6212,4 +7099,305 @@ fn is_streaming_uri(uri: &str) -> bool {
         || lower.starts_with("https://")
         || lower.starts_with("rtmp://")
         || lower.starts_with("rtsp://")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ended_restart_reopens_audio_before_playback() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let media = root.join("target/atempo-orig.wav");
+        if !media.exists() {
+            return;
+        }
+        let mut player = FFmpegPlayer::new(MediaKind::Audio, root).expect("create ffmpeg player");
+        player.load(&media.to_string_lossy()).expect("load wav");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut saw_track = false;
+        while Instant::now() < deadline {
+            let events = player.poll();
+            if events
+                .iter()
+                .any(|event| matches!(event, PlayerEvent::DurationMs(duration) if *duration > 0))
+            {
+                saw_track = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(saw_track, "wav should expose a duration");
+        player.play().expect("play wav");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && player.state != PlayerState::Ended {
+            player.poll();
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(player.state, PlayerState::Ended);
+        let generation = player.audio_debug_stats().2;
+        player.play().expect("replay wav");
+        let deadline = Instant::now() + Duration::from_millis(200);
+        let mut stats = player.audio_debug_stats();
+        while Instant::now() < deadline && stats.0 == 0 {
+            thread::sleep(Duration::from_millis(2));
+            stats = player.audio_debug_stats();
+        }
+        assert!(
+            stats.0 > 0,
+            "prebuffer should refill after replay (len={} closed={} generation={})",
+            stats.0,
+            stats.1,
+            stats.2
+        );
+        assert!(!stats.1, "EOS flag must clear synchronously");
+        assert!(
+            stats.2 > generation,
+            "new audio generation must start before seek"
+        );
+    }
+
+    #[test]
+    fn looping_audio_refills_after_second_boundary() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let media = root.join("target/tempo-smoke.wav");
+        if !media.exists() {
+            return;
+        }
+        let mut player = FFmpegPlayer::new(MediaKind::Audio, root).expect("create ffmpeg player");
+        player.load(&media.to_string_lossy()).expect("load wav");
+        player.set_loop(true);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && player.audio_debug_stats().3 == 0 {
+            player.poll();
+            thread::sleep(Duration::from_millis(5));
+        }
+        player.play().expect("play wav");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && player.state != PlayerState::Playing {
+            player.poll();
+            thread::sleep(Duration::from_millis(5));
+        }
+        let start_generation = player.audio_debug_stats().2;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut looped = false;
+        while Instant::now() < deadline {
+            player.poll();
+            let stats = player.audio_debug_stats();
+            if stats.2 > start_generation && stats.0 > 0 && !stats.1 {
+                looped = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            looped,
+            "loop should start a fresh generation and refill audio"
+        );
+    }
+
+    #[test]
+    fn rate_switch_replaces_precomputed_audio() {
+        let queue = AudioQueue::new();
+        let ring = Arc::new(AudioRing::new(queue.generation()));
+        queue.attach_ring(&ring);
+        ring.append(0, 1.0, &[[0.25, 0.25]; 512]);
+        assert_eq!(ring.len(), 512);
+        let epoch = ring.rate_epoch();
+        queue.set_playback_rate(1.5);
+        assert!(ring.rate_epoch() > epoch);
+        assert_eq!(ring.take_prepared(epoch).len(), 0);
+        assert_eq!(ring.len(), 0);
+        ring.append(0, 1.5, &[[0.5, 0.5]; 256]);
+        assert_eq!(ring.len(), 256);
+    }
+
+    #[test]
+    fn video_file_loops_twice_with_audio_buffer() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let media = root.join("target/loop2s.mp4");
+        if !media.exists() {
+            return;
+        }
+        for rate in [1.0, 2.0] {
+            let mut player =
+                FFmpegPlayer::new(MediaKind::Video, root).expect("create video player");
+            player.load(&media.to_string_lossy()).expect("load mp4");
+            player.set_loop(true);
+            player.set_rate(rate).expect("set rate");
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline && player.audio_debug_stats().3 == 0 {
+                player.poll();
+                thread::sleep(Duration::from_millis(5));
+            }
+            player.play().expect("play mp4");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline && player.state != PlayerState::Playing {
+                player.poll();
+                if player.pull_frame().is_some() {
+                    player.mark_frame_presented();
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let start_generation = player.audio_debug_stats().2;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut looped = false;
+            while Instant::now() < deadline {
+                player.poll();
+                if player.pull_frame().is_some() {
+                    player.mark_frame_presented();
+                }
+                let stats = player.audio_debug_stats();
+                if stats.2 > start_generation && stats.0 > 0 && !stats.1 {
+                    looped = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(looped, "mp4 at {rate}x must refill audio after first pass");
+        }
+    }
+
+    #[test]
+    fn ended_video_replay_waits_for_audio_generation() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let media = root.join("target/loop2s.mp4");
+        if !media.exists() {
+            return;
+        }
+        for rate in [1.0, 2.0] {
+            let mut player =
+                FFmpegPlayer::new(MediaKind::Video, root).expect("create video player");
+            player.load(&media.to_string_lossy()).expect("load mp4");
+            player.set_rate(rate).expect("set rate");
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline && player.audio_debug_stats().3 == 0 {
+                player.poll();
+                thread::sleep(Duration::from_millis(5));
+            }
+            player.play().expect("play mp4");
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while Instant::now() < deadline && player.state != PlayerState::Ended {
+                player.poll();
+                if player.pull_frame().is_some() {
+                    player.mark_frame_presented();
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(player.state, PlayerState::Ended, "mp4 should reach EOS");
+            let generation = player.audio_debug_stats().2;
+            player.play().expect("replay mp4");
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut replayed = false;
+            while Instant::now() < deadline {
+                player.poll();
+                if player.pull_frame().is_some() {
+                    player.mark_frame_presented();
+                }
+                let stats = player.audio_debug_stats();
+                if stats.2 > generation && stats.0 > 0 && !stats.1 {
+                    replayed = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(
+                replayed,
+                "mp4 at {rate}x must refill audio when replayed from Ended"
+            );
+        }
+    }
+
+    #[test]
+    fn tempo_stretcher_keeps_continuous_output() {
+        let shared = Arc::new(Shared::new());
+        shared.audio.set_sample_rate(48_000);
+        shared.audio.set_playback_rate(1.5);
+        let samples: Vec<f32> = (0..48_000)
+            .flat_map(|index| {
+                let phase = index as f32 * 2.0 * std::f32::consts::PI * 440.0 / 48_000.0;
+                [phase.sin() * 0.5, phase.sin() * 0.5]
+            })
+            .collect();
+        shared.audio.try_push(&samples, Some(0));
+        let mut source = AudioSource::new(
+            Arc::clone(&shared.audio),
+            SampleRate::new(48_000).expect("rate"),
+            Arc::downgrade(&shared),
+        );
+        source.target_rate = 1.5;
+        let frames = source.fill_batch(24_000);
+        assert!(frames.len() >= 24_000, "atempo should produce steady audio");
+        let silent_run = frames
+            .windows(128)
+            .filter(|window| window.iter().all(|frame| frame[0].abs() < 0.0001))
+            .count();
+        assert_eq!(
+            silent_run, 0,
+            "atempo output should not contain silent gaps"
+        );
+    }
+
+    #[test]
+    fn video_boundary_audio_source_is_not_permanently_silent() {
+        let shared = Arc::new(Shared::new());
+        shared.audio.set_sample_rate(48_000);
+        shared.audio.set_playback_rate(2.0);
+        shared.audio.begin_seek(false);
+        let samples: Vec<f32> = (0..9_600)
+            .flat_map(|index| {
+                let phase = index as f32 * 2.0 * std::f32::consts::PI * 440.0 / 48_000.0;
+                [phase.sin() * 0.5, phase.sin() * 0.5]
+            })
+            .collect();
+        assert_eq!(shared.audio.try_push(&samples, Some(0)), samples.len());
+        let mut source = AudioSource::new(
+            Arc::clone(&shared.audio),
+            SampleRate::new(48_000).expect("rate"),
+            Arc::downgrade(&shared),
+        );
+        source.target_rate = 2.0;
+        let first = source.fill_batch(9_600);
+        assert!(
+            first.iter().any(|frame| frame[0].abs() > 0.001),
+            "first generation must emit steady audio"
+        );
+        shared.audio.finish();
+        let tail: Vec<_> = (0..256).flat_map(|_| source.fill_batch(1)).collect();
+        assert!(
+            tail.iter().any(|frame| frame[0].abs() > 0.001),
+            "EOS should still emit the queued tail"
+        );
+        shared.audio.restart(false);
+        assert_eq!(shared.audio.try_push(&samples, Some(0)), samples.len());
+        let second = source.fill_batch(9_600);
+        assert!(
+            second.iter().any(|frame| frame[0].abs() > 0.001),
+            "second generation must recover from EOS"
+        );
+    }
+
+    #[test]
+    fn audio_output_reopens_after_stop() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let media = root.join("target/atempo-orig.wav");
+        if !media.exists() {
+            return;
+        }
+        let mut player = FFmpegPlayer::new(MediaKind::Audio, root).expect("create player");
+        player.load(&media.to_string_lossy()).expect("load wav");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && player.audio_debug_stats().3 == 0 {
+            player.poll();
+            thread::sleep(Duration::from_millis(5));
+        }
+        player.play().expect("play wav");
+        thread::sleep(Duration::from_millis(120));
+        player.pause().expect("pause wav");
+        thread::sleep(Duration::from_millis(30));
+        player.play().expect("resume wav");
+        thread::sleep(Duration::from_millis(80));
+        let stats = player.audio_debug_stats();
+        assert!(stats.0 > 0, "resume should keep the output prebuffer");
+    }
 }

@@ -31,7 +31,7 @@ Set-Location $root
 $outDir = Join-Path $root 'target/ffmpeg-win'
 $packageName = 'ffmpeg-minimal-win64-shared'
 $target = Join-Path $outDir $packageName
-$marker = Join-Path $target 'lib/.ffmpeg-minimal-v1'
+$marker = Join-Path $target 'lib/.ffmpeg-minimal-v2'
 $markerHeader = Join-Path $target 'include/libavcodec/avcodec.h'
 $runtimeDir = Join-Path $root 'packaging/bin/windows-x64/ffmpeg-win-x64'
 $runtimeNames = @('avcodec', 'avformat', 'avfilter', 'avutil', 'swresample', 'swscale')
@@ -109,7 +109,7 @@ if ($Force -or -not (Test-Path -LiteralPath $marker) -or -not (Test-Path -Litera
 }
 
 if (-not (Test-Path -LiteralPath $marker)) {
-    throw "Trimmed FFmpeg package is missing its marker (lib/.ffmpeg-minimal-v1): $target"
+    throw "Trimmed FFmpeg package is missing its marker (lib/.ffmpeg-minimal-v2): $target"
 }
 if (-not (Test-Path -LiteralPath $markerHeader)) {
     throw "Trimmed FFmpeg package has no include/libavcodec/avcodec.h: $target"
