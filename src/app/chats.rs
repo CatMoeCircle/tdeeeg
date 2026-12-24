@@ -337,6 +337,9 @@ impl App {
         }
         self.messages = merged;
         self.messages_loaded = true;
+        // 历史补页 / 切片合并只是一次窗口变长，不能当实时新消息播入场动画；
+        // 下一帧由 message_view 消费后关闭动效并重建动效基线。
+        self.message_detail.history_page_merged = true;
         let replaced_count = replaced.len();
         for id in replaced {
             self.resolved_meta_ids.remove(&id);
@@ -922,6 +925,28 @@ impl App {
         }
         // TDLib 响应可能落在静态页的最后一帧之后：主动要一帧，引用块立即替换加载态。
         // TODO(egui): background emoji work requests repaint through eframe.
+        self.requested_replies.remove(&(chat_id, target_id));
+    }
+
+    /// `getRepliedMessage` 与按 id 单独取回目标都失败时的兜底：
+    /// 用可见的「已删除的消息」占位替掉一直转圈的引用块；
+    /// 正文非空后 `needs_target_content()` 为 false，不会重复请求。
+    pub(super) fn fail_reply_preview(&mut self, chat_id: i64, target_id: i64) {
+        if self.selected_chat != Some(chat_id) {
+            return;
+        }
+        let text = crate::i18n::tr("DeletedMessage", "DeletedMessage").to_owned();
+        for message in &mut self.messages {
+            if message.reply_to_id != target_id {
+                continue;
+            }
+            if let Some(reply) = message.reply_to.as_mut() {
+                if reply.needs_target_content() {
+                    reply.loading = false;
+                    reply.text = text.clone();
+                }
+            }
+        }
     }
 
     /// 引用块点击：目标不在已加载消息里时，按消息 id 补一段历史回来。
@@ -1150,6 +1175,9 @@ impl App {
         };
         // 新窗口已经落地：上一轮的目标请求（包括已取消 / 已失败的目标）不再挡路。
         self.requested_slices.clear();
+        // reply_preview 去重记录属于上一个窗口：新窗口里未解析的引用要能
+        // 重新在已加载消息里找目标（或重新请求），不能被它永久挡住。
+        self.requested_replies.clear();
         // 窗口整体换过：消息 id 集合变了，元信息缓存清掉，下一帧重算一轮。
         self.resolved_meta_ids.clear();
         self.mark_message_meta_dirty();
@@ -1536,9 +1564,19 @@ impl App {
             self.meta_generation = self.entity_generation;
             self.resolved_meta_ids.clear();
         }
+        // 仍停在「加载中」的引用块必须每轮脏刷新都重看：目标消息可能在首次解析
+        // 之后才随补页 / 实时更新进入窗口（resolved_meta_ids 已含 requester，不能
+        // 只按那个集合跳过，否则目标就在 self.messages 里也永远等不到本地预览）。
+        let unresolved_reply = |message: &MessageView| {
+            message.reply_to_id != 0
+                && message
+                    .reply_to
+                    .as_ref()
+                    .is_none_or(|reply| reply.needs_target_content())
+        };
         // 这一轮要处理的消息：正常只处理新消息；实体表变了才整表重来。
         let pending = |resolved: &HashSet<i64>, message: &MessageView| {
-            full || !resolved.contains(&message.id)
+            full || !resolved.contains(&message.id) || unresolved_reply(message)
         };
         // 只为「这一轮消息里真正出现的」引用目标 / 发送者建快照。
         let mut reply_targets: HashSet<i64> = HashSet::new();
@@ -1942,14 +1980,25 @@ impl App {
         self.refresh_reaction_senders();
         if let Some(chat_id) = self.selected_chat {
             for (target_id, requester_id) in missing_replies {
+                // 目标已随这一轮（或上一轮）补页进入窗口时，上面 previews 已经
+                // 填过；这里再发 getRepliedMessage 就是重复网络请求。
+                if self.messages.iter().any(|message| message.id == target_id) {
+                    continue;
+                }
                 if !self.requested_replies.insert((chat_id, target_id)) {
                     continue;
                 }
-                self.queue.push(
-                    format!("reply_preview:{chat_id}:{target_id}"),
+                let key = format!("reply_preview:{chat_id}:{target_id}");
+                let pushed = self.queue.push(
+                    key.clone(),
                     Priority::Normal,
                     td::get_replied_message(chat_id, requester_id),
                 );
+                if !pushed && !self.queue.contains(&key) {
+                    // 队列满 / 入队被拒：不能留下永久去重记录把以后的引用也挡死。
+                    self.requested_replies.remove(&(chat_id, target_id));
+                    eprintln!("[reply] queue push rejected chat={chat_id} target={target_id}");
+                }
             }
         }
         // 截断的富消息（`is_full == false`）：进消息流就补拉一次全文，用户滚动时
@@ -2177,6 +2226,7 @@ impl App {
         // 新会话的窗口是全新的：元信息缓存一起清掉，下一帧重算一轮。
         self.resolved_meta_ids.clear();
         self.messages_meta_dirty = true;
+        self.message_detail.history_page_merged = false;
         self.messages_loaded = self.mock;
         // 打开会话先按「最后已读」定位：有未读就滚到第一条未读
         // 没未读时由首屏短内容触发的 at_bottom 自然贴底。
@@ -2671,5 +2721,140 @@ pub(super) fn collect_reaction_chat_ids<'a>(
                 out.insert(*id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reply_preview_tests {
+    use super::*;
+    use crate::store::message::{MessageContent, ReplyPreview};
+
+    fn text_message(id: i64, text: &str) -> MessageView {
+        MessageView {
+            id,
+            text: text.to_owned(),
+            content: MessageContent::Text(Default::default()),
+            ..Default::default()
+        }
+    }
+
+    fn reply_message(id: i64, target_id: i64) -> MessageView {
+        let mut reply = text_message(id, "回复正文");
+        reply.reply_to_id = target_id;
+        reply.reply_to = Some(ReplyPreview {
+            loading: true,
+            ..Default::default()
+        });
+        reply
+    }
+
+    fn reply_fixture() -> App {
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.selected_chat = Some(1);
+        app
+    }
+
+    #[test]
+    fn unresolved_reply_reuses_target_that_arrives_later_without_new_request() {
+        let mut app = reply_fixture();
+        app.messages = vec![reply_message(11, 10)];
+        app.messages_meta_dirty = true;
+        app.refresh_message_meta();
+        assert!(app.messages[0]
+            .reply_to
+            .as_ref()
+            .is_some_and(|reply| reply.loading));
+        assert!(app.requested_replies.contains(&(1, 10)));
+        // 第一轮确实发过 getRepliedMessage；接下来模拟这个请求去了但没有回来 / 失败。
+        let drained = app.queue.drain(0.0, 1024);
+        assert!(drained.iter().any(|request| request
+            .value()
+            .get("@extra")
+            .and_then(Value::as_str)
+            == Some("reply_preview:1:10")));
+        app.queue.done("reply_preview:1:10");
+        // 目标消息随后随历史补页进入窗口。已处理过引用元信息的消息仍须
+        // 从已有目标补预览，否则会永远停在「加载中」。
+        app.merge_messages(vec![text_message(10, "目标正文")]);
+        app.refresh_message_meta();
+        let reply = app
+            .messages
+            .iter()
+            .find(|message| message.id == 11)
+            .and_then(|message| message.reply_to.as_ref())
+            .expect("引用消息必须还在窗口里");
+        assert!(!reply.loading, "目标已在窗口里，引用块不能再停在加载中");
+        assert_eq!(reply.text, "目标正文");
+        assert!(
+            !app.queue.contains("reply_preview:1:10"),
+            "目标已在窗口里，不能再发 getRepliedMessage"
+        );
+    }
+
+    #[test]
+    fn unresolved_reply_reads_loaded_target_without_any_request() {
+        let mut app = reply_fixture();
+        app.messages = vec![text_message(10, "目标正文"), reply_message(11, 10)];
+        app.messages_meta_dirty = true;
+        app.refresh_message_meta();
+        let reply = app.messages[1]
+            .reply_to
+            .as_ref()
+            .expect("引用必须在刷新后补全");
+        assert!(!reply.loading);
+        assert_eq!(reply.text, "目标正文");
+        assert!(!app.queue.contains("reply_preview:1:10"));
+    }
+
+    #[test]
+    fn failed_reply_preview_does_not_replace_window_or_jump() {
+        let mut app = reply_fixture();
+        app.messages = vec![reply_message(11, 10)];
+        app.messages_meta_dirty = true;
+        app.refresh_message_meta();
+        for request in app.queue.drain(0.0, 1024) {
+            if let Some(key) = request.value().get("@extra").and_then(Value::as_str) {
+                app.queue.done(key);
+            }
+        }
+        let generation = app.history.generation;
+        let before = app.messages.iter().map(|message| message.id).collect::<Vec<_>>();
+        app.handle_update(serde_json::json!({
+            "@type": "error",
+            "code": 404,
+            "message": "Not Found",
+            "@extra": "reply_preview:1:10"
+        }));
+        assert_eq!(app.history.generation, generation, "失败兜底不能换窗");
+        assert_eq!(
+            app.messages
+                .iter()
+                .map(|message| message.id)
+                .collect::<Vec<_>>(),
+            before,
+            "失败兜底不能跳转到别的消息"
+        );
+        assert!(
+            app.queue.contains("reply_target:1:10"),
+            "应改为只取目标单条消息"
+        );
+        for request in app.queue.drain(0.0, 1024) {
+            if let Some(key) = request.value().get("@extra").and_then(Value::as_str) {
+                app.queue.done(key);
+            }
+        }
+        app.handle_update(serde_json::json!({
+            "@type": "error",
+            "code": 404,
+            "message": "Not Found",
+            "@extra": "reply_target:1:10"
+        }));
+        let failed = app.messages[0]
+            .reply_to
+            .as_ref()
+            .expect("失败兜底不能删掉引用结构");
+        assert!(!failed.loading, "两次失败后不能永久转圈");
+        assert!(!failed.text.trim().is_empty(), "失败态要显示可见占位");
     }
 }

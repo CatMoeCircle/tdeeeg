@@ -142,11 +142,16 @@ pub struct MessageViewData<'a> {
     /// true = 目标是未读分隔线（顶部对齐并额外让出页头带）。
     pub target_unread: bool,
     pub initial_pending: bool,
+    /// 本帧前刚合并过一页历史：补页只是窗口变长，不能当实时新消息播入场 / 删除动效。
+    pub history_page_merged: bool,
     /// 首屏阅读位置存在（initial_pending && initial_position.is_some()）。
     pub initial_position_present: bool,
     /// 首屏阅读位置偏移（仅当它就是要定位的那条消息时）。
     pub initial_position_offset: Option<f32>,
-    pub initial_loading: bool,
+    /// 本帧画首屏骨架（只有真正等不到本地缓存、且尚无消息可显示时为真）。
+    pub show_skeleton: bool,
+    /// 骨架淡入状态 key：按会话 / 本次打开时刻分桶，快速切会话不沿用上一会话的淡入进度。
+    pub skeleton_fade_key: u64,
     pub preview_skeleton: bool,
     pub force_bottom: bool,
     pub stick_to_bottom: bool,
@@ -468,8 +473,11 @@ pub fn show(
         || data.target.is_some_and(|id| rows.message_rect(id).is_none());
     // 首屏隐藏布局、一键到底、跳转定位期间不做出现 / 删除动效：这些帧列表会整窗
     // 换切片，逐条播放动画只会把「换窗」误当成消息被删 / 新到。
-    let animate_messages =
-        !data.initial_pending && !data.force_bottom && focus.is_none() && data.target.is_none();
+    let animate_messages = !data.history_page_merged
+        && !data.initial_pending
+        && !data.force_bottom
+        && focus.is_none()
+        && data.target.is_none();
     // 行前面的「内容前缀」：顶部浮层留白 + 历史 sentinel（34pt，翻到会话开头 /
     // 没有更多时整块消失，见 jump::history_sentinel）。它们和行位一样属于内容坐标：
     // 高度变化同样会让整段消息位移，`prepare` 会把变化量并进本帧偏移补偿。
@@ -504,6 +512,15 @@ pub fn show(
         data.scroll_offset,
         animate_messages,
     );
+    if shift.abs() > 0.5 && std::env::var_os("TD_DEBUG_MSG").is_some() {
+        eprintln!(
+            "[scroll] shift={shift:.1} prev_offset={:?} focused={focused} force_bottom={} initial_pending={} animate={animate_messages} msgs={}",
+            data.scroll_offset,
+            data.force_bottom,
+            data.initial_pending,
+            data.messages.len(),
+        );
+    }
     // 触控竖向手势由消息滚动区仲裁：起点落在正文 / 媒体 / 横向滚动块上都先归列表，
     // 避免上一帧的子控件拖拽层（尤其是文本选择）抢走按下帧。
     let scroll_salt = ("chat-messages", data.account_id, data.chat_id);
@@ -844,10 +861,15 @@ pub fn show(
         scroll_to_bottom_clicked: false,
         scroll_interrupted,
     };
-    if data.initial_loading {
+    if data.show_skeleton {
         ui.ctx()
             .request_repaint_after(crate::pacing::frame_interval(ui.ctx()));
-        message::skeleton::paint(ui, scroll.inner_rect, data.opts.show_sender_name);
+        message::skeleton::paint(
+            ui,
+            scroll.inner_rect,
+            data.opts.show_sender_name,
+            data.skeleton_fade_key,
+        );
     }
     let metrics = ScrollMetrics::from_values(
         offset,

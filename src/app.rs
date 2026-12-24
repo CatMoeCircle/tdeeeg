@@ -222,6 +222,9 @@ const HISTORY_FIRST_SETTLE_SECS: f64 = 0.1;
 /// 3 = 目标行画出、偏移生效、再留一帧给锚点采样；总耗时约 50ms。
 /// 不再等待内容高度稳定，也不等待后台 auto-fill 结束。
 const INITIAL_REVEAL_FRAMES: u8 = 3;
+/// 首屏骨架延迟显示：TDLib 本地缓存常在一两帧内就回包，立刻画骨架会闪一下。
+/// 超过这个时间仍没有任何消息才显示骨架。
+const INITIAL_SKELETON_DELAY_SECS: f64 = 0.18;
 /// 连续多少页「只回了锚点、没有带回任何旧消息」才认定翻到会话开头。
 ///
 /// 单页只回锚点是正常现象（TDLib 可能只从本地缓存切片），不能据此直接判定到底；
@@ -497,6 +500,9 @@ struct MessageDetailState {
     /// 打开会话的单调时钟秒数：定位目标迟迟画不出来时兜底揭示，避免骨架屏常驻。
     initial_started: f64,
     reading_position: Option<reading_position::SavedReadingPosition>,
+    /// 本帧前刚合并过一页历史（含旧页 auto-fill / 新页补页）。
+    /// 这一帧关闭消息入场 / 删除动效，页面补页不能当实时新消息播动画。
+    history_page_merged: bool,
     /// 跳转目标开始等待的单调时钟秒数：超时还没定位到就放弃，避免一直全量绘制。
     jump_target_since: Option<f64>,
     /// 本轮防抖周期内收集到的「待上报已读」消息 id（视口可见消息）。

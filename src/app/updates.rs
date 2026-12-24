@@ -829,15 +829,39 @@ impl App {
                 return;
             }
             if let Some(rest) = extra.strip_prefix("reply_preview:") {
-                // `getRepliedMessage` 失败时退回按目标 id 拉一段历史；目标进消息表后
-                // `resolve_message_meta` 会从快照补上引用块，不需要用户切频道重进。
+                // `getRepliedMessage` 失败时用单条 `getMessage` 取目标正文，只补引用块；
+                // 不能用 `load_message_slice(target)`：它会整窗替换并跳到目标消息，
+                // 把只是打开 / 滚动会话的用户带走。失败也不动消息窗口。
                 let parts: Vec<&str> = rest.split(':').collect();
                 let chat_id = parts.first().and_then(|id| id.parse::<i64>().ok());
                 let target_id = parts.get(1).and_then(|id| id.parse::<i64>().ok());
-                if self.selected_chat == chat_id {
-                    if let Some(target_id) = target_id {
-                        self.load_message_slice(target_id);
+                if let (Some(chat_id), Some(target_id)) = (chat_id, target_id) {
+                    if self.selected_chat == Some(chat_id) {
+                        eprintln!(
+                            "[reply] preview failed chat={chat_id} target={target_id} code={code}: {message}"
+                        );
+                        self.requested_replies.remove(&(chat_id, target_id));
+                        let key = format!("reply_target:{chat_id}:{target_id}");
+                        let pushed = self.queue.push(
+                            key.clone(),
+                            Priority::Normal,
+                            td::get_message(chat_id, target_id),
+                        );
+                        if !pushed && !self.queue.contains(&key) {
+                            eprintln!("[reply] target fetch rejected key={key}");
+                        }
                     }
+                }
+                return;
+            }
+            if extra.starts_with("reply_target:") {
+                eprintln!("[reply] target fetch failed extra={extra} code={code}: {message}");
+                let parts: Vec<&str> = extra.split(':').collect();
+                if let (Some(chat_id), Some(target_id)) = (
+                    parts.get(1).and_then(|id| id.parse::<i64>().ok()),
+                    parts.get(2).and_then(|id| id.parse::<i64>().ok()),
+                ) {
+                    self.fail_reply_preview(chat_id, target_id);
                 }
                 return;
             }
@@ -2414,7 +2438,13 @@ impl App {
                             );
                         }
                     }
-                    if chat_id == self.selected_chat && !self.history.has_more_newer {
+                    if chat_id == self.selected_chat
+                        && !self.history.has_more_newer
+                        // 首屏定位还没收敛时窗口是空的 / 只有刚拆出的目标：此刻直接把
+                        // 实时新消息推进去会抢走 initial_target 并让首屏提前揭示，随后
+                        // 恢复目标丢失、自动跟随最新。等首屏落定后按补新页补回来。
+                        && !self.message_detail.initial_pending
+                    {
                         // 引用跳转后当前窗口可能停在历史中间：此时把最新消息直接
                         // 塞进来会在中间留一段缺口（看起来就是消息消失）。只有
                         // 窗口已经贴到会话末尾时才追加；否则等滚到底部向新方向补页。
@@ -2535,6 +2565,12 @@ impl App {
                         .get("old_message_id")
                         .and_then(crate::store::models::int_of)
                         .unwrap_or(0);
+                    // 临时 id → 正式 id：两边都从“已解析”里摘掉并标脏；否则新视图的
+                    // 回复 / 发送者元信息没有触发 refresh 的机会，引用块可能永远停在
+                    // 临时消息解析时写的「加载中」。
+                    self.resolved_meta_ids.remove(&old_id);
+                    self.resolved_meta_ids.remove(&view.id);
+                    self.messages_meta_dirty = true;
                     if let Some(existing) = self.messages.iter_mut().find(|item| item.id == old_id)
                     {
                         Self::keep_resolved_reply(existing, &mut view);
@@ -2583,6 +2619,9 @@ impl App {
                 if view.sending != crate::store::message::SendingState::Failed {
                     view.sending = crate::store::message::SendingState::Failed;
                 }
+                self.resolved_meta_ids.remove(&old_id);
+                self.resolved_meta_ids.remove(&view.id);
+                self.messages_meta_dirty = true;
                 if let Some(existing) = self.messages.iter_mut().find(|item| item.id == old_id) {
                     Self::keep_resolved_reply(existing, &mut view);
                     *existing = view;
@@ -2614,6 +2653,17 @@ impl App {
             }
             "message" if extra.starts_with("reply_preview:") => {
                 // getRepliedMessage 的返回值：补全当前页之外的引用目标。
+                let parts: Vec<&str> = extra.split(':').collect();
+                if let (Some(chat_id), Some(target_id)) = (
+                    parts.get(1).and_then(|id| id.parse::<i64>().ok()),
+                    parts.get(2).and_then(|id| id.parse::<i64>().ok()),
+                ) {
+                    self.on_reply_preview(chat_id, target_id, &update);
+                }
+            }
+            "message" if extra.starts_with("reply_target:") => {
+                // getRepliedMessage 失败后按消息 id 单独取目标正文（getMessage）；
+                // 只补引用块，绝不换窗口或跳转。
                 let parts: Vec<&str> = extra.split(':').collect();
                 if let (Some(chat_id), Some(target_id)) = (
                     parts.get(1).and_then(|id| id.parse::<i64>().ok()),

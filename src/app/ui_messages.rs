@@ -531,6 +531,15 @@ impl App {
                 self.messages.is_empty(),
                 messages_loaded,
             );
+        // 本地缓存首包通常一两帧就到：骨架带 140ms 淡入，立刻画出来只会闪一下。
+        // 只有“还没有任何消息且已等过一小段”时才画；定位布局本身仍由 initial_loading
+        // 管，两者拆开；消息已回到窗口时，骨架不与真实内容同屏。
+        let show_skeleton = preview_skeleton
+            || (self.messages.is_empty()
+                && !messages_loaded
+                && self.clock - self.message_detail.initial_started
+                    >= super::INITIAL_SKELETON_DELAY_SECS);
+        let skeleton_fade_key = chat_id as u64 ^ self.message_detail.initial_started.to_bits();
         #[cfg(debug_assertions)]
         self.ai_translate_debug_seed(chat_id);
         // 每帧全量 clone 一份消息列表（含正文 / 实体 / 回应）在长会话里是纯粹的浪费；
@@ -643,10 +652,11 @@ impl App {
         let force_bottom = self.message_detail.force_bottom;
         // 只有真正贴到末尾（误差 0.5pt 内）才算：「24pt 容差内」egui 不认为已贴底，
         // 若此时也关掉锚定，内容一长高消息就会上下漂。
-        let at_end =
-            (self.message_detail.max_scroll - self.message_detail.scroll_offset).abs() <= 0.5;
-        // 贴住末尾时不区分「后面还有没有更新的一页」：补新页会把内容接在下面，
-        // 继续跟随才是用户要的；旧窗口靠 at_end 的几何判断已经足够保守。
+        // 窗口还缺更新消息时，几何末尾只是「已加载窗口底部」，不是会话末尾：
+        // 不能把它当实时贴底，否则补一页新消息后会被 egui 拽到新底、继续连翻并
+        // 把途中可见消息全报已读。滚动到底只负责触发补页，视口留在原处。
+        let at_end = !has_more_newer
+            && (self.message_detail.max_scroll - self.message_detail.scroll_offset).abs() <= 0.5;
         // 摘要刚展开 / 收起的几帧暂停贴底：内容高度一变，贴底会把整段内容往上拽，
         // 点了摘要的那条消息就「跳」了（summary_anchor 记录它原来的屏幕位置）。
         let summary_hold = if self.message_detail.summary_anchor_frames > 0 {
@@ -654,6 +664,7 @@ impl App {
         } else {
             None
         };
+        let history_page_merged = std::mem::take(&mut self.message_detail.history_page_merged);
         if summary_hold.is_some() {
             self.message_detail.summary_anchor_frames =
                 self.message_detail.summary_anchor_frames.saturating_sub(1);
@@ -1001,7 +1012,9 @@ impl App {
             initial_position_offset: initial_position
                 .filter(|position| target == Some(position.message_id))
                 .map(|position| position.offset),
-            initial_loading,
+            show_skeleton,
+            skeleton_fade_key,
+            history_page_merged,
             preview_skeleton,
             force_bottom,
             stick_to_bottom,
@@ -1376,6 +1389,7 @@ impl App {
                     self.message_detail.initial_pending = false;
                     self.message_detail.initial_position = None;
                     self.message_detail.pending_unread = false;
+                    self.message_detail.rows.clear_anchor_stuck();
                     if had_position {
                         self.history.has_more_newer = true;
                     }
@@ -1383,11 +1397,18 @@ impl App {
                 ui.ctx()
                     .request_repaint_after(crate::pacing::frame_interval(ui.ctx()));
             } else if let Some((message_id, position_offset)) = scroll.visible_anchor {
+                // 持久化的 bottom 只认真正停在末尾：force_bottom 只是置底动画 / 等待
+                // 切片中的临时标志，或窗口后面还有未加载的新页（has_more_newer），
+                // 把中间锚点存成 bottom:true 下次会直接丢锚点跳到最新。
+                let bottom = self.message_detail.at_bottom
+                    && !self.message_detail.force_bottom
+                    && !has_more_newer
+                    && self.message_detail.max_scroll - self.message_detail.scroll_offset <= 24.0;
                 self.message_detail.reading_position =
                     Some(super::reading_position::SavedReadingPosition {
                         message_id,
                         offset: position_offset,
-                        bottom: self.message_detail.at_bottom,
+                        bottom,
                         read_inbox_max_id: self
                             .chats
                             .last_read_inbox_message_id(chat_id)

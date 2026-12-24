@@ -22,7 +22,7 @@ fn row_count(height: f32) -> usize {
 }
 
 /// 直接绘制在滚动区 inner_rect 上，不伪造 MessageView，也不污染 RowWindow。
-pub fn paint(ui: &mut Ui, rect: Rect, _show_sender_name: bool) {
+pub fn paint(ui: &mut Ui, rect: Rect, _show_sender_name: bool, fade_key: u64) {
     if !ui.is_rect_visible(rect) || rect.width() < 80.0 {
         return;
     }
@@ -31,7 +31,7 @@ pub fn paint(ui: &mut Ui, rect: Rect, _show_sender_name: bool) {
         return;
     }
     let time = ui.input(|input| input.time) as f64;
-    let alpha = fade_alpha(ui, time);
+    let alpha = fade_alpha(ui, time, fade_key);
     let painter = ui.painter().clone();
     let row_h = 48.0;
     let gap = 16.0;
@@ -77,8 +77,10 @@ pub fn paint(ui: &mut Ui, rect: Rect, _show_sender_name: bool) {
 }
 
 /// 140ms 淡入；间隔超过 0.5s 视为新一次进入，重新计时。
-fn fade_alpha(ui: &Ui, time: f64) -> f32 {
-    let id = egui::Id::unique("tdeeeg-message-skeleton-fade");
+fn fade_alpha(ui: &Ui, time: f64, fade_key: u64) -> f32 {
+    // 淡入进度按「会话 + 本次打开时刻」分桶：0.5 秒内切到另一个会话时不能沿用
+    // 上一个会话已经接近 1 的 alpha，否则新会话骨架会直接整块闪出来。
+    let id = egui::Id::unique(("tdeeeg-message-skeleton-fade", fade_key));
     let elapsed = ui.ctx().data_mut(|data| {
         let previous = data.get_temp::<(f64, f64)>(id);
         let start = match previous {

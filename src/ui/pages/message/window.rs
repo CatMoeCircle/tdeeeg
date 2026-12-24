@@ -262,6 +262,12 @@ impl RowWindow {
         self.motion_enabled = false;
     }
 
+    /// 首屏揭示后解除「上一帧滚动由定位决定」的补偿封锁：揭示后的第一帧
+    /// 若恰好有 auto-fill 旧页落地，必须照常按上一帧布局做锚点补偿。
+    pub fn clear_anchor_stuck(&mut self) {
+        self.anchor_stuck = false;
+    }
+
     /// 布局前准备：算好本帧的行结构 / 行高，并返回「为了让上一帧视口顶部那一行留在
     /// 原位，本帧滚动偏移要增加多少」。
     ///
@@ -968,7 +974,10 @@ impl RowWindow {
             // 视口（滚出上/下边界）再采用；视口上方的行由 `prepare()` 在布局前
             // 把高度差补进滚动偏移，所以可以直接用最新值。否则本帧测出「比估计
             // 高/矮」会立刻把后面的行推走一截，看起来就是上滚时消息抖动、跳行。
-            let above_viewport = layout_top + slot_height + spacing_y <= visible_top + 0.5;
+            // 判定必须和 prepare() 的 new_top（用 unit.height）同一口径：还按旧槽位算
+            // 会在上一帧已实测变矮的行上误判「仍在视口内」，hold 把它又按旧槽位撑开，
+            // 整段下方内容先下跳再回来。
+            let above_viewport = layout_top + unit.height + spacing_y <= visible_top + 0.5;
             let below_viewport = layout_top >= visible_bottom - 0.5;
             let pending_measure = (unit.height - slot_height).abs() > 0.5;
             let slot_rect = Rect::from_min_size(
