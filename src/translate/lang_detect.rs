@@ -101,6 +101,26 @@ fn lang_matches(a: &str, b: &str) -> bool {
     base_lang(&al) == base_lang(&bl)
 }
 
+/// 已识别的源语言是否还能参与「全部翻译」。
+///
+/// 与 [`decide_should_translate`] 高置信度分支的排除规则相同（不是目标语言、不在
+/// 不翻译列表），并额外把 `und` 当作不可翻：会话级门控要先「成功识别」才显示翻译栏。
+pub fn language_needs_translation(
+    language: &str,
+    target_lang: &str,
+    do_not_translate: &[String],
+) -> bool {
+    if language.trim().is_empty() || lang_matches(language, "und") {
+        return false;
+    }
+    if lang_matches(language, target_lang) {
+        return false;
+    }
+    !do_not_translate
+        .iter()
+        .any(|code| lang_matches(code, language))
+}
+
 /// 判断文本是否需要翻译（语言检测驱动的消息排除 + 目标语言本身不译）。
 ///
 /// - `do_not_translate`：源语言排除列表（命中则不译）
@@ -180,4 +200,50 @@ pub fn decide_should_translate(
         confidence: conf,
         reason: "ok".into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::language_needs_translation;
+
+    fn excluded(codes: &[&str]) -> Vec<String> {
+        codes.iter().map(|code| (*code).to_string()).collect()
+    }
+
+    #[test]
+    fn recognized_language_gate_requires_a_source_language() {
+        assert!(!language_needs_translation("", "zh-CN", &[]));
+        assert!(!language_needs_translation("und", "zh-CN", &[]));
+        assert!(language_needs_translation("en", "zh-CN", &[]));
+    }
+
+    #[test]
+    fn recognized_language_gate_rejects_target_and_excluded_languages() {
+        assert!(!language_needs_translation("zh", "zh-CN", &[]));
+        assert!(!language_needs_translation(
+            "fr-CA",
+            "zh-CN",
+            &excluded(&["fr"])
+        ));
+        assert!(language_needs_translation(
+            "de",
+            "zh-CN",
+            &excluded(&["fr"])
+        ));
+    }
+
+    #[test]
+    fn recognized_language_gate_compares_primary_subtag() {
+        assert!(!language_needs_translation("en-US", "en", &[]));
+        assert!(!language_needs_translation(
+            "pt-BR",
+            "zh-CN",
+            &excluded(&["pt"])
+        ));
+        assert!(!language_needs_translation(
+            "pt-BR",
+            "en",
+            &excluded(&["pt"])
+        ));
+    }
 }

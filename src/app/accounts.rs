@@ -196,6 +196,8 @@ impl App {
         self.profile_bot_targets.clear();
         self.sender_picker = Default::default();
         self.summaries = Default::default();
+        // 新账户的同号 chat_id 与旧账户无关：全部翻译的源语言探测缓存整体丢弃。
+        self.ai.chat_language.clear();
         self.reset_custom_emoji_runtime();
         self.emoji_status_choices.clear();
         self.emoji_status_choices_requested = false;

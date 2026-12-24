@@ -95,6 +95,15 @@ struct McpProbe {
     rx: Receiver<Result<Vec<mcp::McpTool>, String>>,
 }
 
+/// 「全部翻译」：单个聊天的源语言探测缓存（仅本次运行有效）。
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ChatLanguageProbe {
+    /// 上次探测所用样本的 hash；只有样本变化才重试未识别的聊天。
+    pub(crate) sample: u64,
+    /// 达到阈值后识别出的语言码；None = 尚未识别（语言门控保持关闭）。
+    pub(crate) language: Option<String>,
+}
+
 /// AI 运行时状态（App 字段 `ai`）。
 pub(crate) struct AiUi {
     pub store: ConversationStore,
@@ -119,6 +128,8 @@ pub(crate) struct AiUi {
     pub(crate) auto_tr_last: f64,
     /// 语言门控缓存：target + text -> 是否翻译
     pub(crate) auto_gate_cache: HashMap<String, bool>,
+    /// 全部翻译：每个会话当前识别出的源语言；会话的翻译栏 / 自动翻译都要过它。
+    pub(crate) chat_language: HashMap<i64, ChatLanguageProbe>,
     /// 翻译栏「更多」菜单展开的会话（None = 关闭）。
     pub(crate) chat_translate_menu_open: Option<i64>,
     /// 截图调试：示例译文只灌一次（只有 debug 构建编译这个字段，见 H8）。
@@ -163,6 +174,7 @@ impl Default for AiUi {
             auto_tr_rx: None,
             auto_tr_last: 0.0,
             auto_gate_cache: HashMap::new(),
+            chat_language: HashMap::new(),
             chat_translate_menu_open: None,
             #[cfg(debug_assertions)]
             translate_debug_seeded: false,

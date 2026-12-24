@@ -675,6 +675,12 @@ impl App {
         let stick_to_bottom =
             target.is_none() && (force_bottom || at_end) && summary_hold.is_none();
         // 翻译展示层：把当前会话的译文快照交给消息气泡（弹窗 / 附加块 / 原位替换）。
+        // 自动译文还要过当前 CanTranslate 门控：语言识别失效 / 不翻译语言 / 目标语言
+        // 改变后，旧结果不能继续显示。手动右键翻译不受这个门控影响。
+        let auto_translation_active = self
+            .selected_chat
+            .is_some_and(|chat_id| self.chat_translate_enabled(chat_id));
+        let translated_auto = &self.chat_actions.translated_auto;
         let translation_overlay = crate::ui::pages::message::translation::TranslationOverlay {
             mode: self.settings.translate.mode.min(2),
             target_label: self.settings.translate.target_label().to_string(),
@@ -682,7 +688,11 @@ impl App {
                 .chat_actions
                 .translated
                 .iter()
-                .filter(|((chat_id, _), _)| Some(*chat_id) == self.selected_chat)
+                .filter(|((chat_id, message_id), _)| {
+                    Some(*chat_id) == self.selected_chat
+                        && (auto_translation_active
+                            || !translated_auto.contains(&(*chat_id, *message_id)))
+                })
                 .map(|((_, message_id), text)| (*message_id, text.clone()))
                 .collect(),
         };
@@ -2437,8 +2447,8 @@ impl App {
                 state.is_support = user.is_support;
             }
         }
-        // 「恢复翻译栏」：会话可翻译、且用户把本会话的翻译栏收起了（ShowTranslate 的同场景）。
-        state.translate_bar_hidden = item.is_translatable
+        // 「恢复翻译栏」：CanTranslate 通过（含源语言门控），且用户把本会话的翻译栏收起了。
+        state.translate_bar_hidden = self.chat_translate_can_translate(chat_id)
             && self
                 .settings
                 .translate

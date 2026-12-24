@@ -3,16 +3,25 @@
 //! 译文写进 chat_actions.translated（与右键翻译共用显示层），并打上 translated_auto 标记；
 //! 关闭全部翻译时只清掉自动产生的这一批，手动翻译保留。
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::mpsc::TryRecvError;
 
 use eframe::egui;
 
-use crate::store::models::ChatKind;
+use crate::store::models::{ChatItem, ChatKind, MessageView};
 
+use super::ai_runtime::ChatLanguageProbe;
 use super::App;
 
+/// 源语言统计最多取多少字节的非本人正文（识别不出时可由旧页加载补样本）。
+const CHAT_LANGUAGE_SAMPLE_BYTES: usize = 8_000;
+/// 与单条消息门控相同的语言识别置信度阈值。
+const CHAT_LANGUAGE_MIN_CONFIDENCE: f32 = 0.5;
+
 impl App {
-    pub(crate) fn chat_translate_enabled(&self, chat_id: i64) -> bool {
+    /// 用户对「全部翻译」的原始开关（持久化）；是否真正生效还要过 `CanTranslate`。
+    fn chat_translate_requested(&self, chat_id: i64) -> bool {
         self.settings
             .translate
             .chat_translating
@@ -21,7 +30,49 @@ impl App {
             .unwrap_or(false)
     }
 
-    /// 翻译栏是否显示：已开启全部翻译，或当前会话具备官方 / AI 翻译能力。
+    /// 全部翻译是否生效：用户已打开，并且聊天级 `CanTranslate` 门控通过。
+    pub(crate) fn chat_translate_enabled(&self, chat_id: i64) -> bool {
+        self.chat_translate_requested(chat_id) && self.chat_translate_can_translate(chat_id)
+    }
+
+    /// 聊天级门控：聊天可翻译、所选翻译提供方就绪、已成功识别源语言，
+    /// 且源语言不在目标语言 / 「不翻译」列表里；尚未识别时返回 false。
+    pub(crate) fn chat_translate_can_translate(&self, chat_id: i64) -> bool {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("TD_TRANSLATE_BAR").is_some() {
+            return true;
+        }
+        let Some(chat) = self.chats.get(chat_id) else {
+            return false;
+        };
+        let detected = self
+            .ai
+            .chat_language
+            .get(&chat_id)
+            .and_then(|probe| probe.language.as_deref());
+        let target = translate_target_code(&self.settings);
+        let excluded = translate_excluded_codes(&self.settings);
+        chat_translate_gate(
+            chat,
+            self.chat_translate_provider_ready(),
+            detected,
+            target,
+            &excluded,
+        )
+    }
+
+    /// 官方提供方默认可用；选了 AI 时至少要有已配 Key 且有模型的供应商。
+    fn chat_translate_provider_ready(&self) -> bool {
+        self.settings.net_extra.provider_chat != 3
+            || self
+                .settings
+                .ai_extra
+                .providers
+                .iter()
+                .any(|provider| provider.has_key() && !provider.models.is_empty())
+    }
+
+    /// 翻译栏是否显示：未手动隐藏，且聊天级语言门控通过。
     pub(crate) fn chat_translate_bar_visible(&self, chat_id: i64) -> bool {
         if self
             .settings
@@ -33,31 +84,77 @@ impl App {
         {
             return false;
         }
-        #[cfg(debug_assertions)]
-        if std::env::var_os("TD_TRANSLATE_BAR").is_some() {
-            return true;
-        }
-        if self.chat_translate_enabled(chat_id) {
-            return true;
+        self.chat_translate_can_translate(chat_id)
+    }
+
+    /// 每帧在自动翻译前探测当前会话的源语言；成功识别后不再重跑，识别不出时
+    /// 只有样本变化（加载到更多消息）才重试。
+    fn probe_selected_chat_language(&mut self, chat_id: i64) {
+        if self
+            .ai
+            .chat_language
+            .get(&chat_id)
+            .is_some_and(|probe| probe.language.is_some())
+        {
+            return;
         }
         let Some(chat) = self.chats.get(chat_id) else {
-            return false;
+            return;
         };
-        if matches!(chat.kind, ChatKind::Secret | ChatKind::Saved) {
-            return false;
+        let structurally_translatable = !matches!(chat.kind, ChatKind::Secret | ChatKind::Saved)
+            && chat.is_translatable
+            && self.chat_translate_provider_ready();
+        if !structurally_translatable {
+            return;
         }
-        if self.settings.net_extra.provider_chat == 3 {
-            let ready = self
-                .settings
-                .ai_extra
-                .providers
-                .iter()
-                .any(|provider| provider.has_key() && !provider.models.is_empty());
-            if ready {
-                return true;
+        let Some(sample) = self.chat_language_sample() else {
+            return;
+        };
+        let mut hasher = DefaultHasher::new();
+        sample.hash(&mut hasher);
+        let sample_key = hasher.finish();
+        if self
+            .ai
+            .chat_language
+            .get(&chat_id)
+            .is_some_and(|probe| probe.sample == sample_key)
+        {
+            return;
+        }
+        let language = crate::translate::lang_detect::detect_languages(&sample, 1)
+            .ok()
+            .and_then(|mut candidates| candidates.drain(..).next())
+            .filter(|detected| detected.confidence >= CHAT_LANGUAGE_MIN_CONFIDENCE)
+            .map(|detected| detected.language);
+        self.ai.chat_language.insert(
+            chat_id,
+            ChatLanguageProbe {
+                sample: sample_key,
+                language,
+            },
+        );
+    }
+
+    /// 语言统计样本：最新的一批非本人消息正文（最多约 8KB）；文本为空的跳过。
+    /// 限制长度只影响可用样本量，不改变门控口径。
+    fn chat_language_sample(&self) -> Option<String> {
+        let mut sample = String::new();
+        for message in self.messages.iter().rev() {
+            if message.outgoing {
+                continue;
+            }
+            let Some(text) = message_translation_text(message) else {
+                continue;
+            };
+            if !sample.is_empty() {
+                sample.push('\n');
+            }
+            sample.push_str(text);
+            if sample.len() >= CHAT_LANGUAGE_SAMPLE_BYTES {
+                break;
             }
         }
-        chat.is_translatable
+        (!sample.is_empty()).then_some(sample)
     }
 
     pub(crate) fn chat_translate_set_on(&mut self, chat_id: i64, on: bool) {
@@ -134,6 +231,8 @@ impl App {
         let Some(chat_id) = self.selected_chat else {
             return;
         };
+        // 语言探测要先于门控：翻译栏是否显示也必须等这一步给出源语言。
+        self.probe_selected_chat_language(chat_id);
         if !self.chat_translate_enabled(chat_id) {
             return;
         }
@@ -152,17 +251,9 @@ impl App {
                 if message.outgoing || message.album_id != 0 {
                     continue;
                 }
-                let text = {
-                    let plain = message.content.plain_text().trim();
-                    if plain.is_empty() {
-                        message.text.trim()
-                    } else {
-                        plain
-                    }
-                };
-                if text.is_empty() {
+                let Some(text) = message_translation_text(message) else {
                     continue;
-                }
+                };
                 let key = (chat_id, message.id);
                 if self.chat_actions.translated.contains_key(&key)
                     || self.ai.auto_tr_pending.contains(&key)
@@ -282,6 +373,37 @@ impl App {
     }
 }
 
+/// 会话级显示门控（纯函数，便于单测）：非秘密 / 收藏、`chat.is_translatable`、
+/// 提供方可用、已成功识别且语言允许。
+fn chat_translate_gate(
+    chat: &ChatItem,
+    provider_ready: bool,
+    detected_language: Option<&str>,
+    target_lang: &str,
+    excluded: &[String],
+) -> bool {
+    if matches!(chat.kind, ChatKind::Secret | ChatKind::Saved)
+        || !chat.is_translatable
+        || !provider_ready
+    {
+        return false;
+    }
+    detected_language.is_some_and(|language| {
+        crate::translate::lang_detect::language_needs_translation(language, target_lang, excluded)
+    })
+}
+
+/// 消息用于翻译 / 语言统计的正文：优先内容纯文本（含 caption），否则 `MessageView.text`。
+fn message_translation_text(message: &MessageView) -> Option<&str> {
+    let plain = message.content.plain_text().trim();
+    let text = if plain.is_empty() {
+        message.text.trim()
+    } else {
+        plain
+    };
+    (!text.is_empty()).then_some(text)
+}
+
 pub(crate) fn translate_target_code(settings: &crate::settings::Settings) -> &'static str {
     // 与设置页同一个目录（0 = 跟随语言包，1..=12 = NetExtra::target_langs 下标 + 1）。
     crate::translate::target_code(settings.translate.target, settings.language.index)
@@ -299,4 +421,89 @@ fn translate_excluded_codes(settings: &crate::settings::Settings) -> Vec<String>
         .filter_map(|index| CODES.get(*index).copied())
         .map(str::to_string)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chat(kind: ChatKind, is_translatable: bool) -> ChatItem {
+        ChatItem {
+            kind,
+            is_translatable,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn chat_gate_requires_recognized_allowed_language() {
+        let translatable = chat(ChatKind::Private, true);
+        assert!(chat_translate_gate(
+            &translatable,
+            true,
+            Some("en"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &translatable,
+            true,
+            None,
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &translatable,
+            true,
+            Some("zh"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &translatable,
+            true,
+            Some("en"),
+            "zh-CN",
+            &["en".to_string()]
+        ));
+        assert!(!chat_translate_gate(
+            &translatable,
+            true,
+            Some("und"),
+            "zh-CN",
+            &[]
+        ));
+    }
+
+    #[test]
+    fn chat_gate_requires_translatable_chat_and_ready_provider() {
+        assert!(!chat_translate_gate(
+            &chat(ChatKind::Private, false),
+            true,
+            Some("en"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &chat(ChatKind::Private, true),
+            false,
+            Some("en"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &chat(ChatKind::Secret, true),
+            true,
+            Some("en"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &chat(ChatKind::Saved, true),
+            true,
+            Some("en"),
+            "zh-CN",
+            &[]
+        ));
+    }
 }
