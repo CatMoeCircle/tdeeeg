@@ -406,6 +406,8 @@ pub(super) fn draft_restricted(
         username: member.username.clone(),
         photo: member.photo.clone(),
         is_member: true,
+        original_permissions: permissions.clone(),
+        original_until_date: until_date,
         permissions,
         until_date,
         existing,

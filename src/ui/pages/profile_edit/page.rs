@@ -296,7 +296,8 @@ pub(super) fn page_dirty(
                 data.has_forum_tabs,
             );
             state.topics_enabled != data.is_forum
-                || TopicsLayout::from_index(state.topics_layout) != original
+                || (state.topics_enabled
+                    && TopicsLayout::from_index(state.topics_layout) != original)
         }
         GroupEditPage::DirectMessages => {
             state.dm_enabled != data.direct_messages_enabled
@@ -321,27 +322,9 @@ pub(super) fn page_dirty(
             let Some(draft) = state.restricted_edit.as_ref() else {
                 return false;
             };
-            let original = data
-                .restricted_members
-                .iter()
-                .chain(data.members.iter())
-                .find(|member| member.id == draft.user_id);
-            if draft.existing {
-                let Some(member) = original else {
-                    return true;
-                };
-                let original_permissions = member
-                    .restricted_permissions
-                    .as_ref()
-                    .unwrap_or(&data.permissions);
-                draft.permissions.ne(original_permissions)
-                    || draft.until_date != member.restricted_until_date
-                    || !draft.is_member
-            } else {
-                let initial_until = i64::from(super::prims::unix_now()) + 86_400;
-                draft.permissions.ne(&data.permissions)
-                    || (draft.until_date - initial_until).abs() > 300
-            }
+            draft.permissions.ne(&draft.original_permissions)
+                || draft.until_date != draft.original_until_date
+                || !draft.is_member
         }
         _ => false,
     }
@@ -747,5 +730,69 @@ pub fn type_summary(data: &GroupEditData) -> String {
         format!("{base} · {protected}")
     } else {
         base
+    }
+}
+
+#[cfg(test)]
+mod profile_edit_dirty_tests {
+    use super::*;
+    use crate::ui::pages::profile_edit::members::draft_restricted;
+    use crate::ui::pages::profile_edit::types::{
+        GroupMemberRow, GroupPermissions, RestrictedMemberDraft,
+    };
+
+    #[test]
+    fn new_restricted_draft_is_clean_until_edited() {
+        let data = GroupEditData::default();
+        let mut state = GroupEditState::default();
+        let member = GroupMemberRow {
+            id: 7,
+            ..Default::default()
+        };
+        draft_restricted(&data, &mut state, &member);
+        assert!(!page_dirty(&data, &state, GroupEditPage::RestrictedMember));
+        if let Some(draft) = state.restricted_edit.as_mut() {
+            draft.until_date += 1;
+        }
+        assert!(page_dirty(&data, &state, GroupEditPage::RestrictedMember));
+    }
+
+    #[test]
+    fn restricted_draft_compares_against_stored_baseline() {
+        let data = GroupEditData::default();
+        let mut state = GroupEditState::default();
+        let permissions = GroupPermissions {
+            can_send_basic_messages: true,
+            ..Default::default()
+        };
+        state.restricted_edit = Some(RestrictedMemberDraft {
+            user_id: 9,
+            existing: true,
+            is_member: true,
+            permissions: permissions.clone(),
+            original_permissions: permissions,
+            until_date: 4_000,
+            original_until_date: 4_000,
+            ..Default::default()
+        });
+        assert!(
+            !page_dirty(&data, &state, GroupEditPage::RestrictedMember),
+            "成员列表刷新后基准不应漂移"
+        );
+        if let Some(draft) = state.restricted_edit.as_mut() {
+            draft.permissions.can_send_basic_messages = false;
+        }
+        assert!(page_dirty(&data, &state, GroupEditPage::RestrictedMember));
+    }
+
+    #[test]
+    fn disabled_topics_ignore_layout_choice() {
+        let data = GroupEditData::default();
+        let mut state = GroupEditState::default();
+        state.topics_enabled = false;
+        state.topics_layout = TopicsLayout::Sidebar.index();
+        assert!(!page_dirty(&data, &state, GroupEditPage::Topics));
+        state.topics_enabled = true;
+        assert!(page_dirty(&data, &state, GroupEditPage::Topics));
     }
 }

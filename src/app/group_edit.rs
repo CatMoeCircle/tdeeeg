@@ -847,14 +847,23 @@ impl App {
             .restricted_permissions
             .clone()
             .unwrap_or_else(|| self.group_edit.data.permissions.clone());
+        // 新限制的默认时长和「添加受限成员」选择器一致：now + 1 天；
+        // 基准存在草稿里，page_dirty 只比较基准，不按当前时间重算。
+        let until_date = if existing {
+            row.restricted_until_date
+        } else {
+            unix_now() + 86_400
+        };
         self.group_edit.state.restricted_edit = Some(RestrictedMemberDraft {
             user_id,
             name: row.name.clone(),
             username: row.username.clone(),
             photo: row.photo.clone(),
             is_member: true,
+            original_permissions: permissions.clone(),
+            original_until_date: until_date,
             permissions,
-            until_date: row.restricted_until_date,
+            until_date,
             existing,
         });
     }
@@ -1600,9 +1609,6 @@ impl App {
         if !extra.starts_with("group_edit:") {
             return false;
         }
-        if extra.starts_with("group_edit:load:") {
-            self.group_edit_load_done(extra);
-        }
         if !self.group_edit.open {
             return true;
         }
@@ -1696,6 +1702,12 @@ impl App {
             }
             "ok" => self.note_group_edit_action_ok(extra),
             _ => {}
+        }
+        // 必须先把回包字段写进 data 再收敛加载态：load_done 在最后一个 pending
+        // 归零时会 apply_loaded 把整份 data 快照进草稿。先调用会把最后一个回包
+        // 的字段落在快照之外，什么都没改也会被 page_dirty 判成有未保存更改。
+        if extra.starts_with("group_edit:load:") {
+            self.group_edit_load_done(extra);
         }
         true
     }
@@ -1891,8 +1903,13 @@ impl App {
 
     fn handle_group_edit_supergroup(&mut self, extra: &str, update: &Value) {
         if extra.contains("group_edit:load:dm_sg:") {
-            let data = &mut self.group_edit.data;
-            group_edit_apply_dm_supergroup(data, update);
+            let before = self.group_edit.data.direct_messages_star_count;
+            group_edit_apply_dm_supergroup(&mut self.group_edit.data, update);
+            let after = self.group_edit.data.direct_messages_star_count;
+            if after != before && self.group_edit.state.dm_stars == before {
+                // 草稿还没改过私信价格：跟随回包刷新，别让加载结果被当成用户修改。
+                self.group_edit.state.dm_stars = after;
+            }
             return;
         }
         if extra.contains("group_edit:load:linked_sg:") {
@@ -6045,5 +6062,75 @@ pub(crate) fn group_kind_of(item: &ChatItem) -> GroupKind {
         ChatKind::Group if item.supergroup_id.is_some() => GroupKind::Supergroup,
         ChatKind::Group => GroupKind::BasicGroup,
         _ => GroupKind::Supergroup,
+    }
+}
+
+#[cfg(test)]
+mod group_edit_dirty_tests {
+    use super::*;
+
+    fn open_edit_app() -> App {
+        let mut app = App::new_headless();
+        app.mock = false;
+        app.group_edit.open = true;
+        app.group_edit.chat_id = Some(1);
+        app.group_edit.data.chat_id = 1;
+        app.group_edit.state.sync(&app.group_edit.data);
+        app
+    }
+
+    #[test]
+    fn last_load_response_is_applied_before_the_draft_snapshot() {
+        let mut app = open_edit_app();
+        app.group_edit.data.is_forum = false;
+        app.group_edit.state.page = GroupEditPage::Topics;
+        app.group_edit.loaded_applied = false;
+        app.group_edit.data.loading = true;
+        app.group_edit
+            .pending
+            .insert("group_edit:load:sg:1".to_owned());
+        let update = serde_json::json!({
+            "@type": "supergroup",
+            "id": 1,
+            "is_forum": true,
+            "has_forum_tabs": true,
+        });
+        assert!(app.handle_group_edit_response("supergroup", "group_edit:load:sg:1", &update));
+        assert!(!app.group_edit.data.loading);
+        assert!(app.group_edit.data.is_forum);
+        assert!(app.group_edit.state.topics_enabled);
+        assert!(
+            !pe::has_unsaved_changes(&app.group_edit.data, &app.group_edit.state),
+            "最后一个加载回包落进 data 之后才快照草稿，未编辑不应判脏"
+        );
+    }
+
+    #[test]
+    fn dm_price_load_does_not_count_as_an_edit() {
+        let mut app = open_edit_app();
+        app.group_edit.data.direct_messages_enabled = true;
+        app.group_edit.data.direct_messages_star_count = 0;
+        let mut snapshot = app.group_edit.data.clone();
+        snapshot.chat_id = 0;
+        app.group_edit.state.sync(&snapshot);
+        app.group_edit.state.page = GroupEditPage::DirectMessages;
+        app.group_edit.loaded_applied = true;
+        let update = serde_json::json!({
+            "@type": "supergroup",
+            "id": 2,
+            "paid_message_star_count": 7,
+        });
+        assert!(app.handle_group_edit_response("supergroup", "group_edit:load:dm_sg:2", &update));
+        assert_eq!(app.group_edit.data.direct_messages_star_count, 7);
+        assert_eq!(app.group_edit.state.dm_stars, 7);
+        assert!(!pe::has_unsaved_changes(
+            &app.group_edit.data,
+            &app.group_edit.state
+        ));
+        app.group_edit.state.dm_stars = 9;
+        assert!(pe::has_unsaved_changes(
+            &app.group_edit.data,
+            &app.group_edit.state
+        ));
     }
 }

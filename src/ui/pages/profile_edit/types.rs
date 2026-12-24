@@ -474,6 +474,9 @@ pub struct RestrictedMemberDraft {
     /// Unix 秒；0 = 永久。
     pub until_date: i64,
     pub existing: bool,
+    /// 未修改判定的基准：打开详情时灌入，不随后台数据刷新或时间推移变化。
+    pub original_permissions: GroupPermissions,
+    pub original_until_date: i64,
 }
 
 /// 表情回应模式。
