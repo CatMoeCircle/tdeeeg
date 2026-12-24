@@ -558,6 +558,16 @@ thread_local! {
     static STRIP_SCROLL: Cell<f32> = Cell::new(0.0);
 }
 
+/// 切换账号：丢掉上一个账号发布的故事快照 / 展开条状态与待打开会话。
+///
+/// 新账号的故事列表要等 TDLib 重新下发后才能发布，旧快照不能留到新账号上。
+pub fn reset_account_state() {
+    SNAPSHOT.with(|slot| *slot.borrow_mut() = StorySnapshot::default());
+    STRIP.with(|slot| *slot.borrow_mut() = StripState::default());
+    PENDING_OPEN.with(|slot| slot.set(None));
+    STRIP_SCROLL.with(|slot| slot.set(0.0));
+}
+
 /// 展开 / 收起过渡时长。
 const STRIP_TRANSITION_SECS: f32 = 0.24;
 

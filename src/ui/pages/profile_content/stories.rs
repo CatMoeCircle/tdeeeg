@@ -23,6 +23,11 @@ thread_local! {
     > = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+/// 切换账号：动态封面按 story_id 缓存，而 story id 只属于当前账号，必须整体清空。
+pub(super) fn reset_covers() {
+    STORY_COVERS.with(|covers| covers.borrow_mut().clear());
+}
+
 /// 取动态格封面：优先已落盘的完整文件，否则 minithumbnail；都没有返回 None（交给头像管线占位）。
 fn story_cover_texture(
     ctx: &egui::Context,

@@ -24,6 +24,11 @@ mod media;
 mod people;
 mod stories;
 
+/// 切换账号时清理动态封面贴图缓存（story_id 按账号唯一）。
+pub(crate) fn reset_story_covers() {
+    stories::reset_covers();
+}
+
 use eframe::egui::{Sense, Ui, Vec2};
 
 use crate::store::profile::{MediaKind, MediaTile, ProfileData, ProfileTabKey};

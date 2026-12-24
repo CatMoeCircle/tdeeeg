@@ -601,6 +601,12 @@ pub fn with_installed_mut<R>(f: impl FnOnce(&mut InstalledBackgrounds) -> R) -> 
     INSTALLED.with(|cell| f(&mut cell.borrow_mut()))
 }
 
+/// 切换账号：已安装背景清单与默认背景都是 TDLib 账户级状态，不能带到新账号。
+pub fn reset_account_state() {
+    INSTALLED.with(|cell| *cell.borrow_mut() = InstalledBackgrounds::default());
+    DEFAULT_BACKGROUND.with(|cell| *cell.borrow_mut() = DefaultBackgrounds::default());
+}
+
 // ── 当前默认背景（TDLib 账户级状态，不落盘）──────────────────────────────
 
 /// 明暗两套主题各自的默认背景。

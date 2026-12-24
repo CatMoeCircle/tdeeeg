@@ -1097,6 +1097,16 @@ impl MediaAssetRenderer {
         Self::default()
     }
 
+    /// 切换账号 / 缓存重置：丢掉全部 TGS / 图片 / 动画 WebP 贴图与小图播放器。
+    ///
+    /// 这些缓存都以本地路径为键；旧账号的文件路径已不可用，但纹理仍会攥着显存。
+    pub fn clear(&self) {
+        *self.tgs.borrow_mut() = StickerRuntime::new();
+        self.images.borrow_mut().clear();
+        self.webp_anims.borrow_mut().clear();
+        crate::tdlib::media::sticker_video::clear();
+    }
+
     /// 把本地文件画进 rect；成功返回 true。视频/未知格式/解码失败返回 false，
     /// 由调用方决定画缩略图还是占位（不在这里假装成功）。
     pub fn paint_path(&self, ui: &Ui, path: &Path, rect: egui::Rect) -> bool {
@@ -1448,6 +1458,13 @@ thread_local! {
     /// 格子和消息贴纸的可见性、生命周期都不同，混在一份缓存里会互相淘汰。
     static MESSAGE_WEBP: std::cell::RefCell<MessageWebpRuntime> =
         std::cell::RefCell::new(MessageWebpRuntime::default());
+}
+
+/// 切换账号：清掉消息里的动画 WebP / 贴纸轮廓缓存（按 TDLib file_id / 本地路径）。
+pub fn clear_message_media_caches() {
+    clear_outlines();
+    MESSAGE_WEBP.with(|cell| *cell.borrow_mut() = MessageWebpRuntime::default());
+    crate::tdlib::media::sticker_video::clear();
 }
 
 /// 画消息里动画 WebP 贴纸的当前帧；文件不是动画 / 首帧还没解出来返回 false，

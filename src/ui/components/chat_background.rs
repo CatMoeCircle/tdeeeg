@@ -37,6 +37,12 @@ fn freeform_key(colors: &[Rgb]) -> Vec<u32> {
     colors.iter().map(Rgb::to_u32).collect()
 }
 
+/// 切换账号：清空按文件路径 / 背景 id 缓存的文档贴图与合成贴图，释放旧账号的显存。
+pub fn reset_account_caches() {
+    document::clear();
+    composed::clear();
+}
+
 fn freeform_texture(ui: &Ui, colors: &[Rgb]) -> Option<TextureHandle> {
     let key = freeform_key(colors);
     if let Ok(cache) = freeform_textures().lock() {
@@ -581,6 +587,19 @@ mod document {
         CACHE.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
+    /// 账号切换：全部文档贴图 / 在飞解码 / 失败记录作废（路径属于旧账号目录）。
+    pub(super) fn clear() {
+        if let Ok(mut cache) = cache().lock() {
+            cache.clear();
+        }
+        if let Ok(mut pending) = pending().lock() {
+            pending.clear();
+        }
+        if let Ok(mut failed) = failed().lock() {
+            failed.clear();
+        }
+    }
+
     fn pending() -> &'static Mutex<Vec<Pending>> {
         static PENDING: OnceLock<Mutex<Vec<Pending>>> = OnceLock::new();
         PENDING.get_or_init(|| Mutex::new(Vec::new()))
@@ -936,6 +955,16 @@ mod composed {
     fn state() -> &'static Mutex<State> {
         static STATE: OnceLock<Mutex<State>> = OnceLock::new();
         STATE.get_or_init(|| Mutex::new(State::default()))
+    }
+
+    /// 账号切换：丢掉全部合成贴图、在飞任务与失败记录。
+    pub(super) fn clear() {
+        if let Ok(mut state) = state().lock() {
+            state.cache.clear();
+            state.pending.clear();
+            state.failed.clear();
+            state.last_drain = 0;
+        }
     }
 
     /// 这个矩形能不能走静态预渲染（超过上限的超级宽屏退回逐层绘制）。

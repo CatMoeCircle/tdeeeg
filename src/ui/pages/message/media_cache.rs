@@ -144,6 +144,8 @@ struct DecodeResult {
     key: CacheKey,
     source: PathBuf,
     image: Option<DecodedImage>,
+    /// 发起解码时的缓存代际；切账号 reset 后迟到的旧结果直接丢弃。
+    generation: u64,
 }
 
 struct DecodeWork {
@@ -151,6 +153,7 @@ struct DecodeWork {
     source: PathBuf,
     bytes: Vec<u8>,
     max_edge: u32,
+    generation: u64,
 }
 
 thread_local! {
@@ -164,6 +167,22 @@ thread_local! {
     static UPLOAD_USED: Cell<(usize, usize)> = Cell::new((0, 0));
     static FRAME: RefCell<u64> = RefCell::new(0);
     static DOWNLOAD_MARKS: RefCell<HashMap<i32, Instant>> = RefCell::new(HashMap::new());
+    /// 缓存代际：切账号 / 清缓存时 +1，用在飞解码的 generation 过滤旧账号的迟到结果。
+    static GENERATION: Cell<u64> = Cell::new(1);
+}
+
+/// 清空全部消息媒体缓存（切换账号 / 重建 TDLib 客户端时调用）。
+///
+/// TDLib 的 `file_id` 只是当前客户端会话内的编号，切账号后同一个 id 可能指向另一个
+/// 账户的文件；贴图、解码中标记、下载退避时刻与在飞解码结果都必须一起丢掉，
+/// 否则新账号会沿用旧账号的图片 / 贴纸 / 视频缩略图（串号 / 旧路径）。
+pub fn reset() {
+    GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1).max(1)));
+    ENTRIES.with(|entries| entries.borrow_mut().clear());
+    DECODING.with(|decoding| decoding.borrow_mut().clear());
+    DOWNLOAD_MARKS.with(|marks| marks.borrow_mut().clear());
+    UPLOAD_PASS.with(|pass| pass.set(u64::MAX));
+    UPLOAD_USED.with(|used| used.set((0, 0)));
 }
 
 pub fn resolve_local(file_id: i32, explicit: Option<&Path>) -> Option<PathBuf> {
@@ -681,9 +700,13 @@ pub fn pump(ctx: &Context) {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     });
     if !results.is_empty() {
+        let generation = GENERATION.with(|cell| cell.get());
         ENTRIES.with(|entries| {
             let mut entries = entries.borrow_mut();
             for result in results {
+                if result.generation != generation {
+                    continue;
+                }
                 DECODING.with(|decoding| {
                     decoding.borrow_mut().remove(&result.key);
                 });
@@ -912,6 +935,7 @@ fn ensure_worker() {
                             key: work.key,
                             source: work.source,
                             image,
+                            generation: work.generation,
                         })
                         .is_err()
                     {
@@ -940,6 +964,7 @@ fn queue_decode(key: CacheKey, source: PathBuf, bytes: Vec<u8>, max_edge: u32) -
                     source,
                     bytes,
                     max_edge,
+                    generation: GENERATION.with(|cell| cell.get()),
                 })
                 .is_ok()
             })

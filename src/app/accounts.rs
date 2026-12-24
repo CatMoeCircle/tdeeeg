@@ -259,8 +259,23 @@ impl App {
         // 切换账户后 file_id 会指向另一个账户的文件：媒体落盘表必须一起清空，
         // 否则视频 / 音乐会拿旧账户的路径去播放。
         crate::store::media_files::clear();
+        // 消息媒体贴图 / 在飞解码 / 下载退避：file_id 只在当前客户端内唯一，必须整体重置。
+        crate::ui::pages::message::media_cache::reset();
+        // 贴纸 / 动画 WebP / WebM 图集 / 轮廓 / 反应动画渲染器。
+        crate::ui::components::sticker::clear_message_media_caches();
+        crate::ui::components::emoji::clear_reaction_anim_cache();
+        // 资料页动态封面按 story_id 缓存；故事圆环快照 / 展开条同属上一个账号。
+        crate::ui::pages::profile_content::reset_story_covers();
+        crate::ui::components::story_ring::reset_account_state();
+        // 对话背景：已安装清单 / 默认背景来自 TDLib，文档与合成贴图缓存按旧路径清空。
+        crate::store::chat_background::reset_account_state();
+        crate::ui::components::chat_background::reset_account_caches();
+        // 音乐封面缓存键含 file_id / 本地路径。
+        crate::ui::pages::music_player::clear_cover_textures();
         // 地图缩略图的 file id 同样是按账号的：切账号必须清掉。
         crate::ui::pages::message::map_view::reset();
+        // AI 托管的待回复 / 最近对话 / 限速表绑定上一个账号的 chat_id 与配置：整体丢弃。
+        self.ai_takeover = ai_takeover::TakeoverRuntime::new();
         // 故事（Stories）同样是按账号的：旧账户的圆环 / 播放器 / 已看记录
         // 不能留在新账户上，重新连接后再走 loadActiveStories 播种。
         self.story_store.reset();
@@ -269,7 +284,7 @@ impl App {
         self.story_opened = None;
         self.story_lists_requested = false;
         self.story_self_requested = false;
-        // TODO(egui): reset message media caches when the active account changes.
+        // 以上完成全部账号级媒体缓存重置：消息媒体 / 贴纸 / 表情 / 头像 / 地图 / 故事 / 背景 / 音乐封面。
         self.chat_folders.clear();
         self.main_list_position = -1;
         self.folder_tabs = chat_list::tabs_from_tdlib(&[], -1);

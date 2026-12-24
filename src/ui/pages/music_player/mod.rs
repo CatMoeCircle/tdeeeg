@@ -25,6 +25,7 @@ mod types;
 
 pub use backend::RodioBackend;
 pub(crate) use entry::paint_music_cover;
+pub(crate) use cover::clear_cover_textures;
 pub use entry::{
     entry, entry_height, show_entry, MusicEntryData, MusicEntryOutcome, MusicEntryStyle,
 };

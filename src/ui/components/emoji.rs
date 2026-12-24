@@ -743,6 +743,7 @@ pub fn clear_custom_emoji_cache() {
         cache.text_colored.clear();
         cache.missing.clear();
         cache.missing_seen.clear();
+        cache.renderer.clear();
     });
 }
 
@@ -936,6 +937,7 @@ pub fn clear_reaction_anim_cache() {
         cache.missing.clear();
         cache.missing_seen.clear();
         cache.unavailable.clear();
+        cache.renderer.clear();
     });
 }
 

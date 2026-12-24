@@ -14,6 +14,11 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+/// 切换账号：封面缓存键含 TDLib file_id，旧账号的贴图不能留给新账号复用。
+pub(crate) fn clear_cover_textures() {
+    COVER_TEXTURES.with(|cache| cache.borrow_mut().clear());
+}
+
 pub(super) fn cache_cover_texture(key: String, texture: Option<egui::TextureHandle>) {
     COVER_TEXTURES.with(|cache| {
         let mut cache = cache.borrow_mut();
