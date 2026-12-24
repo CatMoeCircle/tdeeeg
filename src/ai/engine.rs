@@ -196,6 +196,7 @@ fn run_turn(
                 restrict_members: p.restrict_members,
                 can_post: p.can_post,
             }),
+            compress: cfg.tools.iter().any(|name| name == "compress_context"),
         });
         let mut messages = Vec::with_capacity(history.len() + 1);
         messages.push(ChatMessage {
@@ -240,7 +241,15 @@ fn run_turn(
                     issues: Vec::new(),
                 }
             } else {
-                dispatch_tool(cfg, host, &mut tool_ctx, &mut mcp, &call, emit)
+                dispatch_tool(
+                    cfg,
+                    host,
+                    &mut tool_ctx,
+                    &mut mcp,
+                    &call,
+                    emit,
+                    &mut history,
+                )
             };
             let content = tools::reply_text(&call.name, &outcome);
             let is_error = tools::is_error(&outcome);
@@ -319,9 +328,20 @@ pub fn trim_history(history: &mut Vec<ChatMessage>) {
     const MAX_HISTORY: usize = 60;
     if history.len() > MAX_HISTORY {
         let overflow = history.len() - MAX_HISTORY;
-        history.drain(0..overflow);
+        // 压缩摘要固定在队首：裁剪较旧消息时保留它，否则压缩后聊得越久越容易把摘要本身裁掉。
+        if history
+            .first()
+            .is_some_and(super::engine_tools::is_compressed_summary)
+        {
+            history.drain(1..1 + overflow);
+        } else {
+            history.drain(0..overflow);
+        }
     }
-    if let Some(first_user) = history.iter().position(|m| m.role == "user") {
+    if let Some(first_user) = history
+        .iter()
+        .position(|m| m.role == "user" || super::engine_tools::is_compressed_summary(m))
+    {
         if first_user > 0 {
             history.drain(0..first_user);
         }
@@ -716,6 +736,7 @@ fn dispatch_tool(
     mcp: &mut super::mcp::McpPool,
     call: &ChatToolCall,
     emit: &mut dyn FnMut(AiEvent),
+    history: &mut Vec<ChatMessage>,
 ) -> tools::ToolReply {
     let args = match &call.arguments {
         Value::Object(map) => map.clone(),
@@ -827,6 +848,10 @@ fn dispatch_tool(
                 return reply;
             }
         }
+    }
+    if meta.name == "compress_context" {
+        // 通用上下文压缩：直接改当前会话历史（本步之后 engine 会保存并把工具结果回填给模型）。
+        return super::engine_tools::compress_context_history(history, &args);
     }
     super::engine_tools::execute(cfg, host, ctx, &call.name, &args)
 }

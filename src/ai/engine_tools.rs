@@ -1,4 +1,4 @@
-//! AI 工具实现（23 个：22 个通用工具 + 自有 load_skill）。
+//! AI 工具实现（24 个：23 个通用工具 + 自有 load_skill）。
 //!
 //! 引擎（后台线程）负责模型循环与审核，这里只做「审核过了就照确切参数执行」：
 //! - 所有 TDLib 调用走 host.call(HostRequest::Tdlib { request, timeout_ms })，
@@ -12,7 +12,7 @@
 //!              get_chat_by_username / get_message / get_reply_chain / search_messages /
 //!              get_chat_info / get_group_info / get_user_info / get_me / get_members /
 //!              get_member_rights
-//!   图片     → read_image      搜索 → web_search      本地 → set_conversation_title
+//!   图片     → read_image      搜索 → web_search      本地 → set_conversation_title / compress_context
 //!   技能     → load_skill（读取 <数据目录>/skills 下已启用技能的 Markdown 全文）
 //!   写入     → send_message / send_media / edit_message / delete_message / ban_member /
 //!              call_tdlib_method
@@ -2085,6 +2085,107 @@ fn tool_set_conversation_title(
     }
 }
 
+/* ===================== 通用上下文压缩 ===================== */
+
+/// 压缩摘要消息的固定前缀：历史里用它标记「这是较早对话的压缩摘要，不是用户刚说的话」。
+pub const COMPRESSED_SUMMARY_PREFIX: &str = "【此前对话的压缩摘要】";
+/// 压缩后保留的最近消息条数（至少包含当前用户请求与所在轮次的工具调用）。
+const COMPRESS_KEEP_RECENT: usize = 6;
+/// 单次摘要字符上限（超出截断并回 warning，避免工具结果本身撑爆上下文）。
+const COMPRESS_SUMMARY_MAX_CHARS: usize = 4000;
+
+/// 这条消息是不是 [compress_context] 生成的摘要占位。
+pub fn is_compressed_summary(message: &ChatMessage) -> bool {
+    message.role == "user" && message.text.starts_with(COMPRESSED_SUMMARY_PREFIX)
+}
+
+/// 是否是「真实用户发言」（排除压缩摘要占位）。
+fn is_real_user_message(message: &ChatMessage) -> bool {
+    message.role == "user" && !is_compressed_summary(message)
+}
+
+/// 通用上下文压缩：把 `history` 里较早的消息替换成模型写的 `summary`，保留最近若干条。
+///
+/// - 保留边界只落在真实用户消息上：不会拆散 assistant(tool_calls) + tool 结果，也不会
+///   把当前用户请求压进摘要；
+/// - 旧摘要（若存在）属于被替换的较早消息，新摘要覆盖它；
+/// - 历史里没有可压缩的较早消息时返回明确错误（不静默成功）。
+pub fn compress_context_history(
+    history: &mut Vec<ChatMessage>,
+    args: &Map<String, Value>,
+) -> ToolReply {
+    let raw = arg_str(args, "summary").unwrap_or("").trim();
+    if raw.is_empty() {
+        return err(
+            "invalid_args",
+            "参数 summary 不能为空：请写入合并后的完整上下文摘要",
+        );
+    }
+    let mut summary: String = raw.chars().take(COMPRESS_SUMMARY_MAX_CHARS).collect();
+    let truncated = raw.chars().count() > COMPRESS_SUMMARY_MAX_CHARS;
+    // 去掉模型偶尔包上的代码围栏 / 「摘要：」前缀，避免摘要占位里再套一层。
+    summary = summary
+        .trim()
+        .trim_start_matches("~~~")
+        .trim_start_matches("```")
+        .trim()
+        .trim_start_matches("摘要：")
+        .trim_start_matches("摘要:")
+        .trim_start_matches("更新后的完整摘要：")
+        .trim()
+        .to_string();
+    if summary.is_empty() {
+        return err("invalid_args", "参数 summary 去掉围栏 / 前缀后为空");
+    }
+    let Some(mut boundary) = history.iter().rposition(is_real_user_message) else {
+        return err(
+            "nothing_to_compress",
+            "当前会话历史里没有可压缩的对话（缺少用户消息）",
+        );
+    };
+    // 从当前用户请求往前保留到最近 COMPRESS_KEEP_RECENT 条以内，边界始终落在真实用户消息上。
+    while history.len().saturating_sub(boundary) < COMPRESS_KEEP_RECENT {
+        let Some(previous) = history[..boundary].iter().rposition(is_real_user_message) else {
+            break;
+        };
+        boundary = previous;
+    }
+    if boundary == 0 {
+        return err(
+            "nothing_to_compress",
+            "当前会话历史还很短，没有可压缩的较早消息；等对话变长后再调用",
+        );
+    }
+    let removed = boundary;
+    let kept = history.len() - boundary;
+    let tail = history.split_off(boundary);
+    history.clear();
+    history.push(ChatMessage {
+        role: "user".into(),
+        text: format!(
+            "{COMPRESSED_SUMMARY_PREFIX}\n{summary}\n（较早的 {} 条消息已压缩为以上摘要，原始消息不再保留；继续回答当前请求时把它当作已确认的上下文。）",
+            removed
+        ),
+        ..Default::default()
+    });
+    history.extend(tail);
+    let mut opts = EnvOpts::default();
+    if truncated {
+        opts.warnings
+            .push(format!("摘要超过 {COMPRESS_SUMMARY_MAX_CHARS} 字，已截断"));
+    }
+    ToolReply::Result(single_result(
+        "compress_context",
+        json!({
+            "compressed_messages": removed,
+            "kept_messages": kept,
+            "summary_chars": summary.chars().count(),
+            "note": "较早消息已替换为摘要并写入本会话历史；继续回答当前请求，不要重复压缩同一段内容",
+        }),
+        opts,
+    ))
+}
+
 /* ===================== 附件分类 ===================== */
 
 fn local_file(path: &str) -> td::InputFile {
@@ -2871,6 +2972,10 @@ pub fn execute(
         "read_image" => tool_read_image(cfg, host, ctx, args),
         "load_skill" => tool_load_skill(cfg, args),
         "set_conversation_title" => tool_set_conversation_title(cfg, host, ctx, args),
+        "compress_context" => err(
+            "internal",
+            "compress_context 需要引擎直接修改会话历史，不能从通用执行入口调用",
+        ),
         "send_message" => tool_send_message(cfg, host, ctx, args),
         "send_media" => tool_send_media(cfg, host, ctx, args),
         "edit_message" => tool_edit_message(cfg, host, ctx, args),

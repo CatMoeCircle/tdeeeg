@@ -408,6 +408,20 @@ fn build_tools() -> Vec<ToolMeta> {
             ]),
         },
         ToolMeta {
+            name: "compress_context",
+            kind: ToolKind::Local,
+            returns_list: false,
+            needs_approval: false,
+            risk: None,
+            desc: "压缩当前 AI 会话的上下文：把你写好的摘要保存进本次会话历史，替换掉较早的对话消息，只保留最近几条消息（含当前用户请求）。当对话已经很长、接近上下文上限，或用户要求压缩 / 总结当前上下文时调用；任何 AI 对话都可以用，不限于接管。摘要要保留仍有效的：用户目标与偏好、已确认的事实与决定、未完成事项、关键 id / 路径 / 名称；覆盖旧摘要时写合并后的完整摘要，不要只写新增部分，不要编造对话里没有的内容。压缩后继续正常回答用户",
+            params: leak_params(vec![p(
+                "summary",
+                ParamKind::String,
+                true,
+                "更新后的完整上下文摘要（纯文本，不要前言、不要代码围栏；必须保留全部仍有效的旧摘要事实与未完成事项）",
+            )]),
+        },
+        ToolMeta {
             name: "send_message",
             kind: ToolKind::Write,
             returns_list: false,

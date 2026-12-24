@@ -59,6 +59,8 @@ pub struct SystemPromptInput<'a> {
     pub command: Option<&'a str>,
     pub thread: Option<ThreadInfo<'a>>,
     pub perms: Option<TurnPermissions>,
+    /// 本轮是否下发了 compress_context 工具
+    pub compress: bool,
 }
 
 /// 系统提示里列出的技能摘要。
@@ -89,6 +91,9 @@ pub fn system_prompt(i: &SystemPromptInput<'_>) -> String {
     lines.push("写类工具（发送、编辑、删除、封禁、直接调用 TDLib）会先请用户审核；被拒绝后不要换参数、换工具或换路径重试同一操作，直接告诉用户。".to_string());
     lines.push("ban_member 只封禁、不删除消息：不要声称封禁时删除了该成员的消息；删除某人的全部消息只能由用户自己在消息菜单里操作。".to_string());
     lines.push("写类工具必须填写 reason（一句话说明原因）。".to_string());
+    if i.compress {
+        lines.push("当本次对话已经很长、接近上下文上限，或用户要求压缩上下文时，先调用 compress_context 把较早内容压成摘要（summary 写合并旧摘要与既有对话后的完整摘要，保留仍有效的事实、决定、未完成事项与关键 id）；工具会替换较早的消息并保留最近消息，压缩后继续回答当前请求。".to_string());
+    }
 
     if let Some(perms) = i.perms {
         // 群 / 频道：把「能干什么」说清楚；没权限的工具没下发，别让模型去猜或换个工具试
