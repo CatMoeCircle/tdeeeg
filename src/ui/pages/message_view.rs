@@ -978,19 +978,12 @@ pub fn show(
         HeaderAction::More(anchor) => {
             // 「更多」= 弹会话操作菜单
             // 不再跳资料页：菜单条目按会话类型 / 权限 / 状态动态生成（见 header_menu）。
+            // 这里不能早退：菜单只是浮在页面上，下面的消息列表 / 输入条还得照常画。
+            // 早退会让点击「更多」的那一帧整块消息区缺画，下一帧菜单动画才把它带回来，
+            // 看起来就是打开菜单时下方 UI 闪了一下。菜单在下方 ChatHeaderMenu.show 同帧绘制。
             if let Some(chat_menu_state) = header_menu::state(ui.ctx()) {
                 ChatHeaderMenu.toggle(ui.ctx(), &chat_menu_state, anchor);
             }
-            ui.spacing_mut().item_spacing = top_stack_spacing;
-            return MessageViewOutput {
-                actions,
-                scroll: scroll_out,
-                header_band_height: header_band_h,
-                mention_anchor: Some(base_mention),
-                bottom_inset,
-                early_exit: true,
-                ..MessageViewOutput::default()
-            };
         }
         HeaderAction::Profile => {
             actions.push(MessageViewAction::OpenProfile);
