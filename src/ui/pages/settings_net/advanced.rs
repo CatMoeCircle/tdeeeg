@@ -46,8 +46,12 @@ pub fn dismiss_advanced_dialog(ctx: &eframe::egui::Context) -> bool {
 /// 关于页的版本行（appName vX · arch | TDLib Y， 居中一排）。
 fn version_row(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 68.0), Sense::hover());
-    let app = "TDEEG v0.2.6 · x86_64";
-    let tdlib = "TDLib 1.8.29";
+    let app = format!(
+        "TDEEG v{} · {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH
+    );
+    let tdlib = format!("TDLib {}", env!("TD_SCHEMA_VERSION"));
     let ga = ui.painter().layout_no_wrap(
         app.to_owned(),
         FontId::proportional(14.0),

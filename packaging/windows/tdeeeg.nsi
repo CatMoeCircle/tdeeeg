@@ -15,7 +15,7 @@
 Unicode true
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.3.0"
 !endif
 !ifndef SRC_DIR
   !error "SRC_DIR is not defined; pass /DSRC_DIR=<stage>"

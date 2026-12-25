@@ -36,7 +36,7 @@ cd "$ROOT"
 . "$ROOT/packaging/ffmpeg/android-libvpx.sh"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.3.0}"
 IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<<"$VERSION"
 VERSION_CODE=$(( ${V_MAJOR:-0} * 10000 + ${V_MINOR:-0} * 100 + ${V_PATCH:-0} ))
 [ "$VERSION_CODE" -gt 0 ] || VERSION_CODE=1

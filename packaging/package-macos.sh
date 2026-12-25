@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.3.0}"
 ARCH="$(uname -m)"
 EXE="tdeeeg"
 PROFILE_DIR="target/release"

@@ -1,6 +1,6 @@
 [package]
 name = "tdeeeg"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "用 Rust 与 egui 编写的第三方 Telegram 桌面客户端"
 license = "AGPL-3.0-only"
