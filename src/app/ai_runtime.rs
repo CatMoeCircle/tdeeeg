@@ -495,6 +495,7 @@ impl App {
             context_length: model.context_length as u64,
             sees_images: model.modality & 2 != 0,
             tools: enabled,
+            compress_context_prompt: extra.compress_context_prompt.clone(),
             mcp_servers,
             skills,
             hosted_web_search,

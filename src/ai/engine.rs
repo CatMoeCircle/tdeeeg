@@ -62,6 +62,8 @@ pub struct TurnConfig {
     pub sees_images: bool,
     /// 下发给模型的工具名
     pub tools: Vec<String>,
+    /// compress_context 的摘要要求（用户自定义优先，空 / 全空白回落到内置默认）
+    pub compress_context_prompt: String,
     /// 启用的 MCP 服务器（每轮开始时连接并列出工具）
     pub mcp_servers: Vec<super::mcp::McpServerConfig>,
     /// 启用的技能 Markdown（系统提示列摘要，load_skill 按需读全文）
@@ -197,6 +199,7 @@ fn run_turn(
                 can_post: p.can_post,
             }),
             compress: cfg.tools.iter().any(|name| name == "compress_context"),
+            compress_prompt: &cfg.compress_context_prompt,
         });
         let mut messages = Vec::with_capacity(history.len() + 1);
         messages.push(ChatMessage {

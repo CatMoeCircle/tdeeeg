@@ -303,6 +303,8 @@ pub struct AiExtra {
     pub collapse_tool_calls: bool,
     /// 工具清单
     pub tools: Vec<AiToolEntry>,
+    /// 通用 compress_context 工具的摘要要求（模型可见；用户可自己编辑，留空 = 内置默认）
+    pub compress_context_prompt: String,
     /// 停用的技能名（技能文件来自 `<数据目录>/skills`）
     pub skills_disabled: Vec<String>,
     /// 扫描到的技能（仅界面状态；由 App 在页面渲染前刷新）
@@ -459,6 +461,11 @@ impl AiExtra {
         if self.takeover_compress_prompt.trim().is_empty() {
             self.takeover_compress_prompt =
                 crate::ai::takeover::DEFAULT_COMPRESS_PROMPT.to_string();
+        }
+        // 通用压缩工具的摘要要求：老配置 / 首次进入时填内置默认，之后用户在 AI 工具页里自己改。
+        if self.compress_context_prompt.trim().is_empty() {
+            self.compress_context_prompt =
+                crate::ai::prompts::DEFAULT_COMPRESS_CONTEXT_PROMPT.to_string();
         }
         if self.max_tokens == 0 {
             self.max_tokens = 8192;

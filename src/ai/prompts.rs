@@ -5,6 +5,9 @@
 
 use crate::ai::tools::MARKDOWN_V2_GUIDE;
 
+/// 通用 compress_context 工具的内置摘要要求（用户可在设置里换成自己的；留空 = 用它）。
+pub const DEFAULT_COMPRESS_CONTEXT_PROMPT: &str = "用要点总结当前对话，保留仍有效的事实、决定、未完成事项与关键 id / 路径 / 名称；覆盖旧摘要时写合并后的完整摘要，不要只写新增部分，不要编造对话里没有的内容。";
+
 /// 输入框 / 命令菜单 → 追加给模型的一段 prompt。
 /// 用户消息保持原样（活动条 / 历史里显示的就还是用户打的那句），这里只给提示。
 pub const COMMAND_PROMPTS: &[(&str, &str)] = &[(
@@ -61,6 +64,8 @@ pub struct SystemPromptInput<'a> {
     pub perms: Option<TurnPermissions>,
     /// 本轮是否下发了 compress_context 工具
     pub compress: bool,
+    /// compress_context 的摘要要求（用户自定义优先，空 / 全空白回落到内置默认）
+    pub compress_prompt: &'a str,
 }
 
 /// 系统提示里列出的技能摘要。
@@ -92,7 +97,12 @@ pub fn system_prompt(i: &SystemPromptInput<'_>) -> String {
     lines.push("ban_member 只封禁、不删除消息：不要声称封禁时删除了该成员的消息；删除某人的全部消息只能由用户自己在消息菜单里操作。".to_string());
     lines.push("写类工具必须填写 reason（一句话说明原因）。".to_string());
     if i.compress {
-        lines.push("当本次对话已经很长、接近上下文上限，或用户要求压缩上下文时，先调用 compress_context 把较早内容压成摘要（summary 写合并旧摘要与既有对话后的完整摘要，保留仍有效的事实、决定、未完成事项与关键 id）；工具会替换较早的消息并保留最近消息，压缩后继续回答当前请求。".to_string());
+        let requirement = if i.compress_prompt.trim().is_empty() {
+            DEFAULT_COMPRESS_CONTEXT_PROMPT
+        } else {
+            i.compress_prompt.trim()
+        };
+        lines.push(format!("当本次对话已经很长、接近上下文上限，或用户要求压缩上下文时，先调用 compress_context 把较早内容压成摘要（summary 写合并旧摘要与既有对话后的完整摘要）；工具会替换较早的消息并保留最近消息，压缩后继续回答当前请求。压缩摘要必须满足以下要求：{requirement}"));
     }
 
     if let Some(perms) = i.perms {

@@ -189,6 +189,7 @@ pub struct AiAccountSettings {
     pub switch_button: bool,
     pub collapse_tool_calls: bool,
     pub tools: Vec<AiToolEntry>,
+    pub compress_context_prompt: String,
     pub skills_disabled: Vec<String>,
     pub mcp_servers: Vec<AiMcpServer>,
     pub max_tokens: u32,
@@ -213,6 +214,7 @@ impl AiAccountSettings {
             switch_button: extra.switch_button,
             collapse_tool_calls: extra.collapse_tool_calls,
             tools: extra.tools.clone(),
+            compress_context_prompt: extra.compress_context_prompt.clone(),
             skills_disabled: extra.skills_disabled.clone(),
             mcp_servers: extra.mcp_servers.clone(),
             max_tokens: extra.max_tokens,
@@ -236,6 +238,7 @@ impl AiAccountSettings {
         extra.switch_button = self.switch_button;
         extra.collapse_tool_calls = self.collapse_tool_calls;
         extra.tools = self.tools;
+        extra.compress_context_prompt = self.compress_context_prompt;
         extra.skills_disabled = self.skills_disabled;
         extra.mcp_servers = self.mcp_servers;
         extra.max_tokens = self.max_tokens;

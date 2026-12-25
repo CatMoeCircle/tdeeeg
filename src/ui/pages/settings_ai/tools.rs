@@ -2,15 +2,17 @@
 
 use super::types::{
     ai_modal_actions, ai_modal_frame, ai_modal_title, amber_fill, chip_button, chip_width,
-    clipped_text, field_rect, inset_panel, pad_card, text_w, wrap_job, wrapped, AMBER, AMBER_SOFT,
-    BLUE, BLUE_SOFT,
+    clipped_text, field_bg, field_rect, inset_panel, pad_card, text_w, wrap_job, wrapped, AMBER,
+    AMBER_SOFT, BLUE, BLUE_SOFT,
 };
 use crate::settings::Settings;
 use crate::theme;
 use crate::ui::components::settings_kit::{self as kit, PageOutcome};
 use crate::ui::components::widgets;
 use crate::ui::pages::settings_page::SettingsCommand;
-use eframe::egui::{self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Ui, Vec2};
+use eframe::egui::{
+    self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
+};
 
 const TOOL_KINDS: [&str; 3] = ["own.common.read", "own.common.write", "own.common.local"];
 
@@ -82,6 +84,70 @@ fn stacked_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String, secre
     field_rect(ui, fr, hint, value, secret, 13.5)
 }
 
+/// compress_context 的摘要要求：标题 + Reset + 多行输入框。
+/// 留空 = 内置默认；改动从下一轮起生效（系统提示每轮重建）。
+fn compress_prompt_field(ui: &mut Ui, value: &mut String) -> bool {
+    let mut changed = false;
+    let (label_row, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+    widgets::text(
+        ui,
+        Pos2::new(label_row.left(), label_row.top() + 6.0),
+        "own.ai_settings.context_compression_prompt",
+        12.0,
+        theme::text_muted(),
+    );
+    let reset_w = chip_width(ui, "Reset");
+    let reset_rect = Rect::from_center_size(
+        Pos2::new(label_row.right() - reset_w * 0.5, label_row.center().y),
+        Vec2::new(reset_w, 26.0),
+    );
+    let is_builtin = value.trim() == crate::ai::prompts::DEFAULT_COMPRESS_CONTEXT_PROMPT;
+    if chip_button(
+        ui,
+        reset_rect,
+        "Reset",
+        0,
+        !is_builtin,
+        ui.scope_id().with("compress_context_prompt_reset"),
+    ) {
+        *value = crate::ai::prompts::DEFAULT_COMPRESS_CONTEXT_PROMPT.to_string();
+        changed = true;
+    }
+    ui.add_space(4.0);
+    let (prompt_rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 104.0), Sense::hover());
+    ui.painter().rect_filled(prompt_rect, 8.0, field_bg());
+    ui.painter().rect_stroke(
+        prompt_rect,
+        8.0,
+        Stroke::new(1.0, theme::divider()),
+        StrokeKind::Inside,
+    );
+    let mut prompt_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(prompt_rect.shrink2(Vec2::new(10.0, 8.0)))
+            .layout(Layout::left_to_right(Align::TOP)),
+    );
+    if prompt_ui
+        .add(
+            egui::TextEdit::multiline(value)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::same(0))
+                .hint_text(crate::i18n::tr_owned(
+                    "own.ai_settings.leave_blank_use_the_built_in_prompt",
+                ))
+                .font(FontId::proportional(13.0))
+                .desired_width(prompt_rect.width() - 20.0)
+                .desired_rows(4),
+        )
+        .changed()
+    {
+        changed = true;
+    }
+    changed
+}
+
 // ═══════════════════════════════════════════════════════════
 // AI 工具
 // ═══════════════════════════════════════════════════════════
@@ -103,7 +169,8 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         // ── 搜索工具：接口地址 / 模型 / Key 都可以单独配 ──
         kit::section_header(ui, "own.common.search_tool");
         pad_card(ui, 16.0, |ui| {
-            let desc = "own.common.search_the_public_web_leave_the_endpoint_empty_to_use_the_curren";
+            let desc =
+                "own.common.search_the_public_web_leave_the_endpoint_empty_to_use_the_curren";
             let (_head, ctrl) = card_head(ui, "web_search", desc, true, 13.5);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -185,9 +252,11 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         extra.search_key_saved = !extra.search_key_draft.trim().is_empty();
                         extra.search_key_draft.clear();
                         note = Some(if extra.search_key_saved {
-                            crate::i18n::tr_owned("own.ai_settings.search_api_key_saved_demo").to_owned()
+                            crate::i18n::tr_owned("own.ai_settings.search_api_key_saved_demo")
+                                .to_owned()
                         } else {
-                            crate::i18n::tr_owned("own.ai_settings.search_api_key_cleared_demo").to_owned()
+                            crate::i18n::tr_owned("own.ai_settings.search_api_key_cleared_demo")
+                                .to_owned()
                         });
                         changed = true;
                     }
@@ -288,6 +357,19 @@ pub fn ai_tools_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
             });
             ui.add_space(8.0);
+        }
+        // compress_context 启用时显示它的摘要要求（和开关同一张工具清单里，紧跟工具卡片）。
+        if extra
+            .tools
+            .iter()
+            .any(|tool| tool.name == "compress_context" && tool.enabled)
+        {
+            ui.add_space(8.0);
+            pad_card(ui, 12.0, |ui| {
+                if compress_prompt_field(ui, &mut extra.compress_context_prompt) {
+                    changed = true;
+                }
+            });
         }
         ui.add_space(24.0);
     });
