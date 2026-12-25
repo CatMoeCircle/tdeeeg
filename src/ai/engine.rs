@@ -1,7 +1,7 @@
 //! AI agent 循环（后台线程）。
 //!
 //! 组装 system prompt -> 流式调用模型 ->
-//! 工具调用经审核 / 执行 -> 结果回填 -> 再调，直到模型不再要工具或到上限（8 轮）。
+//! 工具调用经审核 / 执行 -> 结果回填 -> 再调，直到模型不再要工具或用户停止。
 //! 工具执行通过 AiHost 同步请求 UI 线程（见 crate::ai::host 的模块注释）。
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +17,6 @@ use super::protocol::{
 };
 use super::{prompts, tools};
 
-/// 单轮最多调用模型 8 次（防跑飞）。
-pub const MAX_STEPS: usize = 8;
 /// 流式断流重试上限（只在已经收到内容后）。
 pub const MAX_STREAM_RETRIES: usize = 5;
 
@@ -126,7 +124,7 @@ fn run_turn(
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    let first = history.is_empty();
+    let mut first = history.is_empty();
     history.push(ChatMessage {
         role: "user".into(),
         text: cfg.text.clone(),
@@ -176,14 +174,14 @@ fn run_turn(
         pending_images: Vec::new(),
     };
 
-    for step in 0..MAX_STEPS {
+    loop {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let system = prompts::system_prompt(&prompts::SystemPromptInput {
             chat_id: cfg.chat_id,
             title: &title,
-            first: first && step == 0,
+            first,
             search: web_search_available(cfg),
             skills: &skill_summaries,
             quote: cfg.quote,
@@ -201,6 +199,7 @@ fn run_turn(
             compress: cfg.tools.iter().any(|name| name == "compress_context"),
             compress_prompt: &cfg.compress_context_prompt,
         });
+        first = false;
         let mut messages = Vec::with_capacity(history.len() + 1);
         messages.push(ChatMessage {
             role: "system".into(),
@@ -302,12 +301,6 @@ fn run_turn(
 
     trim_history(&mut history);
     save(host, cfg, &history);
-    if !cancel.load(Ordering::Relaxed) {
-        emit(AiEvent::Notify {
-            level: "warning".into(),
-            text: "AI 工具调用已达上限，本轮已停止".to_string(),
-        });
-    }
     Ok(())
 }
 
