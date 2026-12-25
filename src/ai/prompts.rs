@@ -145,6 +145,10 @@ pub fn system_prompt(i: &SystemPromptInput<'_>) -> String {
     lines.push(format!(
         "发送带格式的文本时（send_message / send_media / edit_message 的正文与描述统一按 MarkdownV2 解析，没有纯文本模式）：{MARKDOWN_V2_GUIDE}"
     ));
+    lines.push(
+        "回复用户时的正文用 Markdown 展示（**粗体**、_斜体_、标题、列表、表格、引用、代码块）；不用套用上面发送用的 MarkdownV2 逐字符转义。"
+            .to_string(),
+    );
     lines.push(format!("当前会话标题：「{}」。", i.title));
 
     match i.thread {
