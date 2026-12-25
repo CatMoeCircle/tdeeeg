@@ -182,7 +182,8 @@ impl super::AiInputState {
         match open {
             AiInputMenu::Sources => {
                 let name = crate::i18n::tr_owned("AttachPhoto");
-                let desc = crate::i18n::tr_owned("own.common.pick_from_this_device_and_send_to_the_ai");
+                let desc =
+                    crate::i18n::tr_owned("own.common.pick_from_this_device_and_send_to_the_ai");
                 if !query.is_empty()
                     && !name.to_lowercase().contains(&query)
                     && !"files".contains(&query)
@@ -255,9 +256,10 @@ impl super::AiInputState {
         }
     }
 
-    /// 纯状态发送入口，便于业务层和测试复用；busy 时返回 None，由 UI 返回 Stop。
+    /// 纯状态发送入口，便于业务层和测试复用：只要有内容就取出，运行中也可作为「插话」发送。
+    /// 是否按停止处理由 UI 按 `busy && !can_send()` 决定。
     pub fn take_send_payload(&mut self) -> Option<PromptSend> {
-        if self.busy || !self.can_send() {
+        if !self.can_send() {
             return None;
         }
         let (provider, model) = self
@@ -369,7 +371,10 @@ impl super::AiInputState {
         if !model.thinks {
             return Vec::new();
         }
-        let mut out = vec![crate::i18n::tr_owned("Close"), crate::i18n::tr_owned("Default")];
+        let mut out = vec![
+            crate::i18n::tr_owned("Close"),
+            crate::i18n::tr_owned("Default"),
+        ];
         if model.levels.is_empty() {
             out.extend(["low".to_owned(), "medium".to_owned(), "high".to_owned()]);
         } else {
@@ -458,12 +463,14 @@ impl super::AiInputState {
     }
 
     pub(super) fn send_or_stop(&mut self) -> Vec<AiInputAction> {
-        if self.busy {
-            vec![AiInputAction::Stop]
-        } else if let Some(payload) = self.take_send_payload() {
-            vec![AiInputAction::Send(payload)]
-        } else {
-            Vec::new()
+        // 运行中但草稿为空 = 停止；有草稿 = 发送插话（当前 step 结束后插入）。
+        if self.busy && !self.can_send() {
+            return vec![AiInputAction::Stop];
+        }
+        match self.take_send_payload() {
+            Some(payload) => vec![AiInputAction::Send(payload)],
+            None if self.busy => vec![AiInputAction::Stop],
+            None => Vec::new(),
         }
     }
 
@@ -506,12 +513,14 @@ impl super::AiInputState {
         let max_target = if self.effort_maxed() { 1.0 } else { 0.0 };
         self.max_alpha += (max_target - self.max_alpha) * (1.0 - (-dt / 0.11).exp());
 
-        let morph_target = if self.busy { 1.0 } else { 0.0 };
+        // 运行中且草稿为空才是停止键；一旦输入了插话内容，按钮变回发送箭头。
+        let stop_mode = self.busy && !self.can_send();
+        let morph_target = if stop_mode { 1.0 } else { 0.0 };
         if (morph_target - self.morph_target).abs() > f32::EPSILON {
             self.morph_from = self.morph;
             self.morph_target = morph_target;
             self.morph_start = now;
-            self.morph_dir = if self.busy { 1.0 } else { -1.0 };
+            self.morph_dir = if stop_mode { 1.0 } else { -1.0 };
         }
         let progress = (now - self.morph_start).as_secs_f32() / 0.24;
         self.morph = if progress < 1.0 {

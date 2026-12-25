@@ -150,6 +150,10 @@ impl super::AiInputState {
                 }
             }
             None => {
+                // 运行中输入框有内容时 Enter 发送插话；要停止用 Esc（按钮在有草稿时也是发送）。
+                if has_focus && self.busy && consume_key(ui, egui::Key::Escape) {
+                    return vec![AiInputAction::Stop];
+                }
                 if has_focus
                     && ui.input(|input| input.modifiers.is_none())
                     && consume_key(ui, egui::Key::Enter)
@@ -249,7 +253,9 @@ impl super::AiInputState {
                     ui.set_width(size.x - MENU_PAD * 2.0);
                     if rows.is_empty() {
                         let text = if open == AiInputMenu::Models {
-                            crate::i18n::tr_owned("own.common.no_provider_has_models_yet_add_one_below")
+                            crate::i18n::tr_owned(
+                                "own.common.no_provider_has_models_yet_add_one_below",
+                            )
                         } else {
                             crate::i18n::tr_owned("own.overlays.no_results_for").replacen(
                                 "{}",
@@ -390,7 +396,9 @@ impl super::AiInputState {
         );
         x += name_w + 10.0;
         let desc = if row.disabled {
-            crate::i18n::tr_owned("own.common.this_model_can_t_take_images_tick_image_in_its_modality_in_ai_se")
+            crate::i18n::tr_owned(
+                "own.common.this_model_can_t_take_images_tick_image_in_its_modality_in_ai_se",
+            )
         } else {
             row.desc.clone()
         };

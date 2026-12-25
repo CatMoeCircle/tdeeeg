@@ -76,6 +76,18 @@ pub enum HostRequest {
     ClearTurn { chat_id: i64 },
     /// 数据目录（read_image 等工具拼路径用）。
     DataDir,
+    /// 取走本轮运行期间用户插入的消息（引擎在每个 step 结束时调用；返回 Vec<AiUserInsert>）。
+    TakeUserInserts { chat_id: i64 },
+}
+
+/// 模型运行中用户插入的一条消息：当前 step 结束后作为 user 消息进入 history。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiUserInsert {
+    pub text: String,
+    pub images: Vec<String>,
+    pub quote: Option<(i64, i64)>,
+    pub command: Option<String>,
 }
 
 /// Snapshot 的种类。

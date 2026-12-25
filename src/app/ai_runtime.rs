@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::ai::engine::{self, TurnConfig, TurnPermissions};
-use crate::ai::host::{AiEvent, EntryPatch, HostCall, HostRequest, HostResult, SnapshotKind};
+use crate::ai::host::{
+    AiEvent, AiUserInsert, EntryPatch, HostCall, HostRequest, HostResult, SnapshotKind,
+};
 use crate::ai::mcp;
 use crate::ai::protocol::RemoteModel;
 use crate::ai::secrets::McpSecrets;
@@ -57,13 +59,23 @@ impl Default for AiTurnView {
     }
 }
 
+/// 模型运行中用户插话的一条队列项：记录发送参数，step 结束后由引擎取走。
+#[derive(Debug, Clone)]
+struct AiQueuedInsert {
+    chat_id: i64,
+    payload: PromptSend,
+    quote: Option<(i64, i64)>,
+}
+
 /// 技能导入的统一反馈（桌面文件选择器与 Android SAF 共用）。
 fn report_skill_import(imported: usize, skipped: usize) {
     if imported == 0 && skipped == 0 {
         return;
     }
     if imported == 0 {
-        toast::warning(crate::i18n::tr_owned("own.settings-misc.no_importable_md_skill_files_were_selected"));
+        toast::warning(crate::i18n::tr_owned(
+            "own.settings-misc.no_importable_md_skill_files_were_selected",
+        ));
     } else if skipped > 0 {
         toast::success(crate::i18n::tr_fmt(
             "own.settings-misc.imported_skill_files_skipped",
@@ -109,6 +121,8 @@ pub(crate) struct AiUi {
     pub store: ConversationStore,
     store_account: String,
     pub turns: HashMap<i64, AiTurnView>,
+    /// 本轮运行期间用户插入的消息（引擎每个 step 结束通过 TakeUserInserts 取走）
+    queued_inserts: Vec<AiQueuedInsert>,
     host_rx: Option<Receiver<HostCall>>,
     host_tx: Option<Sender<HostResult>>,
     events_rx: Option<Receiver<AiEvent>>,
@@ -159,6 +173,7 @@ impl Default for AiUi {
             store: ConversationStore::empty(),
             store_account: String::new(),
             turns: HashMap::new(),
+            queued_inserts: Vec::new(),
             host_rx: None,
             host_tx: None,
             events_rx: None,
@@ -277,6 +292,7 @@ impl App {
         }
         self.ai.store_account = account;
         self.ai.turns.clear();
+        self.ai.queued_inserts.clear();
     }
 
     /// 扫描 `<数据目录>/skills` 下的技能 Markdown，节流到每秒一次；`force` 立即扫。
@@ -342,7 +358,9 @@ impl App {
             return Err("own.appdata.model_id_is_empty".to_string());
         }
         if provider.api_key.trim().is_empty() {
-            return Err("own.appdata.no_api_key_saved_fill_it_in_under_settings_ai_provider".to_string());
+            return Err(
+                "own.appdata.no_api_key_saved_fill_it_in_under_settings_ai_provider".to_string(),
+            );
         }
         Ok((provider, model))
     }
@@ -394,6 +412,14 @@ impl App {
                 return false;
             }
         };
+        self.ai_start_turn_in_chat(chat_id, payload)
+    }
+
+    /// 启动一轮；同一聊天正忙时改为把 payload 排进「运行中插话」队列，当前 step 结束后生效。
+    fn ai_start_turn_in_chat(&mut self, chat_id: i64, payload: PromptSend) -> bool {
+        if self.ai.busy(chat_id) {
+            return self.ai_queue_insert(chat_id, payload);
+        }
         if self.ai.any_busy() {
             // 原生版只有一条引擎通道（每聊天一个 Promise）：别的聊天在跑时先不并发。
             toast::warning("还有一轮 AI 在进行，请等它结束");
@@ -537,6 +563,25 @@ impl App {
         true
     }
 
+    /// 排进运行中插话队列：等当前 step 结束，引擎会把它追加成一条 user 消息。
+    fn ai_queue_insert(&mut self, chat_id: i64, payload: PromptSend) -> bool {
+        let quote = self
+            .chat_actions
+            .composer
+            .reply_to
+            .map(|message_id| (chat_id, message_id));
+        self.chat_actions.composer.reply_to = None;
+        self.chat_actions.composer.reply_quote = None;
+        self.chat_actions.composer.reply_poll_option = None;
+        self.ai.queued_inserts.push(AiQueuedInsert {
+            chat_id,
+            payload,
+            quote,
+        });
+        toast::info("已插话：当前步骤结束后进入本轮");
+        true
+    }
+
     /// 停止当前轮。
     pub(crate) fn ai_cancel(&mut self) {
         if let Some(cancel) = &self.ai.cancel {
@@ -667,9 +712,9 @@ impl App {
                 .map(|probe| match probe.rx.try_recv() {
                     Ok(result) => Some(result),
                     Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        Some(Err("own.settings-misc.the_background_task_ended_unexpectedly".to_string()))
-                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+                        "own.settings-misc.the_background_task_ended_unexpectedly".to_string(),
+                    )),
                 });
         if let Some(Some(result)) = probe_outcome {
             if let Some(probe) = self.ai.provider_probe.take() {
@@ -702,7 +747,10 @@ impl App {
                             provider.test_state = 2;
                             provider.available_models.clear();
                         }
-                        toast::error(crate::i18n::tr_fmt("own.settings-misc.connection_failed", &[error]));
+                        toast::error(crate::i18n::tr_fmt(
+                            "own.settings-misc.connection_failed",
+                            &[error],
+                        ));
                     }
                 }
             }
@@ -839,6 +887,7 @@ impl App {
             let _ = self.ai.store.clear_turn(chat_id);
         }
         self.ai.active_chat = 0;
+        let clean_finish = error.is_none() && !stopped;
         match (error, stopped) {
             (Some(error), _) => {
                 eprintln!("[ai] 本轮失败：{error}");
@@ -851,6 +900,36 @@ impl App {
             }
             (None, false) => toast::success("own.appdata.i_finished_this_turn"),
             (None, true) => {}
+        }
+        self.ai_resume_queued_inserts(chat_id, clean_finish);
+    }
+
+    /// 一轮结束后处理没赶上门槛的「插话」：正常收尾且还在同一聊天时直接接着开一轮，
+    /// 避免刚入队、引擎却已经过了最后 step 边界导致文字丢掉；出错 / 用户停止则按
+    /// 停止语义丢弃队列（不然停止后又会自动起一轮）。
+    fn ai_resume_queued_inserts(&mut self, chat_id: i64, clean_finish: bool) {
+        if !self.ai.queued_inserts.iter().any(|q| q.chat_id == chat_id) {
+            return;
+        }
+        if !clean_finish || self.selected_chat != Some(chat_id) {
+            self.ai.queued_inserts.retain(|q| q.chat_id != chat_id);
+            return;
+        }
+        let Some(index) = self
+            .ai
+            .queued_inserts
+            .iter()
+            .position(|q| q.chat_id == chat_id)
+        else {
+            return;
+        };
+        let queued = self.ai.queued_inserts.remove(index);
+        if let Some((_, message_id)) = queued.quote {
+            self.chat_actions.composer.reply_to = Some(message_id);
+        }
+        let payload = queued.payload.clone();
+        if !self.ai_start_turn_in_chat(chat_id, queued.payload) {
+            self.ai_input.restore_payload(payload);
         }
     }
 
@@ -1047,6 +1126,26 @@ impl App {
             HostRequest::ClearTurn { chat_id } => {
                 self.ai.store.clear_turn(chat_id);
                 let _ = reply.send(HostResult::Ok { value: Value::Null });
+                return;
+            }
+            HostRequest::TakeUserInserts { chat_id } => {
+                let mut out = Vec::new();
+                self.ai.queued_inserts.retain(|item| {
+                    if item.chat_id == chat_id {
+                        out.push(AiUserInsert {
+                            text: item.payload.text.clone(),
+                            images: item.payload.attachments.clone(),
+                            quote: item.quote,
+                            command: item.payload.command.clone(),
+                        });
+                        false
+                    } else {
+                        true
+                    }
+                });
+                let _ = reply.send(HostResult::Ok {
+                    value: serde_json::to_value(out).unwrap_or(Value::Null),
+                });
                 return;
             }
             HostRequest::DataDir => {
@@ -1805,7 +1904,10 @@ impl App {
         let custom_headers = match crate::ai::protocol::parse_custom_headers(&provider.headers) {
             Ok(headers) => headers,
             Err(error) => {
-                toast::error(crate::i18n::tr_fmt("own.settings-misc.invalid_custom_request_headers", &[error]));
+                toast::error(crate::i18n::tr_fmt(
+                    "own.settings-misc.invalid_custom_request_headers",
+                    &[error],
+                ));
                 return;
             }
         };
@@ -2004,7 +2106,10 @@ impl App {
             }
         };
         let Some((endpoint, format, api_key, model, headers)) = self.ai_takeover_target() else {
-            self.ai_takeover_status(&job.title, "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai");
+            self.ai_takeover_status(
+                &job.title,
+                "own.appdata.last_failure_ai_provider_model_not_configured_settings_ai",
+            );
             return;
         };
         let title = job.title.clone();
@@ -2173,11 +2278,17 @@ impl App {
         let (state, text) = match result {
             Ok(tools) => (
                 2u8,
-                crate::i18n::tr_fmt("own.settings-misc.connected_tools", &[tools.len().to_string()]),
+                crate::i18n::tr_fmt(
+                    "own.settings-misc.connected_tools",
+                    &[tools.len().to_string()],
+                ),
             ),
             Err(error) => {
                 eprintln!("[mcp] 测试连接 {name} 失败：{error}");
-                (3u8, crate::i18n::tr_fmt("own.settings-misc.connection_failed", &[error]))
+                (
+                    3u8,
+                    crate::i18n::tr_fmt("own.settings-misc.connection_failed", &[error]),
+                )
             }
         };
         for server in &mut self.settings.ai_extra.mcp_servers {
@@ -2204,8 +2315,13 @@ impl App {
                 Err(error) => {
                     let message = match error.as_str() {
                         "busy" => crate::i18n::tr_owned("own.settings-misc.choosing_files"),
-                        "no_activity" => crate::i18n::tr_owned("own.settings-misc.no_window_is_available_right_now"),
-                        _ => crate::i18n::tr_fmt("own.settings-misc.ouldn_t_open_the_file_picker", &[error]),
+                        "no_activity" => crate::i18n::tr_owned(
+                            "own.settings-misc.no_window_is_available_right_now",
+                        ),
+                        _ => crate::i18n::tr_fmt(
+                            "own.settings-misc.ouldn_t_open_the_file_picker",
+                            &[error],
+                        ),
                     };
                     toast::warning(message);
                 }
@@ -2250,8 +2366,13 @@ impl App {
                 "launch_failed" | "no_activity" | "read_failed" => {
                     crate::i18n::tr_owned("own.settings-misc.couldn_t_open_the_file_picker")
                 }
-                "mkdir_failed" => crate::i18n::tr_owned("own.settings-misc.couldn_t_create_the_skills_folder"),
-                other => crate::i18n::tr_fmt("own.settings-misc.file_selection_failed", &[other.to_string()]),
+                "mkdir_failed" => {
+                    crate::i18n::tr_owned("own.settings-misc.couldn_t_create_the_skills_folder")
+                }
+                other => crate::i18n::tr_fmt(
+                    "own.settings-misc.file_selection_failed",
+                    &[other.to_string()],
+                ),
             };
             toast::error(message);
             return;

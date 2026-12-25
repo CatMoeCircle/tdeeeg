@@ -11,7 +11,9 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::host::{AiActivityEntry, AiEvent, AiHost, EntryPatch, HostRequest, SnapshotKind};
+use super::host::{
+    AiActivityEntry, AiEvent, AiHost, AiUserInsert, EntryPatch, HostRequest, SnapshotKind,
+};
 use super::protocol::{
     ChatClient, ChatMessage, ChatReply, ChatStreamEvent, ChatToolCall, ChatUsage, Format,
 };
@@ -230,9 +232,13 @@ fn run_turn(
             ..Default::default()
         });
         if client_calls.is_empty() {
+            let inserted = append_user_inserts(host, cfg, &mut history, emit);
             trim_history(&mut history);
             save(host, cfg, &history);
-            return Ok(());
+            if !inserted {
+                return Ok(());
+            }
+            continue;
         }
 
         for call in client_calls {
@@ -284,11 +290,14 @@ fn run_turn(
                 ..Default::default()
             });
         }
-        trim_history(&mut history);
-        save(host, cfg, &history);
         if cancel.load(Ordering::Relaxed) {
             break;
         }
+        // 这一步（模型回复 + 工具执行）结束了：把运行期间用户插的话追加进 history，
+        // 紧接着的下一轮模型调用会看到它。
+        append_user_inserts(host, cfg, &mut history, emit);
+        trim_history(&mut history);
+        save(host, cfg, &history);
         title = host
             .call(HostRequest::Snapshot {
                 kind: SnapshotKind::ChatTitle,
@@ -317,6 +326,53 @@ fn save(host: &mut dyn AiHost, cfg: &TurnConfig, history: &[ChatMessage]) {
         conversation_id: cfg.conversation_id.clone(),
         messages: history.to_vec(),
     });
+}
+
+/// 取走运行期间用户插的话（UI 线程队列）并追加成 user 消息。
+/// 返回是否真的插入了消息；没有插话 = false（本轮可以按原逻辑结束）。
+fn append_user_inserts(
+    host: &mut dyn AiHost,
+    cfg: &TurnConfig,
+    history: &mut Vec<ChatMessage>,
+    emit: &mut dyn FnMut(AiEvent),
+) -> bool {
+    let value = host
+        .call(HostRequest::TakeUserInserts {
+            chat_id: cfg.chat_id,
+        })
+        .unwrap_or(Value::Null);
+    let inserts: Vec<AiUserInsert> = serde_json::from_value(value).unwrap_or_default();
+    if inserts.is_empty() {
+        return false;
+    }
+    for insert in inserts {
+        let mut text = insert.text.clone();
+        if let Some(command) = insert.command.as_deref() {
+            if let Some(hint) = prompts::command_prompt(command) {
+                text.push_str("\n\n");
+                text.push_str(hint);
+            }
+        }
+        if let Some((quote_chat_id, quote_message_id)) = insert.quote {
+            text.push_str(&format!(
+                "\n\nThe user quoted a message: chat_id={quote_chat_id}, message_id={quote_message_id}. Call get_message to read it before answering; don't page through get_recent_messages to find it."
+            ));
+        }
+        emit(AiEvent::EntryAdd(AiActivityEntry {
+            id: next_id("user"),
+            kind: "user".into(),
+            text: insert.text.clone(),
+            status: "ok".into(),
+            ..Default::default()
+        }));
+        history.push(ChatMessage {
+            role: "user".into(),
+            text,
+            attachments: insert.images,
+            ..Default::default()
+        });
+    }
+    true
 }
 
 /// 历史裁剪：>60 条先裁尾部，再从头部删到第一条 user 为止。
