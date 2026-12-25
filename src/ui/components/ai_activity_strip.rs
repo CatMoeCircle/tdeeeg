@@ -419,10 +419,7 @@ impl AiStripState {
         if data.busy {
             // 图标左缘和头像 / Bot / Settings 同一列（距块左 15pt），文字同正文列。
             let inner = Rect::from_min_max(
-                Pos2::new(
-                    rect.left() + PAD_X + (AVATAR - ROW_ICON) * 0.5,
-                    rect.top(),
-                ),
+                Pos2::new(rect.left() + PAD_X + (AVATAR - ROW_ICON) * 0.5, rect.top()),
                 Pos2::new(rect.right() - PAD_X - EXPAND_BTN - 4.0, rect.bottom()),
             );
             let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
@@ -533,10 +530,7 @@ impl AiStripState {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, THOUGHT_DONE_H), Sense::hover());
         // 与条目行同一图标列 + 同一正文列。
         let inner = Rect::from_min_max(
-            Pos2::new(
-                rect.left() + PAD_X + (AVATAR - ROW_ICON) * 0.5,
-                rect.top(),
-            ),
+            Pos2::new(rect.left() + PAD_X + (AVATAR - ROW_ICON) * 0.5, rect.top()),
             Pos2::new(rect.right() - PAD_X, rect.bottom()),
         );
         let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
@@ -576,7 +570,18 @@ impl AiStripState {
                         if self.group_header(ui, key, items, width) {
                             toggle_in(&mut self.open_groups, key);
                         }
-                        if self.open_groups.contains(key) {
+                        // 用 CollapsingState 自带的展开高度动画：open 状态仍由 open_groups 控制，
+                        // 这里只借用它随 openness 裁剪 body 高度 / 记录上次完整高度的实现。
+                        let open = self.open_groups.contains(key);
+                        let anim_id = egui::Id::unique(("ai_activity_group_anim", key.as_str()));
+                        let mut collapse =
+                            egui::collapsing_header::CollapsingState::load_with_default_open(
+                                ui.ctx(),
+                                anim_id,
+                                open,
+                            );
+                        collapse.set_open(open);
+                        collapse.show_body_unindented(ui, |ui| {
                             for (index, entry) in items {
                                 self.entry_row(
                                     ui,
@@ -588,7 +593,7 @@ impl AiStripState {
                                     actions,
                                 );
                             }
-                        }
+                        });
                     }
                     StripRow::Entry {
                         entry,
@@ -702,17 +707,17 @@ impl AiStripState {
             ),
             Vec2::splat(ROW_ICON),
         );
-        if open {
-            icons::paint(ui, Icon::ChevronDown, chevron, theme::text_faint());
-        } else {
-            icons::paint_rotated(
-                ui,
-                Icon::ChevronDown,
-                chevron,
-                theme::text_faint(),
-                std::f32::consts::PI,
-            );
-        }
+        // 箭头和 body 用同一个动画 id：展开 / 收起时旋转跟着高度一起过渡。
+        let openness = ui
+            .ctx()
+            .animate_bool_responsive(egui::Id::unique(("ai_activity_group_anim", key)), open);
+        icons::paint_rotated(
+            ui,
+            Icon::ChevronDown,
+            chevron,
+            theme::text_faint(),
+            std::f32::consts::PI * (1.0 - openness),
+        );
         ui.interact(rect, ui.scope_id().with(("ai_group", key)), Sense::click())
             .clicked()
     }
@@ -830,7 +835,11 @@ impl AiStripState {
                 };
                 // 右侧只留 running 的省略号；这一回合的思考耗时统一画在详细内容顶部，
                 // 不在每条思考行重复。
-                let reserve = if entry.status == AiEntryStatus::Running { 14.0 } else { 0.0 };
+                let reserve = if entry.status == AiEntryStatus::Running {
+                    14.0
+                } else {
+                    0.0
+                };
                 let text_rect = Rect::from_min_max(
                     content_rect.min,
                     Pos2::new(
@@ -890,9 +899,18 @@ impl AiStripState {
                 let id = entry.id.clone();
                 toggle_in(&mut self.open_ids, &id);
             }
-            if self.open_ids.contains(&entry.id) {
+            // 单条详情的展开 / 收起用 CollapsingState 自带的高度动画（open 状态仍用 open_ids）。
+            let open = self.open_ids.contains(&entry.id);
+            let anim_id = egui::Id::unique(("ai_activity_entry_anim", entry.id.as_str()));
+            let mut collapse = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                anim_id,
+                open,
+            );
+            collapse.set_open(open);
+            collapse.show_body_unindented(ui, |ui| {
                 self.detail_block(ui, entry, nested, width);
-            }
+            });
         }
     }
 
