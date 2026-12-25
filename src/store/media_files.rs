@@ -89,6 +89,21 @@ pub fn get(file_id: i32) -> Option<PathBuf> {
     table().lock().ok()?.get(&file_id).cloned()
 }
 
+/// 取已经落盘、仍存在于磁盘上的本地文件。
+///
+/// 消息快照里的 `local_path` 可能是旧路径（TDLib 清缓存 / 换账户后已失效），
+/// 登记表也可能留着上次下载的旧条目；两条来源都要求 `is_file()`，
+/// 以免把半截文件或已经不存在的路径交给播放器、打开器或另存流程。
+pub fn resolve_local(file_id: i32, explicit: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = explicit.filter(|path| path.is_file()) {
+        return Some(path.to_path_buf());
+    }
+    if file_id > 0 {
+        return get(file_id).filter(|path| path.is_file());
+    }
+    None
+}
+
 /// 清空（切换账户 / 重建 TDLib 客户端时调用）。
 pub fn clear() {
     if let Ok(mut files) = table().lock() {

@@ -312,6 +312,9 @@ fn document(ui: &mut Ui, msg: &MessageView, item: &FileItem, fixed_width: Option
                 }
             }
             let icon = match state {
+                // Android 没有可用的文件夹定位入口；已下载只作为状态勾显示，
+                // 不再画点击后会失败的文件夹标识。
+                LoadState::Ready if cfg!(target_os = "android") => Icon::Check,
                 LoadState::Ready => Icon::Folder,
                 LoadState::Failed => Icon::RefreshCw,
                 LoadState::Pending => Icon::Download,

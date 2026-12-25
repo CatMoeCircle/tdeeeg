@@ -52,6 +52,11 @@ pub enum MessageAction {
     },
     /// 保存到收藏（TDLib forwardMessages → Saved Messages）。
     Save(i64),
+    /// 把消息里已下载完成的资源另存到公共下载目录。
+    SaveToDownloads {
+        id: i64,
+        file_id: i32,
+    },
     /// 查看回应者（TDLib getMessageViewers）。
     Viewers(i64),
     /// 查看频道帖子的真实作者（TDLib getMessageAuthor）。
@@ -255,6 +260,9 @@ fn menu_entries_with_rights(
     } = rights;
     let copy_text = msg.content.plain_text().trim().to_owned();
     let saved_or_secret = matches!(kind, ChatKind::Saved | ChatKind::Secret);
+    // 只有整份资源已经落盘、且当前消息允许保存内容时才给「保存到下载」；
+    // UI 与动作处理端都走 `downloadable_file`，不各写一套完成判定（V1）。
+    let downloadable = crate::store::message::downloadable_file(msg).filter(|_| props.can_save());
     let mut entries = Vec::new();
 
     // 回应入口只有上方那条悬浮胶囊（见 context_menu::reaction_bar），
@@ -320,6 +328,17 @@ fn menu_entries_with_rights(
             "own.common.save_to_saved_messages",
             Icon::Bookmark,
             MessageAction::Save(id),
+            false,
+        ));
+    }
+    if let Some(file) = downloadable.as_ref() {
+        entries.push(item(
+            "SaveToDownloads",
+            Icon::Download,
+            MessageAction::SaveToDownloads {
+                id,
+                file_id: file.file_id,
+            },
             false,
         ));
     }
@@ -751,6 +770,72 @@ impl MessageMenuController {
             action();
         }
         self.pending.borrow_mut().take()
+    }
+}
+
+#[cfg(test)]
+mod download_menu_tests {
+    use super::*;
+    use crate::store::message::FileItem;
+
+    fn menu_has_save_to_downloads(message: &MessageView, rights: MessageMenuRights) -> bool {
+        menu_entries_with_rights(
+            message,
+            ChatKind::Private,
+            false,
+            Some(1),
+            false,
+            false,
+            false,
+            rights,
+        )
+        .iter()
+        .any(|entry| {
+            matches!(
+                entry,
+                MessageMenuEntry::Item {
+                    action: MessageAction::SaveToDownloads { id, .. },
+                    ..
+                } if *id == message.id
+            )
+        })
+    }
+
+    #[test]
+    fn save_to_downloads_is_visible_only_after_local_file_exists() {
+        let dir =
+            std::env::temp_dir().join(format!("tdeeeg-menu-download-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("创建测试临时目录");
+        let path = dir.join("report.pdf");
+        std::fs::write(&path, b"payload").expect("写入测试文件");
+        let mut item = FileItem {
+            name: "report.pdf".to_owned(),
+            local_path: Some(path),
+            ..Default::default()
+        };
+        let mut message = MessageView {
+            id: 7,
+            content: MessageContent::File(item.clone()),
+            ..Default::default()
+        };
+
+        assert!(menu_has_save_to_downloads(
+            &message,
+            MessageMenuRights::default()
+        ));
+
+        let mut denied = MessageMenuRights::default();
+        denied.props.can_be_saved = Some(false);
+        assert!(!menu_has_save_to_downloads(&message, denied));
+
+        item.local_path = None;
+        message.content = MessageContent::File(item);
+        assert!(!menu_has_save_to_downloads(
+            &message,
+            MessageMenuRights::default()
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

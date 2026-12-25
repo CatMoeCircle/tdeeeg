@@ -62,6 +62,7 @@ mod emoji;
 mod emoji_media;
 #[cfg(target_os = "android")]
 mod file_picks;
+mod file_save;
 mod group_edit;
 mod helpers;
 mod init;

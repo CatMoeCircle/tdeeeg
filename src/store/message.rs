@@ -683,6 +683,104 @@ pub struct FileItem {
     pub mime_type: String,
 }
 
+/// 一条消息里已经下载完成、可以另存到公共下载目录的文件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadableFile {
+    /// 整份资源的 TDLib file_id；0 只可能出现在已有本地文件的演示 / 兼容数据里。
+    pub file_id: i32,
+    /// 另存时建议的文件名（优先用 TDLib 给的原始文件名）。
+    pub file_name: String,
+    /// 已落盘且仍存在的本地路径。
+    pub local_path: PathBuf,
+}
+
+/// 「保存到下载」的唯一本地完成判定：资源存在本地文件才返回（V1）。
+///
+/// 覆盖文档 / 音频、视频 / 动图 / 图片、语音 / 圆视频与贴纸。图片取查看器用的
+/// `photo_full`，不以 640 预览缩略图冒充原图；视频等文件先看消息快照，再查
+/// `media_files` 登记表（`updateFile` 不会回写消息里的 `local_path`）。
+pub fn downloadable_file(message: &MessageView) -> Option<DownloadableFile> {
+    let (file_id, explicit, preferred, fallback_stem, fallback_ext) = match &message.content {
+        MessageContent::Media(media) => match media.media {
+            MediaType::Photo => {
+                let photo = media.photo_full.as_ref()?;
+                (
+                    photo.file_id,
+                    photo.local_path.as_deref(),
+                    media.file_name.as_str(),
+                    "photo",
+                    "jpg",
+                )
+            }
+            MediaType::Video | MediaType::Animation => (
+                media.file_id,
+                media.local_path.as_deref(),
+                media.file_name.as_str(),
+                if media.media == MediaType::Animation {
+                    "animation"
+                } else {
+                    "video"
+                },
+                "mp4",
+            ),
+            MediaType::Story | MediaType::Paid => return None,
+        },
+        MessageContent::File(item) => (
+            item.file_id,
+            item.local_path.as_deref(),
+            item.name.as_str(),
+            if item.audio { "audio" } else { "file" },
+            "bin",
+        ),
+        MessageContent::Voice(item) if item.video_note => (
+            item.file_id,
+            item.local_path.as_deref(),
+            "",
+            "video_note",
+            "mp4",
+        ),
+        MessageContent::Voice(item) => (
+            item.file_id,
+            item.local_path.as_deref(),
+            "",
+            "voice_note",
+            "ogg",
+        ),
+        MessageContent::Sticker(item) => {
+            let extension = match item.format {
+                StickerFormat::Tgs => "tgs",
+                StickerFormat::Webm => "webm",
+                StickerFormat::Webp | StickerFormat::Unknown => "webp",
+            };
+            (
+                item.file_id,
+                item.local_path.as_deref(),
+                "",
+                "sticker",
+                extension,
+            )
+        }
+        _ => return None,
+    };
+    let local_path = super::media_files::resolve_local(file_id, explicit)?;
+    let preferred = preferred.trim();
+    let file_name = if preferred.is_empty() {
+        local_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{fallback_stem}.{fallback_ext}"))
+    } else {
+        preferred.to_owned()
+    };
+    Some(DownloadableFile {
+        file_id,
+        file_name,
+        local_path,
+    })
+}
+
 /// 名片。
 #[derive(Debug, Clone, Default)]
 pub struct ContactMsg {
@@ -3992,4 +4090,87 @@ fn reactions_from_json(value: Option<&Value>) -> Vec<Reaction> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod downloadable_file_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn temp_file(tag: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tdeeeg-message-download-test-{}-{}-{}",
+            std::process::id(),
+            tag,
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("创建测试临时目录");
+        let path = dir.join("payload.bin");
+        std::fs::write(&path, bytes).expect("写入测试文件");
+        (dir, path)
+    }
+
+    #[test]
+    fn downloadable_file_requires_an_existing_local_file() {
+        let (dir, path) = temp_file("exists", b"payload");
+        let mut item = FileItem {
+            name: "报告.pdf".to_owned(),
+            local_path: Some(path.clone()),
+            ..Default::default()
+        };
+        let message = MessageView {
+            content: MessageContent::File(item.clone()),
+            ..Default::default()
+        };
+        let file = downloadable_file(&message).expect("本地文件存在时应可保存");
+        assert_eq!(file.file_name, "报告.pdf");
+        assert_eq!(file.local_path, path);
+
+        item.local_path = Some(dir.join("missing.pdf"));
+        let missing = MessageView {
+            content: MessageContent::File(item),
+            ..Default::default()
+        };
+        assert!(
+            downloadable_file(&missing).is_none(),
+            "路径不存在时不应显示保存"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn photo_download_uses_full_image_not_preview_thumbnail() {
+        let (dir, path) = temp_file("photo", b"full");
+        let photo_full = AvatarPhoto {
+            local_path: Some(path),
+            ..Default::default()
+        };
+        let media = MediaContent {
+            media: MediaType::Photo,
+            photo: Some(AvatarPhoto::default()),
+            photo_full: Some(photo_full),
+            ..Default::default()
+        };
+        let message = MessageView {
+            content: MessageContent::Media(media.clone()),
+            ..Default::default()
+        };
+        assert_eq!(
+            downloadable_file(&message).map(|file| file.local_path),
+            media
+                .photo_full
+                .as_ref()
+                .and_then(|photo| photo.local_path.clone())
+        );
+
+        let mut preview_only = media;
+        preview_only.photo_full = None;
+        let message = MessageView {
+            content: MessageContent::Media(preview_only),
+            ..Default::default()
+        };
+        assert!(downloadable_file(&message).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

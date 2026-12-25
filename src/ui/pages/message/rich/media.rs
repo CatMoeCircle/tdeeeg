@@ -805,6 +805,7 @@ fn document_block(ui: &mut Ui, document: &RichDocument, ctx: &BlockCtx) -> bool 
             .request_repaint_after(std::time::Duration::from_millis(100));
     } else {
         let icon = match state {
+            LoadState::Ready if cfg!(target_os = "android") => Icon::Check,
             LoadState::Ready => Icon::Folder,
             LoadState::Failed => Icon::RefreshCw,
             _ => Icon::Download,

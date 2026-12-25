@@ -186,13 +186,7 @@ pub fn reset() {
 }
 
 pub fn resolve_local(file_id: i32, explicit: Option<&Path>) -> Option<PathBuf> {
-    if let Some(path) = explicit.filter(|path| path.is_file()) {
-        return Some(path.to_path_buf());
-    }
-    if file_id > 0 {
-        return media_files::get(file_id).filter(|path| path.is_file());
-    }
-    None
+    media_files::resolve_local(file_id, explicit)
 }
 
 pub fn download_state(file_id: i32, explicit: Option<&Path>) -> LoadState {

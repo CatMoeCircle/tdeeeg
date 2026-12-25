@@ -847,6 +847,9 @@ impl App {
                     crate::ui::components::toast::success("own.common.saved_to_saved_messages");
                 }
             }
+            MessageAction::SaveToDownloads { id, file_id } => {
+                self.save_message_file_to_downloads(id, file_id);
+            }
             MessageAction::Viewers(id) => {
                 if let Some(chat_id) = self.selected_chat {
                     let extra = format!("msg_viewers:{chat_id}:{id}");

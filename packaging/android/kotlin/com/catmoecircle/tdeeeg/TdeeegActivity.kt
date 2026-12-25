@@ -583,6 +583,8 @@ class TdeeegActivity : NativeActivity() {
         private const val REQUEST_PICK_FILES = 0x5046
         private const val REQUEST_SAVE_DOWNLOADS = 0x5344
         private const val MAX_SKILL_FILE_BYTES = 1024 * 1024
+        /// 所有另存 / 保存到下载都落在这个公共 Downloads 子目录里。
+        private const val DOWNLOAD_FOLDER = "tdeeeg"
         private val pickBatchCounter = AtomicInteger(0)
 
         /** 旧系统等存储权限期间挂起的另存为请求；授权结果回来后继续复制。 */
@@ -961,13 +963,22 @@ class TdeeegActivity : NativeActivity() {
                 ?: "application/octet-stream"
         }
 
+        /** 公共 Downloads 下应用专属的保存目录（MediaStore 与旧版直写共用）。 */
+        private fun downloadsDirectory(): File = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            DOWNLOAD_FOLDER,
+        )
+
         @Suppress("DEPRECATION")
         private fun copyToMediaStore(context: Context, source: File, displayName: String): String {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeTypeOf(displayName))
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_FOLDER + "/",
+                )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -1023,13 +1034,12 @@ class TdeeegActivity : NativeActivity() {
             }
             val found = dataPath
             if (found != null && found.isNotEmpty()) return found
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            return File(dir, actualName).absolutePath
+            return File(downloadsDirectory(), actualName).absolutePath
         }
 
         @Suppress("DEPRECATION")
         private fun copyToLegacyDownloads(source: File, displayName: String): String {
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val dir = downloadsDirectory()
             if (!dir.exists() && !dir.mkdirs()) throw SaveFailed("mkdir_failed")
             val target = uniqueDownloadFile(dir, displayName)
             try {
