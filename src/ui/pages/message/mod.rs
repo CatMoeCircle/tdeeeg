@@ -227,7 +227,7 @@ pub struct RowOpts {
     /// 当前会话是秘密聊天（`ChatKind::Secret`）。
     ///
     /// 服务消息「阅后即焚计时器已更改」在秘密聊天里用 `MessageLifetime*`，
-    /// 普通私聊 / 群组用 `ActionTTL*`（与 Unigram 一致）。
+    /// 普通私聊 / 群组用 `ActionTTL*`。
     pub secret_chat: bool,
     /// `userFullInfo.set_chat_background`：对方是否允许别人给他设聊天背景。
     ///
@@ -398,6 +398,11 @@ pub enum MessageUiEvent {
     /// 点击消息正文 / 链接预览里的链接：目标是 URL、@用户名或 tg://user?id=…。
     /// App 负责把 Telegram 内部链接解析成会话跳转、外链交给系统浏览器。
     OpenLink(String),
+    /// 点击已知支持即时预览的链接（预览卡 / 与预览同 URL 的正文链接）。
+    OpenInstantView {
+        url: String,
+        title: String,
+    },
     /// 点击频道帖子底部评论条：进入该帖子的评论线程。
     OpenComments(i64),
     /// 移除该消息的译文（右键「显示原文」/ 译文块右上角关闭）
@@ -1773,7 +1778,7 @@ fn paint_status_chip(ui: &mut Ui, rect: egui::Rect, msg: &MessageView, opts: Row
     );
     ui.painter().rect_filled(
         chip,
-        // 胶囊：圆角随高度取满，和 Unigram MessageServiceCornerRadius 的圆头一致。
+        // 胶囊：圆角随高度取满。
         egui::CornerRadius::same(255),
         egui::Color32::from_black_alpha(64),
     );
@@ -2410,7 +2415,7 @@ fn content_column(
             ui.add_space(6.0);
         }
         draw_all_with(ui, msg, opts, text_override);
-        // 贴纸（含动画贴纸）按 Unigram LightState 用胶囊把状态叠在贴纸内部右下角。
+        // 贴纸（含动画贴纸）用胶囊把状态叠在贴纸内部右下角。
         let sticker = matches!(msg.content, MessageContent::Sticker(_));
         let sticker_chip_drawn = sticker && paint_media_status_on_image(ui, msg, opts);
         // 富文本气泡的水平内边距为 0（媒体块要出血到边缘），状态行是普通文字，
@@ -2684,8 +2689,8 @@ fn forward_block(ui: &mut Ui, msg: &MessageView) {
     let Some(forward) = &msg.forward else { return };
     let color = theme::peer_accent_color(Some(forward.accent));
     let before = ui.cursor().min.y;
-    // 对齐 Unigram MessageForwardHeader：第一行只写「转发自」，第二行
-    // 小头像 + 来源名；来源频道 / 匿名管理员署名跟在名称后的括号里。
+    // 转发头两行：第一行只写「转发自」，第二行小头像 + 来源名；
+    // 来源频道 / 匿名管理员署名跟在名称后的括号里。
     ui.label(
         RichText::new(crate::i18n::tr("ForwardedFrom", "ForwardedFrom"))
             .size(11.5)
@@ -2926,7 +2931,7 @@ impl StatusMeta {
     }
 }
 
-/// 右下角时间区是否附带署名（对齐 Unigram MessageFooter 的去重口径）。
+/// 右下角时间区是否附带署名（与名称行的去重口径）。
 ///
 /// - 转发来源的署名已经显示在转发头第二行 `名称 (署名)`，时间区不再重复；
 /// - 频道贴文开启身份显示（`supergroup.show_message_sender`）时，发送者身份

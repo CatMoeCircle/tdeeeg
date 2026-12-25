@@ -50,7 +50,7 @@ const CARD_BUTTON_H: f32 = 36.0;
 const ACCENT_BAR_W: f32 = 2.0;
 /// 色条与内容的间距（gap-2）。
 const ACCENT_GAP: f32 = 8.0;
-/// 预览卡的参考宽度（小图卡片的舒适宽度）：正文再短，卡片也撑到这个宽度。
+/// 预览卡的最小宽度（小图卡片的舒适宽度）：正文再短，卡片也撑到这个宽度。
 const CARD_PREF_W: f32 = 340.0;
 /// 小图模式右侧缩略图边长。
 const PREVIEW_THUMB: f32 = 64.0;
@@ -78,6 +78,9 @@ const QUOTE_COLLAPSED_LINES: f32 = 4.0;
 const QUOTE_FADE_H: f32 = 24.0;
 /// 展开 / 收起按钮的点击区边长。
 const QUOTE_TOGGLE: f32 = 16.0;
+/// 本帧正在绘制的文本消息所带「可即时预览的链接」临时数据 key：
+/// `Option<(预览 URL, 标题)>`，供实体点击判断是否走即时预览。
+const INSTANT_PREVIEW_URL_ID: &str = "tdeeeg-text-instant-preview";
 
 /// 正文最后一行在屏幕坐标里的收尾位置（观看量 / 时间内联用）。
 #[derive(Clone, Copy, Debug)]
@@ -369,6 +372,16 @@ fn entity_body(
     let expandable_quotes = expandable_quote_ranges(&content.entities, &map);
     let custom_emojis = custom_emoji_spans(&content.entities, &map);
     let targets = link_targets(&content.entities, &map, text);
+    // 本条消息的链接预览若支持即时预览，点正文里与预览同 URL 的链接也直接进入即时预览
+    // （与点预览卡一致）；其它链接仍走普通链接分派。
+    let instant_preview = content
+        .preview
+        .as_ref()
+        .filter(|preview| preview.instant_view_version != 0 && !preview.url.trim().is_empty())
+        .map(|preview| (preview.url.clone(), preview.title.clone()));
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(egui::Id::unique(INSTANT_PREVIEW_URL_ID), instant_preview);
+    });
     // 剧透按消息揭示一次，整条消息的遮挡一起向外扩散消失（RevealSpoilers 的行为）。
     // 揭示状态存在会话级表里，只在重新进入对话时复位；滚动 / 重建不会让遮罩回来。
     let spoiler_id = egui::Id::unique(("msg-text-spoiler", msg_id));
@@ -1382,6 +1395,23 @@ fn paint_spoiler_runs(
 fn activate(ui: &Ui, target: EntityTarget) {
     match target {
         EntityTarget::Open(url) => {
+            let preview = ui
+                .ctx()
+                .data(|data| {
+                    data.get_temp::<Option<(String, String)>>(egui::Id::unique(
+                        INSTANT_PREVIEW_URL_ID,
+                    ))
+                })
+                .flatten();
+            if let Some((preview_url, title)) = preview {
+                if crate::data::links::same_page(&preview_url, &url) {
+                    super::emit_message_event(
+                        ui.ctx(),
+                        super::MessageUiEvent::OpenInstantView { url, title },
+                    );
+                    return;
+                }
+            }
             super::emit_message_event(ui.ctx(), super::MessageUiEvent::OpenLink(url));
         }
         EntityTarget::Copy(text) => {
@@ -1629,7 +1659,12 @@ fn link_preview(ui: &mut Ui, msg_id: i64, preview: &LinkPreview, width: f32) {
                 egui::vec2(line_w, CARD_BUTTON_H),
                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
                 |ui| {
-                    ui.label(RichText::new("ActionGiftPremiumView").size(14.0).color(theme::brand()));
+                    let label = if preview.instant_view_version != 0 {
+                        crate::i18n::tr("InstantView", "即时预览")
+                    } else {
+                        crate::i18n::tr("ActionGiftPremiumView", "查看")
+                    };
+                    ui.label(RichText::new(label).size(14.0).color(theme::brand()));
                 },
             );
         });
@@ -1646,10 +1681,15 @@ fn link_preview(ui: &mut Ui, msg_id: i64, preview: &LinkPreview, width: f32) {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.clicked() {
-            super::emit_message_event(
-                ui.ctx(),
-                super::MessageUiEvent::OpenLink(preview.url.clone()),
-            );
+            let event = if preview.instant_view_version != 0 && !preview.url.trim().is_empty() {
+                super::MessageUiEvent::OpenInstantView {
+                    url: preview.url.clone(),
+                    title: preview.title.clone(),
+                }
+            } else {
+                super::MessageUiEvent::OpenLink(preview.url.clone())
+            };
+            super::emit_message_event(ui.ctx(), event);
         }
     }
     // 色条贴卡片左缘：回复块 / 正文引用块的竖条都在消息内容列左缘，
@@ -1673,7 +1713,8 @@ fn preview_has_text(preview: &LinkPreview) -> bool {
         || !preview.description.trim().is_empty()
 }
 
-/// 预览卡内容列：按 show_large_media / show_media_above_description 分支排布大图与文字。
+/// 预览卡内容列：大图模式下文字在上、媒体在下（底部是卡片自己的按钮行）；
+/// 无大图时文字在左、64×64 缩略图贴右。
 ///
 /// col_w 是内容列宽（已扣掉色条与 gap），col_left 是它的左边界；缩略图贴右时
 /// 要用绝对左边界，不能依赖子 Ui 的实际内容宽（短文本时子 Ui 会更窄）。
@@ -1682,21 +1723,11 @@ fn preview_body(ui: &mut Ui, preview: &LinkPreview, col_w: f32, col_left: f32) {
     let has_media = preview.photo.is_some();
     // show_large_media 且确实有图才走大图分支（没有媒体时什么都不画）。
     if preview.show_large_media && has_media {
-        if preview.show_media_above_description {
-            paint_large_preview(ui, preview, col_w);
-            if has_text {
-                ui.add_space(PREVIEW_GAP + 2.0);
-            }
-        }
         if has_text {
             preview_text(ui, preview, col_w);
+            ui.add_space(PREVIEW_GAP + 2.0);
         }
-        if !preview.show_media_above_description {
-            if has_text {
-                ui.add_space(PREVIEW_GAP + 2.0);
-            }
-            paint_large_preview(ui, preview, col_w);
-        }
+        paint_large_preview(ui, preview, col_w);
         return;
     }
     if !has_media {
@@ -1739,43 +1770,80 @@ fn preview_body(ui: &mut Ui, preview: &LinkPreview, col_w: f32, col_left: f32) {
     paint_preview_media(ui, thumb, preview);
 }
 
-/// 预览卡文字区（站点 / 标题 / 署名 / 描述），按 text_w 限宽排版。
+/// 预览卡文字区（站点 / 标题或署名 / 描述），按 text_w 限宽排版。
+///
+/// 顶部保持紧凑：标题单行省略；有标题时不再叠一行作者（作者只在没有标题时
+/// 占标题位），避免大图上方堆出多层文字。
 fn preview_text(ui: &mut Ui, preview: &LinkPreview, text_w: f32) {
-    if !preview.site.trim().is_empty() {
+    let site = preview.site.trim();
+    let title = preview.title.trim();
+    let author = preview.author.trim();
+    let description = preview.description.trim();
+    if !site.is_empty() {
         // 站点名：text-xs（12px）semibold + 主题色。
         paint_job(
             ui,
-            single_job(&preview.site, 12.0, theme::brand(), text_w, 1, 16.0),
+            single_job(
+                site,
+                12.0,
+                theme::brand(),
+                text_w,
+                1,
+                16.0,
+                theme::TextWeight::Bold,
+            ),
         );
-        ui.add_space(2.0);
+        if !title.is_empty() || !author.is_empty() || !description.is_empty() {
+            ui.add_space(2.0);
+        }
     }
-    if !preview.title.trim().is_empty() {
-        // 标题：text-sm（14px）semibold leading-5。
-        paint_job(
-            ui,
-            single_job(&preview.title, 14.0, theme::text_primary(), text_w, 0, 20.0),
-        );
-        ui.add_space(6.0);
-    }
-    if !preview.author.trim().is_empty() {
-        // 署名 / 作者：text-xs opacity-65（用 muted 色压一档）。
-        paint_job(
-            ui,
-            single_job(&preview.author, 12.0, theme::text_muted(), text_w, 1, 16.0),
-        );
-        ui.add_space(2.0);
-    }
-    if !preview.description.trim().is_empty() {
-        // 描述：text-sm leading-5，最多 8 行后省略。
+    if !title.is_empty() {
+        // 标题：13px semibold，单行省略（长标题不再折两行撑高顶部）。
         paint_job(
             ui,
             single_job(
-                &preview.description,
-                14.0,
+                title,
+                13.0,
+                theme::text_primary(),
+                text_w,
+                1,
+                18.0,
+                theme::TextWeight::Bold,
+            ),
+        );
+        if !description.is_empty() {
+            ui.add_space(4.0);
+        }
+    } else if !author.is_empty() {
+        // 没有标题时才用作者占标题位：标题与作者在同一行位二选一。
+        paint_job(
+            ui,
+            single_job(
+                author,
+                13.0,
+                theme::text_primary(),
+                text_w,
+                1,
+                18.0,
+                theme::TextWeight::Bold,
+            ),
+        );
+        if !description.is_empty() {
+            ui.add_space(4.0);
+        }
+    }
+    if !description.is_empty() {
+        // 描述：13px，最多 8 行后省略。
+        paint_job(
+            ui,
+            single_job(
+                description,
+                13.0,
                 theme::text_primary(),
                 text_w,
                 PREVIEW_DESC_ROWS,
-                20.0,
+                18.0,
+                theme::TextWeight::Regular,
             ),
         );
     }
@@ -1858,11 +1926,12 @@ fn single_job(
     max_w: f32,
     max_rows: usize,
     line_height: f32,
+    weight: theme::TextWeight,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id: theme::font(size, weight),
             color,
             line_height: Some(line_height),
             ..Default::default()
@@ -1897,6 +1966,7 @@ fn is_empty_preview(preview: &LinkPreview) -> bool {
         && preview.author.trim().is_empty()
         && preview.description.trim().is_empty()
         && preview.photo.is_none()
+        && (preview.instant_view_version == 0 || preview.url.trim().is_empty())
 }
 
 // ── 无实体回退路径的手写链接扫描（不引依赖）──────────────────────────────

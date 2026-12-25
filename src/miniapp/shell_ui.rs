@@ -40,6 +40,8 @@ pub const BUTTON_SIZE: f32 = 40.0;
 pub const AVATAR_SIZE: f32 = 24.0;
 /// 底栏单行高度（逻辑点， 48）。
 pub const BOTTOM_BAR_HEIGHT: f32 = 48.0;
+/// 窗口底部状态条高度（即时预览浏览量）。
+pub const FOOTER_HEIGHT: f32 = 32.0;
 /// 底栏显隐动画时长（秒）。
 const BOTTOM_ANIM_SECS: f32 = 0.18;
 
@@ -151,12 +153,17 @@ pub fn show(
         BOTTOM_ANIM_SECS,
     );
     let bottom_h = (full_bottom * anim).min((full.height() - header_h).max(0.0));
+    let footer_h = if chrome.footer.is_some() {
+        FOOTER_HEIGHT
+    } else {
+        0.0
+    };
 
     let page_bg = rgb(palette.background);
     let header_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), header_h));
     let content_rect = Rect::from_min_max(
         full.min + Vec2::new(0.0, header_h),
-        full.max - Vec2::new(0.0, bottom_h),
+        full.max - Vec2::new(0.0, bottom_h + footer_h),
     );
 
     let mut output = ShellOutput {
@@ -193,38 +200,43 @@ pub fn show(
                 left += BUTTON_SIZE;
             }
 
-            // 头像（品牌色圆 + 首字母；App 有本地头像时贴真图）
+            // 头像（品牌色圆 + 首字母；App 有本地头像时贴真图；来源头像未就绪时整块隐藏）
             let avatar_rect = Rect::from_min_size(
                 egui::pos2(left + 4.0, center_y - AVATAR_SIZE / 2.0),
                 Vec2::splat(AVATAR_SIZE),
             );
-            if let Some(texture) = avatar {
-                ui.put(
-                    avatar_rect,
-                    egui::Image::new((texture.id(), Vec2::splat(AVATAR_SIZE)))
-                        .corner_radius(AVATAR_SIZE / 2.0)
-                        .fit_to_exact_size(Vec2::splat(AVATAR_SIZE)),
-                );
+            let title_left = if chrome.show_avatar {
+                if let Some(texture) = avatar {
+                    ui.put(
+                        avatar_rect,
+                        egui::Image::new((texture.id(), Vec2::splat(AVATAR_SIZE)))
+                            .corner_radius(AVATAR_SIZE / 2.0)
+                            .fit_to_exact_size(Vec2::splat(AVATAR_SIZE)),
+                    );
+                } else {
+                    painter.circle_filled(
+                        avatar_rect.center(),
+                        AVATAR_SIZE / 2.0,
+                        rgb(palette.accent_text),
+                    );
+                    let initial = chrome
+                        .title
+                        .chars()
+                        .next()
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default();
+                    painter.text(
+                        avatar_rect.center(),
+                        Align2::CENTER_CENTER,
+                        initial,
+                        FontId::proportional(12.0),
+                        rgb(palette.button_text),
+                    );
+                }
+                avatar_rect.right() + 8.0
             } else {
-                painter.circle_filled(
-                    avatar_rect.center(),
-                    AVATAR_SIZE / 2.0,
-                    rgb(palette.accent_text),
-                );
-                let initial = chrome
-                    .title
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_default();
-                painter.text(
-                    avatar_rect.center(),
-                    Align2::CENTER_CENTER,
-                    initial,
-                    FontId::proportional(12.0),
-                    rgb(palette.button_text),
-                );
-            }
+                left + 8.0
+            };
 
             // 右侧按钮：关闭在最右，更多在它左边（只有系统的关闭按钮
             // 更多按钮紧挨着它）。
@@ -251,7 +263,6 @@ pub fn show(
             output.hit_zones.push(more_rect);
 
             // 标题（夹在左右按钮之间，超长省略）
-            let title_left = avatar_rect.right() + 8.0;
             let title_rect = Rect::from_min_max(
                 egui::pos2(title_left, header_rect.top()),
                 egui::pos2((right - 8.0).max(title_left), header_rect.bottom()),
@@ -273,9 +284,12 @@ pub fn show(
             }
 
             // 底栏（有按钮才占位；滑入滑出动画期间内容区高度跟着走）
+            let bar_bottom = full.bottom() - footer_h;
             if bottom_h > 0.5 {
-                let bar_rect =
-                    Rect::from_min_max(egui::pos2(full.left(), full.bottom() - bottom_h), full.max);
+                let bar_rect = Rect::from_min_max(
+                    egui::pos2(full.left(), bar_bottom - bottom_h),
+                    egui::pos2(full.right(), bar_bottom),
+                );
                 let bar_bg = rgb(chrome
                     .bottom_bar
                     .background
@@ -284,8 +298,8 @@ pub fn show(
 
                 // 按钮按「完全展开」的几何布局，再整体向下偏移做滑入；裁剪到底栏区域。
                 let target = Rect::from_min_max(
-                    egui::pos2(full.left(), full.bottom() - full_bottom),
-                    full.max,
+                    egui::pos2(full.left(), bar_bottom - full_bottom),
+                    egui::pos2(full.right(), bar_bottom),
                 );
                 let slide = target.translate(Vec2::new(0.0, full_bottom - bottom_h));
                 let (main_rect, secondary_rect) = layout_bar(slide, &chrome.bottom_bar);
@@ -309,6 +323,28 @@ pub fn show(
                         output.actions.push(ShellAction::SecondaryButton);
                     }
                 }
+            }
+
+            // 底部状态条（即时预览浏览量）：贴在窗口最底部，不随页面滚动。
+            if let Some(text) = chrome.footer.as_deref() {
+                let footer_rect =
+                    Rect::from_min_max(egui::pos2(full.left(), full.bottom() - footer_h), full.max);
+                painter.rect_filled(footer_rect, 0.0, page_bg);
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        footer_rect.min,
+                        egui::pos2(footer_rect.right(), footer_rect.top() + 1.0),
+                    ),
+                    0.0,
+                    rgb(palette.section_separator),
+                );
+                painter.text(
+                    egui::pos2(footer_rect.left() + 12.0, footer_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    text,
+                    FontId::proportional(13.0),
+                    rgb(palette.hint),
+                );
             }
         });
 

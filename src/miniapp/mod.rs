@@ -239,6 +239,7 @@ pub fn open_request_from_web_app_info(
         launch_id: info.get("launch_id").and_then(as_i64).unwrap_or(0),
         bot_user_id: info.get("bot_user_id").and_then(as_i64).unwrap_or(0),
         chat_id: info.get("chat_id").and_then(as_i64).unwrap_or(0),
+        avatar_chat_id: 0,
         title: title.into(),
         button_text: button_text.into(),
     })
@@ -270,6 +271,7 @@ pub fn open_request_from_main_web_app(
         launch_id: 0,
         bot_user_id,
         chat_id,
+        avatar_chat_id: 0,
         title: title.into(),
         button_text: button_text.into(),
     })

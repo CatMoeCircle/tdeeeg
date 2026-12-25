@@ -90,6 +90,8 @@ impl ChromeState {
             } else {
                 self.title.clone()
             },
+            show_avatar: true,
+            footer: None,
             back_visible: self.back_button,
             background: colors.background,
             foreground: colors.foreground,

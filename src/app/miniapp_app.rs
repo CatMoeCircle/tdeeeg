@@ -11,6 +11,7 @@
 //! 接线落点：
 //! - app/egui_ui.rs 每帧调用 miniapp_frame(ctx)；
 //! - app/ui_bridge.rs：ProfileUiAction::OpenBotMiniApp → open_miniapp；
+//! - app/message_detail.rs / app/links.rs：即时预览 / telegra.ph 链接 → open_web_page_in_miniapp；
 //! - app/updates.rs：handle_update 开头调用 miniapp_handle_update(update)。
 //!
 //! 调试钩子（只在本机截图 / 验收用，均写在 debug 构建里）：
@@ -179,6 +180,15 @@ pub(crate) struct MiniAppUi {
     /// 更多菜单已弹出的帧数（焦点丢失判断要避开创建后的头几帧）。
     #[cfg(not(target_os = "android"))]
     more_frames: u32,
+    /// 更多菜单刚被收起的时间（失焦 / 点空白）；同一拍到达的 ⋯ 点击不能再把它打开。
+    #[cfg(not(target_os = "android"))]
+    more_dismissed_at: Option<std::time::Instant>,
+    /// 即时预览浏览量（launch_id → view_count）；无条目 / 0 = 不显示。
+    view_counts: BTreeMap<i64, i32>,
+    /// 等待 `getWebPageInstantView` 回包的请求（`@extra` → (launch_id, url)）。
+    view_requests: BTreeMap<String, (i64, String)>,
+    /// 浏览量请求序号（`@extra` 唯一后缀）。
+    view_seq: u64,
     /// 每个会话的真实 WebView 内容区尺寸（逻辑点）。
     ///
     /// 这是 viewport_changed 的数据来源：Mini App 用它算 100vh、决定滚动区域；
@@ -440,6 +450,144 @@ impl App {
         self.miniapp.ensured = true;
     }
 
+    /// 在 Mini App 宿主（WebView 窗口）里打开一个普通网页：即时预览 / telegra.ph 入口共用。
+    ///
+    /// 复用 Mini App 的独立窗口、标题栏、菜单与导航策略；URL 不合规（非 https 公网 /
+    /// Telegram 内部域名）或 WebView 后端不可用时回退系统浏览器，不静默失败。
+    pub(crate) fn open_web_page_in_miniapp(
+        &mut self,
+        url: &str,
+        title: &str,
+        fallback_url: &str,
+        avatar_chat_id: i64,
+    ) {
+        let url = url.trim();
+        if url.is_empty() {
+            return;
+        }
+        self.miniapp_ensure();
+        let backend = self
+            .miniapp
+            .backend
+            .clone()
+            .unwrap_or_else(crate::miniapp::BackendStatus::detect);
+        if !backend.available() || crate::miniapp::MiniAppUrl::parse(url).is_err() {
+            let fallback = fallback_url.trim();
+            let fallback = if fallback.is_empty() { url } else { fallback };
+            eprintln!("[miniapp] 即时预览地址不能作为 Mini App 打开，回退浏览器：{url}");
+            self.queue_open_external(fallback);
+            return;
+        }
+        let host = crate::data::links::host_of(url);
+        let title = if title.trim().is_empty() {
+            host
+        } else {
+            title.trim()
+        };
+        let request = OpenRequest {
+            url: url.to_owned(),
+            launch_id: 0,
+            bot_user_id: 0,
+            chat_id: 0,
+            avatar_chat_id,
+            title: if title.is_empty() {
+                "Mini App".to_owned()
+            } else {
+                title.to_owned()
+            },
+            button_text: String::new(),
+        };
+        let launch_id = request.launch_id;
+        self.miniapp_launch_request(request);
+        #[cfg(not(target_os = "android"))]
+        if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+            eprintln!(
+                "[miniapp] instant preview avatar_chat={avatar_chat_id} has_avatar={}",
+                self.miniapp_avatar_path(launch_id).is_some()
+            );
+        }
+        // 浏览量：另发一次 getWebPageInstantView 取 `view_count`（与 Mini App 打开并行）。
+        // 拿不到 / 为 0 / 会话已经换页时不显示，不影响页面本身。
+        self.miniapp.view_counts.remove(&launch_id);
+        self.miniapp.view_seq = self.miniapp.view_seq.wrapping_add(1);
+        let extra = format!("instant_views:{}", self.miniapp.view_seq);
+        self.miniapp
+            .view_requests
+            .insert(extra.clone(), (launch_id, url.to_owned()));
+        let queued = self.queue.push(
+            extra.clone(),
+            Priority::High,
+            td::get_web_page_instant_view(url.to_owned(), false),
+        );
+        if !queued {
+            self.miniapp.view_requests.remove(&extra);
+            eprintln!("[miniapp] 即时预览浏览量请求未入队：{extra}");
+        }
+        // 调试钩子：TD_MINIAPP_VIEW_COUNT=<n> 直接注入一个浏览量，供无网络时验收底部状态条。
+        #[cfg(debug_assertions)]
+        if let Ok(raw) = std::env::var("TD_MINIAPP_VIEW_COUNT") {
+            if let Ok(count) = raw.trim().parse::<i64>() {
+                if count > 0 {
+                    let fake = serde_json::json!({
+                        "@type": "webPageInstantView",
+                        "view_count": count,
+                    });
+                    self.miniapp_on_view_count(&extra, &fake);
+                }
+            }
+        }
+    }
+
+    /// 即时预览标题栏头像的来源会话：资料页打开时取资料页对应会话，否则取当前会话。
+    pub(crate) fn context_chat_id_for_avatar(&self) -> i64 {
+        if let Some(page) = self.profile_page.as_ref() {
+            return page.chat_id.unwrap_or(0);
+        }
+        self.selected_chat.unwrap_or(0)
+    }
+
+    /// `getWebPageInstantView` 回包：记录即时预览窗口底部要显示的浏览量。
+    pub(super) fn miniapp_on_view_count(&mut self, extra: &str, update: &Value) {
+        let Some((launch_id, url)) = self.miniapp.view_requests.remove(extra) else {
+            return;
+        };
+        let kind = update
+            .get("@type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if kind != "webPageInstantView" {
+            if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+                let message = update
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                eprintln!("[miniapp] 即时预览浏览量不可用 launch={launch_id}: {message}");
+            }
+            return;
+        }
+        let count = update
+            .get("view_count")
+            .and_then(crate::store::models::int_of)
+            .unwrap_or(0)
+            .clamp(0, i32::MAX as i64) as i32;
+        if count <= 0 {
+            return;
+        }
+        let same_page = self
+            .miniapp
+            .manager
+            .as_ref()
+            .and_then(|manager| manager.session_view(launch_id))
+            .is_some_and(|view| crate::data::links::same_page(&view.url, &url));
+        if !same_page {
+            return;
+        }
+        if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+            eprintln!("[miniapp] view_count launch={launch_id} count={count}");
+        }
+        self.miniapp.view_counts.insert(launch_id, count);
+    }
+
     /// 打开资料页 Bot 的主 Mini App（openBotMiniApp 入口）。
     ///
     /// 链路：getMainWebApp（chat_id=0、start_parameter 空、带主题参数）→
@@ -617,6 +765,7 @@ impl App {
                 launch_id: 0,
                 bot_user_id,
                 chat_id,
+                avatar_chat_id: 0,
                 title: title.clone(),
                 button_text: button_text.clone(),
             },
@@ -767,6 +916,7 @@ impl App {
             launch_id: 0,
             bot_user_id: 0,
             chat_id: 0,
+            avatar_chat_id: 0,
             title: "own.legacy.mini_app_debug".to_owned(),
             button_text: String::new(),
         };
@@ -776,6 +926,9 @@ impl App {
     /// 启动一个已经组装好的 OpenRequest（走安全模式 / 容量 / URL 校验）。
     fn miniapp_launch_request(&mut self, request: OpenRequest) {
         self.miniapp_ensure();
+        // 同一 launch 重开（含 launch 0 的即时预览 / 链接入口）：旧头像纹理不能沿用。
+        self.miniapp.avatars.remove(&request.launch_id);
+        self.miniapp.view_counts.remove(&request.launch_id);
         let rules = self.miniapp_lockdown_rules();
         let backend = self
             .miniapp
@@ -1128,13 +1281,28 @@ impl App {
                 }
             }
         }
-        let bot_user_id = self
+        let view = self
             .miniapp
             .manager
             .as_ref()
-            .and_then(|manager| manager.session_view(launch_id))
-            .map(|view| view.bot_user_id)
-            .unwrap_or(0);
+            .and_then(|manager| manager.session_view(launch_id));
+        if let Some(view) = view.as_ref() {
+            // 即时预览等普通网页：标题栏用来源频道 / 会话头像。
+            if view.avatar_chat_id != 0 {
+                let photo = self
+                    .chats
+                    .get(view.avatar_chat_id)
+                    .and_then(|chat| chat.photo.as_ref())?;
+                return photo
+                    .local_path
+                    .clone()
+                    .filter(|path| path.is_file())
+                    .or_else(|| {
+                        crate::store::media_files::get(photo.file_id).filter(|path| path.is_file())
+                    });
+            }
+        }
+        let bot_user_id = view.map(|view| view.bot_user_id).unwrap_or(0);
         if bot_user_id == 0 {
             return None;
         }
@@ -1190,6 +1358,28 @@ impl App {
                 .get(&launch_id)
                 .copied()
                 .unwrap_or(false);
+        #[cfg(not(target_os = "android"))]
+        {
+            let instant_avatar = self
+                .miniapp
+                .manager
+                .as_ref()
+                .and_then(|manager| manager.session_view(launch_id))
+                .is_some_and(|view| view.avatar_chat_id != 0);
+            if instant_avatar {
+                // 来源头像还没有本地文件时不退回字母圆，直接隐藏图标。
+                window.show_avatar = self.miniapp_avatar_path(launch_id).is_some();
+            }
+        }
+        if let Some(count) = self
+            .miniapp
+            .view_counts
+            .get(&launch_id)
+            .copied()
+            .filter(|count| *count > 0)
+        {
+            window.footer = Some(crate::i18n::tr_plural("Views", "{0} views", count as i64));
+        }
         window
     }
 
@@ -1662,6 +1852,10 @@ impl App {
         if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
             eprintln!("[miniapp] close_session launch={launch_id} reason={reason:?}");
         }
+        self.miniapp.view_counts.remove(&launch_id);
+        self.miniapp
+            .view_requests
+            .retain(|_, (request_launch, _)| *request_launch != launch_id);
         let Some(manager) = self.miniapp.manager.as_mut() else {
             return;
         };
@@ -2034,6 +2228,9 @@ impl App {
     /// 打开 ⋯ 更多菜单（top_left = ⋯ 按钮在屏幕上的左上角）。
     #[cfg(not(target_os = "android"))]
     fn miniapp_open_more(&mut self, launch_id: i64, top_left: egui::Pos2) {
+        if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+            eprintln!("[miniapp] more open launch={launch_id}");
+        }
         let palette = self.miniapp_palette();
         let settings_visible = self
             .miniapp
@@ -2056,6 +2253,7 @@ impl App {
             pos,
             size,
         });
+        self.miniapp.more_dismissed_at = None;
         self.miniapp.more_shell = Some(Arc::new(Mutex::new(MoreShell {
             palette,
             dark: crate::theme::is_dark(),
@@ -2063,6 +2261,21 @@ impl App {
             ui: crate::ui::pages::miniapp::MiniAppUiState::default(),
         })));
         self.miniapp.more_frames = 0;
+    }
+
+    /// 收起当前更多菜单，把焦点还给 Mini App 窗口。
+    #[cfg(not(target_os = "android"))]
+    fn miniapp_close_more(&mut self, ctx: &egui::Context, launch_id: i64) {
+        if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+            eprintln!("[miniapp] more close (toggle) launch={launch_id}");
+        }
+        if let Some(menu) = self.miniapp.more.take() {
+            ctx.send_viewport_cmd_to(menu.viewport_id, egui::ViewportCommand::Close);
+        }
+        self.miniapp.more_shell = None;
+        if let Some(window) = self.miniapp.windows.get(&launch_id) {
+            ctx.send_viewport_cmd_to(window.viewport_id, egui::ViewportCommand::Focus);
+        }
     }
 
     /// 画 / 收 ⋯ 菜单。
@@ -2146,6 +2359,16 @@ impl App {
             close = true;
         }
         if chosen.is_some() || close {
+            if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+                eprintln!(
+                    "[miniapp] more close launch={} chosen={} clicked_app={clicked_app}",
+                    menu.launch_id,
+                    chosen.is_some()
+                );
+            }
+            if chosen.is_none() {
+                self.miniapp.more_dismissed_at = Some(std::time::Instant::now());
+            }
             ctx.send_viewport_cmd_to(menu.viewport_id, egui::ViewportCommand::Close);
             if let Some(window) = self.miniapp.windows.get(&menu.launch_id) {
                 ctx.send_viewport_cmd_to(window.viewport_id, egui::ViewportCommand::Focus);
@@ -2397,10 +2620,32 @@ impl App {
                     shell_ui::ShellAction::More => {
                         // 更多菜单用独立 popup viewport 弹：WebView2 是原生子窗口，
                         // egui 在本窗口里画的菜单会被它盖住。
-                        let screen =
-                            inner_rect.map(|rect| rect.min + shell.more_button_rect.min.to_vec2());
-                        if let Some(screen) = screen {
-                            self.miniapp_open_more(launch_id, screen);
+                        // 同一个 Mini App 的菜单已经开着：再点 ⋯ 收起（toggle），
+                        // 不能重开弹窗 / 重播展开动画。
+                        if self
+                            .miniapp
+                            .more
+                            .as_ref()
+                            .is_some_and(|menu| menu.launch_id == launch_id)
+                        {
+                            self.miniapp_close_more(ctx, launch_id);
+                        } else if self
+                            .miniapp
+                            .more_dismissed_at
+                            .take()
+                            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(300))
+                        {
+                            // 这次点击就是刚才收起菜单的那一下（失焦先于点击事件到达）：
+                            // 保持收起，不再重新打开。
+                            if std::env::var_os("TD_MINIAPP_TRACE").is_some() {
+                                eprintln!("[miniapp] more reopen suppressed (just dismissed)");
+                            }
+                        } else {
+                            let screen = inner_rect
+                                .map(|rect| rect.min + shell.more_button_rect.min.to_vec2());
+                            if let Some(screen) = screen {
+                                self.miniapp_open_more(launch_id, screen);
+                            }
                         }
                     }
                     shell_ui::ShellAction::Back => {

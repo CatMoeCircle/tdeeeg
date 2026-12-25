@@ -288,6 +288,10 @@ pub struct WindowChrome {
     pub launch_id: i64,
     /// 窗口标题（bot 名 / 页面标题）。
     pub title: String,
+    /// 标题栏左侧是否显示头像 / 首字母圆（来源头像尚未就绪时可整个隐藏）。
+    pub show_avatar: bool,
+    /// 窗口底部状态条文案（即时预览的浏览量）；None = 不占高度。
+    pub footer: Option<String>,
     /// 是否显示返回按钮（有导航历史 / app 声明 back button 时）。
     pub back_visible: bool,
     /// 标题栏背景色（0xRRGGBB）。
@@ -307,6 +311,8 @@ impl Default for WindowChrome {
         Self {
             launch_id: 0,
             title: "Mini App".to_owned(),
+            show_avatar: true,
+            footer: None,
             back_visible: false,
             background: 0x1e293b,
             foreground: 0xffffff,

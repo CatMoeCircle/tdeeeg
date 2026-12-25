@@ -58,6 +58,8 @@ pub struct OpenRequest {
     pub bot_user_id: i64,
     /// 打开上下文聊天；secret chat 在上游会被置 0。
     pub chat_id: i64,
+    /// 标题栏头像来源会话（0 = 沿用 bot 头像 / 首字母圆；即时预览传来源频道 id）。
+    pub avatar_chat_id: i64,
     pub title: String,
     /// 触发按钮的文案：sendWebAppData 必须带它，空字符串表示 app 不能发数据。
     pub button_text: String,
@@ -101,6 +103,7 @@ pub struct SessionView {
     pub launch_id: i64,
     pub bot_user_id: i64,
     pub chat_id: i64,
+    pub avatar_chat_id: i64,
     pub title: String,
     pub button_text: String,
     pub url: String,
@@ -118,6 +121,7 @@ pub struct Session {
     pub launch_id: i64,
     pub bot_user_id: i64,
     pub chat_id: i64,
+    pub avatar_chat_id: i64,
     pub title: String,
     pub button_text: String,
     pub url: String,
@@ -152,6 +156,7 @@ impl Session {
             launch_id: self.launch_id,
             bot_user_id: self.bot_user_id,
             chat_id: self.chat_id,
+            avatar_chat_id: self.avatar_chat_id,
             title: self.title.clone(),
             button_text: self.button_text.clone(),
             url: self.url.clone(),
@@ -343,6 +348,7 @@ impl Manager {
             launch_id: req.launch_id,
             bot_user_id: req.bot_user_id,
             chat_id: req.chat_id,
+            avatar_chat_id: req.avatar_chat_id,
             title: if req.title.trim().is_empty() {
                 "Mini App".to_owned()
             } else {

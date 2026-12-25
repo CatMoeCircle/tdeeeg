@@ -100,7 +100,7 @@ pub struct ProfileChatRights {
     pub restricted_by_service: bool,
 }
 
-/// 资料页底部标签（顺序即渲染顺序，对应 buildProfileTabs）。
+/// 资料页底部标签（顺序即渲染顺序）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProfileTabKey {
     Stories,
@@ -408,6 +408,8 @@ pub struct LinkRow {
     pub title: String,
     pub site: String,
     pub url: String,
+    /// 原消息链接预览的 `instant_view_version`：> 0 时点击直接打开即时预览。
+    pub instant_view_version: i32,
     /// 来源会话 / 消息 id（右键「在聊天中查看」用；None 时菜单项隐藏）。
     pub chat_id: Option<i64>,
     pub message_id: Option<i64>,
@@ -1704,7 +1706,7 @@ fn chat_profile(item: &ChatItem, kind: ProfileKind) -> ProfileData {
     }
 }
 
-// ── 标签构建（对照 buildProfileTabs）─────────────────────
+// ── 标签构建 ─────────────────────────────────────────────
 
 fn build_tabs(data: &ProfileData) -> Vec<ProfileTab> {
     let mut tabs = Vec::new();
@@ -2072,6 +2074,7 @@ fn link_rows(n: usize) -> Vec<LinkRow> {
             title: (*title).to_owned(),
             site: (*site).to_owned(),
             url: (*url).to_owned(),
+            instant_view_version: 0,
             chat_id: Some(4242),
             message_id: Some(9200 + i as i64),
         })

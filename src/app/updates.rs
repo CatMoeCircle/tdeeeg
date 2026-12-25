@@ -402,6 +402,11 @@ impl App {
             self.handle_link_response(&extra, &update);
             return;
         }
+        // 即时预览窗口底部的浏览量：getWebPageInstantView 回包。
+        if extra.starts_with("instant_views:") {
+            self.miniapp_on_view_count(&extra, &update);
+            return;
+        }
 
         // Mini App：getMainWebApp 等回包 + updateWebAppMessageSent 由 miniapp_app 统一路由。
         if self.miniapp_handle_update(&update) {

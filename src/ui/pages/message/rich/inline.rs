@@ -21,13 +21,13 @@
 //! 自己按词装行才能同时拿到每一段的精确矩形——`ui/message/text.rs` 的
 //! `paragraph_job` / `link_hover` 是同一思路，只是它没有对象混排。
 //!
-//! # 规格依据
+//! # 样式映射
 //!
-//! - 行内样式映射：`docs/spec-unigram-rich-message.md` §5.1（粗体是 SemiBold 不是 Bold，
-//!   egui 没有字重，沿用 `text.rs` 的「浅色加深 / 深色提亮」降级；`is_cached` 链接
-//!   无下划线，但 TDLib 富文本不带该字段，统一给下划线）
-//! - 文内按钮圆角 16：同文档 §4.8；
-//! - 字段语义：`docs/spec-tdlib-rich-message.md` §5。
+//! - 粗体按 SemiBold 处理（不是 Bold）：egui 没有字重，沿用 `text.rs` 的
+//!   「浅色加深 / 深色提亮」降级；`is_cached` 链接不给下划线，但 TDLib 富文本
+//!   不带该字段，统一给下划线；
+//! - 文内按钮圆角 16；
+//! - 字段语义见 `assets/td_api.tl` 的 `pageBlock*` / `richText*` 定义。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -662,10 +662,15 @@ pub(crate) fn take_bot_commands(ctx: &egui::Context) -> Vec<String> {
 }
 
 /// 执行链接动作。
-fn activate(ctx: &egui::Context, target: &LinkTarget) {
+fn activate(ui: &Ui, target: &LinkTarget) {
+    let ctx = ui.ctx();
     match target {
-        LinkTarget::Url(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-        LinkTarget::Email(email) => ctx.open_url(egui::OpenUrl::new_tab(format!("mailto:{email}"))),
+        // 链接统一交给 App：Telegram 内部链接在应用内跳转、即时预览链接复用 Mini App
+        // 窗口、其余外链才交给系统浏览器。
+        LinkTarget::Url(url) => push_message_event(ctx, MessageUiEvent::OpenLink(url.clone())),
+        LinkTarget::Email(email) => {
+            push_message_event(ctx, MessageUiEvent::OpenLink(format!("mailto:{email}")))
+        }
         LinkTarget::Copy(text) => {
             ctx.copy_text(text.clone());
             crate::ui::components::toast::success(crate::i18n::tr(
@@ -1321,7 +1326,7 @@ fn paint_lines(
                                 hit
                             };
                             if hit.clicked() {
-                                activate(ctx, target);
+                                activate(ui, target);
                             }
                         }
                     }

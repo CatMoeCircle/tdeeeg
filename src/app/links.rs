@@ -1,6 +1,6 @@
 //! t.me / tg:// 内部链接的跳转。
 //!
-//! 1. 外部 http(s) 交给系统浏览器；
+//! 1. 外部 http(s) 交给系统浏览器（`telegra.ph` 等即时预览链接优先在 Mini App 窗口打开）；
 //! 2. Telegram 内部链接先发 TDLib `getInternalLinkType`，由 TDLib 判定链接类型；
 //! 3. 按返回的 `internalLinkType*` 分派到 `searchPublicChat` / `getMessageLinkInfo` /
 //!    `checkChatInviteLink` / `searchUserByPhoneNumber` 等请求；
@@ -77,12 +77,24 @@ impl App {
             } else {
                 target.to_owned()
             };
+            // telegra.ph 文章通常提供即时预览：优先复用 Mini App 的 WebView 窗口打开。
+            if links::is_telegra_ph(&url) {
+                let avatar_chat_id = self.context_chat_id_for_avatar();
+                self.open_web_page_in_miniapp(&url, "", &url, avatar_chat_id);
+                return;
+            }
             self.queue_open_external(&url);
             return;
         }
         // 裸域名（github.com/x 等）。
         if target.contains('.') && !target.contains(char::is_whitespace) {
-            self.queue_open_external(&format!("https://{target}"));
+            let url = format!("https://{target}");
+            if links::is_telegra_ph(&url) {
+                let avatar_chat_id = self.context_chat_id_for_avatar();
+                self.open_web_page_in_miniapp(&url, "", &url, avatar_chat_id);
+                return;
+            }
+            self.queue_open_external(&url);
             return;
         }
         // 电话号码实体：复制到剪贴板（会打开「添加联系人」；本项目没有该弹窗）。
@@ -121,7 +133,7 @@ impl App {
     }
 
     /// 异步回包时拿不到 egui Context：先记下 URL，下一帧由 UI 桥接打开系统浏览器。
-    fn queue_open_external(&mut self, url: &str) {
+    pub(super) fn queue_open_external(&mut self, url: &str) {
         self.pending_open_url = Some(url.to_owned());
     }
 
@@ -379,6 +391,30 @@ impl App {
                 );
             }
             "internalLinkTypeMessage" => self.link_request_message(&text("url")),
+            // t.me/iv?url=…：TDLib 明确要求打开即时预览：复用 Mini App 的 WebView 窗口加载，
+            // 地址不合规 / 后端不可用时由 `open_web_page_in_miniapp` 回退浏览器。
+            "internalLinkTypeInstantView" => {
+                let url = text("url");
+                let fallback = text("fallback_url");
+                let fallback = if fallback.trim().is_empty() {
+                    url.clone()
+                } else {
+                    fallback
+                };
+                if url.trim().is_empty() {
+                    if fallback.starts_with("http://") || fallback.starts_with("https://") {
+                        self.queue_open_external(&fallback);
+                    } else {
+                        crate::ui::components::toast::error(crate::i18n::tr(
+                            "LinkNotFound",
+                            "链接不存在",
+                        ));
+                    }
+                } else {
+                    let avatar_chat_id = self.context_chat_id_for_avatar();
+                    self.open_web_page_in_miniapp(&url, "", &fallback, avatar_chat_id);
+                }
+            }
             "internalLinkTypeChatInvite" => self.link_check_invite(&text("invite_link")),
             "internalLinkTypeUserPhoneNumber" => {
                 let seq = self.next_link_seq();

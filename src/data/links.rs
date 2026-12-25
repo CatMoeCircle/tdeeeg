@@ -10,8 +10,9 @@
 //! socks / boost / stickerset / theme / language / settings / msg_url …）
 //! 也是全部交给 TDLib 判定；手写语法表会与 TDLib 的版本演进脱节。
 
-/// 视为 Telegram 内部站点的 host（去掉
-/// `telegra.ph`：本项目没有 Instant View，telegra.ph 文章按普通外链交给系统浏览器）。
+/// 视为 Telegram 内部站点的 host。
+///
+/// `telegra.ph` 不在其中：它按普通外链处理，但会先尝试打开即时预览，失败再回退浏览器。
 pub const TELEGRAM_HOSTS: [&str; 4] = ["t.me", "telegram.me", "telegram.dog", "telegram.org"];
 
 /// 把用户点到的文本规范成 TDLib `getInternalLinkType` 能接受的 URL。
@@ -61,12 +62,64 @@ pub fn is_telegram_link(raw: &str) -> bool {
 }
 
 /// 从 URL 里取 host（去 scheme / userinfo / 端口，保留原样大小写）。
-fn host_of(url: &str) -> &str {
+pub fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
     let authority = authority.rsplit('@').next().unwrap_or(authority);
     authority.split(':').next().unwrap_or(authority)
+}
+
+/// 是否是 `telegra.ph` 页面（其文章通常提供即时预览）。
+pub fn is_telegra_ph(url: &str) -> bool {
+    let host = host_of(url).trim_end_matches('.').to_ascii_lowercase();
+    host == "telegra.ph" || host.ends_with(".telegra.ph")
+}
+
+/// 两个链接是否指向同一页面（忽略 `#fragment`，host 大小写不敏感）。
+///
+/// 用于判断正文里点到的链接是否就是消息链接预览对应的那条：
+/// 预览命中的链接优先走即时预览，而不是直接把原始 URL 交给浏览器。
+pub fn same_page(a: &str, b: &str) -> bool {
+    let normalized = |raw: &str| -> Option<String> {
+        if let Some(url) = normalize(raw) {
+            return Some(url);
+        }
+        let trimmed = raw.trim();
+        if trimmed.contains('.')
+            && !trimmed.contains(char::is_whitespace)
+            && !trimmed.chars().any(char::is_control)
+        {
+            return Some(format!("https://{trimmed}"));
+        }
+        None
+    };
+    let Some(a) = normalized(a) else {
+        return false;
+    };
+    let Some(b) = normalized(b) else {
+        return false;
+    };
+    let strip = |url: &str| -> String {
+        let without_fragment = url.split('#').next().unwrap_or(url);
+        let Some((_, rest)) = without_fragment.split_once("://") else {
+            return without_fragment.trim_end_matches('/').to_owned();
+        };
+        let end = rest.find(['/', '?']).unwrap_or(rest.len());
+        let authority = &rest[..end];
+        let host = authority
+            .rsplit('@')
+            .next()
+            .unwrap_or(authority)
+            .split(':')
+            .next()
+            .unwrap_or(authority)
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let tail = rest[end..].trim_end_matches('/');
+        format!("{host}{tail}")
+    };
+    strip(&a).to_ascii_lowercase() == strip(&b).to_ascii_lowercase()
 }
 
 /// host 的最后两段是否命中 Telegram 域名（`www.t.me` / `t.me` 都算）。

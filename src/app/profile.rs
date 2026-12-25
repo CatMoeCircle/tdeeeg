@@ -157,28 +157,49 @@ fn media_tiles_from_message(message: &Value, out: &mut ProfileTiles) {
             });
         }
         "messageText" => {
-            // 预览字段优先读 `link_preview_options`，同时兼容 `link_preview`。
-            let preview = content
-                .get("link_preview_options")
-                .or_else(|| content.get("link_preview"))
-                .filter(|preview| {
-                    !preview
-                        .get("is_disabled")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                });
-            if let Some(preview) = preview {
-                let field =
-                    |key: &str| preview.get(key).and_then(Value::as_str).unwrap_or_default();
-                let url = field("url");
-                if !url.is_empty() {
-                    links.push(LinkRow {
-                        title: field("title").to_owned(),
-                        site: field("site_name").to_owned(),
-                        url: url.to_owned(),
-                        chat_id,
-                        message_id,
-                    });
+            // 预览本体在 `link_preview`；`link_preview_options` 只提供生成选项（可能为 null），
+            // 不能拿它当字段来源，否则标题 / 站点 / URL 会全空。
+            let options = content.get("link_preview_options");
+            let disabled = options
+                .and_then(|options| options.get("is_disabled"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !disabled {
+                if let Some(preview) = content
+                    .get("link_preview")
+                    .filter(|preview| preview.is_object())
+                {
+                    let field = |key: &str| {
+                        preview
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .trim()
+                    };
+                    let mut url = field("url");
+                    if url.is_empty() {
+                        url = options
+                            .and_then(|options| options.get("url"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .trim();
+                    }
+                    if !url.is_empty() {
+                        let instant_view_version = preview
+                            .get("instant_view_version")
+                            .and_then(crate::store::models::int_of)
+                            .unwrap_or(0)
+                            .clamp(0, i32::MAX as i64)
+                            as i32;
+                        links.push(LinkRow {
+                            title: field("title").to_owned(),
+                            site: field("site_name").to_owned(),
+                            url: url.to_owned(),
+                            instant_view_version,
+                            chat_id,
+                            message_id,
+                        });
+                    }
                 }
             }
         }
@@ -307,6 +328,7 @@ fn rich_profile_rows(
                         title: String::new(),
                         site: String::new(),
                         url: url.clone(),
+                        instant_view_version: 0,
                         chat_id,
                         message_id,
                     });
@@ -1583,10 +1605,26 @@ impl App {
         match tab {
             ProfileTabKey::Music => self.play_profile_music_item(ProfileTabKey::Music, index),
             ProfileTabKey::Links => {
+                let instant = self
+                    .profile_page
+                    .as_ref()
+                    .and_then(|data| data.links.get(index))
+                    .filter(|row| row.instant_view_version != 0)
+                    .map(|row| (row.title.clone(), row.chat_id.unwrap_or(0)));
                 if let Some((_, _, Some(url))) = target {
                     if !url.trim().is_empty() {
-                        // 共享链接里可能是 t.me / tg://：优先按内部链接跳转。
-                        self.open_link(ctx, &url);
+                        if let Some((title, avatar_chat_id)) = instant {
+                            // 有即时预览的共享链接：复用 Mini App 的 WebView 窗口打开。
+                            let avatar_chat_id = if avatar_chat_id != 0 {
+                                avatar_chat_id
+                            } else {
+                                self.context_chat_id_for_avatar()
+                            };
+                            self.open_web_page_in_miniapp(&url, &title, &url, avatar_chat_id);
+                        } else {
+                            // 共享链接里可能是 t.me / tg://：优先按内部链接跳转。
+                            self.open_link(ctx, &url);
+                        }
                     }
                 }
             }

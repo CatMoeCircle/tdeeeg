@@ -376,7 +376,10 @@ fn open_url(ui: &Ui, url: &str) {
     let url = url.trim();
     if url.starts_with("https://") || url.starts_with("http://") {
         if !url.chars().any(char::is_control) {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url.to_owned()));
+            crate::ui::pages::message::emit_message_event(
+                ui.ctx(),
+                crate::ui::pages::message::MessageUiEvent::OpenLink(url.to_owned()),
+            );
         }
     }
 }

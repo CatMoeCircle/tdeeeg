@@ -344,6 +344,11 @@ impl App {
             crate::ui::pages::message::MessageUiEvent::OpenLink(target) => {
                 self.open_link(ctx, &target)
             }
+            crate::ui::pages::message::MessageUiEvent::OpenInstantView { url, title } => {
+                // 即时预览复用 Mini App 的 WebView 窗口；地址不合规 / 后端不可用时回退浏览器。
+                let avatar_chat_id = self.context_chat_id_for_avatar();
+                self.open_web_page_in_miniapp(&url, &title, &url, avatar_chat_id);
+            }
             crate::ui::pages::message::MessageUiEvent::QuoteText {
                 message_id,
                 text,

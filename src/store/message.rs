@@ -77,6 +77,8 @@ pub struct LinkPreview {
     pub description: String,
     /// 预览目标地址（点击打开用）
     pub url: String,
+    /// `instant_view_version`：> 0 表示这个链接有即时预览（1 / 2），0 = 没有。
+    pub instant_view_version: i32,
     /// true = 预览在文本上方
     pub above_text: bool,
     /// WebPageContent 的小图（照片 / 视频封面 / 相册首图 / 贴纸缩略图）。
@@ -91,8 +93,6 @@ pub struct LinkPreview {
     pub media_height: i32,
     /// `show_large_media`：媒体占满卡片内容宽（大图），否则是右侧 64×64 缩略图。
     pub show_large_media: bool,
-    /// `show_media_above_description`：大图排在文字上方（否则在下方）。
-    pub show_media_above_description: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1901,8 +1901,8 @@ pub(crate) fn service_member_names(content: &Value, users: &HashMap<i64, UserInf
             .and_then(super::models::int_of)
             .into_iter()
             .collect(),
-        // 普通会话里全局默认计时器生效时，`from_user_id` 是「默认设置被套用」的用户
-        // （Unigram `AutoDeleteGlobalAction` 的 `un1`）；渲染层需要他的名字。
+        // 普通会话里全局默认计时器生效时，`from_user_id` 是「默认设置被套用」的用户；
+        // 渲染层需要他的名字。
         "messageChatSetMessageAutoDeleteTime" => content
             .get("from_user_id")
             .and_then(super::models::int_of)
@@ -2723,37 +2723,84 @@ fn dice_state_from_json(value: Option<&Value>) -> Option<DiceState> {
 
 /// 文本消息的链接预览。
 ///
-/// 预览优先读 `content.link_preview_options`，同时兼容 `link_preview`；
-/// `is_disabled = true` 表示用户主动关掉了预览，此时即使还有
-/// 残留的 url 也不展示。
+/// 预览本体在 `content.link_preview`，`link_preview_options` 只提供生成选项
+/// （`is_disabled = true` 表示用户主动关掉了预览，此时即使还有残留的 url 也不展示）。
 fn link_preview_of(content: &Value) -> Option<LinkPreview> {
     let options = content
         .get("link_preview_options")
-        .or_else(|| content.get("link_preview"))?;
+        .filter(|v| v.is_object());
+    let source = content.get("link_preview").filter(|v| v.is_object())?;
     if options
-        .get("is_disabled")
+        .and_then(|options| options.get("is_disabled"))
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
         return None;
     }
+    // 预览本体在 `link_preview`；`link_preview_options` 只是生成预览时使用的选项
+    // （默认选项时为 null）。两者同时存在时只读 options 会丢掉标题 / 站点 /
+    // 媒体 / 即时预览版本，所以这里以 `link_preview` 为准、options 只做兜底。
     let field = |key: &str| {
-        options
+        source
             .get(key)
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim()
             .to_owned()
     };
+    let option_str = |key: &str| {
+        options
+            .and_then(|options| options.get(key))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    let option_bool = |key: &str| {
+        options
+            .and_then(|options| options.get(key))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     let site = field("site_name");
     let title = field("title");
     let author = field("author");
-    let description = field("description");
-    let preview_type = options.get("type").unwrap_or(&Value::Null);
-    let show_large_media = options
+    // TDLib 的 `description` 是 `formattedText`（对象），旧版本 / 测试数据可能是字符串。
+    let description = match source.get("description") {
+        Some(Value::String(text)) => text.trim().to_owned(),
+        Some(description) if description.is_object() => description
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
+        _ => String::new(),
+    };
+    let url = {
+        let url = field("url");
+        if url.is_empty() {
+            option_str("url")
+        } else {
+            url
+        }
+    };
+    let instant_view_version = source
+        .get("instant_view_version")
+        .and_then(super::models::int_of)
+        .unwrap_or(0)
+        .clamp(0, i32::MAX as i64) as i32;
+    let preview_type = source.get("type").unwrap_or(&Value::Null);
+    let force_large_media = option_bool("force_large_media");
+    let force_small_media = option_bool("force_small_media");
+    let show_large_media = source
         .get("show_large_media")
         .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .unwrap_or(force_large_media && !force_small_media);
+    let show_above_text = source
+        .get("show_above_text")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || option_bool("show_above_text");
     // 大图按卡片内容宽（~310pt × 2x）取档；小图 160px 就够，别为 64pt 缩略图拉原图。
     let min_side = if show_large_media {
         PREVIEW_MEDIA_LARGE_SIDE
@@ -2768,6 +2815,7 @@ fn link_preview_of(content: &Value) -> Option<LinkPreview> {
         && author.is_empty()
         && description.is_empty()
         && media.is_none()
+        && (instant_view_version == 0 || url.is_empty())
     {
         return None;
     }
@@ -2780,20 +2828,14 @@ fn link_preview_of(content: &Value) -> Option<LinkPreview> {
         title,
         author,
         description,
-        url: field("url"),
-        above_text: options
-            .get("show_above_text")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        url,
+        instant_view_version,
+        above_text: show_above_text,
         photo,
         media_kind,
         media_width,
         media_height,
         show_large_media,
-        show_media_above_description: options
-            .get("show_media_above_description")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
     })
 }
 
