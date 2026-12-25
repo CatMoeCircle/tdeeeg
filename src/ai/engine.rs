@@ -734,7 +734,7 @@ fn dispatch_tool(
     emit: &mut dyn FnMut(AiEvent),
     history: &mut Vec<ChatMessage>,
 ) -> tools::ToolReply {
-    let args = match &call.arguments {
+    let mut args = match &call.arguments {
         Value::Object(map) => map.clone(),
         Value::Null => serde_json::Map::new(),
         other => {
@@ -786,6 +786,7 @@ fn dispatch_tool(
             issues: Vec::new(),
         };
     };
+    tools::normalize_numeric_args(meta, &mut args);
     let issues = tools::validate_args(meta, &args);
     if !issues.is_empty() {
         return tools::ToolReply::Error {

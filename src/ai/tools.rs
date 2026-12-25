@@ -600,6 +600,38 @@ pub fn tools_schema(names: &[&str]) -> Vec<Value> {
 
 /* ===================== 参数校验 ===================== */
 
+/// 模型常把数字参数写成字符串（例如 `"chat_id": "-100123"`）。
+/// 在结构校验前把已声明的 Number / NumberArray 参数里的纯数字字符串归一成 JSON 数字，
+/// 让校验、审核摘要与工具实现都按数字读取；无法解析的字符串保持原样，由 `validate_args` 报错。
+pub fn normalize_numeric_args(meta: &ToolMeta, args: &mut Map<String, Value>) {
+    for param in meta.params {
+        let Some(value) = args.get_mut(param.name) else {
+            continue;
+        };
+        match param.kind {
+            ParamKind::Number => {
+                if let Some(n) = numeric_string(value) {
+                    *value = Value::from(n);
+                }
+            }
+            ParamKind::NumberArray => {
+                if let Some(items) = value.as_array_mut() {
+                    for item in items {
+                        if let Some(n) = numeric_string(item) {
+                            *item = Value::from(n);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn numeric_string(v: &Value) -> Option<i64> {
+    v.as_str()?.trim().parse::<i64>().ok()
+}
+
 fn type_ok(kind: ParamKind, v: &Value) -> bool {
     match kind {
         ParamKind::String => v.is_string(),
