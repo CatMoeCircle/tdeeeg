@@ -554,7 +554,9 @@ impl App {
         self.chat_actions.composer.reply_poll_option = None;
         let turn = self.ai.turn_mut(chat_id);
         turn.conversation_id = conversation_id;
-        turn.entries.clear();
+        // 不要清空 entries：活动条展示的是整段会话（历史铺回 + 逐轮追加）；清掉会让上一轮
+        // 内容在新一轮开始后消失，直到从 history 重新铺回。换会话 / 新建会话时由
+        // ai_load_conversation_activity 替换。
         turn.approval = None;
         turn.busy = true;
         turn.error = None;
