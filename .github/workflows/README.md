@@ -39,7 +39,7 @@
 | 目标 | 产物 |
 |---|---|
 | `windows-x86_64` | `tdeeeg-<ver>-windows-x64-portable.zip`、`tdeeeg-<ver>-windows-x64-setup.exe` |
-| `linux-x86_64` / `linux-aarch64` | `tdeeeg-<ver>-linux-<arch>-portable.tar.gz`、`tdeeeg_<ver>_<debarch>.deb` |
+| `linux-x86_64` / `linux-aarch64` | `tdeeeg-<ver>-linux-<arch>-portable.tar.gz`、`tdeeeg-<ver>-linux-<arch>.deb` |
 | `macos-aarch64` | `tdeeeg-<ver>-macos-arm64.dmg`、`tdeeeg-<ver>-macos-arm64-portable.tar.gz` |
 | `android-arm64-v8a` | `tdeeeg-<ver>-android-arm64-v8a.apk` |
 

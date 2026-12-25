@@ -140,7 +140,7 @@ Description: tdeeeg - Telegram desktop client (native egui)
  A native Rust/egui Telegram desktop client backed by TDLib via tdjson.
 EOF
 
-  DEB_FILE="$DIST/tdeeeg_${VERSION}_${DEB_ARCH}.deb"
+  DEB_FILE="$DIST/tdeeeg-${VERSION}-linux-${ARCH}.deb"
   rm -f "$DEB_FILE"
   dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DEB_FILE"
   echo "    $DEB_FILE"

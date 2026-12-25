@@ -633,7 +633,7 @@ jobs:
           elif platform == "linux":
               names = tar_names(one("tdeeeg-*-linux-*-portable.tar.gz"))
               assert any(name.endswith("/bin/libtdjson.so") for name in names), "libtdjson.so missing from bin/"
-              one("tdeeeg_*.deb")
+              one("tdeeeg-*-linux-*.deb")
           elif platform == "macos":
               names = tar_names(one("tdeeeg-*-macos-*-portable.tar.gz"))
               assert any(name.endswith("Contents/MacOS/bin/libtdjson.dylib") for name in names), "libtdjson.dylib missing from Contents/MacOS/bin/"

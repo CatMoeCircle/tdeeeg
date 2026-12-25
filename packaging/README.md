@@ -219,7 +219,7 @@ packaging/package-linux.sh                # 低层打包（要求 FFMPEG_DIR 已
 | 文件 | 说明 |
 |------|------|
 | `dist/tdeeeg-<ver>-linux-<arch>-portable.tar.gz` | 绿色版，解压后跑 `tdeeeg/tdeeeg` |
-| `dist/tdeeeg_<ver>_<debarch>.deb` | 安装版（`/usr/lib/tdeeeg` + `/usr/bin/tdeeeg` + desktop/icon） |
+| `dist/tdeeeg-<ver>-linux-<arch>.deb` | 安装版（`/usr/lib/tdeeeg` + `/usr/bin/tdeeeg` + desktop/icon；`<arch>` 同 tar 包为 `x86_64` / `aarch64`） |
 
 需要 `dpkg-deb`；没有就加 `--no-deb` 只出绿色版。
 
