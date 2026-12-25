@@ -13,6 +13,7 @@
 - `build.yml`：**只有 `workflow_dispatch`**，提交和 PR 不会触发。
   - `tdlib_commit`（必填）：40 位十六进制 commit SHA，默认 `c8828d50...`（TDLib 1.8.70 正式版）。
   - `publish`：在所选 tag 上创建 GitHub Release；不勾选只出 artifact。
+  - 通过 CLI / REST 触发时，布尔输入可能以字符串 `"true"` 到达；publish job 同时接受布尔与字符串形态，并只为其授予 `contents: write`（下载 artifact 另需 `actions: read`）。
 
 ## TDLib
 

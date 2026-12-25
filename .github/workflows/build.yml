@@ -667,9 +667,15 @@ jobs:
   publish:
     name: publish
     needs: build
-    if: inputs.publish == true && startsWith(github.ref, 'refs/tags/')
+    # CLI / REST 的 workflow_dispatch 会把布尔输入以字符串 "true" 传入；两种形态都接受。
+    if: >-
+      startsWith(github.ref, 'refs/tags/') &&
+      (inputs.publish == true || inputs.publish == 'true' || github.event.inputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v7
