@@ -1,8 +1,8 @@
 //! 联系人列表。
 //!
-//! 顶部是「联系人 + 数量」页头；页头下方悬浮一张音乐播放入口卡，盖在联系人列表之上。
+//! 顶部是「联系人」页头；页头下方悬浮一张音乐播放入口卡，盖在联系人列表之上。
 //! 列表首屏用顶部内容让位露出首行，向上滚动时联系人行从悬浮入口下方经过；
-//! 联系人卡：72pt 行高 / 52pt 圆头像 / 轻分隔线。
+//! 联系人行与对话列表同款：70pt 行高 / 48pt 头像 / 透明底 + 圆角悬停 / 选中，不套纯色卡片。
 //! 不包含搜索、字母分组、特殊入口。
 
 use eframe::egui::{self, Align, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
@@ -15,18 +15,16 @@ use crate::ui::components::{avatars, emoji, icons, widgets};
 use crate::ui::layout::frost;
 use crate::ui::pages::music_player::{self, MusicEntryStyle, MusicPlayerEvent, MusicPlayerState};
 
-/// 卡片左右留白：与页头标题同一条视觉边线内收 10pt。
-const SIDE_MARGIN: f32 = 10.0;
 /// 页头内容高度（不含 Android 状态栏留白）。
 const HEADER_H: f32 = 64.0;
-/// 卡片圆角。
-const CARD_RADIUS: u8 = 20;
-/// 全部联系人行高。
-const ROW_H: f32 = 72.0;
-/// 列表头像直径。
-const ROW_AVATAR: f32 = 52.0;
-/// 卡片上下内边距。
-const CARD_PAD_Y: f32 = 6.0;
+/// 联系人行高：与对话列表一致（68 行体 + 2 行间距）。
+const ROW_H: f32 = 70.0;
+/// 列表头像直径：与对话列表一致。
+const ROW_AVATAR: f32 = 48.0;
+/// 行内边距：与对话列表一致。
+const ROW_PAD: f32 = 10.0;
+/// 行体与下一行之间的间距。
+const ROW_GAP: f32 = 2.0;
 /// 音乐入口卡片底边与联系人列表首行之间的间距。
 const MUSIC_LIST_GAP: f32 = 4.0;
 /// 独立入口自己会在卡片上方留出的外边距（`show_entry` 的 mt-1）。
@@ -76,10 +74,11 @@ fn contacts_body_layout(body: Rect, has_music: bool) -> ContactsBodyLayout {
     }
 }
 
-/// 左栏联系人列表：页头 → 页头下方悬浮音乐入口（固定）→ 可滚动联系人卡。返回本帧结果。
+/// 左栏联系人列表：页头 → 页头下方悬浮音乐入口（固定）→ 可滚动联系人行。返回本帧结果。
 pub fn contacts_list(
     ui: &mut Ui,
     contacts: &[ContactItem],
+    selected: Option<i64>,
     music: Option<&mut MusicPlayerState>,
 ) -> ContactsOutcome {
     let mut clicked = None;
@@ -88,7 +87,7 @@ pub fn contacts_list(
     let top_safe = crate::ui::top_safe_inset(ui.ctx());
     let header_h = HEADER_H + top_safe;
 
-    // 页头：标题 / 数量胶囊在滚动内容与毛玻璃之后画，保持清晰。
+    // 页头：标题在滚动内容与毛玻璃之后画，保持清晰。
     let (head, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), header_h), Sense::hover());
     ui.add_space(2.0);
@@ -126,7 +125,7 @@ pub fn contacts_list(
             ui.add_space(layout.list_content_top_inset);
             if contacts.is_empty() {
                 empty_contacts(ui);
-            } else if let Some(id) = contacts_card(ui, contacts) {
+            } else if let Some(id) = contacts_rows(ui, contacts, selected) {
                 clicked = Some(id);
             }
             ui.add_space(8.0);
@@ -179,7 +178,7 @@ pub fn contacts_list(
             ui.painter().rect_filled(band, 0.0, theme::card_bg());
         }
     }
-    header(ui, head, top_safe, contacts.len());
+    header(ui, head, top_safe);
 
     ContactsOutcome {
         clicked,
@@ -187,8 +186,8 @@ pub fn contacts_list(
     }
 }
 
-/// 页头：24pt 标题 + 联系人数量胶囊，不用横线切分。
-fn header(ui: &Ui, head: Rect, top_safe: f32, count: usize) {
+/// 页头：24pt 标题，不用横线切分。
+fn header(ui: &Ui, head: Rect, top_safe: f32) {
     let title = crate::i18n::tr("Contacts", "AutodownloadContacts");
     let title_pos = Pos2::new(head.left() + 18.0, head.top() + top_safe + 16.0);
     let galley = layout_line(
@@ -198,120 +197,59 @@ fn header(ui: &Ui, head: Rect, top_safe: f32, count: usize) {
         theme::text_primary(),
         head.width() - 36.0,
     );
-    let title_w = galley.size().x;
-    let title_center_y = title_pos.y + galley.size().y * 0.5;
     paint_galley(ui, title_pos, &galley, theme::text_primary());
-
-    if count == 0 {
-        return;
-    }
-    let count_text = count.to_string();
-    let count_galley = layout_line(
-        ui,
-        &count_text,
-        theme::medium_font(12.0),
-        theme::brand(),
-        64.0,
-    );
-    let pill_w = (count_galley.size().x + 16.0).max(26.0);
-    let pill = Rect::from_center_size(
-        Pos2::new(
-            (title_pos.x + title_w + 8.0 + pill_w * 0.5).min(head.right() - 10.0 - pill_w * 0.5),
-            title_center_y,
-        ),
-        Vec2::new(pill_w, 22.0),
-    );
-    ui.painter().rect_filled(pill, 11.0, theme::brand_softer());
-    paint_galley(
-        ui,
-        Pos2::new(
-            pill.center().x - count_galley.size().x * 0.5,
-            pill.center().y - count_galley.size().y * 0.5,
-        ),
-        &count_galley,
-        theme::brand(),
-    );
 }
 
-/// 全部联系人卡：一张圆角卡里排所有联系人，行内仍有完整的 hover / 点击反馈。
-fn contacts_card(ui: &mut Ui, contacts: &[ContactItem]) -> Option<i64> {
-    let width = ui.available_width();
-    let card_w = (width - SIDE_MARGIN * 2.0).max(1.0);
-    let card_h = CARD_PAD_Y * 2.0 + contacts.len() as f32 * ROW_H;
-    let (slot, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
-    let card = Rect::from_min_size(
-        Pos2::new(slot.left() + SIDE_MARGIN, slot.top()),
-        Vec2::new(card_w, card_h),
-    );
-    paint_card(
-        ui,
-        card,
-        theme::card_bg(),
-        theme::blend(theme::divider(), theme::card_bg(), 0.25),
-    );
-
+/// 全部联系人行：直接铺在列表底色上，与对话列表同款透明行 + 圆角悬停 / 选中，
+/// 不套纯色卡片、不画分隔线。
+fn contacts_rows(ui: &mut Ui, contacts: &[ContactItem], selected: Option<i64>) -> Option<i64> {
     let mut clicked = None;
-    for (index, contact) in contacts.iter().enumerate() {
-        let row = Rect::from_min_size(
-            Pos2::new(card.left(), card.top() + CARD_PAD_Y + index as f32 * ROW_H),
-            Vec2::new(card_w, ROW_H),
-        );
-        let resp = ui
-            .interact(
+    for contact in contacts {
+        let width = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        // p-2.5 mb-0.5 rounded-xl：与对话列表同一套行体（高 68 + 下间距 2）。
+        let row = Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.bottom() - ROW_GAP));
+        if selected == Some(contact.id) {
+            // 选中态与会话列表同源：不透明一点的浅底 + 1pt 描边。
+            widgets::hover_shadow(ui, row, 12.0);
+            ui.painter().rect_filled(row, 12.0, theme::list_selected());
+            ui.painter().rect_stroke(
                 row,
-                ui.scope_id().with(("contact_row", contact.id)),
-                Sense::click(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if resp.hovered() {
-            ui.painter().rect_filled(
-                row.shrink2(Vec2::new(6.0, 3.0)),
-                15.0,
-                theme::blend(
-                    theme::card_bg(),
-                    theme::brand(),
-                    if theme::is_dark() { 0.16 } else { 0.07 },
-                ),
+                12.0,
+                Stroke::new(1.0, theme::list_selected_border()),
+                StrokeKind::Inside,
             );
-        }
-
-        // 分隔线从名字左边起，右端留出「互为联系人」胶囊的空位。
-        if index + 1 < contacts.len() {
-            let line = Rect::from_min_max(
-                Pos2::new(row.left() + 76.0, row.bottom()),
-                Pos2::new(row.right() - 14.0, row.bottom() + 1.0),
-            );
-            ui.painter().rect_filled(
-                line,
-                0.0,
-                theme::blend(theme::divider(), theme::card_bg(), 0.35),
-            );
+        } else if resp.hovered() {
+            widgets::hover_shadow(ui, row, 12.0);
+            ui.painter().rect_filled(row, 12.0, theme::list_hover());
         }
 
         let avatar = Rect::from_min_size(
-            Pos2::new(row.left() + 12.0, row.top() + (ROW_H - ROW_AVATAR) * 0.5),
+            Pos2::new(row.left() + ROW_PAD, row.top() + ROW_PAD),
             Vec2::splat(ROW_AVATAR),
         );
         paint_avatar(ui, avatar, contact);
 
-        let text_x = avatar.right() + 12.0;
+        let text_x = avatar.right() + 10.0;
         let has_mutual = contact.is_mutual_contact;
         let text_right = if has_mutual {
-            row.right() - 52.0
+            row.right() - ROW_PAD - 34.0
         } else {
-            row.right() - 14.0
+            row.right() - ROW_PAD
         };
         let text_max = (text_right - text_x).max(20.0);
+        let line_top = row.top() + ROW_PAD;
         let name = layout_line(
             ui,
             &contact.name,
-            theme::medium_font(15.0),
+            theme::font(14.0, theme::TextWeight::Bold),
             theme::text_primary(),
             text_max,
         );
         paint_galley(
             ui,
-            Pos2::new(text_x, row.top() + 15.0),
+            Pos2::new(text_x, line_top),
             &name,
             theme::text_primary(),
         );
@@ -323,13 +261,13 @@ fn contacts_card(ui: &mut Ui, contacts: &[ContactItem]) -> Option<i64> {
         let status = layout_line(
             ui,
             &contact.status,
-            FontId::proportional(12.5),
+            FontId::proportional(12.0),
             status_color,
             text_max,
         );
         paint_galley(
             ui,
-            Pos2::new(text_x, row.top() + 38.0),
+            Pos2::new(text_x, line_top + 25.0),
             &status,
             status_color,
         );
@@ -346,11 +284,11 @@ fn contacts_card(ui: &mut Ui, contacts: &[ContactItem]) -> Option<i64> {
     clicked
 }
 
-/// 双向联系人指示器：只有对方也把你加进通讯录时才显示。
+/// 双向联系人指示器：只有对方也把你加进通讯录时才显示；只有图标，不画底色。
 ///
 /// 点击只弹「互为联系人」提示，不打开资料页。
 fn mutual_badge(ui: &mut Ui, row: Rect, contact: &ContactItem) -> Option<egui::Response> {
-    let center = Pos2::new(row.right() - 27.0, row.center().y);
+    let center = Pos2::new(row.right() - ROW_PAD - 15.0, row.center().y);
     let badge = Rect::from_center_size(center, Vec2::splat(30.0));
     let badge_resp = ui
         .interact(
@@ -359,11 +297,6 @@ fn mutual_badge(ui: &mut Ui, row: Rect, contact: &ContactItem) -> Option<egui::R
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if badge_resp.hovered() {
-        ui.painter().rect_filled(badge, 10.0, theme::brand_soft());
-    } else {
-        ui.painter().rect_filled(badge, 10.0, theme::brand_softer());
-    }
     icons::paint(
         ui,
         Icon::ArrowLeftRight,
@@ -414,18 +347,6 @@ fn paint_avatar(ui: &Ui, rect: Rect, contact: &ContactItem) {
     }
 }
 
-/// 卡片底：柔和投影 + 1pt 描边 + 同圆角填充。
-fn paint_card(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
-    widgets::glass_shadow(ui, rect, CARD_RADIUS);
-    ui.painter().rect(
-        rect,
-        CARD_RADIUS,
-        fill,
-        Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
-    );
-}
-
 /// 联系人页空态：品牌浅底圆 + 图标 +「还没有联系人」文案。
 fn empty_contacts(ui: &mut Ui) {
     let width = ui.available_width();
@@ -460,22 +381,9 @@ fn empty_contacts(ui: &mut Ui) {
     );
 }
 
-/// 右栏未选联系人时的空态：大圆图标 + 「选择联系人」。
+/// 右栏未选联系人时的空态：仅居中显示「选择联系人」。
 pub fn contact_details_placeholder(ui: &mut Ui) {
     let rect = ui.max_rect();
-    let center = Pos2::new(rect.center().x, rect.center().y - 8.0);
-    ui.painter()
-        .circle_filled(center, 58.0, theme::brand_softer());
-    ui.painter()
-        .circle_stroke(center, 57.5, Stroke::new(1.0, theme::brand_soft()));
-    ui.painter()
-        .circle_filled(center, 43.0, theme::brand_soft());
-    icons::paint(
-        ui,
-        Icon::Contacts,
-        Rect::from_center_size(center, Vec2::splat(38.0)),
-        theme::brand(),
-    );
     let title = crate::i18n::tr("SelectContact", "SelectContact");
     let title = layout_line(
         ui,
@@ -486,7 +394,10 @@ pub fn contact_details_placeholder(ui: &mut Ui) {
     );
     paint_galley(
         ui,
-        Pos2::new(center.x - title.size().x * 0.5, center.y + 78.0),
+        Pos2::new(
+            rect.center().x - title.size().x * 0.5,
+            rect.center().y - title.size().y * 0.5,
+        ),
         &title,
         theme::text_primary(),
     );

@@ -44,7 +44,7 @@ pub fn entry_height(style: MusicEntryStyle) -> f32 {
     style.height()
 }
 
-/// 独立卡左右外边距：与联系人卡 / 设置菜单卡的 10pt 边线对齐（联系人卡见 contacts.rs）。
+/// 独立卡左右外边距：与设置菜单卡的 10pt 边线对齐；联系人页的悬浮入口沿用同一缩进。
 pub(crate) const STANDALONE_INSET: f32 = 10.0;
 /// 独立卡圆角。
 pub(crate) const STANDALONE_RADIUS: f32 = 8.0;
@@ -312,7 +312,7 @@ pub fn show_entry(
     if matches!(style, MusicEntryStyle::Standalone) {
         ui.add_space(4.0);
     }
-    // 独立入口左右各缩进 10pt（与联系人卡 / 设置菜单卡同一条边线）；列表顶部卡里的
+    // 独立入口左右各缩进 10pt（与设置菜单卡同一条边线）；列表顶部卡里的
     // 合并入口由卡片自身提供水平内边距，这里不额外缩进。分配行与绘制卡片取同样宽度，
     // 后续内容的起点才一致。
     let horizontal_inset = match style {

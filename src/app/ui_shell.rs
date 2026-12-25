@@ -322,9 +322,22 @@ impl App {
 
     pub(crate) fn contacts_body(&mut self, ui: &mut Ui) {
         // 音乐入口由页面画在「联系人」页头下方，这里只把点击与播放事件接回业务层。
+        // 右栏正打开的联系人即联系人列表的选中行；用户 / 机器人 / 秘密聊天资料
+        // 的 id 才是联系人 user id，群组 / 频道资料不参与联系人高亮。
+        let selected_contact = self
+            .profile_page
+            .as_ref()
+            .filter(|data| {
+                matches!(
+                    data.kind,
+                    ProfileKind::User | ProfileKind::Bot | ProfileKind::Secret
+                )
+            })
+            .map(|data| data.id);
         let outcome = crate::ui::pages::contacts::contacts_list(
             ui,
             &self.contacts,
+            selected_contact,
             self.music_player.as_mut(),
         );
         for event in outcome.music_events {
