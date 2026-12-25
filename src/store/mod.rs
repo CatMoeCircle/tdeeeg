@@ -1,6 +1,7 @@
 //! 客户端内存状态；各模块职责见 `AGENTS.md` §2。
 
 pub mod attachment;
+pub mod bot_commands;
 pub mod chat_background;
 pub mod chats;
 pub mod community;

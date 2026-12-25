@@ -3325,24 +3325,24 @@ impl App {
             },
         ];
         let demo_aze = EventActor {
-            name: "阿泽".to_owned(),
+            name: "测试用户C".to_owned(),
             ..Default::default()
         };
         let demo_lin = EventActor {
-            name: "林晚".to_owned(),
+            name: "测试用户A".to_owned(),
             ..Default::default()
         };
         let demo_title = crate::i18n::tr("ActionChangedTitle", "un1 changed the group name to un2")
-            .replace("un1", "阿泽")
-            .replace("un2", "产品讨论组");
+            .replace("un1", "测试用户C")
+            .replace("un2", "测试讨论组");
         let demo_pinned = crate::i18n::tr("EventLogPinnedMessages", "un1 pinned this message:")
-            .replace("un1", "林晚");
+            .replace("un1", "测试用户A");
         let demo_edited = crate::i18n::tr("EventLogEditedMessages", "un1 edited this message:")
-            .replace("un1", "阿泽");
+            .replace("un1", "测试用户C");
         let demo_long = "下周三下午三点进行版本评审，请各位提前把本周的改动说明、已知问题和验收步骤整理到文档里。\n\n".repeat(6);
         let demo_rights = format!(
             "{}\n\n+ {}\n- {}",
-            crate::i18n::tr("EventLogPromoted", "changed privileges of {0}").replace("{0}", "林晚"),
+            crate::i18n::tr("EventLogPromoted", "changed privileges of {0}").replace("{0}", "测试用户A"),
             crate::i18n::tr("EventLogPromotedDeleteMessages", "Delete messages"),
             crate::i18n::tr("EventLogPromotedPinMessages", "Pin messages"),
         );
@@ -3674,7 +3674,7 @@ impl App {
             crate::ui::pages::profile_edit::GroupBoostRow {
                 id: "demo-boost-1".to_owned(),
                 user_id: 1,
-                name: "林晚".to_owned(),
+                name: "测试用户A".to_owned(),
                 accent: 2,
                 photo: None,
                 count: 6,
@@ -3683,7 +3683,7 @@ impl App {
             crate::ui::pages::profile_edit::GroupBoostRow {
                 id: "demo-boost-2".to_owned(),
                 user_id: 2,
-                name: "阿泽".to_owned(),
+                name: "测试用户C".to_owned(),
                 accent: 4,
                 photo: None,
                 count: 8,

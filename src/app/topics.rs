@@ -774,6 +774,8 @@ impl App {
         use crate::store::topics::TopicMode;
         // 先灌 supergroup 字段：demo 也走真实的 resolve_mode（view_as_topics + has_forum_tabs /
         // has_forum_sidebar / is_direct_messages_group），而不是假装模式。
+        // 其他测试会话的成员身份 / 关联群 / 直通消息状态也由 mock 统一灌入。
+        mock::seed_demo_memberships(&mut self.membership);
         for (chat_id, mode, is_dm) in mock::DEMO_TOPIC_CHATS {
             let supergroup_id = 9_000 + (*chat_id - 1200);
             let value = serde_json::json!({

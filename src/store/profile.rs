@@ -2083,9 +2083,9 @@ fn link_rows(n: usize) -> Vec<LinkRow> {
 
 fn music_rows(n: usize) -> Vec<MusicRow> {
     let rows = [
-        ("城市夜航", "林晚", 214u32),
-        ("Night Drive", "Aurora", 187),
-        ("Moment", "Yuki", 203),
+        ("测试音频一", "示例作者", 214u32),
+        ("测试音频二", "示例作者", 187),
+        ("测试音频三", "示例作者", 203),
     ];
     rows.iter()
         .take(n.min(rows.len()))

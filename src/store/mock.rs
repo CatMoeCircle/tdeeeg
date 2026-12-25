@@ -1,43 +1,45 @@
-//! 示例数据：`--features demo` 使用的主对话列表与消息区内容。
-//! 默认构建（TDLib 真实数据）不会编译本模块。
+//! 示例数据：--features demo 使用的主对话列表与消息区内容。
 //!
-//! 覆盖列表 UI 的各种展示状态：置顶、静音、未读角标（3/12/128/99+）、在线、
-//! 蓝 V 频道、骗子、机器人、收藏夹、私密会话、正在输入、自己发的消息（"你："）、
-//! 群组发送者、媒体预览、草稿、论坛；另有归档列表（`mock_archived_chats`）与
-//! 联系人列表（`mock_contacts`）的演示数据。所有标题与文案均为虚构，不含真实账号信息。
+//! 这是界面 / 交互测试目录，不是用户聊天记录：所有标题、昵称、消息、链接、
+//! 坐标与号码都是刻意构造的占位内容。主列表覆盖各类会话、频道与群组状态；
+//! 会话 1005「全部消息展示」按测试项逐条渲染消息部件，其他会话用于展示
+//! 不同会话类型与成员身份下的底栏 / 资料状态。
 
 use std::path::PathBuf;
 
 use super::message::*;
-use super::models::{ChatItem, ChatKind, ContactItem, MediaKind, MessageView};
+use super::models::{ChatItem, ChatKind, ContactItem, MediaKind, MessageView, SecretChatState};
 
-// 话题演示数据集中在 store::mock_topics（三种布局 + 频道私信），这里统一导出。
 pub use super::mock_topics::*;
 
-/// demo 回复头 / 名片底纹使用的自定义 emoji id（`app/init.rs` 注册了本地 TGS 路径）。
+/// demo 回复头 / 名片底纹使用的自定义 emoji id（app/init.rs 注册了本地 TGS 路径）。
 const DEMO_REPLY_PATTERN_EMOJI_ID: i64 = 900_008;
-/// 名片 demo 指向的虚拟用户 id（与 `DEMO_COMMUNITY_ID` 同值但属于 users 表）。
+/// 名片 demo 指向的虚拟用户 id（与 DEMO_COMMUNITY_ID 同值但属于 users 表）。
 const DEMO_CONTACT_CARD_USER_ID: i64 = 7001;
+/// 测试机器人的 user id：Bot 命令选择器与内联键盘演示用。
+pub const DEMO_WEATHER_BOT_ID: i64 = 3998;
 
-/// 主列表演示会话：18 条（含 4 个本项目的官方频道示例），order 严格递减，`ChatStore::sorted()` 排序稳定。
-/// 其中「官方频道」演示文件夹（id 见 `DEMO_OFFICIAL_CHANNELS_FOLDER_ID`）只含 2201–2204 四个软件官方频道。
+/// 官方频道分组（测试目录）的文件夹位置：全部测试会话都加入这个分组。
+fn add_to_test_folder(item: &mut ChatItem, order: i64, pinned: bool) {
+    item.set_folder_position(
+        crate::data::chat_list::DEMO_OFFICIAL_CHANNELS_FOLDER_ID,
+        order,
+        pinned,
+    );
+}
+
+/// 主列表演示会话：本地媒体 + 全部消息展示 + 各种会话类型 / 成员身份测试。
 ///
-/// 覆盖状态：
-/// - 置顶：1001、1002；静音：1005、1006
-/// - 未读：1002=3、1003=12、1005=128、1006=1000（UI 显示 99+）
-/// - 在线/正在输入：1004；蓝 V 频道：1003、1010；骗子：1006；机器人：1007
-/// - 收藏夹：1001；私密会话：1008；草稿：1009；论坛：1014
-/// - 群组发送者：1002、1005、1009、1014；媒体预览覆盖 Photo/Video/Sticker/Voice/File/Link
+/// 除 1101 / 1102 两个本地媒体会话外，其余都会进入「官方频道」测试目录分组。
+/// order 由列表顺序统一生成（越靠前越大），folder order 单独递减。
 pub fn mock_chats() -> Vec<ChatItem> {
     let two_days_ago = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(0)
         - 2 * 86_400;
-    let custom_preview = "🤖 新版客户端 12.1 已发布：话题分组、AI 摘要";
-    let custom_preview_emoji = (0, "🤖".len(), 900_006);
     let mut items = vec![
-        // 0a. 本地视频：demo 里直接读系统「视频」目录，点开就播。
+        // 0a. 本地视频：保留原行为，demo 直接读系统「视频」目录，点开就播。
         ChatItem {
             id: 1101,
             title: "本地视频".to_owned(),
@@ -45,7 +47,6 @@ pub fn mock_chats() -> Vec<ChatItem> {
                 "{} 个视频 · 点开即播",
                 scan_media(dirs::video_dir(), VIDEO_EXTS, 24).len()
             ),
-            order: 1_002_000,
             kind: ChatKind::Private,
             pinned: true,
             accent: 2,
@@ -53,7 +54,7 @@ pub fn mock_chats() -> Vec<ChatItem> {
             media: Some(MediaKind::File),
             ..Default::default()
         },
-        // 0b. 本地音乐：demo 里直接读系统「音乐」目录，点开进播放器。
+        // 0b. 本地音乐：保留原行为，demo 直接读系统「音乐」目录。
         ChatItem {
             id: 1102,
             title: "AudioSearchLocal".to_owned(),
@@ -61,7 +62,6 @@ pub fn mock_chats() -> Vec<ChatItem> {
                 "{} 首音频 · 点开即播",
                 scan_media(dirs::audio_dir(), AUDIO_EXTS, 24).len()
             ),
-            order: 1_001_500,
             kind: ChatKind::Private,
             pinned: true,
             accent: 6,
@@ -69,216 +69,62 @@ pub fn mock_chats() -> Vec<ChatItem> {
             media: Some(MediaKind::File),
             ..Default::default()
         },
-        // 1. 收藏夹（Saved Messages）：置顶、自己发的消息、文件预览
-        ChatItem {
-            id: 1001,
-            title: "保存的消息".to_owned(),
-            last_message: "会议纪要：下周三 10:00 产品评审，材料见附件。".to_owned(),
-            order: 1_000_000,
-            kind: ChatKind::Saved,
-            pinned: true,
-            outgoing: true,
-            accent: 4,
-            time_text: "14:32".to_owned(),
-            media: Some(MediaKind::File),
-            ..Default::default()
-        },
-        // 2. 置顶群组：群组发送者 + 未读 3 + 图片预览
-        ChatItem {
-            id: 1002,
-            title: "设计组 · 3 人".to_owned(),
-            last_message: "间距我调到 8 了，你在 Figma 里看下。".to_owned(),
-            unread: 3,
-            order: 999_000,
-            kind: ChatKind::Group,
-            pinned: true,
-            sender: Some("阿泽".to_owned()),
-            accent: 1,
-            time_text: "14:28".to_owned(),
-            media: Some(MediaKind::Photo),
-            ..Default::default()
-        },
-        // 3. 蓝 V 频道 + 未读 12 + 链接预览
-        ChatItem {
-            id: 1003,
-            title: "Telegram 中文频道".to_owned(),
-            last_message: custom_preview.to_owned(),
-            unread: 12,
-            order: 998_000,
-            kind: ChatKind::Channel,
-            verified: true,
-            accent: 5,
-            time_text: "14:05".to_owned(),
-            media: Some(MediaKind::Link),
-            last_text_custom_emojis: vec![custom_preview_emoji],
-            ..Default::default()
-        },
-        // 4. 私聊：在线 + 正在输入
-        ChatItem {
-            id: 1004,
-            title: "林晚".to_owned(),
-            last_message: "在吗？晚上一起吃饭？".to_owned(),
-            order: 997_000,
-            kind: ChatKind::Private,
-            online: true,
-            typing: true,
-            // 演示：Premium 会员（没有 emoji 状态时名称后画星标）。
-            premium: true,
-            accent: 3,
-            time_text: "14:31".to_owned(),
-            // 这个会话正在使用 id=7701 的壁纸：上面那条「设置新壁纸」卡片的按钮
-            // 因此显示「移除」（不是「查看壁纸」），正好覆盖 Remove 分支。
-            background_id: 7701,
-            ..Default::default()
-        },
-        // 5. 静音群组 + 未读 128 + 贴纸预览
+        // 00. 全部消息展示：单会话覆盖全部消息部件与排版形态。
         ChatItem {
             id: 1005,
-            title: "前端摸鱼群".to_owned(),
-            last_message: format!("😀{}", crate::i18n::tr_owned("own.legacy.sticker")),
-            unread: 128,
-            order: 996_000,
+            title: "全部消息展示".to_owned(),
+            last_message: "【测试】文本 / 媒体 / 文件 / 互动 / 服务消息全量目录".to_owned(),
+            unread: 1,
             kind: ChatKind::Group,
-            muted: true,
-            sender: Some("老王".to_owned()),
-            accent: 6,
-            time_text: "ShortYesterday".to_owned(),
-            media: Some(MediaKind::Sticker),
-            ..Default::default()
-        },
-        // 6. 静音 + 骗子频道 + 未读 1000（99+）+ 链接预览
-        ChatItem {
-            id: 1006,
-            title: "USDT 空投中心".to_owned(),
-            last_message: "限时福利：点击领取 1000 USDT。".to_owned(),
-            unread: 1000,
-            order: 995_000,
-            kind: ChatKind::Channel,
-            muted: true,
-            scam: true,
-            accent: 7,
-            time_text: "ShortYesterday".to_owned(),
-            media: Some(MediaKind::Link),
-            ..Default::default()
-        },
-        // 7. 机器人
-        ChatItem {
-            id: 1007,
-            title: "天气小助手".to_owned(),
-            last_message: "杭州：晴，18°C，空气质量良。".to_owned(),
-            order: 994_000,
-            kind: ChatKind::Bot,
-            accent: 2,
-            time_text: "own.legacy.monday".to_owned(),
-            ..Default::default()
-        },
-        // 8. 私密会话（Secret）
-        ChatItem {
-            id: 1008,
-            title: "Secret · 阿哲".to_owned(),
-            last_message: "明晚 8 点老地方，阅后即焚。".to_owned(),
-            order: 993_000,
-            kind: ChatKind::Secret,
-            accent: 1,
-            time_text: "own.legacy.monday".to_owned(),
-            ..Default::default()
-        },
-        // 9. 群组 + 发送者 + 草稿
-        ChatItem {
-            id: 1009,
-            title: "产品需求群".to_owned(),
-            last_message: "新的原型稿已上传，大家看下。".to_owned(),
-            order: 992_000,
-            kind: ChatKind::Group,
-            sender: Some("栗子".to_owned()),
-            accent: 0,
-            time_text: "11/12".to_owned(),
-            draft: Some("这个需求能排进下个迭代吗？".to_owned()),
-            ..Default::default()
-        },
-        // 10. 蓝 V 频道 + 视频预览
-        ChatItem {
-            id: 1010,
-            title: "Rust 中文社区".to_owned(),
-            last_message: "Rust 2024 新特性解读（录播）".to_owned(),
-            order: 991_000,
-            kind: ChatKind::Channel,
-            verified: true,
-            accent: 3,
-            time_text: "11/12".to_owned(),
-            media: Some(MediaKind::Video),
-            ..Default::default()
-        },
-        // 11. 私聊 + 自己发的消息（"你："）+ 图片预览
-        ChatItem {
-            id: 1011,
-            title: "陈屿".to_owned(),
-            last_message: "那说定了 😄".to_owned(),
-            order: 990_000,
-            kind: ChatKind::Private,
-            outgoing: true,
-            // 演示：自定义 emoji 状态（名称后的连续表情）。
-            emoji_status: Some(900_003),
-            accent: 6,
-            time_text: "11/11".to_owned(),
+            supergroup_id: Some(5900),
+            sender: Some("测试用户C".to_owned()),
+            accent: 4,
+            pinned: true,
+            time_text: "14:32".to_owned(),
             media: Some(MediaKind::Photo),
             ..Default::default()
         },
-        // 12. 私聊 + 语音预览
+        // 1. 收藏夹：自己保存的测试消息。
         ChatItem {
-            id: 1012,
-            title: "妈妈".to_owned(),
-            last_message: "记得添衣服，降温了。".to_owned(),
-            order: 989_000,
-            kind: ChatKind::Private,
-            accent: 5,
-            time_text: "11/10".to_owned(),
-            media: Some(MediaKind::Voice),
-            ..Default::default()
-        },
-        // 13. 频道 + 文件预览
-        ChatItem {
-            id: 1013,
-            title: "GitHub Daily".to_owned(),
-            last_message: "daily-2026-11-19.pdf".to_owned(),
-            order: 988_000,
-            kind: ChatKind::Channel,
-            accent: 2,
-            time_text: "11/09".to_owned(),
+            id: 1001,
+            title: "收藏夹 · 已保存消息".to_owned(),
+            last_message: "【测试】自己发送的收藏消息".to_owned(),
+            kind: ChatKind::Saved,
+            outgoing: true,
+            accent: 4,
+            time_text: "14:30".to_owned(),
             media: Some(MediaKind::File),
             ..Default::default()
         },
-        // 14. 论坛群组 + 发送者
+        // 2. 私聊：普通用户（在线 / 正在输入 / 会员）。
         ChatItem {
-            id: 1014,
-            title: "DevOps 讨论组".to_owned(),
-            last_message: "CI 又挂了，谁看下 runner 的磁盘？".to_owned(),
-            order: 987_000,
-            kind: ChatKind::Group,
-            is_forum: true,
-            sender: Some("Kevin".to_owned()),
-            accent: 4,
-            time_text: "11/08".to_owned(),
+            id: 1002,
+            title: "私聊 · 普通用户（在线）".to_owned(),
+            last_message: "【测试】普通私聊：文字、语音与图片".to_owned(),
+            kind: ChatKind::Private,
+            user_id: Some(3001),
+            online: true,
+            typing: true,
+            premium: true,
+            accent: 3,
+            time_text: "14:28".to_owned(),
             ..Default::default()
         },
-        // 14b. 陌生人私聊（演示账号信息卡 + 添加联系人 / 屏蔽用户操作栏）。
-        // TDLib 私有信息只在 `chat.action_barReportAddBlock.account_info` 里下发的
-        // 注册年月 / 号码国家码，与 `userFullInfo.bot_verification` 都不进普通 user。
+        // 3. 陌生人：顶部操作栏 + 账号信息卡。
         ChatItem {
-            id: 1015,
-            title: "海边的猫 @seacat".to_owned(),
-            last_message: "已花费 15 颗星星 赠予您一份礼物".to_owned(),
+            id: 1003,
+            title: "陌生人用户".to_owned(),
+            last_message: "【测试】陌生人操作栏与账号资料卡".to_owned(),
             unread: 2,
-            order: 986_500,
             kind: ChatKind::Private,
             user_id: Some(10150),
             accent: 1,
-            time_text: "11:42".to_owned(),
+            time_text: "14:25".to_owned(),
             action_bar: crate::store::models::ChatActionBarInfo::ReportAddBlock {
                 can_unarchive: false,
                 account_info: Some(crate::store::models::AccountInfoView {
-                    registration_month: 8,
-                    registration_year: 2025,
+                    registration_month: 1,
+                    registration_year: 2024,
                     phone_country_code: "US".to_owned(),
                     last_name_change_date: two_days_ago,
                     last_photo_change_date: two_days_ago,
@@ -286,142 +132,233 @@ pub fn mock_chats() -> Vec<ChatItem> {
             },
             ..Default::default()
         },
-        // 14c. 发送者名称显示规则样例（超级群）。
+        // 4. 已注销账号：底栏显示已注销提示。
         ChatItem {
-            id: 1016,
-            title: "名称规则样例群".to_owned(),
-            last_message: "普通媒体不显示名称，频道身份媒体显示名称。".to_owned(),
-            order: 986_400,
-            kind: ChatKind::Group,
-            supergroup_id: Some(1016_900),
-            accent: 2,
-            time_text: "11:43".to_owned(),
-            ..Default::default()
-        },
-        // 15. 本项目的官方频道示例（「官方频道」文件夹）：只有软件的官方频道。
-        // 数据取自旧 web 版 README 截图里的四个会话（TDEEEG / CatMoeCircle /
-        // CatMoeCircle Group / XiaoQvan的杂货铺）。
-        ChatItem {
-            id: 2201,
-            title: "TDEEEG".to_owned(),
-            last_message: "V0.2.2".to_owned(),
-            order: 986_000,
-            kind: ChatKind::Channel,
-            verified: true,
+            id: 1004,
+            title: "私聊 · 已注销账号".to_owned(),
+            last_message: "【测试】已注销账号底部提示".to_owned(),
+            kind: ChatKind::Private,
+            deleted: true,
             accent: 0,
-            time_text: "2026/10/4".to_owned(),
-            media: Some(MediaKind::Link),
-            photo: demo_avatar("assets/app/icon-512.png", 910001),
+            time_text: "14:22".to_owned(),
             ..Default::default()
         },
+        // 5. 机器人：命令选择器与内联键盘。
         ChatItem {
-            id: 2202,
-            title: "CatMoeCircle".to_owned(),
-            last_message: "own.message.message".to_owned(),
-            unread: 24,
-            order: 985_000,
+            id: 1006,
+            title: "机器人 · 命令与内联键盘".to_owned(),
+            last_message: "【测试】发送 /help 查看 Bot 命令".to_owned(),
+            kind: ChatKind::Bot,
+            user_id: Some(DEMO_WEATHER_BOT_ID),
+            accent: 2,
+            time_text: "14:18".to_owned(),
+            ..Default::default()
+        },
+        // 6. 秘密聊天：端到端加密 + 自动删除计时。
+        ChatItem {
+            id: 1007,
+            title: "秘密聊天 · 端到端加密".to_owned(),
+            last_message: "【测试】秘密聊天与自动删除".to_owned(),
+            kind: ChatKind::Secret,
+            secret_chat_state: SecretChatState::Ready,
+            message_auto_delete_time: 30,
+            accent: 5,
+            time_text: "14:15".to_owned(),
+            ..Default::default()
+        },
+        // 7. 普通群组：成员身份（basicGroup）。
+        ChatItem {
+            id: 1008,
+            title: "普通群组 · 成员".to_owned(),
+            last_message: "【测试】普通群成员发送消息".to_owned(),
+            unread: 3,
+            kind: ChatKind::Group,
+            basic_group_id: Some(5002),
+            sender: Some("测试用户B".to_owned()),
+            accent: 2,
+            time_text: "14:12".to_owned(),
+            ..Default::default()
+        },
+        // 8. 普通群组：自己创建（basicGroup 创建者）。
+        ChatItem {
+            id: 1009,
+            title: "普通群组 · 我创建的".to_owned(),
+            last_message: "【测试】群主可管理群组".to_owned(),
+            kind: ChatKind::Group,
+            basic_group_id: Some(5003),
+            sender: Some("测试用户C".to_owned()),
+            accent: 6,
+            time_text: "14:10".to_owned(),
+            ..Default::default()
+        },
+        // 9. 超级群组：我是群主（Creator）。
+        ChatItem {
+            id: 1010,
+            title: "超级群组 · 我是群主".to_owned(),
+            last_message: "【测试】超级群主与管理员标签".to_owned(),
+            unread: 3,
+            kind: ChatKind::Group,
+            supergroup_id: Some(5004),
+            sender: Some("测试管理员".to_owned()),
+            accent: 1,
+            time_text: "14:08".to_owned(),
+            ..Default::default()
+        },
+        // 10. 超级群组：我是管理员（Administrator）。
+        ChatItem {
+            id: 1011,
+            title: "群组 · 我是管理员".to_owned(),
+            last_message: "【测试】管理员权限与成员标签".to_owned(),
+            kind: ChatKind::Group,
+            supergroup_id: Some(5005),
+            sender: Some("测试成员".to_owned()),
+            accent: 4,
+            time_text: "14:06".to_owned(),
+            ..Default::default()
+        },
+        // 11. 频道：已订阅（只读，底栏显示静音操作）。
+        ChatItem {
+            id: 1012,
+            title: "频道 · 已订阅（只读）".to_owned(),
+            last_message: "【测试】已订阅频道显示只读底栏".to_owned(),
+            unread: 8,
             kind: ChatKind::Channel,
+            supergroup_id: Some(5006),
             verified: true,
             accent: 5,
-            time_text: "12:02".to_owned(),
-            media: Some(MediaKind::Photo),
-            photo: demo_avatar("assets/demo/official-channels/catmoe.png", 910002),
+            time_text: "14:04".to_owned(),
+            media: Some(MediaKind::Link),
             ..Default::default()
         },
+        // 12. 频道：未订阅（公开频道，底栏显示 JOIN）。
         ChatItem {
-            id: 2203,
-            title: "CatMoeCircle Group".to_owned(),
-            last_message: "JUST IN: TDEEEG v0.2.2 现已发布 …".to_owned(),
-            order: 984_000,
+            id: 1013,
+            title: "频道 · 未订阅（可加入）".to_owned(),
+            last_message: "【测试】未订阅频道显示 JOIN 底栏".to_owned(),
             kind: ChatKind::Channel,
+            supergroup_id: Some(5007),
+            verified: true,
+            accent: 2,
+            time_text: "14:02".to_owned(),
+            ..Default::default()
+        },
+        // 13. 频道：需管理员批准才能加入（JOIN BY REQUEST）。
+        ChatItem {
+            id: 1014,
+            title: "频道 · 需申请加入".to_owned(),
+            last_message: "【测试】加入需管理员批准".to_owned(),
+            kind: ChatKind::Channel,
+            supergroup_id: Some(5008),
+            accent: 3,
+            time_text: "14:00".to_owned(),
+            ..Default::default()
+        },
+        // 14. 频道：自己创建（Creator）。
+        ChatItem {
+            id: 1015,
+            title: "频道 · 我创建的（创建者）".to_owned(),
+            last_message: "【测试】自建频道可发布消息".to_owned(),
+            kind: ChatKind::Channel,
+            supergroup_id: Some(5009),
+            verified: true,
+            accent: 7,
+            time_text: "13:58".to_owned(),
+            ..Default::default()
+        },
+        // 15. 频道：关联讨论组（创建者）。
+        ChatItem {
+            id: 1016,
+            title: "频道 · 已关联讨论组（创建者）".to_owned(),
+            last_message: "【测试】频道关联讨论组与评论区".to_owned(),
+            kind: ChatKind::Channel,
+            supergroup_id: Some(5010),
+            verified: true,
+            accent: 0,
+            time_text: "13:56".to_owned(),
+            ..Default::default()
+        },
+        // 16. 讨论组：关联频道（群主）。
+        ChatItem {
+            id: 1017,
+            title: "讨论组 · 关联频道（群主）".to_owned(),
+            last_message: "【测试】关联讨论组的群主身份".to_owned(),
+            kind: ChatKind::Group,
+            supergroup_id: Some(5011),
+            sender: Some("测试管理员".to_owned()),
+            accent: 6,
+            time_text: "13:54".to_owned(),
+            ..Default::default()
+        },
+        // 17. 频道：开启直通消息（频道私信入口）。
+        ChatItem {
+            id: 1018,
+            title: "频道 · 开启直通消息".to_owned(),
+            last_message: "【测试】频道直通消息入口".to_owned(),
+            kind: ChatKind::Channel,
+            supergroup_id: Some(5012),
             verified: true,
             accent: 3,
-            time_text: "10:50".to_owned(),
-            media: Some(MediaKind::Link),
-            photo: demo_avatar("assets/demo/official-channels/catmoe.png", 910003),
+            time_text: "13:52".to_owned(),
             ..Default::default()
         },
+        // 18. 私聊：已屏蔽用户（底栏显示取消屏蔽）。
         ChatItem {
-            id: 2204,
-            title: "XiaoQvan的杂货铺".to_owned(),
-            last_message: format!(
-                "xiaoyvan: 😀{}",
-                crate::i18n::tr_owned("own.legacy.sticker")
-            ),
-            unread: 3,
-            order: 983_000,
-            kind: ChatKind::Channel,
-            verified: true,
-            accent: 6,
-            time_text: "13:06".to_owned(),
-            media: Some(MediaKind::Sticker),
-            photo: demo_avatar("assets/demo/official-channels/xiaoyvan.png", 910004),
+            id: 1019,
+            title: "私聊 · 已屏蔽用户".to_owned(),
+            last_message: "【测试】已屏蔽用户底栏".to_owned(),
+            kind: ChatKind::Private,
+            user_id: Some(3007),
+            blocked: true,
+            accent: 2,
+            time_text: "13:50".to_owned(),
             ..Default::default()
         },
     ];
-    // 「官方频道」演示文件夹：把这些频道放进同一个聊天文件夹（只改文件夹归属与
-    // 文件夹内位置，主列表的 order / pinned 不变）。固定 pin 第一位，其余按 order 降序。
-    for (id, order, pinned) in [
-        (2201, 10_500, true),
-        (2202, 10_400, false),
-        (2203, 10_300, false),
-        (2204, 10_200, false),
-    ] {
-        if let Some(item) = items.iter_mut().find(|item| item.id == id) {
-            item.set_folder_position(
-                crate::data::chat_list::DEMO_OFFICIAL_CHANNELS_FOLDER_ID,
-                order,
-                pinned,
-            );
+    for (index, item) in items.iter_mut().enumerate() {
+        item.order = 2_000_000 - index as i64 * 1_000;
+        if item.id != 1101 && item.id != 1102 {
+            add_to_test_folder(item, 500_000 - index as i64 * 1_000, item.id == 1005);
         }
     }
     items
 }
 
-/// 归档列表演示会话：8 条，全部 `archived: true`，order 严格递减。
-///
-/// 与主列表（`mock_chats`）标题不重复，覆盖：
-/// - 类型：群组 2001/2005/2008（2008 为论坛）、频道 2002/2006（蓝 V）、机器人 2003、
-///   私聊 2004、已保存（Saved）2007
-/// - 静音：2004、2005；未读：2001=2、2002=24、2005=9；自己发的：2004、2007
-/// - 媒体预览覆盖 Photo/Video/Sticker/Voice/File/Link
+/// 归档列表演示会话：4 条，全部 archived: true，通用测试内容。
 pub fn mock_archived_chats() -> Vec<ChatItem> {
     vec![
-        // 1. 群组 + 未读 2 + 发送者 + 图片预览
         ChatItem {
             id: 2001,
-            title: "旅行规划群 · 6 人".to_owned(),
-            last_message: "冲绳的民宿我订好了，行程表在群文件里。".to_owned(),
+            title: "归档 · 群组消息".to_owned(),
+            last_message: "【测试】已归档的群组会话".to_owned(),
             unread: 2,
             order: 800_000,
             kind: ChatKind::Group,
-            sender: Some("Yuki".to_owned()),
+            sender: Some("测试用户A".to_owned()),
             accent: 2,
             time_text: "11/06".to_owned(),
             media: Some(MediaKind::Photo),
             archived: true,
             ..Default::default()
         },
-        // 2. 蓝 V 频道 + 未读 24 + 图片预览
         ChatItem {
             id: 2002,
-            title: "旧城摄影频道".to_owned(),
-            last_message: "本周主题：雨后的街道（已投稿 45 张）".to_owned(),
+            title: "归档 · 已静音频道".to_owned(),
+            last_message: "【测试】已归档的频道会话".to_owned(),
             unread: 24,
             order: 799_000,
             kind: ChatKind::Channel,
             verified: true,
+            muted: true,
             accent: 5,
             time_text: "11/05".to_owned(),
-            media: Some(MediaKind::Photo),
+            media: Some(MediaKind::Link),
             archived: true,
             ..Default::default()
         },
-        // 3. 机器人推送
         ChatItem {
             id: 2003,
-            title: "日程提醒机器人".to_owned(),
-            last_message: "明天 09:00 提醒：提交周报（/done 可关闭）。".to_owned(),
+            title: "归档 · 机器人提醒".to_owned(),
+            last_message: "【测试】已归档的机器人会话".to_owned(),
             order: 798_000,
             kind: ChatKind::Bot,
             accent: 0,
@@ -429,11 +366,10 @@ pub fn mock_archived_chats() -> Vec<ChatItem> {
             archived: true,
             ..Default::default()
         },
-        // 4. 静音私聊 + 自己发的消息（"你："）+ 语音预览
         ChatItem {
             id: 2004,
-            title: "赵一鸣".to_owned(),
-            last_message: "上次说的那本书我看完了，回头给你讲讲。".to_owned(),
+            title: "归档 · 私聊".to_owned(),
+            last_message: "【测试】已归档的私聊会话".to_owned(),
             order: 797_000,
             kind: ChatKind::Private,
             muted: true,
@@ -444,112 +380,84 @@ pub fn mock_archived_chats() -> Vec<ChatItem> {
             archived: true,
             ..Default::default()
         },
-        // 5. 静音家庭群 + 未读 9 + 视频预览
-        ChatItem {
-            id: 2005,
-            title: "家庭群 · 5 人".to_owned(),
-            last_message: "过年拍的照片我传到相册了，自己挑。".to_owned(),
-            unread: 9,
-            order: 796_000,
-            kind: ChatKind::Group,
-            muted: true,
-            sender: Some("小姨".to_owned()),
-            accent: 3,
-            time_text: "11/02".to_owned(),
-            media: Some(MediaKind::Video),
-            archived: true,
-            ..Default::default()
-        },
-        // 6. 蓝 V 频道 + 文件预览
-        ChatItem {
-            id: 2006,
-            title: "Telegram 桌面端内测".to_owned(),
-            last_message: "tdesktop-beta-6.2.1.exe".to_owned(),
-            order: 795_000,
-            kind: ChatKind::Channel,
-            verified: true,
-            accent: 1,
-            time_text: "11/01".to_owned(),
-            media: Some(MediaKind::File),
-            archived: true,
-            ..Default::default()
-        },
-        // 7. 已保存（Saved）+ 链接预览
-        ChatItem {
-            id: 2007,
-            title: "离线笔记".to_owned(),
-            last_message: "收藏：Rust 异步编程指南（待读）".to_owned(),
-            order: 794_000,
-            kind: ChatKind::Saved,
-            outgoing: true,
-            accent: 7,
-            time_text: "10/30".to_owned(),
-            media: Some(MediaKind::Link),
-            archived: true,
-            ..Default::default()
-        },
-        // 8. 论坛群组 + 发送者 + 贴纸预览
-        ChatItem {
-            id: 2008,
-            title: "Node.js 旧项目讨论".to_owned(),
-            last_message: format!("😀{}", crate::i18n::tr_owned("own.legacy.sticker")),
-            order: 793_000,
-            kind: ChatKind::Group,
-            is_forum: true,
-            sender: Some("Kent".to_owned()),
-            accent: 4,
-            time_text: "10/28".to_owned(),
-            media: Some(MediaKind::Sticker),
-            archived: true,
-            ..Default::default()
-        },
     ]
 }
 
-/// 联系人演示数据：15 条，中英文名混合，accent 0..7 分散，6 条在线，8 条双向联系人。
-///
-/// 状态文案覆盖「在线」/「最近在线 X」/「离线」三种展示；部分联系人没有 @username。
+/// 联系人演示数据：通用测试用户，覆盖在线 / 最近在线 / 离线与无用户名。
 pub fn mock_contacts() -> Vec<ContactItem> {
-    // 双向联系人标记：真实客户端取 TDLib `user.is_mutual_contact`；示例数据用固定 id 列表，
-    // 在线 / 离线各有，避免看起来和在线状态相关。
-    const MUTUAL: &[i64] = &[3001, 3003, 3005, 3006, 3009, 3010, 3012, 3015];
+    const MUTUAL: &[i64] = &[3001, 3003, 3005, 3006, 3009, 3010, 3012, 3014];
     let mut contacts = vec![
-        contact(3001, "林晚", Some("linwan"), 3, true, "Online"),
+        contact(3001, "测试用户A", Some("demo_user_a"), 3, true, "Online"),
         contact(
             3002,
-            "陈屿",
-            Some("chenyu_92"),
+            "测试用户B",
+            Some("demo_user_b"),
             6,
             false,
             "最近在线 2 小时前",
         ),
-        contact(3003, "阿泽", Some("aze_dev"), 1, true, "Online"),
-        contact(3004, "栗子", Some("lizi_design"), 0, false, "own.legacy.offline"),
+        contact(3003, "测试用户C", Some("demo_user_c"), 1, true, "Online"),
+        contact(
+            3004,
+            "测试用户D",
+            Some("demo_user_d"),
+            0,
+            false,
+            "own.legacy.offline",
+        ),
         contact(
             3005,
-            "Kevin",
-            Some("kevin_ops"),
+            "测试用户E",
+            Some("demo_user_e"),
             4,
             false,
             "最近在线 5 分钟前",
         ),
-        contact(3006, "老王", Some("laowang88"), 7, true, "Online"),
-        contact(3007, "Yuki", Some("yuki_trip"), 2, false, "最近在线 昨天"),
-        contact(3008, "妈妈", None, 5, false, "最近在线 1 小时前"),
-        contact(3009, "周明远", Some("mingyuan_zhou"), 3, true, "Online"),
-        contact(3010, "Sophie", Some("sophie_w"), 6, false, "own.legacy.offline"),
-        contact(3011, "小姨", None, 4, false, "最近在线 3 天前"),
-        contact(3012, "赵一鸣", Some("zym_photo"), 1, true, "Online"),
+        contact(3006, "测试用户F", Some("demo_user_f"), 7, true, "Online"),
+        contact(
+            3007,
+            "测试用户G",
+            Some("demo_user_g"),
+            2,
+            false,
+            "最近在线 昨天",
+        ),
+        contact(
+            3008,
+            "测试用户H",
+            None,
+            5,
+            false,
+            "最近在线 1 小时前",
+        ),
+        contact(3009, "测试群主", Some("demo_owner"), 3, true, "Online"),
+        contact(3010, "测试管理员", Some("demo_admin"), 6, true, "Online"),
+        contact(
+            3011,
+            "测试成员",
+            Some("demo_member"),
+            4,
+            false,
+            "最近在线 3 天前",
+        ),
+        contact(3012, "测试嘉宾", Some("demo_guest"), 1, true, "Online"),
         contact(
             3013,
-            "Anna",
-            Some("anna_lit"),
-            0,
+            "测试用户I",
+            Some("demo_user_i"),
+            2,
             false,
             "最近在线 30 分钟前",
         ),
-        contact(3014, "戴维", Some("david_sm"), 2, false, "own.legacy.offline"),
-        contact(3015, "阿哲", Some("azhe_secret"), 7, true, "Online"),
+        contact(
+            3014,
+            "测试用户J",
+            Some("demo_user_j"),
+            7,
+            false,
+            "own.legacy.offline",
+        ),
+        contact(3015, "测试用户K", None, 0, false, "最近在线 1 天前"),
     ];
     for contact in &mut contacts {
         contact.is_mutual_contact = MUTUAL.contains(&contact.id);
@@ -572,54 +480,46 @@ fn contact(
         username: username.map(str::to_owned),
         accent,
         online,
-        // 双向联系人统一由 mock_contacts 的 id 列表标记
         is_mutual_contact: false,
         status: status.to_owned(),
-        // 示例数据没有真实头像照片：走渐变 + 首字母兜底
         photo: None,
     }
 }
 
-/// 当前登录用户：(昵称、用户名、头像配色序号 0..7)。
-/// 示例故事种子（store::stories::demo 消费）：自己 3 段 + 未读 / 已看 / 直播，
-/// 一共 4 个会话，正好触发标题栏「更多动态」箭头（超过 3 个折叠到展开条）。
+/// 示例故事种子：仅用于故事环 / 收起展开的 UI 测试。
 pub fn mock_story_chats() -> Vec<super::stories::DemoStoryChat> {
     vec![
-        // 自己：「保存的消息」会话（自己的动态在私聊，示例复用 Saved）。
         super::stories::DemoStoryChat {
             chat_id: 1001,
-            title: "保存的消息",
+            title: "收藏夹 · 已保存消息",
             accent: 4,
             unread: false,
             live: false,
             count: 3,
             order: 1_000_000,
         },
-        // 未读 2 段（绿→蓝渐变环）
         super::stories::DemoStoryChat {
             chat_id: 1002,
-            title: "设计组 · 3 人",
-            accent: 1,
+            title: "私聊 · 普通用户（在线）",
+            accent: 3,
             unread: true,
             live: false,
             count: 2,
             order: 999_000,
         },
-        // 已看（灰环）
         super::stories::DemoStoryChat {
-            chat_id: 1004,
-            title: "林晚",
-            accent: 3,
+            chat_id: 1003,
+            title: "私聊 · 陌生人（资料卡）",
+            accent: 1,
             unread: false,
             live: false,
             count: 2,
             order: 997_000,
         },
-        // 直播（红环）
         super::stories::DemoStoryChat {
-            chat_id: 1010,
-            title: "Rust 中文社区",
-            accent: 3,
+            chat_id: 1012,
+            title: "频道 · 已订阅（只读）",
+            accent: 5,
             unread: true,
             live: true,
             count: 1,
@@ -628,17 +528,12 @@ pub fn mock_story_chats() -> Vec<super::stories::DemoStoryChat> {
     ]
 }
 
-/// 示例构建的用户实体表：示例联系人 → `UserInfo`。
-///
-/// 真实链路里这些来自 `getMe` / `getContacts` / `updateUser`；示例构建没有 TDLib，
-/// 不灌的话服务消息里「被加进群的人」查不到名字，会（正确地）报错。
+/// 示例构建的用户实体表：测试联系人 -> UserInfo。
 pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
     use crate::store::models::UserInfo;
     let mut users: Vec<UserInfo> = mock_contacts()
         .into_iter()
         .map(|contact| {
-            // 回复头底纹样例：老王 / 阿泽 / 林晚的回复、引用与名片都能看到自定义图案；
-            // 其余联系人保持无底纹，便于对照。emoji 路径由 app/init.rs 的 demo 夹具注册。
             let background_emoji =
                 matches!(contact.id, 3001 | 3003 | 3006).then_some(DEMO_REPLY_PATTERN_EMOJI_ID);
             UserInfo {
@@ -653,11 +548,10 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
             }
         })
         .collect();
-    // 名片 demo（message id 227）指向的 7001：非联系人用户，强调色与旧兜底值一致（1），
-    // 额外带回复头底纹，供 refresh_message_meta 的「名片取目标用户」路径截图验收。
+    // 名片 demo（message id 227）指向的 7001：非联系人测试用户。
     users.push(UserInfo {
         id: DEMO_CONTACT_CARD_USER_ID,
-        first_name: "陈屿".to_owned(),
+        first_name: "测试名片用户".to_owned(),
         accent: 1,
         background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
         ..Default::default()
@@ -670,21 +564,30 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
         accent: own_accent,
         ..Default::default()
     });
-    // 演示 via bot 名称后缀「通过 @helper_bot」。
+    // via bot 名称后缀「通过 @demo_helper_bot」。
     users.push(UserInfo {
         id: 3999,
-        first_name: "Helper".to_owned(),
-        last_name: "Bot".to_owned(),
-        username: Some("helper_bot".to_owned()),
+        first_name: "内联".to_owned(),
+        last_name: "助手".to_owned(),
+        username: Some("demo_helper_bot".to_owned()),
         accent: 5,
         is_bot: true,
         ..Default::default()
     });
-    // 演示陌生人会话（1015）：非联系人、带 @username；非官方账号（无 bot_verification）。
+    // 测试机器人（会话 1006 / 内联键盘 / Bot 命令选择器）。
+    users.push(UserInfo {
+        id: DEMO_WEATHER_BOT_ID,
+        first_name: "测试机器人".to_owned(),
+        username: Some("demo_test_bot".to_owned()),
+        accent: 2,
+        is_bot: true,
+        ..Default::default()
+    });
+    // 陌生人会话（1003）：非联系人、带 @username、非官方账号。
     users.push(UserInfo {
         id: 10150,
-        first_name: "海边的猫".to_owned(),
-        username: Some("seacat".to_owned()),
+        first_name: "陌生人用户".to_owned(),
+        username: Some("demo_stranger".to_owned()),
         accent: 1,
         ..Default::default()
     });
@@ -692,28 +595,111 @@ pub fn mock_users() -> Vec<crate::store::models::UserInfo> {
 }
 
 pub fn mock_user() -> (String, String, u8) {
-    ("林晚".to_owned(), "@linwan".to_owned(), 3)
+    ("测试账号".to_owned(), "@demo_self".to_owned(), 3)
 }
 
-/// 演示群「设计组」的管理员 / 群主标签缓存。
-///
-/// 只服务 `--features demo` 的界面截图：真实构建的管理员标签由 TDLib
-/// `getChatAdministrators` / `getBasicGroupFullInfo` 回包填充。
+/// 测试机器人的命令表（demo 输入 / 的选择器数据：含一条隐藏消息命令）。
+pub fn mock_bot_commands() -> Vec<crate::store::bot_commands::BotCommandItem> {
+    use crate::store::bot_commands::BotCommandItem;
+    let item = |command: &str, description: &str, is_ephemeral: bool| BotCommandItem {
+        command: command.to_owned(),
+        description: description.to_owned(),
+        is_ephemeral,
+    };
+    vec![
+        item("start", "开始测试机器人", false),
+        item("help", "查看测试命令帮助", false),
+        item("keyboard", "显示内联键盘样例", false),
+        item("cards", "显示长尾卡片样例", false),
+        item("secret", "发送一条仅自己可见的测试消息", true),
+        item("status", "查看测试状态", false),
+    ]
+}
+
+/// 示例群的管理员 / 群主标签缓存（只服务 demo 截图）。
 pub fn mock_member_tags(chat_id: i64) -> Option<super::member_tags::ChatMemberTags> {
-    (chat_id == 1002).then(|| {
-        super::member_tags::ChatMemberTags::from_chat_administrators(&serde_json::json!({
+    let admins = match chat_id {
+        1010 | 1017 => serde_json::json!({
             "@type": "chatAdministrators",
             "administrators": [
-                { "@type": "chatAdministrator", "user_id": 3003, "custom_title": "", "is_owner": true },
-                { "@type": "chatAdministrator", "user_id": 3004, "custom_title": "", "is_owner": false }
+                { "@type": "chatAdministrator", "user_id": 3009, "custom_title": "", "is_owner": true },
+                { "@type": "chatAdministrator", "user_id": 3010, "custom_title": "管理员", "is_owner": false }
             ]
-        }))
-    })
+        }),
+        1011 => serde_json::json!({
+            "@type": "chatAdministrators",
+            "administrators": [
+                { "@type": "chatAdministrator", "user_id": 1, "custom_title": "", "is_owner": false },
+                { "@type": "chatAdministrator", "user_id": 3009, "custom_title": "", "is_owner": true }
+            ]
+        }),
+        _ => return None,
+    };
+    Some(super::member_tags::ChatMemberTags::from_chat_administrators(
+        &admins,
+    ))
 }
 
-/// 指定会话的演示消息（3–5 条，均含自己发的消息）；未知 id 走通用会话。
+/// 示例数据构建：为测试会话灌入群 / 频道成员身份与关联信息（仅 demo）。
+///
+/// 真实构建由 TDLib 的 supergroup / basicGroup / fullInfo 回包填充；这里按
+/// 测试目录的会话 id 造出未订阅、已订阅、创建者、管理员、关联讨论组、直通消息
+/// 等状态，供底栏与资料页走真实判断路径。
+pub fn seed_demo_memberships(membership: &mut super::membership::MembershipStore) {
+    use serde_json::json;
+    let member = json!({ "@type": "chatMemberStatusMember" });
+    let creator = json!({ "@type": "chatMemberStatusCreator", "is_member": true, "is_anonymous": false });
+    let admin = json!({
+        "@type": "chatMemberStatusAdministrator",
+        "can_be_edited": false,
+        "is_anonymous": false,
+        "rights": {
+            "@type": "chatAdministratorRights",
+            "can_manage_chat": true,
+            "can_change_info": true,
+            "can_post_messages": true,
+            "can_edit_messages": true,
+            "can_delete_messages": true,
+            "can_invite_users": true,
+            "can_restrict_members": true,
+            "can_promote_members": true,
+            "can_manage_video_chats": true,
+            "can_manage_topics": true
+        }
+    });
+    let left = json!({ "@type": "chatMemberStatusLeft" });
+    for value in [
+        json!({ "id": 5900, "member_count": 3, "is_channel": false, "is_forum": false, "status": member }),
+        json!({ "id": 5004, "member_count": 3, "is_channel": false, "is_forum": false, "status": creator }),
+        json!({ "id": 5005, "member_count": 5, "is_channel": false, "is_forum": false, "status": admin }),
+        json!({ "id": 5006, "member_count": 1280, "is_channel": true, "show_message_sender": true, "status": member }),
+        json!({ "id": 5007, "member_count": 860, "is_channel": true, "show_message_sender": true, "has_direct_messages_group": true, "status": left }),
+        json!({ "id": 5008, "member_count": 300, "is_channel": true, "join_by_request": true, "status": left }),
+        json!({ "id": 5009, "member_count": 1, "is_channel": true, "show_message_sender": true, "status": creator }),
+        json!({ "id": 5010, "member_count": 42, "is_channel": true, "show_message_sender": true, "has_linked_chat": true, "status": creator }),
+        json!({ "id": 5011, "member_count": 57, "is_channel": false, "has_linked_chat": true, "status": creator }),
+        json!({ "id": 5012, "member_count": 12, "is_channel": true, "show_message_sender": true, "has_direct_messages_group": true, "status": creator }),
+    ] {
+        membership.apply_supergroup(&value);
+    }
+    for (id, value) in [
+        (5007, json!({ "direct_messages_chat_id": 1204 })),
+        (5010, json!({ "linked_chat_id": 5011 })),
+        (5011, json!({ "linked_chat_id": 5010 })),
+        (5012, json!({ "direct_messages_chat_id": 1204 })),
+    ] {
+        membership.apply_supergroup_full(id, &value);
+    }
+    for value in [
+        json!({ "id": 5002, "member_count": 3, "upgraded_to_supergroup_id": 0, "status": member }),
+        json!({ "id": 5003, "member_count": 2, "upgraded_to_supergroup_id": 0, "status": creator }),
+    ] {
+        membership.apply_basic_group(&value);
+    }
+}
+
+/// 指定会话的演示消息：本地媒体走真实扫描，1005 是全部消息展示，其余为类型测试。
 pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
-    // 基准时间取「现在往前一小时」，日期分隔才会显示「今天」而不是固定日期
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
@@ -722,596 +708,131 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
     match chat_id {
         1101 => local_video_messages(base),
         1102 => local_audio_messages(base),
+        1005 => demo_showcase(base),
+        _ => catalog_messages(chat_id, base),
+    }
+}
+
+/// 各种类型会话的简短测试消息（档案 / 底栏测试不需要长对话）。
+fn catalog_messages(chat_id: i64, base: i64) -> Vec<MessageView> {
+    match chat_id {
         1001 => vec![
-            message(
-                1,
-                true,
-                "own.common.me",
-                "会议纪要：下周三 10:00 产品评审，材料见附件。",
-                base,
-            ),
-            message(2, true, "own.common.me", "附：评审材料.pdf", base + 30),
-            message(3, true, "own.common.me", "记得同步给设计组。", base + 60),
-            // 剧透文本 / 剧透照片：验证 粒子遮罩（demo 专用样例）。
-            spoiler_text_message(4, base + 90),
-            spoiler_photo_message(5, base + 120),
+            message(1, true, "own.common.me", "【收藏夹】自己发送的测试消息", base),
+            message(2, true, "own.common.me", "【收藏夹】自己发送的第二条测试消息", base + 30),
+            message(3, true, "own.common.me", "【收藏夹】置顶 / 转发 / 文件入口测试", base + 60),
         ],
-        1002 => {
-            let custom_prefix = "置顶预览支持自定义表情 ";
-            let custom_text = format!(
-                "{custom_prefix}🤖，超长内容会按可用宽度省略。这条消息用于检查顶部条的小尺寸贴图与左右边距。"
-            );
-            let mut custom = message(13, false, "栗子", &custom_text, base + 80);
-            if let MessageContent::Text(text) = &mut custom.content {
-                text.entities = vec![TextEntity {
-                    kind: "textEntityTypeCustomEmoji".to_owned(),
-                    offset: custom_prefix.encode_utf16().count() as i32,
-                    length: "🤖".encode_utf16().count() as i32,
-                    custom_emoji_id: Some(900_006),
-                    ..Default::default()
-                }];
-            }
-            vec![
-                message(11, false, "阿泽", "首页骨架屏改好了，你看下间距。", base),
-                message(
-                    12,
-                    true,
-                    "own.common.me",
-                    "OK，我拉一下最新代码。",
-                    base + 40,
-                ),
-                custom,
-                message(
-                    14,
-                    true,
-                    "own.common.me",
-                    "收到，今天下班前给。",
-                    base + 120,
-                ),
-                // 社区服务消息卡片：设计组被加入「EGUI 社区」（demo 社区 id = 7001）。
-                // 卡片需要的社区名称 / 头像 / 聊天数来自 store::community 的示例缓存。
-                community_service_message(15, DEMO_COMMUNITY_ID, base + 160),
-                member_tag_demo_message(16, "小北", "夜猫子", base + 200),
-            ]
-        }
-        1003 => {
-            let mut messages = vec![
-                message(
-                    21,
-                    false,
-                    "Telegram 中文频道",
-                    "新版客户端 12.1 已发布：话题分组、AI 摘要。",
-                    base,
-                ),
-                message(
-                    22,
-                    false,
-                    "Telegram 中文频道",
-                    "桌面端现在支持多账号同时在线了。",
-                    base + 60,
-                ),
-                message(23, true, "own.common.me", "已更新，体验不错。", base + 120),
-            ];
-            // 频道帖子 + 评论区（评论条入口截图用：点底部评论条进入线程）。
-            let mut post = message(
-                24,
-                false,
-                "Telegram 中文频道",
-                "桌面端 12.1 讨论帖：你最期待哪个功能？",
-                base + 180,
-            );
+        1002 => vec![
+            message(11, false, "测试用户A", "【私聊】收到的文本消息", base),
+            message(12, true, "own.common.me", "【私聊】自己发送的文本消息", base + 40),
+            voice_msg(13, false, "测试用户A", 6, base + 80),
+            photo_msg(14, false, "测试用户A", "【私聊】带说明的图片消息", 900, 600, 0, base + 120),
+        ],
+        1003 => vec![
+            message(21, false, "陌生人用户", "【陌生人】第一条测试消息", base),
+            message(22, true, "own.common.me", "【陌生人】顶部操作栏与资料卡测试", base + 40),
+        ],
+        1004 => vec![
+            message(31, false, "已注销用户", "【已注销账号】历史消息仍可查看", base),
+            message(32, true, "own.common.me", "【已注销账号】底栏不再显示输入框", base + 40),
+        ],
+        1006 => vec![
+            message(41, false, "测试机器人", "【机器人】发送 /help 查看命令，/keyboard 显示内联键盘", base),
+            message(42, true, "own.common.me", "【机器人】/help", base + 40),
+            message(43, false, "测试机器人", "【机器人】命令列表：/start /help /keyboard /cards /status", base + 80),
+        ],
+        1007 => vec![
+            message(51, false, "测试用户G", "【秘密聊天】端到端加密测试消息", base),
+            message(52, true, "own.common.me", "【秘密聊天】已开启自动删除计时", base + 30),
+        ],
+        1008 => vec![
+            message(61, false, "测试用户B", "【普通群组】成员发送的消息", base),
+            message(62, true, "own.common.me", "【普通群组】自己发送的消息", base + 40),
+            message(63, false, "测试用户C", "【普通群组】其他成员发送的消息", base + 80),
+        ],
+        1009 => vec![
+            message(71, false, "测试用户C", "【自建群组】我是群主（创建者）", base),
+            message(72, true, "own.common.me", "【自建群组】群主可管理群组", base + 40),
+        ],
+        1010 => vec![
+            message(81, false, "测试群主", "【超级群主】我是群主（创建者）", base),
+            message(82, false, "测试管理员", "【超级群主】管理员消息带管理员标签", base + 50),
+            message(83, false, "测试成员", "【超级群主】普通成员消息", base + 100),
+        ],
+        1011 => vec![
+            message(91, false, "测试成员", "【管理员】普通成员消息", base),
+            message(92, true, "own.common.me", "【管理员】我拥有管理员权限，可以直接发言", base + 40),
+            message(93, false, "测试用户C", "【管理员】管理员操作测试", base + 80),
+        ],
+        1012 => vec![
+            message(101, false, "频道 · 已订阅（只读）", "【已订阅频道】频道帖文 1：只读成员不能发言", base),
+            message(102, false, "频道 · 已订阅（只读）", "【已订阅频道】频道帖文 2：底栏显示静音操作", base + 60),
+        ],
+        1013 => vec![
+            message(111, false, "频道 · 未订阅（可加入）", "【未订阅频道】公开历史消息可预览", base),
+            message(112, false, "频道 · 未订阅（可加入）", "【未订阅频道】底栏显示 JOIN 与直通消息入口", base + 60),
+        ],
+        1014 => vec![
+            message(121, false, "频道 · 需申请加入", "【需申请加入】加入申请需管理员批准", base),
+        ],
+        1015 => vec![
+            message(131, false, "频道 · 我创建的（创建者）", "【自建频道】我是创建者，可发布频道消息", base),
+            message(132, true, "own.common.me", "【自建频道】创建者视角的测试消息", base + 40),
+        ],
+        1016 => {
+            let mut post = message(141, false, "频道 · 已关联讨论组（创建者）", "【关联频道】该频道已关联讨论组，帖子下方显示评论入口", base);
             post.channel_post = true;
             post.reply_info = Some(crate::store::models::ReplyInfoView {
                 reply_count: 3,
-                last_message_id: 3,
                 ..Default::default()
             });
-            messages.push(post);
-            // 富文本轮播 + 回应条 + 评论条：验收「轮播左右各让 1pt」与
-            // 「回应 / 评论条按富文本正文带内缩」两处气泡边距。
-            messages.push(rich_slideshow_fixture(25, "Telegram 中文频道", base + 240));
-            messages
+            vec![post]
         }
-        1004 => vec![
-            message(31, false, "林晚", "在吗？晚上一起吃饭？", base),
-            message(32, true, "own.common.me", "可以啊，六点半？", base + 40),
-            message(33, false, "林晚", "行，老地方见。", base + 80),
-            message(34, true, "own.common.me", "好，我先去占座。", base + 120),
-            // 「为此聊天设置了新壁纸」：私聊里对方设置的新壁纸 → 卡片带「查看壁纸」按钮。
-            // 群组 / 频道（1005 里的同一条）不出按钮，两个分支各有一份样例。
-            wallpaper_card_message(35, "林晚", base + 160),
+        1017 => vec![
+            message(151, false, "测试管理员", "【关联讨论组】讨论组已关联频道", base),
+            message(152, false, "测试群主", "【关联讨论组】我是群主（创建者）", base + 50),
+            message(153, false, "测试成员", "【关联讨论组】评论消息会同步到频道", base + 100),
         ],
-        // 陌生人私聊：全局默认自毁计时器（自己设置的）+ 礼物消息。操作栏 / 账号信息卡
-        // 由 ChatItem 1015 的 `action_bar` 驱动。
-        1015 => {
-            let sticker_path = demo_gift_sticker_path();
-            vec![
-                message(
-                    41,
-                    false,
-                    "海边的猫 @seacat",
-                    "你好，我们是在群里认识的。",
-                    base,
-                ),
-                service_msg_with(
-                    42,
-                    "own.common.me",
-                    1,
-                    true,
-                    serde_json::json!({
-                        "@type": "messageChatSetMessageAutoDeleteTime",
-                        "message_auto_delete_time": 604_800,
-                        "from_user_id": 1
-                    }),
-                    base + 40,
-                ),
-                // 虚构的演示礼物：带 TGS 贴纸、附言、可售星星数与限量合计，
-                // 让 216pt 礼物卡片与「查看」详情弹窗都能在 demo 截图里出现。
-                service_msg_with(
-                    43,
-                    "海边的猫 @seacat",
-                    10150,
-                    false,
-                    serde_json::json!({
-                        "@type": "messageGift",
-                        "gift": {
-                            "id": 5150,
-                            "publisher_chat_id": 0,
-                            "star_count": 15,
-                            "sticker": {
-                                "@type": "sticker",
-                                "id": 515001,
-                                "set_id": 0,
-                                "width": 512,
-                                "height": 512,
-                                "emoji": "",
-                                "format": { "@type": "stickerFormatTgs" },
-                                "full_type": { "@type": "stickerFullTypeRegular" },
-                                "sticker": {
-                                    "@type": "file",
-                                    "id": 909001,
-                                    "size": 0,
-                                    "expected_size": 0,
-                                    "local": {
-                                        "@type": "localFile",
-                                        "path": sticker_path,
-                                        "can_be_downloaded": true,
-                                        "can_be_deleted": false,
-                                        "is_downloading_active": false,
-                                        "is_downloading_completed": true,
-                                        "download_offset": 0,
-                                        "downloaded_prefix_size": 0,
-                                        "downloaded_size": 0
-                                    },
-                                    "remote": {
-                                        "@type": "remoteFile",
-                                        "id": "demo-gift-sticker",
-                                        "unique_id": "demo-gift-sticker",
-                                        "is_uploading_active": false,
-                                        "is_uploading_completed": true,
-                                        "uploaded_size": 0
-                                    },
-                                    "is_uploading_active": false,
-                                    "is_uploading_completed": true,
-                                    "has_known_size": false,
-                                    "is_remote": false,
-                                    "is_remote_upload": false
-                                },
-                                "thumbnail": null
-                            },
-                            "default_sell_star_count": 15,
-                            "upgrade_star_count": 25,
-                            "upgrade_variant_count": 0,
-                            "has_colors": false,
-                            "is_for_birthday": false,
-                            "is_premium": false,
-                            "overall_limits": {
-                                "@type": "giftPurchaseLimits",
-                                "total_count": 10000,
-                                "remaining_count": 0
-                            }
-                        },
-                        "sender_id": { "@type": "messageSenderUser", "user_id": 10150 },
-                        "receiver_id": { "@type": "messageSenderUser", "user_id": 1 },
-                        "received_gift_id": "demo-message-gift-43",
-                        "text": {
-                            "@type": "formattedText",
-                            "text": "送你的小礼物 🤖 谢谢你一直陪我聊天，也谢谢你分享的那些好听的歌。愿你每天开心，记得早点休息！",
-                            "entities": [{
-                                "@type": "textEntity",
-                                "offset": 7,
-                                "length": 2,
-                                "type": {
-                                    "@type": "textEntityTypeCustomEmoji",
-                                    "custom_emoji_id": 900006
-                                }
-                            }]
-                        },
-                        "unique_gift_number": 0,
-                        "sell_star_count": 15,
-                        "prepaid_upgrade_star_count": 0,
-                        "is_upgrade_separate": false,
-                        "is_from_auction": false,
-                        "is_private": false,
-                        "is_saved": false,
-                        "is_prepaid_upgrade": false,
-                        "can_be_upgraded": false,
-                        "can_be_deleted": false,
-                        "was_converted": false,
-                        "was_upgraded": false,
-                        "was_refunded": false,
-                        "upgraded_received_gift_id": "",
-                        "prepaid_upgrade_hash": ""
-                    }),
-                    base + 80,
-                ),
-            ]
-        }
-        1005 => demo_showcase(base),
-        1006 => vec![
-            message(
-                51,
-                false,
-                "USDT 空投中心",
-                "限时福利：点击领取 1000 USDT。",
-                base,
-            ),
-            message(
-                52,
-                false,
-                "USDT 空投中心",
-                "仅剩 3 个名额，速来。",
-                base + 60,
-            ),
-            message(53, true, "own.common.me", "？", base + 120),
+        1018 => vec![
+            message(161, false, "频道 · 开启直通消息", "【直通消息】频道已开启直通消息入口", base),
+            message(162, false, "频道 · 开启直通消息", "【直通消息】可从频道底部发起与频道管理员的私信话题", base + 60),
         ],
-        1007 => vec![
-            message(
-                61,
-                false,
-                "天气小助手",
-                "杭州：晴，18°C，空气质量良。",
-                base,
-            ),
-            message(62, true, "own.common.me", "/weather 上海", base + 30),
-            message(
-                63,
-                false,
-                "天气小助手",
-                "上海：多云，21°C，东南风 3 级。",
-                base + 60,
-            ),
-            // 富文本按钮行：needs_repainting 的白色蒙版图标要跟按钮文字色重绘。
-            rich_chess_buttons_msg(64, false, "天气小助手", base + 90),
+        1019 => vec![
+            message(171, false, "测试用户G", "【已屏蔽】被屏蔽用户的历史消息", base),
         ],
-        1008 => vec![
-            message(71, false, "阿哲", "明晚 8 点老地方，阅后即焚。", base),
-            message(72, true, "own.common.me", "收到，准时到。", base + 60),
-            message(73, false, "阿哲", "这条消息 30 秒后销毁。", base + 120),
+        1201 => vec![
+            message(181, false, "测试用户D", "【话题群 · 列表模式】话题在对话列表中展开", base),
+            message(182, true, "own.common.me", "【话题群 · 列表模式】点击话题进入对应消息流", base + 40),
         ],
-        1009 => vec![
-            message(81, false, "栗子", "新的原型稿已上传，大家看下。", base),
-            message(82, true, "own.common.me", "看完了，交互上有个小问题。", base + 60),
-            message(83, false, "阿泽", "我记一下，明天改。", base + 120),
+        1202 => vec![
+            message(191, false, "测试用户C", "【话题群 · 标签栏模式】对话页显示话题标签栏", base),
+            message(192, true, "own.common.me", "【话题群 · 标签栏模式】切换话题筛选", base + 40),
         ],
-        1010 => vec![
-            message(
-                91,
-                false,
-                "Rust 中文社区",
-                "Rust 2024 新特性解读（录播）已上线。",
-                base,
-            ),
-            message(92, true, "own.common.me", "收藏了，周末看。", base + 60),
-            message(
-                93,
-                false,
-                "Rust 中文社区",
-                "本周六晚 8 点直播答疑。",
-                base + 120,
-            ),
+        1203 => vec![
+            message(201, false, "测试用户B", "【话题群 · 侧边栏模式】对话页右侧显示话题侧边栏", base),
+            message(202, true, "own.common.me", "【话题群 · 侧边栏模式】点击话题打开对应消息流", base + 40),
         ],
-        1011 => vec![
-            message(101, false, "陈屿", "这家店的环境不错，周末去？", base),
-            message(102, true, "own.common.me", "去，我订位。", base + 40),
-            message(103, false, "陈屿", "那说定了 😄", base + 80),
-            // 同一个卡片、但不带「移除」：这个会话没有用这张壁纸，
-            // 按钮应当是「查看壁纸」。
-            wallpaper_card_message(104, "陈屿", base + 120),
+        1204 => vec![
+            message(211, false, "访客用户A", "【频道直通消息】给频道发送的私信话题", base),
+            message(212, true, "own.common.me", "【频道直通消息】管理员回复访客的私信话题", base + 40),
         ],
-        1012 => vec![
-            message(111, false, "妈妈", "[语音] 0:12", base),
-            message(112, true, "own.common.me", "听到了，我这边有外套。", base + 60),
-            message(113, false, "妈妈", "那就好，早点睡。", base + 120),
-            // 「同一个壁纸」（old_background_message_id > 0）是普通提示行，不出卡片。
-            wallpaper_same_message(114, "妈妈", base + 180),
-            // 宽幅照片壁纸卡片：验证文档贴图在圆卡 / 全屏预览里都等比、不拉伸。
-            wallpaper_photo_message(115, "妈妈", base + 240),
+        2001 => vec![
+            message(301, false, "测试用户A", "【归档】普通群组消息", base),
+            message(302, true, "own.common.me", "【归档】已归档会话的消息", base + 30),
         ],
-        1013 => vec![
-            message(121, false, "GitHub Daily", "daily-2026-11-19.pdf", base),
-            message(122, true, "own.common.me", "已下载。", base + 60),
-            message(
-                123,
-                false,
-                "GitHub Daily",
-                "明日推送：Rust 生态周报。",
-                base + 120,
-            ),
+        2002 => vec![
+            message(311, false, "归档 · 已静音频道", "【归档】已静音频道消息", base),
         ],
-        1014 => vec![
-            message(
-                131,
-                false,
-                "Kevin",
-                "CI 又挂了，谁看下 runner 的磁盘？",
-                base,
-            ),
-            message(132, true, "own.common.me", "我来看，可能是缓存没清。", base + 60),
-            message(133, false, "Kevin", "辛苦，清完 @ 我。", base + 120),
-            message(134, true, "own.common.me", "已清，重新跑了。", base + 180),
-            // 回应验收
-            // 数字（有未知回应者）、头像行（回应者全已知）、以及自己选中的实心药丸。
-            reaction_fixture(135, "Kevin", base + 240),
-            // 标签形态（`messageReactions.are_tags`）：旗形尖端 + 孔洞。
-            tag_fixture(136, "Kevin", false, base + 300),
-            // 自己发的标签：孔洞必须透出绿底，不能是白斑（最容易暴露取色错误）。
-            tag_fixture(137, "own.common.me", true, base + 360),
-            // 服务消息 + 回应：回应画在事件胶囊下面、整块居中（
-            // `MessageService` 模板第 1 行的 `ReactionsPanel`）。
-            service_with_reaction(138, base + 420),
+        2003 => vec![
+            message(321, false, "测试机器人", "【归档】机器人提醒消息", base),
         ],
-        1016 => {
-            let mut via_bot = message(
-                10161,
-                false,
-                "Kevin",
-                "普通文本显示发送者名称与 via 后缀。",
-                base,
-            );
-            via_bot.sender_id = 3005;
-            via_bot.accent = 4;
-            via_bot.via_bot_user_id = 3999;
-            via_bot.via_bot_username = Some("helper_bot".to_owned());
-
-            let mut via_continue = message(
-                10165,
-                false,
-                "Kevin",
-                "同一分组的 via 续条只显示通过后缀。",
-                base + 10,
-            );
-            via_continue.sender_id = 3005;
-            via_continue.accent = 4;
-            via_continue.via_bot_user_id = 3999;
-            via_continue.via_bot_username = Some("helper_bot".to_owned());
-
-            let mut via_photo = photo_msg(
-                10166,
-                false,
-                "阿泽",
-                "带说明图片的 via 只显示通过后缀。",
-                640,
-                360,
-                0,
-                base + 20,
-            );
-            via_photo.sender_id = 3003;
-            via_photo.accent = 1;
-            via_photo.via_bot_user_id = 3999;
-            via_photo.via_bot_username = Some("helper_bot".to_owned());
-
-            let mut user_photo = photo_msg(10162, false, "阿泽", "", 640, 360, 0, base + 30);
-            user_photo.sender_id = 3003;
-            user_photo.accent = 1;
-
-            let mut identity_photo =
-                photo_msg(10163, false, "XiaoQvan的杂货铺", "", 640, 360, 0, base + 60);
-            identity_photo.sender_chat = true;
-            identity_photo.sender_id = 2204;
-            identity_photo.accent = 6;
-
-            // 讨论群里的频道贴文副本（`linked_channel`）：作者署名画在右下角时间行，
-            // 不进右上角成员标签槽。
-            let mut linked_channel_text = message(
-                10167,
-                false,
-                "XiaoQvan的杂货铺",
-                "讨论群里的频道贴文：署名贴右下角时间行。",
-                base + 120,
-            );
-            linked_channel_text.sender_chat = true;
-            linked_channel_text.sender_id = 2204;
-            linked_channel_text.accent = 6;
-            linked_channel_text.linked_channel = true;
-            linked_channel_text.signature = Some("喵 喵".to_owned());
-
-            let mut guest_bot = message(
-                10164,
-                false,
-                "Helper Bot",
-                "guest bot 优先于 via bot，并使用短名。",
-                base + 90,
-            );
-            guest_bot.sender_id = 3999;
-            guest_bot.accent = 5;
-            guest_bot.guest_bot_caller_id = 3004;
-            guest_bot.guest_bot_caller = Some("栗子".to_owned());
-            guest_bot.guest_bot_sender = Some("Helper".to_owned());
-            guest_bot.via_bot_user_id = 3999;
-            guest_bot.via_bot_username = Some("helper_bot".to_owned());
-
-            vec![
-                via_bot,
-                via_continue,
-                via_photo,
-                user_photo,
-                identity_photo,
-                guest_bot,
-                linked_channel_text,
-            ]
-        }
-        2201 => {
-            let mut messages = vec![
-                message(
-                    22011,
-                    false,
-                    "TDEEEG",
-                    "TDEEEG v0.2.2 现已发布，带来话题分组与全新客户端体验。",
-                    base,
-                ),
-                message(
-                    22012,
-                    false,
-                    "TDEEEG",
-                    "下载与更新日志见 GitHub Releases。",
-                    base + 120,
-                ),
-            ];
-            for msg in &mut messages {
-                msg.channel_post = true;
-            }
-            messages
-        }
-        2202 => {
-            let mut messages = vec![
-                message(
-                    22021,
-                    false,
-                    "CatMoeCircle",
-                    "欢迎来到 CatMoeCircle 官方频道。",
-                    base,
-                ),
-                message(
-                    22022,
-                    false,
-                    "CatMoeCircle",
-                    "项目最新动态与公告会第一时间发布在这里。",
-                    base + 120,
-                ),
-            ];
-            for msg in &mut messages {
-                msg.channel_post = true;
-            }
-            messages
-        }
-        2203 => {
-            let mut messages = vec![
-                message(
-                    22031,
-                    false,
-                    "CatMoeCircle Group",
-                    "JUST IN: TDEEEG v0.2.2 现已发布 …",
-                    base,
-                ),
-                message(
-                    22032,
-                    false,
-                    "CatMoeCircle Group",
-                    "官方交流群：欢迎反馈问题与建议。",
-                    base + 120,
-                ),
-            ];
-            for msg in &mut messages {
-                msg.channel_post = true;
-            }
-            messages
-        }
-        2204 => {
-            // 显示规则样例：频道媒体不显示名称；频道文字贴文显示名称；guest bot 优先于 via bot。
-            let mut forwarded_photo =
-                photo_msg(22041, false, "XiaoQvan的杂货铺", "妈呀", 640, 420, 0, base);
-            forwarded_photo.channel_post = true;
-            forwarded_photo.sender_chat = true;
-            forwarded_photo.sender_id = 2204;
-            forwarded_photo.forward = Some(crate::store::message::ForwardInfo {
-                from: String::new(),
-                original_author: Some("喵 喵".to_owned()),
-                ..Default::default()
-            });
-            forwarded_photo.forward_chat_id = 2204;
-            forwarded_photo.signature = Some("喵 喵".to_owned());
-            forwarded_photo.views = 1;
-            let mut video = video_msg(
-                22042,
-                false,
-                "XiaoQvan的杂货铺",
-                "",
-                640,
-                360,
-                12,
-                base + 60,
-            );
-            video.channel_post = true;
-            video.sender_chat = true;
-            video.sender_id = 2204;
-            video.views = 3;
-            let mut ghost = message(22043, false, "Helper Bot", "幽灵消息", base + 120);
-            ghost.channel_post = true;
-            ghost.sender_id = 3999;
-            ghost.accent = 5;
-            ghost.via_bot_user_id = 3999;
-            ghost.via_bot_username = Some("helper_bot".to_owned());
-            ghost.guest_bot_caller_id = 3004;
-            ghost.guest_bot_caller = Some("栗子".to_owned());
-            ghost.guest_bot_sender = Some("Helper".to_owned());
-            let mut pure_photo = photo_msg(
-                22044,
-                false,
-                "XiaoQvan的杂货铺",
-                "",
-                640,
-                420,
-                0,
-                base + 180,
-            );
-            pure_photo.channel_post = true;
-            pure_photo.sender_chat = true;
-            pure_photo.sender_id = 2204;
-            pure_photo.views = 7;
-            let mut sticker = sticker_msg(22045, false, "XiaoQvan的杂货铺", "😺", base + 240);
-            if let MessageContent::Sticker(item) = &mut sticker.content {
-                item.animated = true;
-                item.format = crate::store::message::StickerFormat::Tgs;
-                item.width = 512;
-                item.height = 512;
-                item.local_path = Some(std::path::PathBuf::from(
-                    "assets/animations/BusinessBots.tgs",
-                ));
-            }
-            sticker.channel_post = true;
-            sticker.sender_chat = true;
-            sticker.sender_id = 2204;
-            sticker.views = 5;
-            let mut channel_text = message(
-                22046,
-                false,
-                "XiaoQvan的杂货铺",
-                "频道文字贴文显示频道名称。",
-                base + 300,
-            );
-            channel_text.channel_post = true;
-            channel_text.sender_chat = true;
-            channel_text.sender_id = 2204;
-            channel_text.views = 9;
-            let mut messages = vec![
-                forwarded_photo,
-                video,
-                ghost,
-                pure_photo,
-                sticker,
-                channel_text,
-            ];
-            for msg in &mut messages {
-                msg.channel_post = true;
-            }
-            messages
-        }
+        2004 => vec![
+            message(331, false, "测试用户F", "【归档】私聊消息", base),
+            message(332, true, "own.common.me", "【归档】自己发送的私聊消息", base + 30),
+        ],
         _ => vec![
-            message(9001, false, "own.common.them", "收到，稍等我看下。", base),
-            message(9002, true, "own.common.me", "好，不急。", base + 30),
-            message(9003, false, "own.common.them", "看完了，没问题。", base + 60),
-            message(9004, true, "own.common.me", "👍 🎉 好的", base + 90),
+            message(9001, false, "测试用户A", "【测试】通用会话消息 1", base),
+            message(9002, true, "own.common.me", "【测试】通用会话消息 2", base + 30),
+            message(9003, false, "测试用户B", "【测试】通用会话消息 3", base + 60),
         ],
     }
 }
@@ -1335,7 +856,7 @@ pub(crate) fn demo_community() -> (
     let info = CommunityInfo {
         id: DEMO_COMMUNITY_ID,
         have_access: true,
-        name: "EGUI 社区".to_owned(),
+        name: "示例社区（测试）".to_owned(),
         photo: None,
         date: 1_700_000_000,
         status: CommunityMemberStatus::Creator,
@@ -1559,41 +1080,15 @@ fn community_service_message(id: i64, community_id: i64, date: i64) -> MessageVi
     )
 }
 
-/// 频道帖子评论线程的示例评论（demo 截图 / 交互用）。
+/// 频道帖子评论线程的测试评论（demo 截图 / 交互用）。
 pub fn mock_comment_thread(root_id: i64) -> Vec<MessageView> {
     let base = crate::store::models::unix_now() - 600;
     let mut comments = vec![
-        message(
-            root_id * 10 + 1,
-            false,
-            "阿泽",
-            "桌面端 12.1 的话题分组确实好用。",
-            base,
-        ),
-        message(
-            root_id * 10 + 2,
-            false,
-            "栗子",
-            "希望评论线程里也能直接看到原帖。",
-            base + 30,
-        ),
-        message(
-            root_id * 10 + 3,
-            false,
-            "林晚",
-            "这个改动 +1，等正式版。",
-            base + 60,
-        ),
+        message(root_id * 10 + 1, false, "测试用户C", "【评论】第一条测试评论", base),
+        message(root_id * 10 + 2, false, "测试用户D", "【评论】第二条测试评论（带回复）", base + 30),
+        message(root_id * 10 + 3, false, "测试用户A", "【评论】第三条测试评论", base + 60),
     ];
-    // 评论里的引用块：目标就是上面第 2 条评论（App 从已加载评论里补全文，
-    // 用来截图验证引用块在评论线程里的样式与普通消息区一致）。
-    let mut reply = message(
-        root_id * 10 + 4,
-        false,
-        "林晚",
-        "同问，原帖里的图是在哪看的？",
-        base + 90,
-    );
+    let mut reply = message(root_id * 10 + 4, false, "测试用户A", "【评论】回复第二条评论", base + 90);
     reply.reply_to_id = comments[1].id;
     reply.reply_to = Some(crate::store::message::ReplyPreview {
         loading: true,
@@ -1633,19 +1128,26 @@ pub fn mock_pinned_messages(chat_id: i64) -> Vec<MessageView> {
     pinned
 }
 
-/// 示例消息的发送者 id：映射到 mock_contacts 里的真实联系人，
-/// 让 demo 也能走「点头像进资料页 / 右击弹资料卡」这条真实交互。
+/// 示例消息的发送者 id：映射到 mock_contacts / mock_users 里的测试用户。
 fn demo_sender_id(sender: &str, id: i64) -> i64 {
     match sender {
-        "林晚" => 3001,
-        "陈屿" => 3002,
-        "阿泽" => 3003,
-        "栗子" => 3004,
-        "Kevin" => 3005,
-        "老王" => 3006,
-        "Yuki" => 3007,
-        "妈妈" => 3008,
-        "周明远" => 3009,
+        "测试用户A" => 3001,
+        "测试用户B" => 3002,
+        "测试用户C" => 3003,
+        "测试用户D" => 3004,
+        "测试用户E" => 3005,
+        "测试用户F" => 3006,
+        "测试用户G" => 3007,
+        "测试用户H" => 3008,
+        "测试群主" => 3009,
+        "测试管理员" => 3010,
+        "测试成员" => 3011,
+        "测试嘉宾" => 3012,
+        "测试用户I" => 3013,
+        "测试用户J" => 3014,
+        "陌生人用户" => 10150,
+        "测试机器人" => 3998,
+        "内联助手" => 3999,
         _ => id.rem_euclid(97).max(1),
     }
 }
@@ -1691,14 +1193,8 @@ fn demo_sticker_source() -> Option<PathBuf> {
         .or_else(|| demo_sticker("ChangeNumber.tgs"))
 }
 
-/// 演示「机器人内联键盘」：正文 + 5 行按钮。
-///
-/// 覆盖内联键盘的全部形态：
-/// - 第 1 行单按钮铺满（转发链接，URL 样式 Default）；
-/// - 第 2 行两个按钮等分（回调查询 Default + Primary 实心）；
-/// - 第 3 行 Danger / Success 实心；
-/// - 第 4 行前置自定义 emoji + 超长标签（验证按钮内换行与居中）；
-/// - 第 5 行 Buy（右上角信用卡角标）与 Disabled（50% 透明、不可点）。
+/// 测试机器人内联键盘：覆盖 URL / WebApp / 回调（默认、主要、危险、成功）/ 复制 / 用户 /
+/// 内联切换 / 购买 / 超长换行 / 禁用等按钮形态。
 fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
     use crate::store::models::{ButtonLabel, InlineKeyboardButton};
 
@@ -1710,66 +1206,36 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
         style: style.to_owned(),
         ..Default::default()
     };
-    let text = "Void Bot 已上线：点下面的按钮开始";
-    let mut view = message(id, outgoing, "Void Bot", text, date);
+    let mut view = message(id, outgoing, "测试机器人", "【机器人】内联键盘按钮形态展示", date);
     view.inline_keyboard = vec![
+        vec![button("URL 按钮", "", "inlineKeyboardButtonTypeUrl", 0)],
         vec![
-            button("打开控制面板", "", "inlineKeyboardButtonTypeUrl", 0),
-            button(
-                "打开 Mini App",
-                "buttonStylePrimary",
-                "inlineKeyboardButtonTypeWebApp",
-                0,
-            ),
+            button("默认回调", "", "inlineKeyboardButtonTypeCallback", 0),
+            button("主要按钮", "buttonStylePrimary", "inlineKeyboardButtonTypeCallback", 0),
         ],
         vec![
-            button("刷新状态", "", "inlineKeyboardButtonTypeCallback", 0),
-            button(
-                "确认执行",
-                "buttonStylePrimary",
-                "inlineKeyboardButtonTypeCallback",
-                0,
-            ),
+            button("危险按钮", "buttonStyleDanger", "inlineKeyboardButtonTypeCallback", 0),
+            button("成功按钮", "buttonStyleSuccess", "inlineKeyboardButtonTypeCallback", 0),
         ],
         vec![
-            button(
-                "删除实例",
-                "buttonStyleDanger",
-                "inlineKeyboardButtonTypeCallback",
-                0,
-            ),
-            button(
-                "备份快照",
-                "buttonStyleSuccess",
-                "inlineKeyboardButtonTypeCallback",
-                0,
-            ),
-        ],
-        vec![
-            button("复制链接", "", "inlineKeyboardButtonTypeCopyText", 0),
+            button("复制文本", "", "inlineKeyboardButtonTypeCopyText", 0),
             button("查看用户", "", "inlineKeyboardButtonTypeUser", 0),
         ],
         vec![
-            button("切换聊天", "", "inlineKeyboardButtonTypeSwitchInline", 0),
-            button("立即支付", "", "inlineKeyboardButtonTypeBuy", 0),
+            button("切换内联", "", "inlineKeyboardButtonTypeSwitchInline", 0),
+            button("购买按钮", "", "inlineKeyboardButtonTypeBuy", 0),
         ],
         vec![{
             let mut long = button(
-                "把当前配置导出为分享链接并发送到收藏夹",
+                "超长按钮标签：把当前配置导出为分享链接并发送到收藏夹",
                 "",
                 "inlineKeyboardButtonTypeCopyText",
                 0,
             );
-            // 少于正文宽度的标签会在按钮里居中换行。
-            long.copy_text = Some("void://share/7f3".to_owned());
+            long.copy_text = Some("demo://share/0000".to_owned());
             long
         }],
-        vec![button(
-            "暂不可用",
-            "",
-            "inlineKeyboardButtonTypeDisabled",
-            0,
-        )],
+        vec![button("禁用按钮", "", "inlineKeyboardButtonTypeDisabled", 0)],
     ];
     view
 }
@@ -2042,14 +1508,6 @@ fn demo_sticker(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// demo 礼物卡片用的本地 TGS（仅样式截图；真实链路由 TDLib 下载礼物贴纸）。
-fn demo_gift_sticker_path() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/animations/BusinessBots.tgs")
-        .to_string_lossy()
-        .into_owned()
-}
-
 // ---------------------------------------------------------------------------
 // 消息区演示数据：一条跨两天的群聊，覆盖 MessageContent 的全部变体与排版形态
 // ---------------------------------------------------------------------------
@@ -2092,7 +1550,7 @@ fn text_with_preview(
                 site: site.to_owned(),
                 title: title.to_owned(),
                 description: description.to_owned(),
-                url: "https://mp.weixin.qq.com/s/perf-2026".to_owned(),
+                url: "https://example.com/demo".to_owned(),
                 above_text: false,
                 ..Default::default()
             }),
@@ -2102,21 +1560,24 @@ fn text_with_preview(
     )
 }
 
-/// 剧透文本样例：一段正文被 `textEntityTypeSpoiler` 盖住（演示粒子遮罩）。
+/// 剧透文本样例：一段正文被 textEntityTypeSpoiler 盖住（演示粒子遮罩）。
 fn spoiler_text_message(id: i64, date: i64) -> MessageView {
+    let prefix = "【剧透文本】点击揭示：";
+    let hidden = "隐藏的测试文字";
+    let text = format!("{prefix}{hidden}");
+    let offset = prefix.encode_utf16().count() as i32;
+    let length = hidden.encode_utf16().count() as i32;
     msg(
         id,
         false,
         "own.common.me",
         MessageContent::Text(TextContent {
-            text: "这条消息剧透：周六上新".to_owned(),
+            text,
             preview: None,
             entities: vec![TextEntity {
                 kind: "textEntityTypeSpoiler".to_owned(),
-                offset: 7,
-                length: 4,
-                url: String::new(),
-                user_id: 0,
+                offset,
+                length,
                 ..Default::default()
             }],
         }),
@@ -2124,89 +1585,71 @@ fn spoiler_text_message(id: i64, date: i64) -> MessageView {
     )
 }
 
-/// 引用块样例（「[番剧名称] …」）。
+/// 引用块样例：两段引用块 + 中间普通行，覆盖 blockquote / mention / hashtag 实体。
 ///
-/// 一条消息里放两个引用块（普通段 + 标签段），中间夹一行普通正文，
-/// 用来验证三件事：
-/// - 引用块底色 / 左侧竖条 / 右上角引号三件套（颜色固定链接蓝，不跟主题色）；
-/// - 引用块内的 `#话题标签` 保持链接蓝、不加下划线；
-/// - 段落级引用（`textEntityTypeBlockquote` 覆盖整段）与普通行交替排版的间距。
-///
-/// 引用是**段落级**实体：TDLib 给的是「从段首到段尾」的 offset/length，
-/// 所以这里按真实文案的字符区间算实体，不是随手截一段。
+/// 段落级引用按 UTF-16 code unit 计算 offset / length；全部文案均为占位测试内容。
 fn quote_block_message(id: i64, date: i64) -> MessageView {
-    // 第一段引用（6 行）+ 普通行 + 第二段引用（3 行）。
-    let quote_one = "[番剧名称]：真面目なキミにハマるカラダ THE ANIMATION\n\
-                     [番剧别名]：\n\
-                     [字幕翻译]：#生肉\n\
-                     [系列番剧]：#\n\
-                     [发行品牌]：#ピンクパイナップル\n\
-                     [发售时间]：2026/11/27";
-    let plain = "资源整理 @ppx114514";
-    let quote_two = "tags:\n\
-                     #AV淫乱 #AV幼なじみ #AVアニメ #AV巨乳 #AV痴女 #アニメ巨乳\n\
-                     #AV巨乳痴女 #AV幼馴染 #AVセックス #AVハード系";
+    let quote_one = [
+        "[引用块标题]：示例引用文本",
+        "[条目一]：#标签A",
+        "[条目二]：#标签B",
+        "[条目三]：#标签C",
+        "[条目四]：引用段落结束",
+    ]
+    .join("\n");
+    let plain = "普通行：@demo_user_a";
+    let quote_two = ["tags:", "#标签D #标签E #标签F"].join("\n");
     let text = format!("{quote_one}\n{plain}\n{quote_two}");
-
-    let entity = |kind: &str, lo: usize, len: usize| TextEntity {
+    let u16_len = |s: &str| s.encode_utf16().count();
+    let entity = |kind: &str, offset: usize, length: usize| TextEntity {
         kind: kind.to_owned(),
-        offset: lo as i32,
-        length: len as i32,
-        url: String::new(),
-        user_id: 0,
-        custom_emoji_id: None,
-        unix_time: 0,
-        date_formatting: None,
+        offset: offset as i32,
+        length: length as i32,
+        ..Default::default()
     };
-    let chars = |s: &str| s.chars().count();
-
-    // 实体 offset / length 的单位是 UTF-16，但这段文案全是 BMP 字符
-    // （日文假名、汉字、ASCII），按 char 数算与 UTF-16 一致。
-    let one_len = chars(quote_one);
-    let plain_len = chars(plain);
-    let two_start = one_len + plain_len + 2;
-
+    let one_len = u16_len(&quote_one);
+    let plain_len = u16_len(plain);
+    let two_start = one_len + 1 + plain_len + 1;
+    let mention_at = plain.find('@').unwrap_or(plain.len());
     let mut entities = vec![
         entity("textEntityTypeBlockquote", 0, one_len),
-        // `@ppx114514` 在普通行里，按 UTF-16 单元定位（BMP 下与 char 一致）。
-        entity("textEntityTypeMention", one_len + 5, 10),
-        entity("textEntityTypeBlockquote", two_start, chars(quote_two)),
+        entity(
+            "textEntityTypeMention",
+            one_len + 1 + u16_len(&plain[..mention_at]),
+            u16_len(&plain[mention_at..]),
+        ),
+        entity("textEntityTypeBlockquote", two_start, u16_len(&quote_two)),
     ];
-
-    // 引用块内的 #话题标签：逐行扫 `#`，按该行在全文里的 char 起点换算实体位置。
     let mut cursor = 0usize;
     for line in quote_one.split('\n') {
         if let Some(hash) = line.find('#') {
-            let tag_len = chars(&line[hash..]);
             entities.push(entity(
                 "textEntityTypeHashtag",
-                cursor + chars(&line[..hash]),
-                tag_len,
+                cursor + u16_len(&line[..hash]),
+                u16_len(&line[hash..]),
             ));
         }
-        cursor += chars(line) + 1;
+        cursor += u16_len(line) + 1;
     }
-    // 第二个引用是「一行多个标签」，逐个标签定位。
     let mut cursor = two_start;
     for line in quote_two.split('\n') {
         if !line.starts_with('#') {
-            cursor += chars(line) + 1;
+            cursor += u16_len(line) + 1;
             continue;
         }
         let mut col = 0usize;
         for word in line.split(' ') {
             if word.starts_with('#') {
-                entities.push(entity("textEntityTypeHashtag", cursor + col, chars(word)));
+                entities.push(entity("textEntityTypeHashtag", cursor + col, u16_len(word)));
             }
-            col += chars(word) + 1;
+            col += u16_len(word) + 1;
         }
-        cursor += chars(line) + 1;
+        cursor += u16_len(line) + 1;
     }
-
     msg(
         id,
         false,
-        "#2611里番",
+        "测试用户B",
         MessageContent::Text(TextContent {
             text,
             preview: None,
@@ -2279,18 +1722,6 @@ fn photo_msg(
         }),
         date,
     )
-}
-
-/// 官方频道演示头像：仓库内示例素材（assets/demo/official-channels/ 与 apps icon），
-/// 用真实图片解码 / 圆角烘焙路径显示。素材缺失时返回 None（界面退回首字母占位）。
-fn demo_avatar(relative_path: &str, file_id: i32) -> Option<crate::store::models::AvatarPhoto> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative_path);
-    path.is_file().then(|| crate::store::models::AvatarPhoto {
-        id: 0,
-        mini: None,
-        file_id,
-        local_path: Some(path),
-    })
 }
 
 /// 演示照片素材：`run-data-demo/demo-media/photo-grid.png`（不入库）。
@@ -2838,7 +2269,7 @@ fn reaction_fixture(id: i64, sender: &str, date: i64) -> MessageView {
             emoji: "\u{1F44D}".to_owned(),
             count: 3,
             recent_senders: vec![3003, 3004],
-            sender_names: names(&["阿泽", "栗子"]),
+            sender_names: names(&["测试用户C", "测试用户D"]),
             sender_accents: vec![Some(1), Some(0)],
             sender_photos: vec![photo(), photo()],
             ..Default::default()
@@ -2848,7 +2279,7 @@ fn reaction_fixture(id: i64, sender: &str, date: i64) -> MessageView {
             emoji: "\u{1F389}".to_owned(),
             count: 2,
             recent_senders: vec![3005, 3006],
-            sender_names: names(&["Kevin", "老王"]),
+            sender_names: names(&["测试用户E", "测试用户F"]),
             sender_accents: vec![Some(4), Some(7)],
             // 一个带照片、一个不带：同时验收「真实头像」与「首字母色块」两条路径。
             sender_photos: vec![photo(), None],
@@ -2862,7 +2293,7 @@ fn reaction_fixture(id: i64, sender: &str, date: i64) -> MessageView {
             chosen: true,
             // 头像行形态的选中态：实心选中底色 + 真实头像。
             recent_senders: vec![3001, 3002],
-            sender_names: names(&["林晚", "阿泽"]),
+            sender_names: names(&["测试用户A", "测试用户B"]),
             sender_accents: vec![Some(3), Some(1)],
             sender_photos: vec![photo(), photo()],
             ..Default::default()
@@ -2897,8 +2328,8 @@ fn tag_fixture(id: i64, sender: &str, outgoing: bool, date: i64) -> MessageView 
 fn service_with_reaction(id: i64, date: i64) -> MessageView {
     let mut view = service_msg_with(
         id,
-        "Kevin",
-        3003,
+        "测试用户E",
+        3005,
         false,
         serde_json::json!({
             "@type": "messagePinMessage",
@@ -2914,11 +2345,7 @@ fn service_with_reaction(id: i64, date: i64) -> MessageView {
     view
 }
 
-/// 清单（`messageChecklist`）演示数据：真实 TDLib `checklist` 形状。
-///
-/// 标题带 bold 实体（`formattedText.entities`），6 条任务里 2 条已完成
-/// （TDLib 用 `completion_date != 0` 表示完成，没有 `is_completed`）；
-/// 任务文案带 emoji，便于和卡片里的 emoji 渲染 / 勾选态一起做视觉对比。
+/// 清单（messageChecklist）演示数据：真实 TDLib checklist 形状，任务文案为测试占位。
 fn checklist_msg(id: i64, sender: &str, date: i64) -> MessageView {
     let task = |task_id: i64, text: &str, completion_date: i64| {
         serde_json::json!({
@@ -2933,20 +2360,20 @@ fn checklist_msg(id: i64, sender: &str, date: i64) -> MessageView {
         "list": {
             "@type": "checklist",
             "title": {
-                "text": "发布前检查项",
+                "text": "消息展示检查项",
                 "entities": [{
                     "offset": 0,
-                    "length": 5,
+                    "length": 7,
                     "type": { "@type": "textEntityTypeBold" }
                 }]
             },
             "tasks": [
-                task(1, "📹 圆形视频支持", 0),
-                task(2, "🧪 回归清单", date),
-                task(3, "🔐 两步验证文案", 0),
-                task(4, "📦 安装包体积", date),
-                task(5, "🌐 语言包同步", 0),
-                task(6, "🚀 灰度发布开关", 0)
+                task(1, "📝 文本与实体", 0),
+                task(2, "🖼️ 媒体与相册", date),
+                task(3, "📎 文件与音乐", 0),
+                task(4, "📊 投票与清单", date),
+                task(5, "🧩 服务消息", 0),
+                task(6, "🧪 长尾卡片", 0)
             ],
             "others_can_add_tasks": true,
             "can_add_tasks": true,
@@ -2959,7 +2386,6 @@ fn checklist_msg(id: i64, sender: &str, date: i64) -> MessageView {
         "is_from_offline": false,
         "contains_unread_mention": false
     });
-    // 列表 / 置顶预览与真实解析口径一致：`models::content_text` → `[清单] 标题`。
     let text = super::models::content_text(&data);
     let mut view = msg(
         id,
@@ -2975,63 +2401,43 @@ fn checklist_msg(id: i64, sender: &str, date: i64) -> MessageView {
     view
 }
 
-/// 带文本实体（粗体 + 链接）的文本消息。
-fn rich_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
+/// 普通文本 + 原始 URL 实体（链接菜单演示；正文直接显示完整占位链接）。
+fn link_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
+    let prefix = "【链接】原始 URL 文本：";
+    let url = "https://example.com/demo";
+    let text = format!("{prefix}{url}");
+    let offset = prefix.encode_utf16().count() as i32;
+    let length = url.encode_utf16().count() as i32;
     msg(
         id,
         false,
         sender,
         MessageContent::Text(TextContent {
-            text: "重点：周四 14:00 评审，详见 t.me/tdesign".to_owned(),
+            text,
             preview: None,
-            entities: vec![
-                TextEntity {
-                    kind: "textEntityTypeBold".to_owned(),
-                    offset: 0,
-                    length: 2,
-                    url: String::new(),
-                    user_id: 0,
-                    ..Default::default()
-                },
-                TextEntity {
-                    kind: "textEntityTypeTextUrl".to_owned(),
-                    offset: 18,
-                    length: 12,
-                    url: "https://t.me/tdesign".to_owned(),
-                    user_id: 0,
-                    ..Default::default()
-                },
-            ],
+            entities: vec![TextEntity {
+                kind: "textEntityTypeUrl".to_owned(),
+                offset,
+                length,
+                ..Default::default()
+            }],
         }),
         date,
     )
 }
 
-/// 带日期实体（TDLib `textEntityTypeDateTime`）的文本消息：正文就是重算后的绝对时间，
-/// 实体覆盖整段并用品牌色绘制（与收到的消息同一形态）。
+/// 带日期实体（textEntityTypeDateTime）的文本消息：正文按 unix_time 重算后显示绝对时间。
 fn date_entity_msg(id: i64, sender: &str, unix_time: i64, date: i64) -> MessageView {
-    let text = crate::data::text::date_entity_text(
-        unix_time,
-        crate::data::text::DateFormatting::Absolute {
-            time: crate::data::text::DatePart::Short,
-            date: crate::data::text::DatePart::Short,
-            day_of_week: false,
-        },
-        unix_time,
-    );
-    let text = format!("评审改到 {text}，会议室同步更新");
-    let offset = "评审改到 ".encode_utf16().count() as i32;
-    let length = crate::data::text::date_entity_text(
-        unix_time,
-        crate::data::text::DateFormatting::Absolute {
-            time: crate::data::text::DatePart::Short,
-            date: crate::data::text::DatePart::Short,
-            day_of_week: false,
-        },
-        unix_time,
-    )
-    .encode_utf16()
-    .count() as i32;
+    let format = crate::data::text::DateFormatting::Absolute {
+        time: crate::data::text::DatePart::Short,
+        date: crate::data::text::DatePart::Short,
+        day_of_week: false,
+    };
+    let formatted = crate::data::text::date_entity_text(unix_time, format, unix_time);
+    let prefix = "【日期实体】测试时间：";
+    let text = format!("{prefix}{formatted}");
+    let offset = prefix.encode_utf16().count() as i32;
+    let length = formatted.encode_utf16().count() as i32;
     msg(
         id,
         false,
@@ -3044,11 +2450,7 @@ fn date_entity_msg(id: i64, sender: &str, unix_time: i64, date: i64) -> MessageV
                 offset,
                 length,
                 unix_time: unix_time as i32,
-                date_formatting: Some(crate::data::text::DateFormatting::Absolute {
-                    time: crate::data::text::DatePart::Short,
-                    date: crate::data::text::DatePart::Short,
-                    day_of_week: false,
-                }),
+                date_formatting: Some(format),
                 ..Default::default()
             }],
         }),
@@ -3056,855 +2458,344 @@ fn date_entity_msg(id: i64, sender: &str, unix_time: i64, date: i64) -> MessageV
     )
 }
 
-/// 机器人动账通知：数字区域是 `textEntityTypeCode`。
-///
-/// 用来验收「行内代码 = 加粗等宽文本、无底色、点击复制」：正文里的交易号 /
-fn wallet_notice_msg(id: i64, sender: &str, date: i64) -> MessageView {
-    let text = "ID: 6271483068\n昵称: fengyegf\n当前余额: 1.8540$\n\n\
-                ==金额动账通知==\n交易号: 20261207000326\n申请时间: 12-07 00:03\n\
-                类型: 奖励\n金额: 1.8000$\n审批结果: 审批通过✅";
-    // (kind, offset, length)：offset/length 以 UTF-16 code unit 计。
-    let entity = |kind: &str, offset: i32, length: i32| TextEntity {
+/// 行内代码测试消息：占位编号使用 code 实体，不含任何真实账号 / 金额。
+fn code_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
+    let prefix = "【行内代码】编号 ";
+    let code_one = "DEMO-0001";
+    let middle = "，数量 ";
+    let code_two = "0000";
+    let suffix = "，状态 ";
+    let code_three = "OK";
+    let text = format!("{prefix}{code_one}{middle}{code_two}{suffix}{code_three}");
+    let entity = |kind: &str, offset: usize, length: usize| TextEntity {
         kind: kind.to_owned(),
-        offset,
-        length,
-        url: String::new(),
-        user_id: 0,
-        custom_emoji_id: None,
-        unix_time: 0,
-        date_formatting: None,
+        offset: offset as i32,
+        length: length as i32,
+        ..Default::default()
     };
+    let first = prefix.encode_utf16().count();
+    let second = first + code_one.encode_utf16().count() + middle.encode_utf16().count();
+    let third = second + code_two.encode_utf16().count() + suffix.encode_utf16().count();
     msg(
         id,
         false,
         sender,
         MessageContent::Text(TextContent {
-            text: text.to_owned(),
+            text,
             preview: None,
             entities: vec![
-                entity("textEntityTypeCode", 4, 10),
-                entity("textEntityTypeCode", 19, 8),
-                entity("textEntityTypeCode", 34, 7),
-                entity("textEntityTypeCode", 59, 14),
-                entity("textEntityTypeCode", 80, 11),
-                entity("textEntityTypeCode", 103, 7),
-                entity("textEntityTypeCode", 117, 4),
+                entity("textEntityTypeCode", first, code_one.encode_utf16().count()),
+                entity("textEntityTypeCode", second, code_two.encode_utf16().count()),
+                entity("textEntityTypeCode", third, code_three.encode_utf16().count()),
             ],
         }),
         date,
     )
 }
 
-/// 1005「前端摸鱼群」的综合演示：一条跨两天的群聊，覆盖消息区全部内容部件与排版形态。
+/// 长尾卡片消息：RawContent 只带最小占位字段，渲染分支会退回通用卡片文案。
+fn raw_card_msg(id: i64, kind: &str, sender: &str, date: i64, data: serde_json::Value) -> MessageView {
+    msg(
+        id,
+        false,
+        sender,
+        MessageContent::Raw(RawContent {
+            kind: kind.to_owned(),
+            data,
+        }),
+        date,
+    )
+}
+
+/// 格式化文本样例：覆盖粗体 / 斜体 / 下划线 / 删除线 / 剧透 / 代码 / 引用 / 提及等实体。
+fn formatted_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
+    let mut text = String::from("【文本实体】以下展示行内格式：\n");
+    let mut entities: Vec<TextEntity> = Vec::new();
+    let mut add = |prefix: &str, styled: &str, kind: &str, url: &str| {
+        text.push_str(prefix);
+        let offset = text.encode_utf16().count();
+        text.push_str(styled);
+        let length = styled.encode_utf16().count();
+        entities.push(TextEntity {
+            kind: kind.to_owned(),
+            offset: offset as i32,
+            length: length as i32,
+            url: url.to_owned(),
+            ..Default::default()
+        });
+        text.push('\n');
+    };
+    add("粗体：", "加粗文字", "textEntityTypeBold", "");
+    add("斜体：", "斜体文字", "textEntityTypeItalic", "");
+    add("下划线：", "下划线文字", "textEntityTypeUnderline", "");
+    add("删除线：", "删除线文字", "textEntityTypeStrikethrough", "");
+    add("剧透：", "被遮住的文字", "textEntityTypeSpoiler", "");
+    add("行内代码：", "inline_code", "textEntityTypeCode", "");
+    add("预格式块：", "pre block", "textEntityTypePre", "");
+    add("文本链接：", "示例链接", "textEntityTypeTextUrl", "https://example.com/formatted");
+    add("原始链接：", "https://example.com/demo", "textEntityTypeUrl", "");
+    add("提及：", "@demo_user_a", "textEntityTypeMention", "");
+    add("标签：", "#测试标签", "textEntityTypeHashtag", "");
+    add("货币：", "$DEMO", "textEntityTypeCashtag", "");
+    add("命令：", "/demo_command", "textEntityTypeBotCommand", "");
+    add("邮箱：", "demo@example.com", "textEntityTypeEmailAddress", "");
+    add("电话：", "+00 000 0000", "textEntityTypePhoneNumber", "");
+    msg(
+        id,
+        false,
+        sender,
+        MessageContent::Text(TextContent {
+            text,
+            preview: None,
+            entities,
+        }),
+        date,
+    )
+}
+
+/// 会话 1005「全部消息展示」：按测试项顺序列出文本、媒体、文件、互动、服务与长尾消息。
 ///
-/// 时间轴分「昨天」「今天」两段（中间自然出现日期分隔），发送者与自己交替出现，
-/// 用来验证分组首行（头像 + 发送者名）、连续消息合并与左右对齐。
+/// 时间轴分「昨天」「今天」两段，发送者在测试用户 A–F、机器人与自己之间切换，
+/// 用来验证分组首行、连续消息合并、日期分隔与左右对齐。
 fn demo_showcase(base: i64) -> Vec<MessageView> {
-    // 今天段从约 70 分钟前开始，昨天段整体前移一天
     let today = base - 600;
     let yesterday = today - 86_400;
     let mut views: Vec<MessageView> = Vec::new();
 
-    // 机器人内联键盘放在最前，TD_OPEN_CHAT=1005 的首屏即可完整查看各类型按钮角标。
-    views.push(inline_keyboard_msg(300, false, yesterday - 60));
+    // ── 昨天：机器人 / 文本 / 实体 / 媒体 / 文件 ──────────────────────────
+    // 1. 机器人内联键盘（首屏即可检查各类型按钮角标）。
+    views.push(inline_keyboard_msg(1, false, yesterday - 60));
 
-    // ======================= 昨天 =======================
-    // 加人：发送者栗子（3004）把阿泽（3003）拉进群；un1 = 栗子，un2 = 阿泽。
-    // 注意 un2 的名字要靠 users 表解析（`ServiceMsg::member_names`），
-    // 示例构建由 `mock_users()` 灌进去。
+    // 2. 服务消息：加人（名字由用户实体表解析）。
     views.push(service_msg_with_names(
-        201,
-        "栗子",
-        3004,
+        2,
+        "测试用户A",
+        3001,
         false,
         serde_json::json!({
             "@type": "messageChatAddMembers",
-            "member_user_ids": [3003],
+            "member_user_ids": [3002],
         }),
         yesterday,
-        vec!["阿泽".to_owned()],
+        vec!["测试用户B".to_owned()],
     ));
-    views.push(message(202, false, "老王", "今晚开黑？", yesterday + 90));
 
-    let mut reply = message(
-        203,
-        false,
-        "栗子",
-        "我晚点到，先把版本发了",
-        yesterday + 150,
-    );
+    // 3. 普通文本；4. 回复；5. 手动引用。
+    views.push(message(3, false, "测试用户B", "【文本】普通文本消息", yesterday + 60));
+    let mut reply = message(4, false, "测试用户A", "【回复】引用上一条消息", yesterday + 120);
     reply.reply_to = Some(ReplyPreview {
-        sender: "老王".to_owned(),
-        text: "今晚开黑？".to_owned(),
+        sender: "测试用户B".to_owned(),
+        text: "【文本】普通文本消息".to_owned(),
         kind: "messageText".to_owned(),
-        // 老王在 mock_contacts 的 accent 是 7；底纹 id 对应 app/init.rs 注册的 demo TGS。
-        accent: Some(7),
+        accent: Some(6),
         background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
         ..ReplyPreview::default()
     });
-    // 引用块点击要能跳到被引用消息：真实链路里这个 id 来自 TDLib，示例数据手动补上。
-    reply.reply_to_id = 202;
+    reply.reply_to_id = 3;
     views.push(reply);
-
-    // 手选「引用」（TDLib `textQuote.is_manual`）：和上一条「回复」并排，用来对比
-    // 两种形态——回复正文 1 行、引用正文最多 5 行且右上角带引号图标。
-    // 200 是本段里空出来的 id：原先这里和相册首张照片都用 208，同一会话出现两个
-    // 同 id 的消息会让多选/悬停的控件标识冲突（真实 TDLib 下 id 在会话内唯一）。
-    let mut quoted = message(200, false, "阿泽", "这段确实要注意", yesterday + 200);
+    let mut quoted = message(5, false, "测试用户C", "【引用】手动引用多行文本", yesterday + 160);
     quoted.reply_to = Some(ReplyPreview {
-        sender: "老王".to_owned(),
-        text: "先把版本发了再上线，别在高峰期动数据库。\n压测基线是周四那版。".to_owned(),
+        sender: "测试用户B".to_owned(),
+        text: "【引用原文】第一行\n第二行\n第三行".to_owned(),
         kind: "messageText".to_owned(),
         quote: true,
-        accent: Some(7),
+        accent: Some(6),
         background_emoji: Some(DEMO_REPLY_PATTERN_EMOJI_ID),
         ..ReplyPreview::default()
     });
-    quoted.reply_to_id = 202;
+    quoted.reply_to_id = 3;
     views.push(quoted);
 
-    views.push(message(
-        204,
+    // 6. 文本实体；7. 原始 URL 链接；8. 链接预览；9. 日期实体；10. 剧透文本。
+    views.push(formatted_text_msg(6, "测试用户C", yesterday + 200));
+    views.push(link_text_msg(7, "测试用户A", yesterday + 240));
+    views.push(text_with_preview(
+        8,
         true,
         "own.common.me",
-        "刚到家，你们先玩",
-        yesterday + 240,
+        "【链接预览】一条带预览卡片的文本",
+        "example.com",
+        "示例链接预览标题",
+        "这里是示例摘要文字，用于验证预览卡片排版。",
+        yesterday + 280,
     ));
-    views.push(sticker_msg(205, false, "老王", "🐶", yesterday + 300));
-    views.push(dice_msg(206, false, "老王", "🎲", 5, yesterday + 330));
+    views.push(date_entity_msg(9, "测试用户C", yesterday + 3600, yesterday + 320));
+    views.push(spoiler_text_message(10, yesterday + 360));
 
-    views.push(photo_msg(
-        207,
-        false,
-        "阿泽",
-        "新到的机械键盘，手感不错",
-        1200,
-        900,
-        0,
-        yesterday + 420,
-    ));
-    views.push(photo_msg(
-        208,
-        false,
-        "阿泽",
-        "",
-        900,
-        1200,
-        880,
-        yesterday + 520,
-    ));
-    views.push(photo_msg(
-        209,
-        false,
-        "阿泽",
-        "",
-        900,
-        1200,
-        880,
-        yesterday + 520,
-    ));
-    views.push(photo_msg(
-        210,
-        false,
-        "阿泽",
-        "周末扫街，随手拍",
-        900,
-        1200,
-        880,
-        yesterday + 520,
-    ));
-    for (index, (width, height)) in [
-        (1200, 900),
-        (900, 1200),
-        (1600, 900),
-        (1000, 1000),
-        (900, 1600),
-        (1400, 1000),
-        (800, 1200),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    // 11. 贴纸；12. 骰子。
+    views.push(sticker_msg(11, false, "测试用户B", "🐶", yesterday + 400));
+    let mut animated = sticker_msg(81, false, "测试用户B", "🐱", yesterday + 415);
+    if let MessageContent::Sticker(item) = &mut animated.content {
+        item.animated = true;
+        item.format = StickerFormat::Tgs;
+        item.width = 512;
+        item.height = 512;
+        item.local_path = demo_sticker_source();
+    }
+    views.push(animated);
+    views.push(dice_msg(12, false, "测试用户B", "🎲", 5, yesterday + 430));
+    views.push(member_tag_demo_message(83, "测试成员", "测试标签", yesterday + 450));
+
+    // 13–18. 图片：带说明 / 无说明 / 4 张相册。
+    views.push(photo_msg(13, false, "测试用户C", "【图片】带说明文字的单张图片", 1200, 900, 0, yesterday + 500));
+    views.push(photo_msg(14, false, "测试用户C", "", 900, 1200, 0, yesterday + 540));
+    views.push(spoiler_photo_message(82, yesterday + 555));
+    for (index, (width, height)) in [(1200, 900), (900, 1200), (1600, 900), (1000, 1000)].into_iter().enumerate() {
         views.push(photo_msg(
-            280 + index as i64,
+            15 + index as i64,
             false,
-            "阿泽",
-            "",
+            "测试用户C",
+            if index == 0 { "【相册】第一张带说明" } else { "" },
             width,
             height,
-            882,
-            yesterday + 560,
+            880,
+            yesterday + 580,
         ));
     }
-    views.push(video_msg(
-        211,
-        false,
-        "阿泽",
-        "开箱视频，声音有点小",
-        1280,
-        720,
-        42,
-        yesterday + 620,
-    ));
-
-    let mut voice = voice_msg(212, false, "栗子", 8, yesterday + 720);
+    // 19. 视频（带说明）。
+    views.push(video_msg(19, false, "测试用户C", "【视频】带说明的视频消息", 1280, 720, 42, yesterday + 640));
+    // 20. 动图；21–22. 语音（转写 / 已听）；23–24. 音乐（有标题 / 无标题）；25. 圆视频。
+    views.push(animation_msg(20, false, "测试用户B", "【动图】GIF / 静音循环动画", 480, 270, yesterday + 700));
+    let mut voice = voice_msg(21, false, "测试用户D", 8, yesterday + 760);
     if let MessageContent::Voice(item) = &mut voice.content {
-        item.transcript = Some("我先撤了，明天对下需求".to_owned());
+        item.transcript = Some("【语音转文字】语音消息的转写结果。".to_owned());
     }
     views.push(voice);
-
-    views.push(audio_card(
-        213,
-        false,
-        "老王",
-        "夜航星",
-        "不才",
-        214,
-        4_800_000,
-        "夜航星.mp3",
-        yesterday + 840,
-    ));
-
-    let mut song_note = message(214, false, "老王", "这歌单曲循环一晚上了", yesterday + 900);
-    // 2 个回应、回应者都未知（TDLib 只给最近几个）：界面按「所有人已知才画头像行」
-    // 的规则显示数字，这里故意不给 recent_senders。
-    song_note.reactions = vec![Reaction {
-        emoji: "🎧".to_owned(),
-        custom_emoji_id: None,
-        count: 2,
-        chosen: false,
-        ..Default::default()
-    }];
-    views.push(song_note);
-
-    views.push(text_with_preview(
-        215,
-        true,
-        "own.common.me",
-        "这篇性能总结值得看",
-        "mp.weixin.qq.com",
-        "2026 前端性能优化清单",
-        "首屏 1.2s 到 480ms 的完整复盘",
-        yesterday + 1000,
-    ));
-    // 置顶：引用的是上面的文件消息，渲染器按被引消息类型选 ActionPinnedFile。
-    let mut pin = service_msg_with(
-        216,
-        "栗子",
-        3004,
-        false,
-        serde_json::json!({
-            "@type": "messagePinMessage",
-            "message_id": 215,
-        }),
-        yesterday + 1080,
-    );
-    pin.reply_to = Some(ReplyPreview {
-        kind: "messageDocument".to_owned(),
-        text: "前端性能优化清单.pdf".to_owned(),
-        sender: "栗子".to_owned(),
-        sender_id: 3004,
-        ..Default::default()
-    });
-    views.push(pin);
-    views.push(audio_card(
-        217,
-        false,
-        "栗子",
-        "Lo-Fi Beats",
-        "Chillhop",
-        183,
-        6_100_000,
-        "lofi-beats.mp3",
-        yesterday + 1140,
-    ));
-    views.push(audio_card(
-        218,
-        false,
-        "阿泽",
-        "",
-        "",
-        327,
-        8_400_000,
-        "sprint-retro-take12.mp3",
-        yesterday + 1260,
-    ));
-    views.push(message(
-        219,
-        false,
-        "栗子",
-        "都早点睡，明天十点站会",
-        yesterday + 1380,
-    ));
-
-    let mut listened = voice_msg(220, false, "老王", 5, yesterday + 1500);
+    let mut listened = voice_msg(22, false, "测试用户D", 5, yesterday + 800);
     if let MessageContent::Voice(item) = &mut listened.content {
         item.listened = true;
     }
     views.push(listened);
-    views.push(message(
-        221,
-        false,
-        "阿泽",
-        "对了，键盘链接发我下",
-        yesterday + 1600,
-    ));
+    views.push(audio_card(23, false, "测试用户F", "测试音频", "示例作者", 214, 4_800_000, "demo-audio.mp3", yesterday + 860));
+    views.push(audio_card(24, false, "测试用户C", "", "", 327, 8_400_000, "demo-voice-unnamed.mp3", yesterday + 920));
+    views.push(video_note_msg(25, false, "测试用户C", 7, yesterday + 980));
 
-    // ======================= 今天 =======================
-    views.push(service_msg_with(
-        222,
-        "栗子",
+    // 26. 普通消息 + 回应（未知回应者数字）；27. 回应三种形态；28. 标签形态。
+    let mut note = message(26, false, "测试用户F", "【回应】带数字回应的普通消息", yesterday + 1040);
+    note.reactions = vec![Reaction {
+        emoji: "🎧".to_owned(),
+        count: 2,
+        ..Default::default()
+    }];
+    views.push(note);
+    views.push(reaction_fixture(27, "测试用户B", yesterday + 1100));
+    views.push(tag_fixture(28, "测试用户C", false, yesterday + 1140));
+
+    // 29–34. 文件：单文件、归档、文件相册。
+    views.push(file_msg(29, false, "测试用户D", "测试文档.pdf", 2_450_000, 0, yesterday + 1200));
+    views.push(file_msg(30, false, "测试用户A", "测试归档.zip", 128_000_000, 0, yesterday + 1240));
+    views.push(album_file_msg(31, "测试用户D", AlbumFileSpec { name: "测试评审材料.pdf", size: 2_450_000, audio: false, duration: 0, caption: "【文件相册】第一条：文档", album_id: 890 }, yesterday + 1280));
+    views.push(album_file_msg(32, "测试用户D", AlbumFileSpec { name: "测试设计稿.fig", size: 18_600_000, audio: false, duration: 0, caption: "", album_id: 890 }, yesterday + 1285));
+    views.push(album_file_msg(33, "测试用户D", AlbumFileSpec { name: "测试录音.m4a", size: 6_200_000, audio: true, duration: 128, caption: "【文件相册】音频", album_id: 890 }, yesterday + 1290));
+    views.push(album_file_msg(34, "测试用户D", AlbumFileSpec { name: "测试素材归档.zip", size: 128_000_000, audio: false, duration: 0, caption: "", album_id: 890 }, yesterday + 1295));
+
+    // 35. 置顶服务消息（引用上面的文件消息）。
+    let mut pin = service_msg_with(
+        35,
+        "测试用户D",
         3004,
         false,
-        serde_json::json!({
-            "@type": "messageChatChangeTitle",
-            "title": "前端摸鱼群",
-        }),
+        serde_json::json!({ "@type": "messagePinMessage", "message_id": 29 }),
+        yesterday + 1360,
+    );
+    pin.reply_to = Some(ReplyPreview {
+        kind: "messageDocument".to_owned(),
+        text: "测试文档.pdf".to_owned(),
+        sender: "测试用户D".to_owned(),
+        sender_id: 3004,
+        ..Default::default()
+    });
+    views.push(pin);
+
+    // 36. 服务消息 + 回应；37. 富文本棋盘按钮；38. 富文本轮播。
+    views.push(service_with_reaction(36, yesterday + 1420));
+    views.push(rich_chess_buttons_msg(37, false, "测试机器人", yesterday + 1480));
+    views.push(rich_slideshow_fixture(38, "测试频道", yesterday + 1560));
+
+    // 39–41. 壁纸服务消息（同款提示 / 渐变卡片 / 照片卡片）；42. 换头像；43. 社区卡片。
+    views.push(wallpaper_same_message(39, "测试用户D", yesterday + 1620));
+    views.push(wallpaper_card_message(40, "测试用户D", yesterday + 1680));
+    views.push(wallpaper_photo_message(41, "测试用户D", yesterday + 1740));
+    views.push(avatar_change_message(42, "测试用户D", yesterday + 1800));
+    views.push(community_service_message(43, DEMO_COMMUNITY_ID, yesterday + 1860));
+
+    // ── 今天：联系人 / 位置 / 投票 / 通话 / 清单 / 长尾卡片 ───────────────
+    views.push(service_msg_with(
+        44,
+        "测试用户A",
+        3001,
+        false,
+        serde_json::json!({ "@type": "messageChatChangeTitle", "title": "全部消息展示" }),
         today,
     ));
-    let mut edited = message(223, false, "栗子", "站会改到十点半，别迟到", today + 60);
+    let mut edited = message(45, false, "测试用户B", "【已编辑】这条消息被编辑过", today + 40);
     edited.edited = true;
     views.push(edited);
-    views.push(message(224, false, "老王", "收到", today + 100));
-    views.push(voice_msg(225, false, "老王", 12, today + 160));
+    views.push(message(46, true, "own.common.me", "【自己发送】右对齐的测试消息", today + 80));
 
-    views.push(message(
-        226,
-        true,
-        "own.common.me",
-        "昨晚那个键盘链接发我下",
-        today + 240,
-    ));
-    let mut contact = contact_card(
-        227,
-        false,
-        "阿泽",
-        "陈屿",
-        "+86 138 0000 0000",
-        DEMO_CONTACT_CARD_USER_ID,
-        today + 320,
-    );
-    // 名片指向的用户 7001 在 mock_users 里带同一张底纹；这里直接填好，
-    // 不依赖 App 的元信息帧，单独渲染 mock_messages 也能看到图案。
+    let mut contact = contact_card(47, false, "测试用户C", "测试名片用户", "+00 000 0000", DEMO_CONTACT_CARD_USER_ID, today + 140);
     if let MessageContent::Contact(item) = &mut contact.content {
         item.background_emoji = Some(DEMO_REPLY_PATTERN_EMOJI_ID);
     }
     views.push(contact);
-    views.push(contact_card(228, false, "栗子", "林晚", "", 0, today + 380));
+    views.push(contact_card(48, false, "测试用户D", "测试联系人", "", 0, today + 180));
 
-    views.push(place_card(
-        229,
-        false,
-        "阿泽",
-        PlaceSpec {
-            kind: LocationKind::Location,
-            title: "",
-            address: "",
-            latitude: 30.2741,
-            longitude: 120.1551,
-            live_period: 0,
-        },
-        today + 460,
-    ));
-    views.push(place_card(
-        230,
-        false,
-        "阿泽",
-        PlaceSpec {
-            kind: LocationKind::LiveLocation,
-            title: "",
-            address: "",
-            latitude: 30.2748,
-            longitude: 120.1560,
-            live_period: 7200,
-        },
-        today + 520,
-    ));
-    views.push(place_card(
-        231,
-        false,
-        "阿泽",
-        PlaceSpec {
-            kind: LocationKind::Venue,
-            title: "老地方烧烤",
-            address: "西湖区文三路 100 号",
-            latitude: 30.2746,
-            longitude: 120.1556,
-            live_period: 0,
-        },
-        today + 600,
-    ));
-    views.push(message(
-        232,
-        true,
-        "own.common.me",
-        "地图收到，12 点老地方见",
-        today + 660,
-    ));
+    // 位置：普通位置 / 实时位置 / 地点（坐标与地址均为占位）。
+    views.push(place_card(49, false, "测试用户C", PlaceSpec { kind: LocationKind::Location, title: "", address: "", latitude: 30.0, longitude: 120.0, live_period: 0 }, today + 240));
+    views.push(place_card(50, false, "测试用户C", PlaceSpec { kind: LocationKind::LiveLocation, title: "", address: "", latitude: 30.001, longitude: 120.001, live_period: 7200 }, today + 300));
+    views.push(place_card(51, false, "测试用户C", PlaceSpec { kind: LocationKind::Venue, title: "测试场所（虚构）", address: "示例路 1 号", latitude: 30.002, longitude: 120.002, live_period: 0 }, today + 360));
 
-    views.push(poll_card(
-        233,
-        false,
-        "栗子",
-        PollSpec {
-            question: "周五团建去哪？",
-            options: &[
-                ("剧本杀", 5, 45, false, false),
-                ("KTV", 3, 27, true, false),
-                ("桌游吧", 2, 18, false, false),
-                ("各回各家", 1, 10, false, false),
-            ],
-            total_voters: 11,
-            closed: false,
-            anonymous: true,
-            kind: "pollTypeRegular",
-        },
-        today + 720,
-    ));
-    views.push(poll_card(
-        234,
-        false,
-        "阿泽",
-        PollSpec {
-            question: "这段代码输出什么？",
-            // 自己选错（答案其实是票数最高的 1）：用来演示测验的对/错标记
-            options: &[
-                ("0", 2, 20, true, false),
-                ("1", 6, 60, false, true),
-                ("undefined", 2, 20, false, false),
-            ],
-            total_voters: 10,
-            closed: true,
-            anonymous: false,
-            kind: "pollTypeQuiz",
-        },
-        today + 800,
-    ));
+    // 投票：普通 / 测验 / 带描述与媒体。
+    views.push(poll_card(52, false, "测试用户D", PollSpec { question: "【投票】普通投票", options: &[("选项 A", 5, 45, false, false), ("选项 B", 3, 27, true, false), ("选项 C", 2, 18, false, false), ("选项 D", 1, 10, false, false)], total_voters: 11, closed: false, anonymous: true, kind: "pollTypeRegular" }, today + 420));
+    views.push(poll_card(53, false, "测试用户C", PollSpec { question: "【投票】测验模式（单选）", options: &[("选项 A", 2, 20, true, false), ("选项 B", 6, 60, false, true), ("选项 C", 2, 20, false, false)], total_voters: 10, closed: true, anonymous: false, kind: "pollTypeQuiz" }, today + 480));
 
-    views.push(call_card(
-        235,
-        false,
-        "老王",
-        false,
-        0,
-        "callDiscardReasonMissed",
-        today + 860,
-    ));
-    views.push(call_card(
-        236,
-        true,
-        "own.common.me",
-        false,
-        332,
-        "callDiscardReasonHungUp",
-        today + 920,
-    ));
-    views.push(call_card(
-        237,
-        false,
-        "栗子",
-        true,
-        65,
-        "callDiscardReasonHungUp",
-        today + 980,
-    ));
+    // 通话：未接 / 拨出语音 / 呼入视频。
+    views.push(call_card(54, false, "测试用户F", false, 0, "callDiscardReasonMissed", today + 540));
+    views.push(call_card(55, true, "own.common.me", false, 332, "callDiscardReasonHungUp", today + 600));
+    views.push(call_card(56, false, "测试用户D", true, 65, "callDiscardReasonHungUp", today + 660));
 
-    views.push(file_msg(
-        238,
-        false,
-        "栗子",
-        "前端评审材料-v3.pdf",
-        2_450_000,
-        0,
-        today + 1040,
-    ));
-    views.push(file_msg(
-        239,
-        false,
-        "老王",
-        "node_modules-backup.zip",
-        128_000_000,
-        0,
-        today + 1080,
-    ));
-    views.push(file_msg(
-        240,
-        false,
-        "阿泽",
-        "交互稿-终版.fig",
-        18_600_000,
-        0,
-        today + 1120,
-    ));
-    views.push(file_msg(
-        241,
-        true,
-        "own.common.me",
-        "会议录音.mp3",
-        6_200_000,
-        0,
-        today + 1160,
-    ));
-    // 多文件相册（文档 + 音频）：验证与媒体相册共用同一个 album 组件（竖排 + 每条自己的正文）。
-    views.push(album_file_msg(
-        260,
-        "栗子",
-        AlbumFileSpec {
-            name: "前端评审材料-v3.pdf",
-            size: 2_450_000,
-            audio: false,
-            duration: 0,
-            caption: "先把评审材料发你们，第 3 页是排期",
-            album_id: 890,
-        },
-        today + 1180,
-    ));
-    views.push(album_file_msg(
-        261,
-        "栗子",
-        AlbumFileSpec {
-            name: "交互稿-终版.fig",
-            size: 18_600_000,
-            audio: false,
-            duration: 0,
-            caption: "",
-            album_id: 890,
-        },
-        today + 1185,
-    ));
-    views.push(album_file_msg(
-        262,
-        "栗子",
-        AlbumFileSpec {
-            name: "评审录音.m4a",
-            size: 6_200_000,
-            audio: true,
-            duration: 128,
-            caption: "录音也一起放这了",
-            album_id: 890,
-        },
-        today + 1190,
-    ));
-    views.push(album_file_msg(
-        263,
-        "栗子",
-        AlbumFileSpec {
-            name: "旧版素材归档.zip",
-            size: 128_000_000,
-            audio: false,
-            duration: 0,
-            caption: "旧版打包放最后，方便回滚",
-            album_id: 890,
-        },
-        today + 1195,
-    ));
+    // 57. 置顶服务消息 + 权限/主题/自动删除等基础服务消息。
+    views.push(service_msg_with(57, "测试用户A", 3001, false, serde_json::json!({ "@type": "messagePinMessage", "message_id": 44 }), today + 720));
+    views.push(service_msg_with(58, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageChatSetTheme", "theme_name": "测试主题" }), today + 780));
+    views.push(service_msg_with(59, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageChatSetMessageAutoDeleteTime", "message_auto_delete_time": 604800 }), today + 840));
+    views.push(service_msg_with(60, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageScreenshotTaken" }), today + 900));
 
-    views.push(rich_text_msg(242, "栗子", today + 1240));
-    // 日期实体：正文按 unix_time 重算后显示，实体用品牌色（与收到的消息一致）。
-    views.push(date_entity_msg(
-        9101,
-        "栗子",
-        today + 12 * 3600 + 1800,
-        today + 1245,
-    ));
-    // 机器人动账通知：数字区域是 code 实体，验收「行内代码不加底色 + 点击复制」。
-    views.push(wallet_notice_msg(9103, "快搜机器人", today + 1245));
+    // 61. 清单；62. 行内代码；63. 引用块。
+    views.push(checklist_msg(61, "测试用户C", today + 960));
+    views.push(code_text_msg(62, "测试机器人", today + 1020));
+    views.push(quote_block_message(63, today + 1080));
 
-    let mut thread = message(243, false, "老王", "收到，我按这个顺序改", today + 1300);
-    thread.reply_to = Some(ReplyPreview {
-        sender: "栗子".to_owned(),
-        text: "重点：周四 14:00 评审，详见 t.me/tdesign".to_owned(),
-        kind: "messageText".to_owned(),
-        ..ReplyPreview::default()
-    });
-    // 被引用的是上面那条富文本（id 242）：点击引用块跳过去并高亮。
-    thread.reply_to_id = 242;
-    thread.reactions = vec![
-        Reaction {
-            emoji: "👍".to_owned(),
-            custom_emoji_id: None,
-            count: 3,
-            chosen: true,
-            ..Default::default()
-        },
-        Reaction {
-            emoji: "🎉".to_owned(),
-            custom_emoji_id: None,
-            count: 1,
-            chosen: false,
-            ..Default::default()
-        },
+    // 64–79. 长尾卡片：RawContent 的全部通用形态（字段只给占位，缺失走通用摘要）。
+    let raw_cases: [(&str, serde_json::Value); 16] = [
+        ("messageWidget", serde_json::json!({ "@type": "messageWidget", "url": "https://example.com/widget", "title": "示例网页小部件" })),
+        ("messageGift", serde_json::json!({ "@type": "messageGift" })),
+        ("messageUpgradedGift", serde_json::json!({ "@type": "messageUpgradedGift" })),
+        ("messageGiveaway", serde_json::json!({ "@type": "messageGiveaway" })),
+        ("messageGiveawayCreated", serde_json::json!({ "@type": "messageGiveawayCreated" })),
+        ("messageGiveawayCompleted", serde_json::json!({ "@type": "messageGiveawayCompleted" })),
+        ("messageGiveawayWinners", serde_json::json!({ "@type": "messageGiveawayWinners" })),
+        ("messageGiveawayPrizeStars", serde_json::json!({ "@type": "messageGiveawayPrizeStars" })),
+        ("messagePaidMedia", serde_json::json!({ "@type": "messagePaidMedia" })),
+        ("messageInvoice", serde_json::json!({ "@type": "messageInvoice", "title": "测试账单", "description": "示例账单说明", "total_amount": 100, "currency": "USD" })),
+        ("messageRefundedUpgradedGift", serde_json::json!({ "@type": "messageRefundedUpgradedGift" })),
+        ("messageTonWalletTransfer", serde_json::json!({ "@type": "messageTonWalletTransfer" })),
+        ("messageGame", serde_json::json!({ "@type": "messageGame", "title": "测试游戏" })),
+        ("messageGameScore", serde_json::json!({ "@type": "messageGameScore" })),
+        ("messageStory", serde_json::json!({ "@type": "messageStory" })),
+        ("messageUnsupported", serde_json::json!({ "@type": "messageUnsupported" })),
     ];
-    thread.edited = true;
-    views.push(thread);
-
-    let mut forwarded = text_with_preview(
-        9102,
-        true,
-        "own.common.me",
-        "这周的主题挺有意思",
-        "t.me",
-        "设计技术周刊 · 第 42 期",
-        "聊聊动效与性能的平衡",
-        today + 1360,
-    );
-    forwarded.forward = Some(ForwardInfo {
-        from: "设计技术周刊".to_owned(),
-        original_author: None,
-        ..Default::default()
-    });
-    // 频道式转发带观看数：验证状态行「观看数 + 时间」在气泡右下角右对齐。
-    forwarded.views = 128;
-    views.push(forwarded);
-
-    views.push(service_msg_with(
-        245,
-        "own.common.me",
-        1,
-        true,
-        serde_json::json!({"@type": "messageScreenshotTaken"}),
-        today + 1420,
-    ));
-
-    let mut spoiler = photo_msg(
-        9104,
-        false,
-        "阿泽",
-        "剧透：新头像",
-        900,
-        1200,
-        0,
-        today + 1480,
-    );
-    if let MessageContent::Media(media) = &mut spoiler.content {
-        media.spoiler = true;
+    for (index, (kind, data)) in raw_cases.into_iter().enumerate() {
+        views.push(raw_card_msg(64 + index as i64, kind, "测试机器人", today + 1140 + index as i64 * 30, data));
     }
-    views.push(spoiler);
 
-    // 剧透文本
-    views.push(msg(
-        2501,
-        false,
-        "阿泽",
-        MessageContent::Text(TextContent {
-            text: "这条消息剧透：周六上新".to_owned(),
-            preview: None,
-            entities: vec![TextEntity {
-                kind: "textEntityTypeSpoiler".to_owned(),
-                offset: 7,
-                length: 4,
-                url: String::new(),
-                user_id: 0,
-                ..Default::default()
-            }],
-        }),
-        today + 1490,
-    ));
-
-    // 引用块样例（两段引用 + 中间普通行 + 块内 #标签）。
-    views.push(quote_block_message(2502, today + 1495));
-
-    views.push(animation_msg(
-        247,
-        false,
-        "阿泽",
-        "这个猫太灵性了",
-        480,
-        270,
-        today + 1540,
-    ));
-    views.push(video_note_msg(248, false, "阿泽", 7, today + 1600));
-
-    let mut animated_sticker = sticker_msg(249, false, "老王", "🐱", today + 1660);
-    if let MessageContent::Sticker(item) = &mut animated_sticker.content {
-        item.animated = true;
-        item.format = StickerFormat::Tgs;
-        item.width = 512;
-        item.height = 512;
-        // 真实链路：贴纸文件已下载时 sticker_item 会带上 local_path；
-        // 演示模式用本地 .tgs 走同一播放路径（TD_STICKER_DIR / assets/stickers / 旧客户端素材）。
-        item.local_path = demo_sticker_source();
-    }
-    views.push(animated_sticker);
-    views.push(dice_msg(250, false, "老王", "🎯", 0, today + 1690));
-
-    views.push(message(
-        251,
-        true,
-        "own.common.me",
-        "周五晚上有人去听 livehouse 吗",
-        today + 1760,
-    ));
-    views.push(audio_card(
-        252,
-        false,
-        "老王",
-        "晴天",
-        "周杰伦",
-        269,
-        9_200_000,
-        "晴天.mp3",
-        today + 1840,
-    ));
-    views.push(place_card(
-        253,
-        false,
-        "栗子",
-        PlaceSpec {
-            kind: LocationKind::Location,
-            title: "",
-            address: "",
-            latitude: 31.2304,
-            longitude: 121.4737,
-            live_period: 0,
-        },
-        today + 1920,
-    ));
-    views.push(place_card(
-        254,
-        false,
-        "栗子",
-        PlaceSpec {
-            kind: LocationKind::Venue,
-            title: "MAO Livehouse",
-            address: "黄浦区重庆南路 308 号",
-            latitude: 31.2189,
-            longitude: 121.4742,
-            live_period: 0,
-        },
-        today + 1980,
-    ));
-
-    views.push(poll_card(
-        255,
-        false,
-        "老王",
-        PollSpec {
-            question: "livehouse 拼车？",
-            options: &[
-                ("我来开车", 3, 60, true, false),
-                ("蹭车 +1", 2, 40, false, false),
-            ],
-            total_voters: 5,
-            closed: false,
-            anonymous: true,
-            kind: "pollTypeRegular",
-        },
-        today + 2060,
-    ));
-    // 投票（完整形态）：带描述 + 已投票 + 允许重投 + 多选。
-    // 用来验证 结果界面的四件套：描述行（text-xs 灰）、左侧百分比列、
-    // 下方 h-1.5 进度条、底部「共 N 票 + 重新投票」——注意行内不再出现「N 票」。
-    views.push(poll_card_full(
-        272,
-        false,
-        "阿泽",
-        PollFullSpec {
-            question: "下次内测安排在什么时候？",
-            description: "选个大家都能到的时间，投票后可以重新投。",
-            // 自己选了「周六晚上」（已投票 → 结果界面）
-            options: &[
-                ("周五晚上", 4, 24, false),
-                ("周六下午", 6, 35, false),
-                ("周六晚上", 7, 41, true),
-            ],
-            total_voters: 17,
-            closed: false,
-            anonymous: true,
-            kind: "pollTypeRegular",
-            allow_multiple_answers: true,
-            allow_revoting: true,
-            vote_restriction: "",
-            correct_index: None,
-        },
-        today + 2120,
-    ));
-
-    views.push(message(
-        256,
-        false,
-        "栗子",
-        "我先去开会，回来聊",
-        today + 2140,
-    ));
-    views.push(service_msg_with(
-        257,
-        "栗子",
-        3004,
-        false,
-        serde_json::json!({
-            "@type": "messageChatSetMessageAutoDeleteTime",
-            "message_auto_delete_time": 604800,
-        }),
-        today + 2200,
-    ));
-    views.push(checklist_msg(258, "阿泽", today + 2260));
-    // 末尾贴纸同样带真实 TGS 源（可见区域直接验证动画播放链路）。
-    let mut last_sticker = sticker_msg(259, false, "老王", "🐶", today + 2320);
-    if let MessageContent::Sticker(item) = &mut last_sticker.content {
-        item.animated = true;
-        item.format = StickerFormat::Tgs;
-        item.width = 512;
-        item.height = 512;
-        item.local_path = demo_sticker_source();
-    }
-    views.push(last_sticker);
-    // 清单的两条服务消息（引用上面 id=258 的清单）：新增任务 + 勾选任务。
-    // 服务消息的任务文本来自**兄弟消息**，由 `App::refresh_message_meta` 解析后填
-    // `ServiceMsg.checklist`——demo 里也走同一条真实路径，不是写死的文案。
-    views.push(service_msg_with(
-        270,
-        "栗子",
-        3004,
-        false,
-        serde_json::json!({
-            "@type": "messageChecklistTasksAdded",
-            "checklist_message_id": 258,
-            "tasks": [
-                {
-                    "id": 7,
-                    "text": { "text": "📦 安装包签名与公证", "entities": [] },
-                    "completed_by": null,
-                    "completion_date": 0
-                },
-                {
-                    "id": 8,
-                    "text": { "text": "📱 移动端弱网回归", "entities": [] },
-                    "completed_by": null,
-                    "completion_date": 0
-                }
-            ]
-        }),
-        today + 2380,
-    ));
-    views.push(service_msg_with(
-        271,
-        "阿泽",
-        3003,
-        false,
-        serde_json::json!({
-            "@type": "messageChecklistTasksDone",
-            "checklist_message_id": 258,
-            "marked_as_done_task_ids": [2],
-            "marked_as_not_done_task_ids": []
-        }),
-        today + 2410,
-    ));
-    // 「为此聊天设置了新壁纸」：对方（私聊里是「权 王」这类对方名）设置的新壁纸。
-    // content 与真实 TDLib 完全同构（message content → chatBackground → background），
-    // 卡片走的是同一条解析 / 绘制路径；背景用蓝色渐变，便于肉眼确认渐变方向。
-    views.push(wallpaper_card_message(273, "老王", today + 2440));
-    // 「更换聊天头像」：与壁纸卡同款方卡，验收圆形预览 / 查看按钮。
-    views.push(avatar_change_message(274, "老王", today + 2470));
-
-    // 未投票的选择界面：验证单选框垂直居中、富文本 emoji、选项媒体和单选项菜单。
+    // 80. 带媒体的投票（选择界面）：图片 / 位置 / 链接 / 纯文字选项。
     let mut selection_poll = poll_card_full(
-        275,
+        80,
         false,
-        "阿泽",
+        "测试用户C",
         PollFullSpec {
-            question: "投票样式验收 👀",
-            description: "核对选项对齐与媒体 😊",
+            question: "【投票】带媒体的投票",
+            description: "核对选项对齐与媒体预览",
             options: &[
                 ("图片选项", 0, 0, false),
                 ("位置选项", 0, 0, false),
@@ -3920,7 +2811,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
             vote_restriction: "",
             correct_index: None,
         },
-        today + 2500,
+        today + 1640,
     );
     if let MessageContent::Poll(poll) = &mut selection_poll.content {
         poll.media = Some(PollMediaItem {
@@ -3928,13 +2819,12 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
             photo: Some(crate::store::models::AvatarPhoto {
                 file_id: 0,
                 local_path: Some(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("assets/app/icon-512.png"),
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
                 ),
                 ..Default::default()
             }),
-            file_name: "You Get Me".to_string(),
-            performer: "CJX7816".to_string(),
+            file_name: "demo-audio.mp3".to_owned(),
+            performer: "示例作者".to_owned(),
             duration: 125,
             ..Default::default()
         });
@@ -3943,8 +2833,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
             photo: Some(crate::store::models::AvatarPhoto {
                 file_id: 0,
                 local_path: Some(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("assets/app/icon-512.png"),
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
                 ),
                 ..Default::default()
             }),
@@ -3954,14 +2843,14 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         });
         poll.options[1].media = Some(PollMediaItem {
             kind: PollMediaKind::Location,
-            location_text: "杭州 · 西湖".to_string(),
-            latitude: 30.2741,
-            longitude: 120.1551,
+            location_text: "示例位置".to_string(),
+            latitude: 30.0,
+            longitude: 120.0,
             ..Default::default()
         });
         poll.options[2].media = Some(PollMediaItem {
             kind: PollMediaKind::Link,
-            url: "https://telegram.org".to_string(),
+            url: "https://example.com".to_string(),
             ..Default::default()
         });
     }
@@ -3972,9 +2861,3 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     }
     views
 }
-
-// ── 话题示例数据（对话列表 / 对话页话题栏截图用）────────────────────
-// 话题布局还在开发中：这里先给空集合 + 空列表，保证 demo 构建可编译；
-// 真实示例（三种布局 / 话题行 / 频道私信）等话题页面收尾时再补。
-
-// 话题演示数据见 store::mock_topics（本文件只保留对话列表 / 消息区夹具）。

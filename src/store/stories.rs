@@ -1055,11 +1055,11 @@ pub fn demo() -> StoryStore {
 #[cfg(feature = "demo")]
 fn demo_items(seed: DemoStoryChat, now: i64) -> Vec<StoryItem> {
     let captions = [
-        "今天的光线很好，随手记录了一下。",
-        "路过的街角，颜色刚好对上了。",
-        "把这一周的碎片拼在一起。",
-        "晚上试着做了新的排版。",
-        "周末去山里走了很久。",
+        "【故事】照片示例 1：图片说明占位",
+        "【故事】照片示例 2：图片说明占位",
+        "【故事】视频示例：视频故事说明占位",
+        "【故事】照片示例 4：直播封面占位",
+        "【故事】照片示例 5：历史故事占位",
     ];
     let count = seed.count.max(1);
     (0..count)
