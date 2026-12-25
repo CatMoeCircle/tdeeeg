@@ -3,6 +3,7 @@
 //! 包含标题长度上限、GroupKind / GroupEditPage、成员 / 邀请链接 / 事件行、
 //! 权限、反应与话题枚举、统计序列，以及页面输入 GroupEditData。
 
+use crate::store::message::MessageView;
 use crate::store::models::AvatarPhoto;
 
 /// 群组名上限。
@@ -261,19 +262,20 @@ pub struct GroupChatChoice {
     pub photo: Option<AvatarPhoto>,
 }
 
-/// 近期操作行（用聊天时间线渲染；这里保留纯文本行，由调用方格式化）。
-#[derive(Clone, Debug, Default, PartialEq)]
+/// 近期操作事件行：聊天式时间线的一项（动作胶囊 + 可选的附带消息卡片）。
+#[derive(Clone, Debug, Default)]
 pub struct GroupEventRow {
     pub id: i64,
-    pub time: String,
-    pub actor: String,
+    /// 事件时间（Unix 秒）：日期分隔、消息卡片时间行共用。
+    pub date: i64,
     /// 操作者用户 id（`messageSenderUser`；0 = 不是用户）。
     pub sender_user_id: i64,
     /// 操作者会话 id（`messageSenderChat`；0 = 不是会话）。
     pub sender_chat_id: i64,
-    /// 操作者头像（用户 `profile_photo` 或频道 / 群 `chat.photo`）。
-    pub photo: Option<AvatarPhoto>,
-    pub action: String,
+    /// 居中动作行（`messageCustomServiceAction` 视图）；None = 不画动作行。
+    pub action: Option<MessageView>,
+    /// 附带的消息气泡（原消息 / 编辑后的消息 / 权限变更正文）；None = 只有动作行。
+    pub message: Option<Box<MessageView>>,
 }
 
 /// 管理员权限（管理员权限弹窗的草稿）。
@@ -655,6 +657,7 @@ pub struct EventLogFilters {
     pub invite_link_changes: bool,
     pub video_chat_changes: bool,
     pub forum_changes: bool,
+    pub subscription_extensions: bool,
 }
 
 impl Default for EventLogFilters {
@@ -674,6 +677,7 @@ impl Default for EventLogFilters {
             invite_link_changes: true,
             video_chat_changes: true,
             forum_changes: true,
+            subscription_extensions: true,
         }
     }
 }
@@ -783,6 +787,8 @@ pub struct GroupEditData {
     pub invite_links: Vec<GroupInviteLinkRow>,
     pub linked_candidates: Vec<GroupChatChoice>,
     pub event_log: Vec<GroupEventRow>,
+    /// 近期操作里附带消息卡片共用的消息行排版选项（外观设置 / 头像圆角 / 字号）。
+    pub event_row_opts: crate::ui::pages::message::RowOpts,
     pub stats: GroupStatsSummary,
     /// 统计页概览的补充趋势值（频道 / 超群各自的 statisticalValue 字段）。
     pub stats_trends: Vec<GroupStatTrend>,

@@ -222,8 +222,15 @@ pub enum GroupEditAction {
     },
     /// 切换反垃圾保护。
     SetAggressiveAntiSpam(bool),
-    /// 应用近期操作筛选。
-    ApplyEventFilters(EventLogFilters),
+    /// 应用近期操作筛选（动作类型 + 指定管理员）。
+    ApplyEventFilters {
+        filters: EventLogFilters,
+        user_ids: Vec<i64>,
+    },
+    /// 近期操作搜索词变化（服务端查询，重新加载第一页）。
+    SetEventQuery(String),
+    /// 打开消息卡片里的链接。
+    OpenLink(String),
     /// 加载更多近期操作。
     LoadMoreEvents,
 }
@@ -347,8 +354,22 @@ pub struct GroupEditState {
     /// 近期操作筛选草稿与弹窗展开态。
     pub event_filters: EventLogFilters,
     pub event_filters_applied: EventLogFilters,
+    /// 筛选弹窗里勾选的管理员（草稿）；空 = 尚未初始化（按 applied 还原）。
+    pub event_filter_users: Vec<i64>,
+    /// 已应用到请求的 user_ids（空 = 全部管理员）。
+    pub event_filter_users_applied: Vec<i64>,
     pub event_filters_open: bool,
     pub event_search: String,
+    /// 已下发到 TDLib 的搜索词。
+    pub event_search_applied: String,
+    /// 搜索输入防抖到期时刻（`ui.input().time` 口径）。
+    pub event_search_due: Option<f64>,
+    /// 近期操作请求代号：筛选 / 搜索重载时递增，过期回包按它丢弃。
+    pub event_generation: u64,
+    /// 新一页事件到达后滚到底部（最新一条贴底）。
+    pub event_scroll_to_bottom: bool,
+    /// 旧一页插入顶部后要锚住的事件 id（保持视口不跳）。
+    pub event_anchor_event_id: Option<i64>,
     pub events_loading: bool,
     pub events_has_more: bool,
     /// 统计页当前隐藏的序列（`chart_key:series_index`）。
@@ -395,8 +416,15 @@ impl Default for GroupEditState {
             member_picker: None,
             event_filters: EventLogFilters::default(),
             event_filters_applied: EventLogFilters::default(),
+            event_filter_users: Vec::new(),
+            event_filter_users_applied: Vec::new(),
             event_filters_open: false,
             event_search: String::new(),
+            event_search_applied: String::new(),
+            event_search_due: None,
+            event_generation: 0,
+            event_scroll_to_bottom: false,
+            event_anchor_event_id: None,
             events_loading: false,
             events_has_more: false,
             stats_hidden_series: Vec::new(),
@@ -447,8 +475,15 @@ impl GroupEditState {
         self.member_picker = None;
         self.event_filters = EventLogFilters::default();
         self.event_filters_applied = EventLogFilters::default();
+        self.event_filter_users.clear();
+        self.event_filter_users_applied.clear();
         self.event_filters_open = false;
         self.event_search.clear();
+        self.event_search_applied.clear();
+        self.event_search_due = None;
+        self.event_generation = 0;
+        self.event_scroll_to_bottom = false;
+        self.event_anchor_event_id = None;
         self.events_loading = false;
         self.events_has_more = false;
         self.stats_hidden_series.clear();
@@ -467,8 +502,15 @@ impl GroupEditState {
         let member_picker = self.member_picker.clone();
         let event_filters = self.event_filters.clone();
         let event_filters_applied = self.event_filters_applied.clone();
+        let event_filter_users = self.event_filter_users.clone();
+        let event_filter_users_applied = self.event_filter_users_applied.clone();
         let event_filters_open = self.event_filters_open;
         let event_search = self.event_search.clone();
+        let event_search_applied = self.event_search_applied.clone();
+        let event_search_due = self.event_search_due;
+        let event_generation = self.event_generation;
+        let event_scroll_to_bottom = self.event_scroll_to_bottom;
+        let event_anchor_event_id = self.event_anchor_event_id;
         let stats_hidden_series = self.stats_hidden_series.clone();
         let stats_expanded_people = self.stats_expanded_people;
         let events_loading = self.events_loading;
@@ -484,8 +526,15 @@ impl GroupEditState {
         self.member_picker = member_picker;
         self.event_filters = event_filters;
         self.event_filters_applied = event_filters_applied;
+        self.event_filter_users = event_filter_users;
+        self.event_filter_users_applied = event_filter_users_applied;
         self.event_filters_open = event_filters_open;
         self.event_search = event_search;
+        self.event_search_applied = event_search_applied;
+        self.event_search_due = event_search_due;
+        self.event_generation = event_generation;
+        self.event_scroll_to_bottom = event_scroll_to_bottom;
+        self.event_anchor_event_id = event_anchor_event_id;
         self.stats_hidden_series = stats_hidden_series;
         self.stats_expanded_people = stats_expanded_people;
         self.events_loading = events_loading;

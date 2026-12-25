@@ -10,6 +10,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
+/// 消息内容里某个 file_id 的本地已下载路径（文件 / 媒体 / 语音 / 富文本块）。
+fn message_local_path_for_file(message: &MessageView, file_id: i32) -> Option<PathBuf> {
+    match &message.content {
+        crate::store::message::MessageContent::File(item) => item.local_path.clone(),
+        crate::store::message::MessageContent::Media(media) => media.local_path.clone(),
+        crate::store::message::MessageContent::Voice(item) => item.local_path.clone(),
+        crate::store::message::MessageContent::Rich(rich) => {
+            crate::store::rich::find_local_file_path(&rich.blocks, file_id)
+                .map(std::path::Path::to_path_buf)
+        }
+        _ => None,
+    }
+}
+
 impl App {
     /// 本帧的自动下载策略快照（设置 → 数据和存储 → 自动下载）。
     ///
@@ -161,13 +175,14 @@ fn album_entry_from_message(message: &MessageView, playlist: &[i64]) -> Option<A
             .clone()
             .or_else(|| media.photo_full.clone())
             .or_else(|| {
-                media.local_path.clone().map(|local_path| {
-                    crate::store::models::AvatarPhoto {
+                media
+                    .local_path
+                    .clone()
+                    .map(|local_path| crate::store::models::AvatarPhoto {
                         id: message.id,
                         local_path: Some(local_path),
                         ..Default::default()
-                    }
-                })
+                    })
             }),
         gradient: message.accent,
         kind,
@@ -594,8 +609,10 @@ impl App {
                         let item_message = self.profile_viewer_message(item_chat, item_id)?;
                         match &item_message.content {
                             MessageContent::Media(media)
-                                if matches!(media.media, MediaType::Video | MediaType::Animation)
-                                    && (media.file_id > 0 || media.local_path.is_some()) =>
+                                if matches!(
+                                    media.media,
+                                    MediaType::Video | MediaType::Animation
+                                ) && (media.file_id > 0 || media.local_path.is_some()) =>
                             {
                                 Some(item_id)
                             }
@@ -714,6 +731,21 @@ impl App {
     /// 评论线程的媒体消息只存在于 `thread.comments` 里，会话消息表里没有；
     /// 查看器每帧按 id 回查时也必须走这里，否则线程里的图片一点开就被判「消息没了」关掉。
     pub(crate) fn viewer_message(&self, message_id: i64) -> Option<MessageView> {
+        // 近期操作页的附带消息卡片用合成 id 挂在编辑页数据里：媒体查看器按它回查。
+        if self.group_edit.open
+            && self.group_edit.state.page == crate::ui::pages::profile_edit::GroupEditPage::EventLog
+        {
+            if let Some(message) = self
+                .group_edit
+                .data
+                .event_log
+                .iter()
+                .filter_map(|row| row.message.as_deref())
+                .find(|message| message.id == message_id)
+            {
+                return Some(message.clone());
+            }
+        }
         if let Some(chat_id) = self.profile_viewer_chat {
             return self.profile_viewer_message(chat_id, message_id);
         }
@@ -737,6 +769,19 @@ impl App {
 
     /// 当前查看器作用域里的消息 id（播放列表用）：线程打开时按根帖 + 评论顺序，否则会话消息。
     fn viewer_scope_ids(&self, predicate: impl Fn(&MessageView) -> bool) -> Vec<i64> {
+        if self.group_edit.open
+            && self.group_edit.state.page == crate::ui::pages::profile_edit::GroupEditPage::EventLog
+        {
+            return self
+                .group_edit
+                .data
+                .event_log
+                .iter()
+                .filter_map(|row| row.message.as_deref())
+                .filter(|message| predicate(message))
+                .map(|message| message.id)
+                .collect();
+        }
         if let Some(thread) = self.thread.as_ref() {
             let mut ids = Vec::with_capacity(thread.comments.len() + 1);
             if predicate(&thread.root) {
@@ -803,26 +848,20 @@ impl App {
     ) {
         match event {
             crate::ui::pages::message::media::MediaActionEvent::OpenFile { file_id, .. } => {
-                let path = crate::store::media_files::get(file_id).or_else(|| {
-                    self.messages
-                        .iter()
-                        .find_map(|message| match &message.content {
-                            crate::store::message::MessageContent::File(item) => {
-                                item.local_path.clone()
-                            }
-                            crate::store::message::MessageContent::Media(media) => {
-                                media.local_path.clone()
-                            }
-                            crate::store::message::MessageContent::Voice(item) => {
-                                item.local_path.clone()
-                            }
-                            crate::store::message::MessageContent::Rich(rich) => {
-                                crate::store::rich::find_local_file_path(&rich.blocks, file_id)
-                                    .map(std::path::Path::to_path_buf)
-                            }
-                            _ => None,
-                        })
-                });
+                let path = crate::store::media_files::get(file_id)
+                    .or_else(|| {
+                        self.messages
+                            .iter()
+                            .find_map(|message| message_local_path_for_file(message, file_id))
+                    })
+                    .or_else(|| {
+                        self.group_edit
+                            .data
+                            .event_log
+                            .iter()
+                            .filter_map(|row| row.message.as_deref())
+                            .find_map(|message| message_local_path_for_file(message, file_id))
+                    });
                 if let Some(path) = path {
                     // 与下载管理器同一个入口：风险文件先确认再打开。
                     self.open_local_file(path);
@@ -1844,7 +1883,9 @@ impl App {
             if size <= 0 && local_path.is_none() {
                 self.queue
                     .request_download(file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.downloading_video_please_wait"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.downloading_video_please_wait",
+                ));
                 return;
             }
             self.start_media(
@@ -1884,7 +1925,9 @@ impl App {
             }
         }
         if entries.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.this_media_can_t_be_opened_right_now"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.this_media_can_t_be_opened_right_now",
+            ));
             return;
         }
         let index = entries
@@ -1906,17 +1949,23 @@ impl App {
     pub(crate) fn open_service_photo(&mut self, message_id: i64) {
         self.profile_viewer_chat = None;
         let Some(message) = self.viewer_message(message_id) else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_avatar_message_is_no_longer_available"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.the_avatar_message_is_no_longer_available",
+            ));
             return;
         };
         let MessageContent::Service(service) = &message.content else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.the_avatar_message_is_no_longer_available"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.the_avatar_message_is_no_longer_available",
+            ));
             return;
         };
         let Some(view) =
             crate::store::service_photo::ServicePhotoView::from_message_content(&service.data)
         else {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.avatar_file_is_missing"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.avatar_file_is_missing",
+            ));
             return;
         };
 
@@ -1924,7 +1973,9 @@ impl App {
             if animation.size == 0 && animation.local_path.is_none() {
                 self.queue
                     .request_download(animation.file_id, Priority::High, self.clock);
-                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.downloading_avatar_please_wait"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.downloading_avatar_please_wait",
+                ));
                 return;
             }
             let title = crate::i18n::tr_owned("AccDescrProfilePicture");
@@ -1945,7 +1996,9 @@ impl App {
             .iter()
             .any(|photo| photo.file_id > 0 || photo.local_path.is_some())
         {
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.avatar_file_is_missing"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.avatar_file_is_missing",
+            ));
             return;
         }
         self.stop_media();
@@ -2164,14 +2217,10 @@ impl App {
             )
         };
         let current_image = load_entry(&entry, crate::tdlib::queue::Priority::High);
-        let previous_entry = (total > 1).then(|| {
-            self.rich_image_playlist
-                [(self.rich_image_index + total - 1) % total]
-                .clone()
-        });
-        let next_entry = (total > 1).then(|| {
-            self.rich_image_playlist[(self.rich_image_index + 1) % total].clone()
-        });
+        let previous_entry = (total > 1)
+            .then(|| self.rich_image_playlist[(self.rich_image_index + total - 1) % total].clone());
+        let next_entry = (total > 1)
+            .then(|| self.rich_image_playlist[(self.rich_image_index + 1) % total].clone());
         let previous_image = previous_entry
             .as_ref()
             .map(|entry| load_entry(entry, crate::tdlib::queue::Priority::Low));
@@ -2194,9 +2243,7 @@ impl App {
             previous_texture: previous_image
                 .as_ref()
                 .and_then(|image| image.texture.as_ref()),
-            next_texture: next_image
-                .as_ref()
-                .and_then(|image| image.texture.as_ref()),
+            next_texture: next_image.as_ref().and_then(|image| image.texture.as_ref()),
             album: None,
             error,
             index: self.rich_image_index,
@@ -2292,29 +2339,24 @@ impl App {
                             ui.ctx(),
                             path,
                         );
-                    return Some(
-                        crate::ui::pages::message::media_cache::ViewerImage {
-                            preferred_ready: texture.is_some(),
-                            texture,
-                            state,
-                        },
-                    );
+                    return Some(crate::ui::pages::message::media_cache::ViewerImage {
+                        preferred_ready: texture.is_some(),
+                        texture,
+                        state,
+                    });
                 }
             }
             let candidates: Vec<&crate::store::models::AvatarPhoto> =
                 media.photo_full.iter().chain(media.photo.iter()).collect();
-            Some(
-                crate::ui::pages::message::media_cache::viewer_texture_best(
-                    ui.ctx(),
-                    &candidates,
-                    media.file_id,
-                    priority,
-                ),
-            )
+            Some(crate::ui::pages::message::media_cache::viewer_texture_best(
+                ui.ctx(),
+                &candidates,
+                media.file_id,
+                priority,
+            ))
         };
         let total = self.image_playlist.len();
-        let Some(current_image) =
-            load_message(&message, crate::tdlib::queue::Priority::High)
+        let Some(current_image) = load_message(&message, crate::tdlib::queue::Priority::High)
         else {
             self.image_viewer_open = false;
             self.profile_viewer_chat = None;
@@ -2329,14 +2371,11 @@ impl App {
             .flatten();
         let next_message = (total > 1)
             .then(|| {
-                self.viewer_message(
-                    self.image_playlist[(self.image_playlist_index + 1) % total],
-                )
+                self.viewer_message(self.image_playlist[(self.image_playlist_index + 1) % total])
             })
             .flatten();
-        let previous_image = previous_message.and_then(|message| {
-            load_message(&message, crate::tdlib::queue::Priority::Low)
-        });
+        let previous_image = previous_message
+            .and_then(|message| load_message(&message, crate::tdlib::queue::Priority::Low));
         let next_image = next_message
             .and_then(|message| load_message(&message, crate::tdlib::queue::Priority::Low));
         let state = current_image.state;
@@ -2382,9 +2421,7 @@ impl App {
             previous_texture: previous_image
                 .as_ref()
                 .and_then(|image| image.texture.as_ref()),
-            next_texture: next_image
-                .as_ref()
-                .and_then(|image| image.texture.as_ref()),
+            next_texture: next_image.as_ref().and_then(|image| image.texture.as_ref()),
             album,
             error,
             index: self.image_playlist_index,
@@ -2421,11 +2458,7 @@ impl App {
                 } => {
                     if let Some(target_index) = playlist_index
                         .filter(|index| *index < self.image_playlist.len())
-                        .or_else(|| {
-                            self.image_playlist
-                                .iter()
-                                .position(|id| *id == message_id)
-                        })
+                        .or_else(|| self.image_playlist.iter().position(|id| *id == message_id))
                     {
                         self.image_playlist_index = target_index;
                     } else if self.profile_viewer_chat.is_some() {

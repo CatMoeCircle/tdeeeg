@@ -84,7 +84,25 @@ fn header_metrics(ui: &Ui) -> (f32, f32, f32) {
     (left, content_w, if compact { 142.0 } else { 320.0 })
 }
 
+/// 页头头像：会话名 / 头像 / 渐变色。
+pub(super) struct HeaderAvatar<'a> {
+    pub title: &'a str,
+    pub photo: Option<&'a crate::store::models::AvatarPhoto>,
+    pub accent: u8,
+}
+
 pub(super) fn page_header(ui: &mut Ui, title: &str, add_right: impl FnOnce(&mut Ui)) -> bool {
+    page_header_ex(ui, title, None, None, add_right)
+}
+
+/// 二级页页头：可带副标题与会话头像（近期操作页显示会话名 + 历史筛选状态）。
+pub(super) fn page_header_ex(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: Option<&str>,
+    avatar: Option<HeaderAvatar<'_>>,
+    add_right: impl FnOnce(&mut Ui),
+) -> bool {
     let width = ui.available_width();
     let top_safe = crate::ui::top_safe_inset(ui.ctx());
     let (header, _) = ui.allocate_exact_size(Vec2::new(width, HEADER_H + top_safe), Sense::hover());
@@ -136,8 +154,28 @@ pub(super) fn page_header(ui: &mut Ui, title: &str, add_right: impl FnOnce(&mut 
         theme::text_primary(),
     );
 
+    let mut title_x = back_rect.right() + 8.0;
+    if let Some(avatar) = avatar {
+        let avatar_rect = Rect::from_min_size(
+            Pos2::new(back_rect.right() + 6.0, cy - 18.0),
+            Vec2::splat(36.0),
+        );
+        crate::ui::components::avatars::paint_account(
+            ui,
+            avatar_rect,
+            avatar.title,
+            avatar.accent,
+            avatar.photo,
+            false,
+            100,
+            false,
+            crate::tdlib::queue::Priority::Normal,
+        );
+        title_x = avatar_rect.right() + 10.0;
+    }
+
     let actions_right = content_right - 12.0;
-    let title_min_x = back_rect.right() + 8.0;
+    let title_min_x = title_x;
     let actions_left = (actions_right - action_max).max(title_min_x + 44.0);
     let mut actions = ui.new_child(
         egui::UiBuilder::new()
@@ -153,16 +191,34 @@ pub(super) fn page_header(ui: &mut Ui, title: &str, add_right: impl FnOnce(&mut 
     let measured_left = actions.min_rect().left().min(actions_right);
     drop(actions);
 
-    let title_x = back_rect.right() + 8.0;
     let title_max = (measured_left - 10.0 - title_x).max(32.0);
-    super::prims::truncate_font(
-        ui,
-        Pos2::new(title_x, cy - 13.0),
-        title,
-        theme::medium_font(19.0),
-        theme::text_primary(),
-        title_max,
-    );
+    if let Some(subtitle) = subtitle {
+        super::prims::truncate_font(
+            ui,
+            Pos2::new(title_x, cy - 22.0),
+            title,
+            theme::medium_font(19.0),
+            theme::text_primary(),
+            title_max,
+        );
+        super::prims::truncate_font(
+            ui,
+            Pos2::new(title_x, cy + 3.0),
+            subtitle,
+            egui::FontId::proportional(12.0),
+            theme::text_muted(),
+            title_max,
+        );
+    } else {
+        super::prims::truncate_font(
+            ui,
+            Pos2::new(title_x, cy - 13.0),
+            title,
+            theme::medium_font(19.0),
+            theme::text_primary(),
+            title_max,
+        );
+    }
     back.clicked()
 }
 
@@ -439,6 +495,19 @@ pub(super) fn sub_page(
     let mut create_invite = false;
     let mut refresh_stats = false;
     let header_title = page.title(data.kind);
+    let event_all = page == GroupEditPage::EventLog
+        && super::event_log::filters_all_for_summary(
+            &state.event_filters_applied,
+            data.kind.is_channel(),
+        )
+        && state.event_filter_users_applied.is_empty();
+    let event_subtitle = (page == GroupEditPage::EventLog).then(|| {
+        if event_all {
+            crate::i18n::tr("EventLogAllEvents", "All actions")
+        } else {
+            crate::i18n::tr("EventLogSelectedEvents", "selected actions")
+        }
+    });
     let compact = motion::layout_class(ui) == LayoutClass::Compact;
     let can_edit_info = data.can_change_info || data.is_creator;
     let header_save = page.has_save()
@@ -467,6 +536,24 @@ pub(super) fn sub_page(
         GroupEditPage::Stats => page_header(ui, &header_title, |right| {
             refresh_stats = header_icon_button(right, Icon::RefreshCw);
         }),
+        GroupEditPage::EventLog => {
+            let title = if data.title.trim().is_empty() {
+                crate::i18n::tr("EventLog", "EventLog")
+            } else {
+                data.title.clone()
+            };
+            page_header_ex(
+                ui,
+                &title,
+                event_subtitle.as_deref(),
+                Some(HeaderAvatar {
+                    title: &data.title,
+                    photo: data.photo.as_ref(),
+                    accent: theme::avatar_color_index(&data.title) as u8,
+                }),
+                |_| {},
+            )
+        }
         _ if header_save => page_header(ui, &header_title, |right| {
             save = page_primary_button(right, &crate::i18n::tr("Save", "Save"));
         }),
@@ -504,30 +591,34 @@ pub(super) fn sub_page(
         out.push(GroupEditAction::Retry);
     }
     let enter = page_enter(ui, state);
-    page_body(
-        ui,
-        ("group_edit_sub", page as usize, data.chat_id),
-        enter,
-        |ui| match page {
-            GroupEditPage::Type => type_page(ui, data, state, out),
-            GroupEditPage::LinkedChat => linked_chat_page(ui, data, state, out),
-            GroupEditPage::Permissions => permissions_page(ui, data, state, out),
-            GroupEditPage::Admins => member_page(ui, data, &data.admins, page, state, out),
-            GroupEditPage::Members => member_page(ui, data, &data.members, page, state, out),
-            GroupEditPage::AdminRights => admin_rights_page(ui, data, state, out),
-            GroupEditPage::RestrictedMember => restricted_member_page(ui, data, state, out),
-            GroupEditPage::Blacklist => member_page(ui, data, &data.banned, page, state, out),
-            GroupEditPage::EventLog => event_log_page(ui, data, state, out),
-            GroupEditPage::Appearance => appearance_page(ui, data, state, out),
-            GroupEditPage::DirectMessages => direct_messages_page(ui, data, state, out),
-            GroupEditPage::Topics => topics_page(ui, data, state, out),
-            GroupEditPage::InviteLinks => invite_links_page(ui, data, state, out),
-            GroupEditPage::Boost => boost_page(ui, data, out),
-            GroupEditPage::Stats => stats_page(ui, data, state, out),
-            GroupEditPage::Reactions => reactions_page(ui, data, state, out),
-            GroupEditPage::Root => {}
-        },
-    );
+    if page == GroupEditPage::EventLog {
+        event_log_page(ui, data, state, out);
+    } else {
+        page_body(
+            ui,
+            ("group_edit_sub", page as usize, data.chat_id),
+            enter,
+            |ui| match page {
+                GroupEditPage::Type => type_page(ui, data, state, out),
+                GroupEditPage::LinkedChat => linked_chat_page(ui, data, state, out),
+                GroupEditPage::Permissions => permissions_page(ui, data, state, out),
+                GroupEditPage::Admins => member_page(ui, data, &data.admins, page, state, out),
+                GroupEditPage::Members => member_page(ui, data, &data.members, page, state, out),
+                GroupEditPage::AdminRights => admin_rights_page(ui, data, state, out),
+                GroupEditPage::RestrictedMember => restricted_member_page(ui, data, state, out),
+                GroupEditPage::Blacklist => member_page(ui, data, &data.banned, page, state, out),
+                GroupEditPage::EventLog => {}
+                GroupEditPage::Appearance => appearance_page(ui, data, state, out),
+                GroupEditPage::DirectMessages => direct_messages_page(ui, data, state, out),
+                GroupEditPage::Topics => topics_page(ui, data, state, out),
+                GroupEditPage::InviteLinks => invite_links_page(ui, data, state, out),
+                GroupEditPage::Boost => boost_page(ui, data, out),
+                GroupEditPage::Stats => stats_page(ui, data, state, out),
+                GroupEditPage::Reactions => reactions_page(ui, data, state, out),
+                GroupEditPage::Root => {}
+            },
+        );
+    }
     if matches!(state.confirm, Some(GroupConfirm::DiscardChanges)) {
         let before = out.actions.len();
         confirm_dialog(ui, data, state, out);

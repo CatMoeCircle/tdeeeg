@@ -131,6 +131,7 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
         private_chat: false,
         secret_chat: false,
         peer_set_chat_background: true,
+        always_show_sender_name: false,
     };
     // 评论区来自讨论组（普通超级群）：名字按群成员规则显示，不受频道贴文限制。
     let comment_opts = RowOpts {

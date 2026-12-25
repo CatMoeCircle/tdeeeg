@@ -233,6 +233,8 @@ pub struct RowOpts {
     ///
     /// 拿不到 full info 时按 `true`。
     pub peer_set_chat_background: bool,
+    /// 无论消息种类都画发送者名（近期操作页的原始消息卡片每张都显示发送者）。
+    pub always_show_sender_name: bool,
 }
 
 impl Default for RowOpts {
@@ -254,6 +256,7 @@ impl Default for RowOpts {
             secret_chat: false,
             // 拿不到 full info 时按「允许」处理。
             peer_set_chat_background: true,
+            always_show_sender_name: false,
         }
     }
 }
@@ -2807,7 +2810,10 @@ impl StatusMeta {
     ) -> Self {
         let mut meta = clock_text(msg.date);
         if msg.edited {
-            meta.push_str(&format!(" {}", crate::i18n::tr("EditedMessage", "EditedMessage")));
+            meta.push_str(&format!(
+                " {}",
+                crate::i18n::tr("EditedMessage", "EditedMessage")
+            ));
         }
         if let Some(signature) = footer_signature(msg, opts) {
             meta.push_str(" · ");
@@ -3171,15 +3177,18 @@ fn shows_author_name(msg: &MessageView, opts: RowOpts) -> bool {
     if msg.outgoing {
         return false;
     }
+    if !opts.show_sender_name {
+        return false;
+    }
+    if opts.always_show_sender_name {
+        return true;
+    }
     let text_like = matches!(
         &msg.content,
         MessageContent::Text(_) | MessageContent::Rich(_)
     );
     if opts.channel_chat {
         return opts.show_sender_name && msg.channel_post && text_like;
-    }
-    if !opts.show_sender_name {
-        return false;
     }
     text_like || (msg.sender_chat && opts.supergroup_chat)
 }
@@ -3229,7 +3238,7 @@ pub fn album_group_id(msg: &MessageView) -> i64 {
 /// 居中的日期分隔标签（今天 / 昨天 / 10月28日）。
 ///
 /// 胶囊宽度按文字实际宽度决定：直接用 label 会被 ui 的可用宽度撑满整行。
-fn day_separator(ui: &mut Ui, date: i64) {
+pub(crate) fn day_separator(ui: &mut Ui, date: i64) {
     // 日期条：容器 my-2（上下 8）+ 胶囊 px-2.5 py-1 rounded-full text-xs。
     // 上一行的 mb-2 在这里补，日期条自己的 mb-2 由下一行开头补。
     ui.add_space(16.0);

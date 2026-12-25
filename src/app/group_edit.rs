@@ -18,6 +18,9 @@
 
 use super::*;
 
+use crate::store::message::{
+    LinkPreview, MessageContent, MessageView, ServiceMsg, TextContent, TextEntity,
+};
 use crate::store::models::{AvatarPhoto, ChatKind};
 use crate::tdlib::api::td_api as td;
 
@@ -76,6 +79,10 @@ pub(crate) struct GroupEditUi {
     members_recent: Vec<GroupMemberRow>,
     /// 近期操作分页游标与加载态。
     event_cursor: i64,
+    /// 近期操作原始事件（跨帧保留：引用的用户资料到达后重新解析文案与卡片）。
+    event_raw: Vec<Value>,
+    /// 近期操作文案 / 消息里还没缓存的用户 id（资料到达后触发重建）。
+    event_pending_users: std::collections::HashSet<i64>,
     events_loading: bool,
     events_has_more: bool,
     permissions_save_pending: u32,
@@ -115,10 +122,15 @@ impl App {
         self.group_edit.members_bots.clear();
         self.group_edit.members_recent.clear();
         self.group_edit.event_cursor = 0;
+        self.group_edit.event_raw.clear();
+        self.group_edit.event_pending_users.clear();
         self.group_edit.events_loading = false;
         self.group_edit.events_has_more = false;
         self.group_edit.state.events_loading = false;
         self.group_edit.state.events_has_more = false;
+        self.group_edit.state.event_anchor_event_id = None;
+        self.group_edit.state.event_scroll_to_bottom = false;
+        self.group_edit.state.event_search_due = None;
         self.group_edit.permissions_save_pending = 0;
         self.group_edit.permissions_save_failed = false;
         self.group_edit.appearance_save_pending = 0;
@@ -181,6 +193,9 @@ impl App {
                         }
                     }
                     _ => {}
+                }
+                if page == GroupEditPage::EventLog {
+                    self.ensure_group_edit_page(page);
                 }
             }
         }
@@ -268,6 +283,7 @@ impl App {
                 self.group_edit.boost_link_copy_pending = false;
             }
         }
+        self.refresh_group_edit_event_opts();
         let outcome = pe::group_edit_page(ui, &self.group_edit.data, &mut self.group_edit.state);
         if outcome.back {
             self.close_group_edit();
@@ -282,6 +298,8 @@ impl App {
         self.group_edit.chat_id = None;
         self.group_edit.pending.clear();
         self.group_edit.requested.clear();
+        self.group_edit.event_raw.clear();
+        self.group_edit.event_pending_users.clear();
     }
 
     // ── 数据种子 / 初始请求 ─────────────────────────────────
@@ -378,6 +396,18 @@ impl App {
                     && self.group_edit_once(format!("events:{chat_id}"))
                 {
                     self.request_group_edit_event_log(chat_id);
+                }
+                // 按管理员筛选需要管理员列表；进入近期操作页时顺手拉一次。
+                if supergroup_id != 0
+                    && !self.group_edit.data.kind.is_basic_group()
+                    && self.group_edit_once(format!("admins:{chat_id}"))
+                {
+                    let _ = self.group_edit_load(
+                        format!("group_edit:load:admins:{chat_id}"),
+                        td::get_supergroup_members(supergroup_id, 0, 100).filter(
+                            td::SupergroupMembersFilter::supergroupMembersFilterAdministrators,
+                        ),
+                    );
                 }
             }
             GroupEditPage::Permissions => {
@@ -549,14 +579,23 @@ impl App {
 
     fn request_group_edit_event_log(&mut self, chat_id: i64) {
         let filters = group_edit_td_event_filters(&self.group_edit.state.event_filters_applied);
+        let user_ids = self.group_edit.state.event_filter_users_applied.clone();
+        let query = self.group_edit.state.event_search_applied.clone();
+        let generation = self.group_edit.state.event_generation.wrapping_add(1);
+        self.group_edit.state.event_generation = generation;
         self.group_edit.event_cursor = 0;
         self.group_edit.events_loading = false;
         self.group_edit.events_has_more = false;
         self.group_edit.state.events_loading = false;
         self.group_edit.state.events_has_more = false;
+        self.group_edit.state.event_scroll_to_bottom = true;
+        self.group_edit.state.event_anchor_event_id = None;
+        self.group_edit.data.event_log.clear();
+        self.group_edit.event_raw.clear();
+        self.group_edit.event_pending_users.clear();
         let _ = self.group_edit_load(
-            format!("group_edit:load:events:{chat_id}"),
-            td::get_chat_event_log(chat_id, String::new(), 0, 50, Vec::new()).filters(filters),
+            format!("group_edit:load:events:{chat_id}:{generation}"),
+            td::get_chat_event_log(chat_id, query, 0, 50, user_ids).filters(filters),
         );
     }
 
@@ -567,13 +606,43 @@ impl App {
         let chat_id = self.group_edit.data.chat_id;
         let cursor = self.group_edit.event_cursor;
         let filters = group_edit_td_event_filters(&self.group_edit.state.event_filters_applied);
+        let user_ids = self.group_edit.state.event_filter_users_applied.clone();
+        let query = self.group_edit.state.event_search_applied.clone();
+        let generation = self.group_edit.state.event_generation;
         if self.group_edit_send(
-            format!("group_edit:more_events:{chat_id}:{cursor}"),
-            td::get_chat_event_log(chat_id, String::new(), cursor, 50, Vec::new()).filters(filters),
+            format!("group_edit:more_events:{chat_id}:{generation}"),
+            td::get_chat_event_log(chat_id, query, cursor, 50, user_ids).filters(filters),
         ) {
             self.group_edit.events_loading = true;
             self.group_edit.state.events_loading = true;
         }
+    }
+
+    /// 近期操作附带消息卡片的排版选项：跟外观设置走，所有卡片强制显示发送者名。
+    fn refresh_group_edit_event_opts(&mut self) {
+        let opts = crate::ui::pages::message::RowOpts {
+            show_sender_name: true,
+            supergroup_chat: true,
+            self_user_id: self.self_user_id.unwrap_or(0),
+            channel_chat: false,
+            show_sender_avatar: true,
+            show_avatar_column: true,
+            avatar_radius: self.settings.avatar_radius,
+            bubble_radius: self.settings.appearance_extra.message_corner_radius(),
+            bubble_symmetrical: self.settings.appearance_extra.message_corner_symmetrical,
+            metrics: crate::ui::pages::message::BubbleMetrics {
+                text: self.settings.appearance_extra.message_font_size() as f32,
+                scale: self.settings.appearance_extra.message_scale_pct() as f32 / 100.0,
+                media: self.settings.appearance_extra.media_scale_pct() as f32 / 100.0,
+            },
+            comments_allowed: false,
+            chat_background_id: 0,
+            private_chat: false,
+            secret_chat: false,
+            peer_set_chat_background: true,
+            always_show_sender_name: true,
+        };
+        self.group_edit.data.event_row_opts = opts;
     }
 
     fn request_group_edit_stats(&mut self, chat_id: i64) {
@@ -764,12 +833,16 @@ impl App {
                     // 成员行点击 / 右键「查看资料」：走资料页，不留在编辑页。
                     self.open_profile_by_user_id(user_id);
                 }
-                GroupEditAction::ApplyEventFilters(filters) => {
+                GroupEditAction::ApplyEventFilters { filters, user_ids } => {
                     self.group_edit.state.event_filters_applied = filters;
-                    self.group_edit.data.event_log.clear();
-                    self.group_edit.events_has_more = false;
+                    self.group_edit.state.event_filter_users_applied = user_ids;
                     self.request_group_edit_event_log(self.group_edit.data.chat_id);
                 }
+                GroupEditAction::SetEventQuery(query) => {
+                    self.group_edit.state.event_search_applied = query;
+                    self.request_group_edit_event_log(self.group_edit.data.chat_id);
+                }
+                GroupEditAction::OpenLink(target) => self.open_link(&ctx, &target),
                 GroupEditAction::LoadMoreEvents => self.load_more_group_edit_events(),
                 action => self.send_group_edit_action_requests(action),
             }
@@ -1368,6 +1441,25 @@ impl App {
     /// 成员 / 管理员 / 黑名单 / 助推者 / 管理员弹窗共用的用户资料刷新
     /// （姓名、强调色与头像随时可能随 updateUser 到达）。
     fn refresh_group_edit_member_names(&mut self) {
+        // 近期操作文案引用到的用户资料到齐后，用原始事件重建整条时间线（名字 / 头像 / 文案一起刷新）。
+        if !self.group_edit.event_pending_users.is_empty() {
+            let before = self.group_edit.event_pending_users.len();
+            let users = &self.users;
+            self.group_edit
+                .event_pending_users
+                .retain(|id| !users.contains_key(id));
+            if self.group_edit.event_pending_users.len() != before {
+                let raw = std::mem::take(&mut self.group_edit.event_raw);
+                let channel = self.group_edit.data.kind.is_channel();
+                let title = self.group_edit.data.title.clone();
+                let rows =
+                    group_edit_event_rows_from_raw(&raw, &self.users, &self.chats, channel, &title);
+                self.group_edit.event_raw = raw;
+                if !rows.is_empty() {
+                    self.group_edit.data.event_log = rows;
+                }
+            }
+        }
         // 列表 / 弹窗里出现但 users 表还没缓存的用户（TDLib 的成员列表只给 user_id，
         // 助推者与事件操作者同样只有 id）：补拉 getUser，回包后由本函数刷新头像与姓名。
         let mut missing_users: Vec<i64> = Vec::new();
@@ -1478,31 +1570,6 @@ impl App {
                     row.accent = theme::avatar_color_index(&row.name) as u8;
                 }
             }
-            for row in data.event_log.iter_mut() {
-                if row.sender_user_id <= 0 {
-                    continue;
-                }
-                let Some(info) = users.get(&row.sender_user_id) else {
-                    continue;
-                };
-                let actor = if info.deleted {
-                    crate::i18n::tr_owned("HiddenName")
-                } else {
-                    info.display()
-                };
-                if !actor.is_empty() && row.actor != actor {
-                    row.actor = actor;
-                }
-                let photo = if info.deleted {
-                    None
-                } else {
-                    info.photo.as_ref()
-                };
-                if row.photo.as_ref() != photo {
-                    // 事件行快照跨帧持有，仅在用户表头像变化时复制（H11：跨帧拥有数据）。
-                    row.photo = photo.cloned();
-                }
-            }
         }
         // 管理员权限弹窗的头像 / 姓名也跟随 users 表刷新（弹窗打开时 updateUser 仍可能到达）。
         if !self.users.is_empty() {
@@ -1577,21 +1644,6 @@ impl App {
                 }
                 if !item.title.is_empty() && candidate.title != item.title {
                     candidate.title = item.title.clone();
-                }
-            }
-            for row in self.group_edit.data.event_log.iter_mut() {
-                if row.sender_chat_id == 0 {
-                    continue;
-                }
-                let Some(item) = chats.get(row.sender_chat_id) else {
-                    continue;
-                };
-                if !item.title.is_empty() && row.actor != item.title {
-                    row.actor = item.title.clone();
-                }
-                if row.photo != item.photo {
-                    // 事件行快照跨帧持有，仅在会话头像变化时复制（H11：跨帧拥有数据）。
-                    row.photo = item.photo.clone();
                 }
             }
         }
@@ -2166,32 +2218,100 @@ impl App {
     }
 
     fn handle_group_edit_events(&mut self, extra: &str, update: &Value) {
-        let users = &self.users;
-        let chats = &self.chats;
-        let rows = group_edit_event_rows(update, users, chats);
+        // 过期回包（筛选 / 搜索已经重载）直接丢弃：否则旧筛选的第一页会覆盖新结果。
+        let generation = extra
+            .rsplit(':')
+            .next()
+            .and_then(|value| value.parse::<u64>().ok());
+        if generation != Some(self.group_edit.state.event_generation) {
+            return;
+        }
+        let channel = self.group_edit.data.kind.is_channel();
+        let chat_title = self.group_edit.data.title.clone();
+        let rows = {
+            let users = &self.users;
+            let chats = &self.chats;
+            group_edit_event_rows(update, users, chats, channel, &chat_title)
+        };
         let append = extra.contains(":more_events:");
-        let count = rows.len();
-        let next_cursor = rows.last().map(|row| row.id).unwrap_or(0);
-        self.group_edit.events_loading = false;
-        self.group_edit.events_has_more = count >= 50 && next_cursor != 0;
-        self.group_edit.state.events_loading = false;
-        self.group_edit.state.events_has_more = self.group_edit.events_has_more;
-        self.group_edit.event_cursor = next_cursor;
+        let incoming: Vec<Value> = update
+            .get("events")
+            .and_then(Value::as_array)
+            .map(|events| events.iter().cloned().collect())
+            .unwrap_or_default();
         if append {
-            let existing: Vec<i64> = self
+            self.group_edit.event_raw.extend(incoming);
+        } else {
+            self.group_edit.event_raw = incoming;
+        }
+        let mut referenced = Vec::new();
+        for event in update
+            .get("events")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            event_collect_user_ids(event, &mut referenced);
+        }
+        referenced.sort_unstable();
+        referenced.dedup();
+        let mut request = Vec::new();
+        for id in referenced {
+            if id > 0
+                && !self.users.contains_key(&id)
+                && self.group_edit.event_pending_users.insert(id)
+            {
+                request.push(id);
+            }
+        }
+        for id in request {
+            self.request_user(id, "group_edit");
+        }
+        let count = rows.len();
+        if append && count == 0 {
+            self.group_edit.events_loading = false;
+            self.group_edit.events_has_more = false;
+            self.group_edit.state.events_loading = false;
+            self.group_edit.state.events_has_more = false;
+            return;
+        }
+        self.group_edit.events_loading = false;
+        self.group_edit.state.events_loading = false;
+        let mut has_more = count >= 50;
+        // TDLib 按新 → 旧返回；时间线按旧 → 新（最新贴底）排列。
+        let mut rows = rows;
+        rows.reverse();
+        if append {
+            let existing: std::collections::HashSet<i64> = self
                 .group_edit
                 .data
                 .event_log
                 .iter()
                 .map(|row| row.id)
                 .collect();
-            self.group_edit
-                .data
-                .event_log
-                .extend(rows.into_iter().filter(|row| !existing.contains(&row.id)));
+            rows.retain(|row| !existing.contains(&row.id));
+            if !rows.is_empty() {
+                let anchor = self.group_edit.data.event_log.first().map(|row| row.id);
+                self.group_edit.state.event_anchor_event_id = anchor;
+                rows.append(&mut self.group_edit.data.event_log);
+                self.group_edit.data.event_log = rows;
+            } else {
+                // 旧一页全是已有事件（重复回包）：停掉翻页，避免游标不动时空转。
+                has_more = false;
+            }
         } else {
             self.group_edit.data.event_log = rows;
+            self.group_edit.data.load_error = None;
         }
+        self.group_edit.events_has_more = has_more;
+        self.group_edit.state.events_has_more = has_more;
+        self.group_edit.event_cursor = self
+            .group_edit
+            .data
+            .event_log
+            .first()
+            .map(|row| row.id)
+            .unwrap_or(0);
     }
 
     fn handle_group_edit_suitable_chats(&mut self, update: &Value) {
@@ -2273,9 +2393,29 @@ impl App {
             }
             self.group_edit.state.admin_edit = None;
         }
+        if extra.starts_with("group_edit:load:events:") {
+            let generation = extra
+                .rsplit(':')
+                .next()
+                .and_then(|value| value.parse::<u64>().ok());
+            if generation != Some(self.group_edit.state.event_generation) {
+                // 旧筛选 / 旧搜索的失败：只清它自己的 pending，不碰当前加载态。
+                self.group_edit_load_done(extra);
+                return;
+            }
+        }
         if extra.starts_with("group_edit:more_events:") {
+            let generation = extra
+                .rsplit(':')
+                .next()
+                .and_then(|value| value.parse::<u64>().ok());
+            if generation != Some(self.group_edit.state.event_generation) {
+                return;
+            }
             self.group_edit.events_loading = false;
+            self.group_edit.events_has_more = false;
             self.group_edit.state.events_loading = false;
+            self.group_edit.state.events_has_more = false;
             crate::ui::components::toast::error(message.to_string());
             eprintln!("[tdlib] 加载更多近期操作失败 ({extra}): {message}");
             return;
@@ -3184,33 +3324,81 @@ impl App {
                 creator_user_id: self.self_user_id.unwrap_or(3001),
             },
         ];
+        let demo_aze = EventActor {
+            name: "阿泽".to_owned(),
+            ..Default::default()
+        };
+        let demo_lin = EventActor {
+            name: "林晚".to_owned(),
+            ..Default::default()
+        };
+        let demo_title = crate::i18n::tr("ActionChangedTitle", "un1 changed the group name to un2")
+            .replace("un1", "阿泽")
+            .replace("un2", "产品讨论组");
+        let demo_pinned = crate::i18n::tr("EventLogPinnedMessages", "un1 pinned this message:")
+            .replace("un1", "林晚");
+        let demo_edited = crate::i18n::tr("EventLogEditedMessages", "un1 edited this message:")
+            .replace("un1", "阿泽");
+        let demo_long = "下周三下午三点进行版本评审，请各位提前把本周的改动说明、已知问题和验收步骤整理到文档里。\n\n".repeat(6);
+        let demo_rights = format!(
+            "{}\n\n+ {}\n- {}",
+            crate::i18n::tr("EventLogPromoted", "changed privileges of {0}").replace("{0}", "林晚"),
+            crate::i18n::tr("EventLogPromotedDeleteMessages", "Delete messages"),
+            crate::i18n::tr("EventLogPromotedPinMessages", "Pin messages"),
+        );
         data.event_log = vec![
             GroupEventRow {
                 id: 1,
-                time: "14:20".to_owned(),
-                actor: "阿泽".to_owned(),
+                date: now - 86_400,
                 sender_user_id: 0,
                 sender_chat_id: 0,
-                photo: None,
-                action: crate::i18n::tr_owned("own.profile.changed_the_group_name"),
+                action: Some(event_service_view(-1, now - 86_400, demo_title)),
+                message: None,
             },
             GroupEventRow {
                 id: 2,
-                time: "13:02".to_owned(),
-                actor: "林晚".to_owned(),
+                date: now - 7_200,
                 sender_user_id: 0,
                 sender_chat_id: 0,
-                photo: None,
-                action: crate::i18n::tr_owned("own.profile.created_an_invite_link"),
+                action: Some(event_service_view(-2, now - 7_200, demo_pinned)),
+                message: Some(Box::new(event_actor_text_view(
+                    -20,
+                    now - 7_200,
+                    &demo_lin,
+                    "版本 12.1 已发布，桌面端更新说明见置顶消息。".to_owned(),
+                    None,
+                    Vec::new(),
+                ))),
             },
             GroupEventRow {
                 id: 3,
-                time: "ShortYesterday".to_owned(),
-                actor: "ChannelAdministrators".to_owned(),
+                date: now - 3_600,
                 sender_user_id: 0,
                 sender_chat_id: 0,
-                photo: None,
-                action: crate::i18n::tr_owned("own.profile.pinned_a_message"),
+                action: None,
+                message: Some(Box::new(event_actor_text_view(
+                    -30,
+                    now - 3_600,
+                    &demo_aze,
+                    demo_rights,
+                    None,
+                    Vec::new(),
+                ))),
+            },
+            GroupEventRow {
+                id: 4,
+                date: now - 60,
+                sender_user_id: 0,
+                sender_chat_id: 0,
+                action: Some(event_service_view(-4, now - 60, demo_edited)),
+                message: Some(Box::new(event_actor_text_view(
+                    -40,
+                    now - 60,
+                    &demo_aze,
+                    demo_long,
+                    None,
+                    Vec::new(),
+                ))),
             },
         ];
         data.can_get_statistics = true;
@@ -4165,7 +4353,7 @@ fn group_edit_td_event_filters(filters: &EventLogFilters) -> td::ChatEventLogFil
         invite_link_changes: filters.invite_link_changes,
         video_chat_changes: filters.video_chat_changes,
         forum_changes: filters.forum_changes,
-        subscription_extensions: false,
+        subscription_extensions: filters.subscription_extensions,
     }
 }
 
@@ -4793,151 +4981,1691 @@ pub(crate) fn invite_expiration_text(expiration_date: i32) -> String {
     crate::i18n::tr_fmt("own.profile.days_left", &[days.to_string()])
 }
 
-/// chatEvents 回包 → 近期操作行（时间 / 操作者 / 动作文案）。
+/// chatEvents 回包 → 近期操作事件行（动作胶囊 + 可选的消息卡片）。
+///
+/// 每个事件按官方文案格式生成完整句子（语言包键 + 操作者 / 参数），并解析附带的
+/// 原始消息（删除 / 编辑 / 置顶 / 停止投票）或权限差异正文。返回顺序与 TDLib 一致
+/// （新 → 旧），页面展示时再反转成旧 → 新。
 pub(crate) fn group_edit_event_rows(
     update: &Value,
     users: &HashMap<i64, UserInfo>,
     chats: &ChatStore,
+    channel: bool,
+    chat_title: &str,
 ) -> Vec<GroupEventRow> {
     let Some(events) = update.get("events").and_then(Value::as_array) else {
         return Vec::new();
     };
     events
         .iter()
-        .filter_map(|event| {
-            let id = event.get("id").and_then(Value::as_i64).unwrap_or(0);
-            let date = event.get("date").and_then(Value::as_i64).unwrap_or(0);
-            let member = event.get("member_id");
-            let actor = member
-                .map(|member| group_edit_sender_name(member, users, chats))
-                .unwrap_or_default();
-            let photo = member.and_then(|member| group_edit_sender_photo(member, users, chats));
-            let (sender_user_id, sender_chat_id) =
-                member.map(group_edit_sender_ids).unwrap_or((0, 0));
-            let action = event
-                .get("action")
-                .map(group_edit_event_action_text)
-                .unwrap_or_default();
-            Some(GroupEventRow {
-                id,
-                time: crate::data::text::chat_time_text(date),
-                actor,
-                sender_user_id,
-                sender_chat_id,
-                photo,
-                action,
-            })
-        })
+        .map(|event| group_edit_event_row(event, users, chats, channel, chat_title))
         .collect()
 }
 
-/// 事件 `member_id` → (user_id, chat_id)。
-fn group_edit_sender_ids(member: &Value) -> (i64, i64) {
+/// 原始事件（已存于事件页）按 id 旧 → 新重建行：资料补齐后与首屏解析走同一份格式。
+fn group_edit_event_rows_from_raw(
+    raw: &[Value],
+    users: &HashMap<i64, UserInfo>,
+    chats: &ChatStore,
+    channel: bool,
+    chat_title: &str,
+) -> Vec<GroupEventRow> {
+    let mut sorted: Vec<&Value> = raw.iter().collect();
+    sorted.sort_by_key(|event| json_i64(event, "id").unwrap_or(0));
+    let mut rows = Vec::new();
+    let mut last_id = i64::MIN;
+    for event in sorted {
+        let id = json_i64(event, "id").unwrap_or(0);
+        if id == last_id {
+            continue;
+        }
+        last_id = id;
+        rows.push(group_edit_event_row(
+            event, users, chats, channel, chat_title,
+        ));
+    }
+    rows
+}
+
+/// 收集事件 JSON 里引用到的用户 id（操作者 / 目标成员 / 原消息发送者 / 审批人等）。
+fn event_collect_user_ids(value: &Value, out: &mut Vec<i64>) {
+    let mut stack = vec![value];
+    while let Some(current) = stack.pop() {
+        match current {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    if key == "user_id" || key.ends_with("_user_id") {
+                        if let Some(id) = child
+                            .as_i64()
+                            .or_else(|| child.as_str().and_then(|text| text.parse::<i64>().ok()))
+                        {
+                            if id > 0 {
+                                out.push(id);
+                            }
+                        }
+                    }
+                    stack.push(child);
+                }
+            }
+            Value::Array(items) => stack.extend(items.iter()),
+            _ => {}
+        }
+    }
+}
+
+/// 事件操作者（用户 / 群组或频道身份）的展示信息。
+#[derive(Clone, Debug, Default)]
+struct EventActor {
+    user_id: i64,
+    chat_id: i64,
+    name: String,
+    photo: Option<AvatarPhoto>,
+    accent: u8,
+    deleted: bool,
+}
+
+fn event_actor_from_member(
+    member: Option<&Value>,
+    users: &HashMap<i64, UserInfo>,
+    chats: &ChatStore,
+) -> EventActor {
+    let Some(member) = member else {
+        return EventActor {
+            name: crate::i18n::tr("ChannelAdministrators", "Admins"),
+            ..Default::default()
+        };
+    };
     match member
         .get("@type")
         .and_then(Value::as_str)
         .unwrap_or_default()
     {
-        "messageSenderUser" => (
-            member.get("user_id").and_then(Value::as_i64).unwrap_or(0),
-            0,
-        ),
-        "messageSenderChat" => (
-            0,
-            member.get("chat_id").and_then(Value::as_i64).unwrap_or(0),
-        ),
-        _ => (0, 0),
+        "messageSenderUser" => {
+            let id = json_i64(member, "user_id").unwrap_or(0);
+            match users.get(&id) {
+                Some(info) => EventActor {
+                    user_id: id,
+                    chat_id: 0,
+                    name: if info.deleted {
+                        crate::i18n::tr("HiddenName", "HiddenName")
+                    } else {
+                        info.display()
+                    },
+                    photo: if info.deleted {
+                        None
+                    } else {
+                        info.photo.clone()
+                    },
+                    accent: info.accent,
+                    deleted: info.deleted,
+                },
+                None => EventActor {
+                    user_id: id,
+                    name: format!("#{id}"),
+                    ..Default::default()
+                },
+            }
+        }
+        "messageSenderChat" => {
+            let id = json_i64(member, "chat_id").unwrap_or(0);
+            match chats.get(id) {
+                Some(item) => EventActor {
+                    user_id: 0,
+                    chat_id: id,
+                    name: item.title.clone(),
+                    photo: item.photo.clone(),
+                    accent: item.accent,
+                    deleted: false,
+                },
+                None => EventActor {
+                    chat_id: id,
+                    name: format!("#{id}"),
+                    ..Default::default()
+                },
+            }
+        }
+        _ => EventActor {
+            name: crate::i18n::tr("ChannelAdministrators", "Admins"),
+            ..Default::default()
+        },
     }
 }
 
-fn group_edit_sender_name(
-    member: &Value,
+fn event_user_name(users: &HashMap<i64, UserInfo>, id: i64) -> String {
+    if id == 0 {
+        return String::new();
+    }
+    group_edit_user_name(users, id)
+}
+
+fn event_sender_name(
+    sender: Option<&Value>,
     users: &HashMap<i64, UserInfo>,
     chats: &ChatStore,
 ) -> String {
-    let kind = member
-        .get("@type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match kind {
-        "messageSenderUser" => member
-            .get("user_id")
-            .and_then(Value::as_i64)
-            .map(|user_id| group_edit_user_name(users, user_id))
-            .unwrap_or_default(),
-        "messageSenderChat" => member
-            .get("chat_id")
-            .and_then(Value::as_i64)
-            .and_then(|chat_id| chats.get(chat_id).map(|item| item.title.clone()))
-            .unwrap_or_default(),
-        _ => String::new(),
+    sender
+        .map(|member| event_actor_from_member(Some(member), users, chats).name)
+        .unwrap_or_default()
+}
+
+/// 取语言包模板并填入 un* 实体槽与 {n} 数字槽；语言包里的 ** 只是粗体标记，这里去掉。
+fn event_template(
+    key: &str,
+    fallback: &str,
+    un: &[(&str, &str)],
+    slots: &[(&str, &str)],
+) -> String {
+    let mut text = crate::i18n::tr(key, fallback);
+    for (token, value) in un {
+        text = text.replace(token, value);
+    }
+    text = text.replace("**", "");
+    for (token, value) in slots {
+        text = text.replace(token, value);
+    }
+    text
+}
+
+/// 居中动作胶囊的视图（messageCustomServiceAction 走服务消息渲染）。
+fn event_service_view(id: i64, date: i64, text: String) -> MessageView {
+    MessageView {
+        id,
+        date,
+        content: MessageContent::Service(ServiceMsg {
+            kind: "messageCustomServiceAction".to_owned(),
+            text: String::new(),
+            data: serde_json::json!({ "@type": "messageCustomServiceAction", "text": text }),
+            member_names: Vec::new(),
+            checklist: None,
+        }),
+        ..Default::default()
     }
 }
 
-fn group_edit_sender_photo(
-    member: &Value,
+/// 以操作者身份发出的文本气泡（权限差异 / 描述与链接正文）。
+fn event_actor_text_view(
+    id: i64,
+    date: i64,
+    actor: &EventActor,
+    text: String,
+    preview: Option<LinkPreview>,
+    entities: Vec<TextEntity>,
+) -> MessageView {
+    MessageView {
+        id,
+        outgoing: false,
+        sender: actor.name.clone(),
+        sender_id: if actor.user_id != 0 {
+            actor.user_id
+        } else {
+            actor.chat_id
+        },
+        sender_chat: actor.chat_id != 0,
+        text: text.clone(),
+        date,
+        content: MessageContent::Text(TextContent {
+            text,
+            preview,
+            entities,
+        }),
+        read: true,
+        accent: actor.accent,
+        sender_photo: actor.photo.clone(),
+        sender_deleted: actor.deleted,
+        ..Default::default()
+    }
+}
+
+/// 附带原始消息 → 消息卡片视图：统一按入站气泡展示（即使原消息是自己发的），
+/// 发送者从原始 sender_id 解析、不沿用操作者。
+fn event_message_view(
+    raw: &Value,
+    id: i64,
     users: &HashMap<i64, UserInfo>,
     chats: &ChatStore,
-) -> Option<AvatarPhoto> {
-    let kind = member
-        .get("@type")
+    chat_title: &str,
+) -> Option<MessageView> {
+    if raw.get("content").is_none() {
+        return None;
+    }
+    let mut view =
+        crate::store::message::message_from_json_with_chat_title(raw, users, Some(chat_title));
+    view.id = id;
+    view.outgoing = false;
+    view.channel_post = false;
+    view.reply_to = None;
+    view.reply_to_id = 0;
+    view.reactions.clear();
+    view.reactions_are_tags = false;
+    view.inline_keyboard.clear();
+    view.inline_keyboard_button = None;
+    if view.sender_chat {
+        if let Some(chat) = chats.get(view.sender_id) {
+            view.sender = chat.title.clone();
+            view.sender_photo = chat.photo.clone();
+            view.accent = chat.accent;
+            view.sender_deleted = false;
+        } else if let Some(user) = users.get(&view.sender_id) {
+            view.sender = if user.deleted {
+                crate::i18n::tr("HiddenName", "HiddenName")
+            } else {
+                user.display()
+            };
+            view.sender_photo = if user.deleted {
+                None
+            } else {
+                user.photo.clone()
+            };
+            view.accent = user.accent;
+            view.sender_deleted = user.deleted;
+        }
+    } else if view.sender_id > 0 {
+        match users.get(&view.sender_id) {
+            Some(user) => {
+                view.sender = if user.deleted {
+                    crate::i18n::tr("HiddenName", "HiddenName")
+                } else {
+                    user.display()
+                };
+                view.sender_photo = if user.deleted {
+                    None
+                } else {
+                    user.photo.clone()
+                };
+                view.accent = user.accent;
+                view.sender_deleted = user.deleted;
+            }
+            None => view.sender = format!("#{}", view.sender_id),
+        }
+    }
+    Some(view)
+}
+
+fn member_status_type(status: Option<&Value>) -> &str {
+    status
+        .and_then(|value| value.get("@type"))
         .and_then(Value::as_str)
-        .unwrap_or_default();
-    match kind {
-        "messageSenderUser" => member
-            .get("user_id")
-            .and_then(Value::as_i64)
-            .and_then(|user_id| group_edit_user_photo(users, user_id)),
-        "messageSenderChat" => member
-            .get("chat_id")
-            .and_then(Value::as_i64)
-            .and_then(|chat_id| chats.get(chat_id))
-            .and_then(|item| item.photo.clone()), // 事件行快照跨帧持有（H11：跨帧拥有数据）
-        _ => None,
+        .unwrap_or_default()
+}
+
+fn rights_bool(rights: Option<&Value>, key: &str) -> bool {
+    rights
+        .and_then(|value| value.get(key))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// 管理员权限差异：old_status / new_status 是 chatMemberStatus*，
+/// 管理员状态取 rights 逐项比较，输出 + 名称 / - 名称。
+fn event_admin_rights_diff(
+    old_status: Option<&Value>,
+    new_status: Option<&Value>,
+    channel: bool,
+) -> Vec<String> {
+    let old = old_status
+        .filter(|value| member_status_type(Some(value)) == "chatMemberStatusAdministrator")
+        .and_then(|value| value.get("rights"));
+    let new = new_status
+        .filter(|value| member_status_type(Some(value)) == "chatMemberStatusAdministrator")
+        .and_then(|value| value.get("rights"));
+    let mut lines = Vec::new();
+    let mut append = |flag: &str, key: &str, fallback: &str| {
+        let before = rights_bool(old, flag);
+        let after = rights_bool(new, flag);
+        if before != after {
+            lines.push(format!(
+                "{} {}",
+                if after { "+" } else { "-" },
+                crate::i18n::tr(key, fallback)
+            ));
+        }
+    };
+    append(
+        "can_change_info",
+        if channel {
+            "EventLogPromotedChangeChannelInfo"
+        } else {
+            "EventLogPromotedChangeGroupInfo"
+        },
+        if channel {
+            "Change channel Info"
+        } else {
+            "Edit group info"
+        },
+    );
+    if channel {
+        append(
+            "can_post_messages",
+            "EventLogPromotedPostMessages",
+            "Post messages",
+        );
+        append(
+            "can_edit_messages",
+            "EventLogPromotedEditMessages",
+            "Edit messages",
+        );
+    }
+    append(
+        "can_delete_messages",
+        "EventLogPromotedDeleteMessages",
+        "Delete messages",
+    );
+    if channel {
+        append(
+            "can_post_stories",
+            "EventLogPromotedPostStories",
+            "Post stories",
+        );
+        append(
+            "can_edit_stories",
+            "EventLogPromotedEditStories",
+            "Edit stories of others",
+        );
+        append(
+            "can_delete_stories",
+            "EventLogPromotedDeleteStories",
+            "Delete stories of others",
+        );
+    }
+    append(
+        "can_promote_members",
+        "EventLogPromotedAddAdmins",
+        "Add admins",
+    );
+    if !channel {
+        append(
+            "is_anonymous",
+            "EventLogPromotedSendAnonymously",
+            "Remain Anonymous",
+        );
+        append(
+            "can_restrict_members",
+            "EventLogPromotedBanUsers",
+            "Ban users",
+        );
+    }
+    append("can_invite_users", "EventLogPromotedAddUsers", "Add users");
+    append(
+        "can_send_welcome_messages",
+        "EventLogPromotedManageWelcomeMessages",
+        "Manage welcome messages",
+    );
+    if !channel {
+        append(
+            "can_pin_messages",
+            "EventLogPromotedPinMessages",
+            "Pin messages",
+        );
+        append("can_manage_tags", "EventLogPromotedEditRank", "Manage tags");
+        append(
+            "can_manage_topics",
+            "EventLogPromotedManageTopics",
+            "Manage topics",
+        );
+        append(
+            "can_manage_video_chats",
+            "EventLogPromotedManageCall",
+            "Manage video chats",
+        );
+    }
+    lines
+}
+
+/// 普通成员权限差异：old_perms / new_perms 为 chatPermissions；
+/// 缺失的一侧按 old_default / new_default 补默认值（成员限制：普通成员=全允许，封禁=全禁止）。
+fn event_member_rights_diff(
+    old_perms: Option<&Value>,
+    new_perms: Option<&Value>,
+    old_default: bool,
+    new_default: bool,
+) -> Vec<String> {
+    let before = |flag: &str| {
+        old_perms
+            .and_then(|value| value.get(flag))
+            .and_then(Value::as_bool)
+            .unwrap_or(old_default)
+    };
+    let after = |flag: &str| {
+        new_perms
+            .and_then(|value| value.get(flag))
+            .and_then(Value::as_bool)
+            .unwrap_or(new_default)
+    };
+    let mut lines = Vec::new();
+    let mut append = |flag: &str, key: &str, fallback: &str| {
+        let before = before(flag);
+        let after = after(flag);
+        if before != after {
+            lines.push(format!(
+                "{} {}",
+                if after { "+" } else { "-" },
+                crate::i18n::tr(key, fallback)
+            ));
+        }
+    };
+    append(
+        "can_send_basic_messages",
+        "EventLogRestrictedSendMessages",
+        "Send messages",
+    );
+    append(
+        "can_send_other_messages",
+        "EventLogRestrictedSendStickers",
+        "Send stickers & GIFs",
+    );
+    append(
+        "can_send_photos",
+        "UserRestrictionsSendPhotos",
+        "Send Photos",
+    );
+    append(
+        "can_send_videos",
+        "UserRestrictionsSendVideos",
+        "Send Videos",
+    );
+    append("can_send_audios", "UserRestrictionsSendMusic", "Send Music");
+    append(
+        "can_send_documents",
+        "UserRestrictionsSendFiles",
+        "Send Files",
+    );
+    append(
+        "can_send_voice_notes",
+        "UserRestrictionsSendVoices",
+        "Send Voice Messages",
+    );
+    append(
+        "can_send_video_notes",
+        "UserRestrictionsSendRound",
+        "Send Video Messages",
+    );
+    append(
+        "can_send_polls",
+        "EventLogRestrictedSendPolls",
+        "Send polls",
+    );
+    append(
+        "can_add_link_previews",
+        "EventLogRestrictedSendEmbed",
+        "Embed links",
+    );
+    append(
+        "can_react_to_messages",
+        "EventLogRestrictedSendReactions",
+        "Send Reactions",
+    );
+    append(
+        "can_change_info",
+        "EventLogRestrictedChangeInfo",
+        "Change info",
+    );
+    append("can_invite_users", "EventLogPromotedAddUsers", "Add users");
+    append(
+        "can_pin_messages",
+        "EventLogRestrictedPinMessages",
+        "Pin messages",
+    );
+    append("can_edit_tag", "EventLogRestrictedEditRank", "Edit tags");
+    append(
+        "can_create_topics",
+        "EventLogRestrictedCreateTopics",
+        "Create topics",
+    );
+    lines
+}
+
+/// 权限差异里使用的侧默认值：普通成员 / 管理员 = 全允许；封禁或被限制 = 以 permissions 为准。
+fn status_permissions(status: Option<&Value>) -> Option<&Value> {
+    status
+        .filter(|value| member_status_type(Some(value)) == "chatMemberStatusRestricted")
+        .and_then(|value| value.get("permissions"))
+}
+
+fn status_allows(status: Option<&Value>) -> bool {
+    !matches!(
+        member_status_type(status),
+        "chatMemberStatusBanned" | "chatMemberStatusRestricted"
+    )
+}
+
+fn event_restricted_duration(until: i64) -> String {
+    if until <= 0 {
+        return crate::i18n::tr("UserRestrictionsUntilForever", "Forever");
+    }
+    let now = unix_now() as i64;
+    let remaining = (until - now).max(0);
+    if remaining >= 86_400 {
+        let days = (remaining + 86_399) / 86_400;
+        crate::i18n::tr_plural("Days", "天", days)
+    } else if remaining >= 3_600 {
+        let hours = (remaining + 3_599) / 3_600;
+        crate::i18n::tr_plural("Hours", "小时", hours)
+    } else {
+        let minutes = (remaining + 59) / 60;
+        crate::i18n::tr_plural("Minutes", "分钟", minutes)
     }
 }
 
-/// 常见 chatEventAction → 一行中文（未列出的类型退回 @type 名，不猜语义）。
-fn group_edit_event_action_text(action: &Value) -> String {
+fn event_reactions_summary(value: Option<&Value>) -> String {
+    let Some(value) = value else {
+        return crate::i18n::tr("AllReactions", "All reactions");
+    };
+    if value.get("@type").and_then(Value::as_str) != Some("chatAvailableReactionsSome") {
+        return crate::i18n::tr("AllReactions", "All reactions");
+    }
+    let items: Vec<String> = value
+        .get("reactions")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| {
+                    if item.get("@type").and_then(Value::as_str) == Some("reactionTypeEmoji") {
+                        item.get("emoji").and_then(Value::as_str).map(str::to_owned)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if items.is_empty() {
+        crate::i18n::tr("NoReactions", "No reactions")
+    } else {
+        items.join(" ")
+    }
+}
+
+fn group_edit_event_row(
+    event: &Value,
+    users: &HashMap<i64, UserInfo>,
+    chats: &ChatStore,
+    channel: bool,
+    chat_title: &str,
+) -> GroupEventRow {
+    let id = json_i64(event, "id").unwrap_or(0);
+    let date = json_i64(event, "date").unwrap_or(0);
+    let action = event.get("action").cloned().unwrap_or(Value::Null);
+    let actor = event_actor_from_member(event.get("member_id"), users, chats);
     let kind = action
         .get("@type")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let action_id = id.wrapping_mul(4).wrapping_neg().wrapping_sub(1);
+    let bubble_id = id.wrapping_mul(4).wrapping_neg().wrapping_sub(2);
+    let mut action_text = String::new();
+    let mut bubble: Option<MessageView> = None;
+
     match kind {
-        "chatEventTitleChanged" => crate::i18n::tr_owned("own.profile.changed_the_group_name"),
-        "chatEventPhotoChanged" => crate::i18n::tr_owned("own.profile.changed_the_group_photo"),
+        "chatEventTitleChanged" => {
+            let new_title = json_str(&action, "new_title").unwrap_or_default();
+            action_text = event_template(
+                "ActionChangedTitle",
+                "un1 changed the group name to un2",
+                &[("un1", &actor.name), ("un2", new_title)],
+                &[],
+            );
+        }
+        "chatEventPhotoChanged" => {
+            let has_new = action
+                .get("new_photo")
+                .is_some_and(|value| !value.is_null());
+            action_text = event_template(
+                if has_new {
+                    "ActionChangedPhoto"
+                } else {
+                    "ActionRemovedPhoto"
+                },
+                if has_new {
+                    "un1 changed the group photo"
+                } else {
+                    "un1 removed the group photo"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
         "chatEventDescriptionChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_description")
+            let new_description = json_str(&action, "new_description").unwrap_or_default();
+            let old_description = json_str(&action, "old_description").unwrap_or_default();
+            action_text = event_template(
+                if channel {
+                    "EventLogEditedChannelDescription"
+                } else {
+                    "EventLogEditedGroupDescription"
+                },
+                if channel {
+                    "un1 edited the channel description:"
+                } else {
+                    "un1 edited the group description:"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+            if !new_description.trim().is_empty() || !old_description.trim().is_empty() {
+                let preview = (!old_description.trim().is_empty()).then(|| LinkPreview {
+                    site: crate::i18n::tr(
+                        "EventLogPreviousGroupDescription",
+                        "Previous description",
+                    ),
+                    description: old_description.to_owned(),
+                    ..Default::default()
+                });
+                bubble = Some(event_actor_text_view(
+                    bubble_id,
+                    date,
+                    &actor,
+                    new_description.to_owned(),
+                    preview,
+                    Vec::new(),
+                ));
+            }
         }
-        "chatEventUsernameChanged" => crate::i18n::tr_owned("own.profile.changed_the_public_link"),
-        "chatEventMessageDeleted" => crate::i18n::tr_owned("own.profile.deleted_a_message"),
-        "chatEventMessageEdited" => crate::i18n::tr_owned("own.profile.edited_a_message"),
-        "chatEventMessagePinned" => crate::i18n::tr_owned("own.profile.pinned_a_message"),
-        "chatEventMemberJoined" => crate::i18n::tr_owned("own.profile.joined_the_group"),
-        "chatEventMemberLeft" => crate::i18n::tr_owned("own.profile.left_the_group"),
-        "chatEventMemberInvited" => crate::i18n::tr_owned("own.profile.invited_new_members"),
-        "chatEventMemberPromoted" => crate::i18n::tr_owned("own.profile.changed_administrators"),
-        "chatEventMemberRestricted" => crate::i18n::tr_owned("own.profile.restricted_members"),
-        "chatEventInviteLinkCreated" => crate::i18n::tr_owned("own.profile.created_an_invite_link"),
-        "chatEventInviteLinkEdited" => crate::i18n::tr_owned("own.profile.edited_an_invite_link"),
-        "chatEventInviteLinkRevoked" => crate::i18n::tr_owned("own.profile.revoked_an_invite_link"),
+        "chatEventUsernameChanged" => {
+            let new_username = json_str(&action, "new_username").unwrap_or_default();
+            let old_username = json_str(&action, "old_username").unwrap_or_default();
+            if new_username.trim().is_empty() {
+                action_text = event_template(
+                    "EventLogRemovedGroupLink",
+                    "un1 removed the group link",
+                    &[("un1", &actor.name)],
+                    &[],
+                );
+            } else {
+                action_text = event_template(
+                    "EventLogChangedGroupLink",
+                    "un1 changed the group link:",
+                    &[("un1", &actor.name)],
+                    &[],
+                );
+                let link = format!("https://t.me/{}", new_username.trim());
+                let preview = (!old_username.trim().is_empty()).then(|| LinkPreview {
+                    site: crate::i18n::tr("EventLogPreviousLink", "Previous link"),
+                    description: format!("https://t.me/{}", old_username.trim()),
+                    ..Default::default()
+                });
+                let entity = TextEntity {
+                    kind: "textEntityTypeUrl".to_owned(),
+                    offset: 0,
+                    length: link.encode_utf16().count() as i32,
+                    url: link.clone(),
+                    ..Default::default()
+                };
+                bubble = Some(event_actor_text_view(
+                    bubble_id,
+                    date,
+                    &actor,
+                    link,
+                    preview,
+                    vec![entity],
+                ));
+            }
+        }
+        "chatEventMessageEdited" => {
+            let new_raw = action.get("new_message");
+            let old_raw = action.get("old_message");
+            let edited_is_text = new_raw
+                .or(old_raw)
+                .and_then(|message| message.pointer("/content/@type"))
+                .and_then(Value::as_str)
+                == Some("messageText");
+            action_text = event_template(
+                if edited_is_text {
+                    "EventLogEditedMessages"
+                } else {
+                    "EventLogEditedCaption"
+                },
+                if edited_is_text {
+                    "un1 edited this message:"
+                } else {
+                    "un1 edited caption:"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+            let raw = new_raw.or(old_raw);
+            if let Some(raw) = raw {
+                if let Some(mut view) = event_message_view(raw, bubble_id, users, chats, chat_title)
+                {
+                    let old_text = old_raw
+                        .and_then(|message| message.pointer("/content/text/text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if !old_text.trim().is_empty() {
+                        if let MessageContent::Text(text) = &mut view.content {
+                            text.preview = Some(LinkPreview {
+                                site: crate::i18n::tr(
+                                    "EventLogOriginalMessages",
+                                    "Original message",
+                                ),
+                                description: old_text.to_owned(),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                    bubble = Some(view);
+                }
+            }
+        }
+        "chatEventMessageDeleted" => {
+            action_text = event_template(
+                "EventLogDeletedMessages",
+                "un1 deleted this message:",
+                &[("un1", &actor.name)],
+                &[],
+            );
+            if let Some(raw) = action.get("message") {
+                bubble = event_message_view(raw, bubble_id, users, chats, chat_title);
+            }
+        }
+        "chatEventMessagePinned" => {
+            action_text = event_template(
+                "EventLogPinnedMessages",
+                "un1 pinned this message:",
+                &[("un1", &actor.name)],
+                &[],
+            );
+            if let Some(raw) = action.get("message") {
+                bubble = event_message_view(raw, bubble_id, users, chats, chat_title);
+            }
+        }
+        "chatEventMessageUnpinned" => {
+            action_text = event_template(
+                "EventLogUnpinnedMessages",
+                "un1 unpinned a message",
+                &[("un1", &actor.name)],
+                &[],
+            );
+            if let Some(raw) = action.get("message") {
+                bubble = event_message_view(raw, bubble_id, users, chats, chat_title);
+            }
+        }
+        "chatEventPollStopped" => {
+            let raw = action.get("message");
+            let is_quiz = raw
+                .and_then(|message| message.pointer("/content/poll/type/@type"))
+                .and_then(Value::as_str)
+                == Some("pollTypeQuiz");
+            action_text = event_template(
+                if is_quiz {
+                    "EventLogStopQuiz"
+                } else {
+                    "EventLogStopPoll"
+                },
+                if is_quiz {
+                    "un1 stopped the quiz:"
+                } else {
+                    "un1 stopped this poll:"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+            if let Some(raw) = raw {
+                bubble = event_message_view(raw, bubble_id, users, chats, chat_title);
+            }
+        }
+        "chatEventMemberJoined" => {
+            action_text = event_template(
+                if channel {
+                    "EventLogChannelJoined"
+                } else {
+                    "ActionAddUserSelfMega"
+                },
+                if channel {
+                    "un1 joined the channel"
+                } else {
+                    "un1 joined the group"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventMemberJoinedByInviteLink" => {
+            let folder = action
+                .get("via_chat_folder_invite_link")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if folder {
+                    "ActionInviteUserFolder"
+                } else {
+                    "ActionInviteUser"
+                },
+                if folder {
+                    "un1 joined the group via folder invite link"
+                } else {
+                    "un1 joined the group via invite link"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventMemberJoinedByRequest" => {
+            action_text = event_template(
+                "UserAcceptedToGroupAction",
+                "un1 was accepted into the group",
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventMemberLeft" => {
+            action_text = event_template(
+                if channel {
+                    "EventLogLeftChannel"
+                } else {
+                    "ActionLeftUser"
+                },
+                if channel {
+                    "un1 left the channel"
+                } else {
+                    "un1 left the group"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventMemberInvited" => {
+            let user_id = json_i64(&action, "user_id").unwrap_or(0);
+            let target = event_user_name(users, user_id);
+            action_text = event_template(
+                "ActionAddUser",
+                "un1 added un2",
+                &[("un1", &actor.name), ("un2", &target)],
+                &[],
+            );
+        }
+        "chatEventMemberPromoted" => {
+            let user_id = json_i64(&action, "user_id").unwrap_or(0);
+            let target = event_user_name(users, user_id);
+            let old_status = action.get("old_status");
+            let new_status = action.get("new_status");
+            let mut text = if member_status_type(new_status) == "chatMemberStatusCreator" {
+                event_template(
+                    "EventLogChangedOwnership",
+                    "transferred ownership to {0}",
+                    &[],
+                    &[("{0}", &target)],
+                )
+            } else {
+                let mut text = event_template(
+                    "EventLogPromoted",
+                    "changed privileges of {0}",
+                    &[],
+                    &[("{0}", &target)],
+                );
+                let lines = event_admin_rights_diff(old_status, new_status, channel);
+                if !lines.is_empty() {
+                    text.push_str("\n\n");
+                    text.push_str(&lines.join("\n"));
+                }
+                text
+            };
+            if text.is_empty() {
+                text = crate::i18n::tr_owned("own.profile.changed_administrators");
+            }
+            bubble = Some(event_actor_text_view(
+                bubble_id,
+                date,
+                &actor,
+                text,
+                None,
+                Vec::new(),
+            ));
+        }
+        "chatEventMemberRestricted" => {
+            let target = event_sender_name(action.get("member_id"), users, chats);
+            let target = if target.is_empty() {
+                event_user_name(users, json_i64(&action, "user_id").unwrap_or(0))
+            } else {
+                target
+            };
+            let old_status = action.get("old_status");
+            let new_status = action.get("new_status");
+            let new_kind = member_status_type(new_status);
+            let old_kind = member_status_type(old_status);
+            let text = if new_kind == "chatMemberStatusBanned" {
+                event_template(
+                    "EventLogChannelRestricted",
+                    "banned {0}",
+                    &[],
+                    &[("{0}", &target)],
+                )
+            } else if new_kind == "chatMemberStatusMember" && old_kind == "chatMemberStatusBanned" {
+                event_template(
+                    "EventLogChannelUnrestricted",
+                    "unbanned {0}",
+                    &[],
+                    &[("{0}", &target)],
+                )
+            } else {
+                let until = new_status
+                    .and_then(|value| json_i64(value, "restricted_until_date"))
+                    .unwrap_or(0);
+                let duration = event_restricted_duration(until);
+                let mut text = event_template(
+                    "EventLogRestrictedUntil",
+                    "changed permissions for {0}\n\nDuration: {1}",
+                    &[],
+                    &[("{0}", &target), ("{1}", &duration)],
+                );
+                let lines = event_member_rights_diff(
+                    status_permissions(old_status),
+                    status_permissions(new_status),
+                    status_allows(old_status),
+                    status_allows(new_status),
+                );
+                if !lines.is_empty() {
+                    text.push_str("\n\n");
+                    text.push_str(&lines.join("\n"));
+                }
+                text
+            };
+            bubble = Some(event_actor_text_view(
+                bubble_id,
+                date,
+                &actor,
+                text,
+                None,
+                Vec::new(),
+            ));
+        }
         "chatEventPermissionsChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_default_permissions")
+            let mut text = event_template(
+                "EventLogDefaultPermissions",
+                "changed default permissions",
+                &[],
+                &[],
+            );
+            let lines = event_member_rights_diff(
+                action.get("old_permissions"),
+                action.get("new_permissions"),
+                false,
+                false,
+            );
+            if !lines.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&lines.join("\n"));
+            }
+            bubble = Some(event_actor_text_view(
+                bubble_id,
+                date,
+                &actor,
+                text,
+                None,
+                Vec::new(),
+            ));
         }
-        "chatEventIsForumToggled" => crate::i18n::tr_owned("own.profile.turned_topics_on_or_off"),
-        "chatEventLinkedChatChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_linked_chat")
+        "chatEventMemberTagChanged" => {
+            let user_id = json_i64(&action, "user_id").unwrap_or(0);
+            let old_tag = json_str(&action, "old_tag").unwrap_or_default();
+            let new_tag = json_str(&action, "new_tag").unwrap_or_default();
+            let self_change = actor.user_id != 0 && actor.user_id == user_id;
+            let target = event_user_name(users, user_id);
+            let has_old = !old_tag.trim().is_empty();
+            let has_new = !new_tag.trim().is_empty();
+            action_text = match (self_change, has_old, has_new) {
+                (true, true, true) => event_template(
+                    "EventLogRankSelfEdit",
+                    "un1 changed their tag from {0} to {1}",
+                    &[("un1", &actor.name)],
+                    &[("{0}", old_tag), ("{1}", new_tag)],
+                ),
+                (true, false, true) => event_template(
+                    "EventLogRankSelfAdd",
+                    "un1 set their tag to {0}",
+                    &[("un1", &actor.name)],
+                    &[("{0}", new_tag)],
+                ),
+                (true, true, false) => event_template(
+                    "EventLogRankSelfRemove",
+                    "un1 removed their {0} tag",
+                    &[("un1", &actor.name)],
+                    &[("{0}", old_tag)],
+                ),
+                (false, true, true) => event_template(
+                    "EventLogRankEdit",
+                    "un1 changed un2’s tag from {0} to {1}",
+                    &[("un1", &actor.name), ("un2", &target)],
+                    &[("{0}", old_tag), ("{1}", new_tag)],
+                ),
+                (false, false, true) => event_template(
+                    "EventLogRankAdd",
+                    "un1 set un2’s tag to {0}",
+                    &[("un1", &actor.name), ("un2", &target)],
+                    &[("{0}", new_tag)],
+                ),
+                (false, true, false) => event_template(
+                    "EventLogRankRemove",
+                    "un1 removed un2’s {0} tag",
+                    &[("un1", &actor.name), ("un2", &target)],
+                    &[("{0}", old_tag)],
+                ),
+                _ => String::new(),
+            };
         }
         "chatEventAccentColorChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_appearance")
+            let old_color = json_i64(&action, "old_accent_color_id").unwrap_or(-1);
+            let new_color = json_i64(&action, "new_accent_color_id").unwrap_or(-1);
+            action_text = event_template(
+                "EventLogChangedColor",
+                "un1 changed channel color from {0} to {1}",
+                &[("un1", &actor.name)],
+                &[
+                    ("{0}", &old_color.to_string()),
+                    ("{1}", &new_color.to_string()),
+                ],
+            );
+        }
+        "chatEventProfileAccentColorChanged" => {
+            let old_color = json_i64(&action, "old_profile_accent_color_id").unwrap_or(-1);
+            let new_color = json_i64(&action, "new_profile_accent_color_id").unwrap_or(-1);
+            action_text = event_template(
+                "EventLogChangedProfileColorIcon",
+                "un1 changed channel profile color and icon from {0} to {1}",
+                &[("un1", &actor.name)],
+                &[
+                    ("{0}", &old_color.to_string()),
+                    ("{1}", &new_color.to_string()),
+                ],
+            );
+        }
+        "chatEventEmojiStatusChanged" => {
+            action_text = crate::i18n::tr_owned("own.profile.changed_the_appearance");
+        }
+        "chatEventAutomaticTranslationToggled" => {
+            let on = action
+                .get("has_automatic_translation")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogToggledAutotranslationOn"
+                } else {
+                    "EventLogToggledAutotranslationOff"
+                },
+                if on {
+                    "un1 enabled auto-translation"
+                } else {
+                    "un1 disabled auto-translation"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventAvailableReactionsChanged" => {
+            let old_value = action.get("old_available_reactions");
+            let new_value = action.get("new_available_reactions");
+            let old_all = old_value
+                .map(|value| {
+                    value.get("@type").and_then(Value::as_str) != Some("chatAvailableReactionsSome")
+                })
+                .unwrap_or(true)
+                || old_value
+                    .and_then(|value| value.get("reactions"))
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty);
+            let new_all = new_value
+                .map(|value| {
+                    value.get("@type").and_then(Value::as_str) != Some("chatAvailableReactionsSome")
+                })
+                .unwrap_or(true)
+                || new_value
+                    .and_then(|value| value.get("reactions"))
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty);
+            let old_summary = event_reactions_summary(old_value);
+            let new_summary = event_reactions_summary(new_value);
+            if old_all || new_all {
+                action_text = event_template(
+                    "ActionReactionsChanged",
+                    "un1 changed chat reactions\nfrom: {0} \nto: {1}",
+                    &[("un1", &actor.name)],
+                    &[("{0}", &old_summary), ("{1}", &new_summary)],
+                );
+            } else {
+                action_text = event_template(
+                    "ActionReactionsChangedList",
+                    "un1 changed chat reactions:\n{0}",
+                    &[("un1", &actor.name)],
+                    &[("{0}", &new_summary)],
+                );
+            }
+        }
+        "chatEventBackgroundChanged" => {
+            let has_new = action
+                .get("new_background")
+                .is_some_and(|value| !value.is_null());
+            action_text = event_template(
+                if has_new {
+                    "EventLogChangedWallpaper"
+                } else {
+                    "EventLogRemovedWallpaper"
+                },
+                if has_new {
+                    "un1 changed channel wallpaper"
+                } else {
+                    "un1 removed channel wallpaper"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventHasProtectedContentToggled" => {
+            let has = action
+                .get("has_protected_content")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                match (has, channel) {
+                    (true, true) => "ActionForwardsRestrictedChannel",
+                    (true, false) => "ActionForwardsRestrictedGroup",
+                    (false, true) => "ActionForwardsEnabledChannel",
+                    (false, false) => "ActionForwardsEnabledGroup",
+                },
+                match (has, channel) {
+                    (true, true) => "un1 restricted forwarding from this channel",
+                    (true, false) => "un1 restricted forwarding from this group",
+                    (false, true) => "un1 enabled forwarding from this channel",
+                    (false, false) => "un1 enabled forwarding from this group",
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventSignMessagesToggled" => {
+            let on = action
+                .get("sign_messages")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogToggledSignaturesOn"
+                } else {
+                    "EventLogToggledSignaturesOff"
+                },
+                if on {
+                    "un1 enabled signatures"
+                } else {
+                    "un1 disabled signatures"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventShowMessageSenderToggled" => {
+            let on = action
+                .get("show_message_sender")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogToggledSignaturesProfilesOn"
+                } else {
+                    "EventLogToggledSignaturesProfilesOff"
+                },
+                if on {
+                    "un1 enabled author profiles"
+                } else {
+                    "un1 disabled author profiles"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventStickerSetChanged" => {
+            let next = json_i64(&action, "new_sticker_set_id").unwrap_or(0);
+            action_text = event_template(
+                if next == 0 {
+                    "EventLogRemovedStickersSet"
+                } else {
+                    "EventLogChangedStickersSet"
+                },
+                if next == 0 {
+                    "un1 removed the group sticker set"
+                } else {
+                    "un1 changed the group sticker set"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventCustomEmojiStickerSetChanged" => {
+            let next = json_i64(&action, "new_sticker_set_id").unwrap_or(0);
+            action_text = event_template(
+                if next == 0 {
+                    "EventLogRemovedEmojiPack"
+                } else {
+                    "EventLogChangedEmojiPack"
+                },
+                if next == 0 {
+                    "un1 removed the group emoji set"
+                } else {
+                    "un1 changed the group emoji set"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventInvitesToggled" => {
+            let on = action
+                .get("can_invite_users")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogToggledInvitesOn"
+                } else {
+                    "EventLogToggledInvitesOff"
+                },
+                if on {
+                    "un1 enabled group invites"
+                } else {
+                    "un1 disabled group invites"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventIsAllHistoryAvailableToggled" => {
+            let on = action
+                .get("is_all_history_available")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogToggledInvitesHistoryOn"
+                } else {
+                    "EventLogToggledInvitesHistoryOff"
+                },
+                if on {
+                    "un1 made the group history visible for new members"
+                } else {
+                    "un1 made the group history hidden for new members"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventLinkedChatChanged" => {
+            let new_id = json_i64(&action, "new_linked_chat_id").unwrap_or(0);
+            let old_id = json_i64(&action, "old_linked_chat_id").unwrap_or(0);
+            let (target_id, key, fallback) = if new_id != 0 {
+                (
+                    new_id,
+                    if channel {
+                        "EventLogChangedLinkedGroup"
+                    } else {
+                        "EventLogChangedLinkedChannel"
+                    },
+                    if channel {
+                        "un1 made un2 the discussion group for this channel"
+                    } else {
+                        "un1 linked this group to un2"
+                    },
+                )
+            } else {
+                (
+                    old_id,
+                    if channel {
+                        "EventLogRemovedLinkedGroup"
+                    } else {
+                        "EventLogRemovedLinkedChannel"
+                    },
+                    if channel {
+                        "un1 removed the discussion group un2"
+                    } else {
+                        "un1 unlinked this group from un2"
+                    },
+                )
+            };
+            let target = chats
+                .get(target_id)
+                .map(|item| item.title.clone())
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| format!("#{target_id}"));
+            action_text = event_template(
+                key,
+                fallback,
+                &[("un1", &actor.name), ("un2", &target)],
+                &[],
+            );
+        }
+        "chatEventLocationChanged" => {
+            let new_location = action.get("new_location").filter(|value| !value.is_null());
+            let address = new_location
+                .and_then(|value| json_str(value, "address"))
+                .unwrap_or_default();
+            if !address.trim().is_empty() {
+                action_text = event_template(
+                    "EventLogChangedLocation",
+                    "un1 changed the group location to \"{0}\"",
+                    &[("un1", &actor.name)],
+                    &[("{0}", address)],
+                );
+            } else {
+                action_text = event_template(
+                    "EventLogRemovedLocation",
+                    "un1 removed the group location",
+                    &[("un1", &actor.name)],
+                    &[],
+                );
+            }
         }
         "chatEventSlowModeDelayChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_slow_mode")
+            let delay = json_i64(&action, "new_slow_mode_delay").unwrap_or(0);
+            if delay > 0 {
+                let unit = if delay < 60 {
+                    event_template(
+                        "SlowmodeSeconds",
+                        "{0}s",
+                        &[],
+                        &[("{0}", &delay.to_string())],
+                    )
+                } else if delay < 3_600 {
+                    event_template(
+                        "SlowmodeMinutes",
+                        "{0}m",
+                        &[],
+                        &[("{0}", &(delay / 60).to_string())],
+                    )
+                } else {
+                    event_template(
+                        "SlowmodeHours",
+                        "{0}h",
+                        &[],
+                        &[("{0}", &(delay / 3_600).to_string())],
+                    )
+                };
+                action_text = event_template(
+                    "EventLogToggledSlowmodeOn",
+                    "un1 set the slow mode timer to {0}",
+                    &[("un1", &actor.name)],
+                    &[("{0}", &unit)],
+                );
+            } else {
+                action_text = event_template(
+                    "EventLogToggledSlowmodeOff",
+                    "un1 disabled the slow mode",
+                    &[("un1", &actor.name)],
+                    &[],
+                );
+            }
         }
-        "chatEventHistoryHiddenChanged" => {
-            crate::i18n::tr_owned("own.profile.changed_the_chat_history_visibility")
+        "chatEventVideoChatCreated" => {
+            action_text = event_template(
+                if channel {
+                    "EventLogStartedLiveStream"
+                } else {
+                    "EventLogStartedVoiceChat"
+                },
+                if channel {
+                    "un1 started a live stream"
+                } else {
+                    "un1 started a video chat"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
         }
-        other => other.to_owned(),
+        "chatEventVideoChatEnded" => {
+            action_text = event_template(
+                if channel {
+                    "EventLogEndedLiveStream"
+                } else {
+                    "EventLogEndedVoiceChat"
+                },
+                if channel {
+                    "un1 ended the live stream"
+                } else {
+                    "un1 ended the video chat"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventVideoChatMuteNewParticipantsToggled" => {
+            let mute = action
+                .get("mute_new_participants")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if mute {
+                    "EventLogVoiceChatNotAllowedToSpeak"
+                } else {
+                    "EventLogVoiceChatAllowedToSpeak"
+                },
+                if mute {
+                    "un1 muted new video chat participants"
+                } else {
+                    "un1 allowed new video chat participants to speak"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventVideoChatParticipantIsMutedToggled" => {
+            let participant = event_sender_name(action.get("participant_id"), users, chats);
+            let muted = action
+                .get("is_muted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if muted {
+                    "EventLogVoiceChatMuted"
+                } else {
+                    "EventLogVoiceChatUnmuted"
+                },
+                if muted {
+                    "un1 muted un2 in a video chat"
+                } else {
+                    "un1 unmuted un2 in a video chat"
+                },
+                &[("un1", &actor.name), ("un2", &participant)],
+                &[],
+            );
+        }
+        "chatEventVideoChatParticipantVolumeLevelChanged" => {
+            let participant = event_sender_name(action.get("participant_id"), users, chats);
+            let level = json_i64(&action, "volume_level").unwrap_or(0);
+            let percent = (level as f64 / 100.0).round() as i64;
+            action_text = event_template(
+                "ActionVolumeChanged",
+                "un1 changed un2 volume to {0}%",
+                &[("un1", &actor.name), ("un2", &participant)],
+                &[("{0}", &percent.to_string())],
+            );
+        }
+        "chatEventIsForumToggled" => {
+            let on = action
+                .get("is_forum")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if on {
+                    "EventLogSwitchToForum"
+                } else {
+                    "EventLogSwitchToGroup"
+                },
+                if on {
+                    "un1 enabled topics"
+                } else {
+                    "un1 disabled topics"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventForumTopicCreated" => {
+            let name = action
+                .pointer("/topic_info/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "EventLogCreateTopic",
+                "un1 created topic un2",
+                &[("un1", &actor.name), ("un2", name)],
+                &[],
+            );
+        }
+        "chatEventForumTopicDeleted" => {
+            let name = action
+                .pointer("/topic_info/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "EventLogDeleteTopic",
+                "un1 deleted topic un2",
+                &[("un1", &actor.name), ("un2", name)],
+                &[],
+            );
+        }
+        "chatEventForumTopicEdited" => {
+            let old_name = action
+                .pointer("/old_topic_info/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let new_name = action
+                .pointer("/new_topic_info/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "EventLogEditTopic",
+                "un1 changed topic name from un2 to un3",
+                &[("un1", &actor.name), ("un2", old_name), ("un3", new_name)],
+                &[],
+            );
+        }
+        "chatEventForumTopicPinned" => {
+            let new_name = action
+                .pointer("/new_topic_info/name")
+                .and_then(Value::as_str);
+            let old_name = action
+                .pointer("/old_topic_info/name")
+                .and_then(Value::as_str);
+            if let Some(name) = new_name {
+                action_text = event_template(
+                    "EventLogPinTopic",
+                    "un1 pinned topic un2",
+                    &[("un1", &actor.name), ("un2", name)],
+                    &[],
+                );
+            } else if let Some(name) = old_name {
+                action_text = event_template(
+                    "EventLogUnpinTopic",
+                    "un1 unpinned topic un2",
+                    &[("un1", &actor.name), ("un2", name)],
+                    &[],
+                );
+            }
+        }
+        "chatEventForumTopicToggleIsClosed" => {
+            let closed = action
+                .pointer("/topic_info/is_closed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if closed {
+                    "TopicClosed2"
+                } else {
+                    "TopicRestarted2"
+                },
+                if closed {
+                    "{0} closed the topic"
+                } else {
+                    "{0} reopened the topic"
+                },
+                &[],
+                &[("{0}", &actor.name)],
+            );
+        }
+        "chatEventForumTopicToggleIsHidden" => {
+            let hidden = action
+                .pointer("/topic_info/is_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = event_template(
+                if hidden {
+                    "TopicHidden2"
+                } else {
+                    "TopicShown2"
+                },
+                if hidden {
+                    "un1 hid the general topic"
+                } else {
+                    "un1 unhid the general topic"
+                },
+                &[("un1", &actor.name)],
+                &[],
+            );
+        }
+        "chatEventInviteLinkDeleted" => {
+            let link = action
+                .pointer("/invite_link/invite_link")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "ActionDeletedInviteLink",
+                "un1 deleted the invite link {0}",
+                &[("un1", &actor.name)],
+                &[("{0}", link)],
+            );
+        }
+        "chatEventInviteLinkEdited" => {
+            let link = action
+                .pointer("/new_invite_link/invite_link")
+                .or_else(|| action.pointer("/invite_link/invite_link"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "ActionEditedInviteLinkToSame",
+                "un1 edited invite link {0}",
+                &[("un1", &actor.name)],
+                &[("{0}", link)],
+            );
+        }
+        "chatEventInviteLinkRevoked" => {
+            let link = action
+                .pointer("/invite_link/invite_link")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            action_text = event_template(
+                "ActionRevokedInviteLink",
+                "un1 revoked invite link {0}",
+                &[("un1", &actor.name)],
+                &[("{0}", link)],
+            );
+        }
+        "chatEventActiveUsernamesChanged" | "chatEventHistoryHiddenChanged" => {
+            action_text = crate::i18n::tr_owned("own.profile.changed_the_public_link");
+        }
+        "chatEventHasAggressiveAntiSpamEnabledToggled" => {
+            let on = action
+                .get("has_aggressive_anti_spam_enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            action_text = format!(
+                "{} {}",
+                actor.name,
+                if on {
+                    crate::i18n::tr("ChannelAntiSpam", "Aggressive Anti-Spam")
+                } else {
+                    crate::i18n::tr("ChannelAntiSpam", "Aggressive Anti-Spam")
+                }
+            );
+        }
+        _ => {
+            action_text = kind.to_owned();
+        }
+    }
+
+    let action_view =
+        (!action_text.trim().is_empty()).then(|| event_service_view(action_id, date, action_text));
+    GroupEventRow {
+        id,
+        date,
+        sender_user_id: actor.user_id,
+        sender_chat_id: actor.chat_id,
+        action: action_view,
+        message: bubble.map(Box::new),
     }
 }
 
