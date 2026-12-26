@@ -109,17 +109,6 @@ impl Preview {
     }
 }
 
-/// 头像缩略图旧管线只吃单值圆角：按显示矩形的最大圆角兜底。
-fn thumb_radius_pct(rect: Rect, radii: CornerRadius) -> u8 {
-    let short = rect.width().min(rect.height()).max(1.0);
-    let radius = radii.nw.max(radii.ne).max(radii.sw).max(radii.se);
-    if radius == 0 {
-        0
-    } else {
-        ((radius as f32 * 200.0 / short).ceil() as u8).clamp(1, 100)
-    }
-}
-
 #[derive(Default)]
 struct Entry {
     texture: Option<TextureHandle>,
@@ -259,11 +248,7 @@ pub fn request(ui: &Ui, rect: Rect, file_id: i32, priority: Priority) -> bool {
     }
     invalidate(file_id, None);
     mark_requested(file_id);
-    let photo = AvatarPhoto {
-        file_id,
-        ..AvatarPhoto::default()
-    };
-    crate::ui::components::avatars::paint(ui, rect, "", 0, Some(&photo), 0, false, priority);
+    crate::ui::components::avatars::request_download(file_id, priority);
     ui.ctx().request_repaint();
     true
 }
@@ -566,8 +551,6 @@ pub fn paint_fit(
     fit: Fit,
 ) -> Preview {
     pump(ui.ctx());
-    // 头像缩略图管线只能吃单值百分比，按最大的角兜底。
-    let thumb_pct = thumb_radius_pct(rect, radii);
     trim();
     if rect.width() < 1.0 || rect.height() < 1.0 || !ui.is_rect_visible(rect) {
         return Preview::none(LoadState::Unavailable);
@@ -592,15 +575,12 @@ pub fn paint_fit(
                 return Preview::none(LoadState::Failed);
             }
             if let Some(photo) = thumbnail {
-                let painted = crate::ui::components::avatars::paint(
+                let painted = crate::ui::components::avatars::paint_media_mini(
                     ui,
                     rect,
-                    "",
-                    0,
-                    Some(photo),
-                    thumb_pct,
-                    false,
-                    priority,
+                    photo,
+                    radii,
+                    matches!(fit, Fit::CoverTop),
                 );
                 return Preview {
                     state: LoadState::Pending,
@@ -630,30 +610,25 @@ pub fn paint_fit(
             let state = schedule_decode(key, &path);
             let mut painted = false;
             if photo.mini.is_some() {
-                painted = crate::ui::components::avatars::paint(
+                painted = crate::ui::components::avatars::paint_media_mini(
                     ui,
                     rect,
-                    "",
-                    0,
-                    Some(photo),
-                    thumb_pct,
-                    false,
-                    priority,
+                    photo,
+                    radii,
+                    matches!(fit, Fit::CoverTop),
                 );
             }
             return Preview { state, painted };
         }
-        let painted = crate::ui::components::avatars::paint(
+        let painted = crate::ui::components::avatars::paint_media_mini(
             ui,
             rect,
-            "",
-            0,
-            Some(photo),
-            thumb_pct,
-            false,
-            priority,
+            photo,
+            radii,
+            matches!(fit, Fit::CoverTop),
         );
         if photo.file_id > 0 {
+            crate::ui::components::avatars::request_download(photo.file_id, priority);
             mark_requested(photo.file_id);
         }
         return Preview {
@@ -663,20 +638,7 @@ pub fn paint_fit(
     }
 
     if allow_full && file_id > 0 {
-        let photo = AvatarPhoto {
-            file_id,
-            ..AvatarPhoto::default()
-        };
-        crate::ui::components::avatars::paint(
-            ui,
-            rect,
-            "",
-            0,
-            Some(&photo),
-            thumb_pct,
-            false,
-            priority,
-        );
+        crate::ui::components::avatars::request_download(file_id, priority);
         mark_requested(file_id);
         return Preview::none(download_state(file_id, local_path));
     }
@@ -869,29 +831,12 @@ fn draw_cover(
     let Some((width, height)) = size else {
         return;
     };
-    let uv = cover_uv_fit(width as f32, height as f32, rect, fit);
+    let uv = crate::ui::components::rounded_image::cover_uv(
+        egui::vec2(width as f32, height as f32),
+        rect.size(),
+        fit == Fit::CoverTop,
+    );
     crate::ui::components::rounded_image::paint(ui, rect, texture, uv, radii);
-}
-
-fn cover_uv_fit(texture_w: f32, texture_h: f32, rect: Rect, fit: Fit) -> Rect {
-    if texture_w <= 0.0 || texture_h <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    }
-    let texture_ratio = texture_w / texture_h;
-    let target_ratio = rect.width() / rect.height();
-    if texture_ratio > target_ratio {
-        let visible = target_ratio / texture_ratio;
-        let left = (1.0 - visible) * 0.5;
-        Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + visible, 1.0))
-    } else {
-        let visible = texture_ratio / target_ratio;
-        // 竖向裁切（长图预览）：默认居中，CoverTop 贴顶——先把截图抬头露出来。
-        let top = match fit {
-            Fit::Cover => (1.0 - visible) * 0.5,
-            Fit::CoverTop => 0.0,
-        };
-        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + visible))
-    }
 }
 
 fn key_for(file_id: i32, path: &Path) -> i64 {

@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, Pos2, Rect, TextureHandle, TextureOptions, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, TextureHandle, TextureOptions, Vec2};
 
 use crate::store::models::AvatarPhoto;
 use crate::tdlib::queue::Priority;
@@ -66,12 +66,10 @@ const SYNC_DECODE_SIDE: f32 = 64.0;
 struct Entry {
     /// 每个圆角档位烘好的大图贴图（100% = 圆形，0 = 方）。
     textures: HashMap<u8, TextureHandle>,
-    /// 每个圆角档位烘好的 minithumbnail 贴图。
-    mini_textures: HashMap<u8, TextureHandle>,
     /// 大图解码结果（未烘焙遮罩的原始 RGBA），烘焙完还留着复用其它档位。
     rgba: Option<Vec<u8>>,
-    /// minithumbnail 解码结果（解一次，按档位复用）。
-    mini_rgba: Option<Vec<u8>>,
+    /// minithumbnail 的原始比例磨砂贴图：按目标矩形 cover 裁切，不再预先裁成方形。
+    mini_texture: Option<TextureHandle>,
     /// 当前 `rgba` 来自哪个本地文件（过滤过期解码结果用）。
     source: Option<PathBuf>,
     /// 已提交给后台线程、还没回来的文件路径。
@@ -272,8 +270,7 @@ pub fn pump(ctx: &egui::Context) {
                     entry.decode_failed = false;
                     // 大图到了：旧的圆角贴图作废，下帧按当前档位重烘；minithumbnail 可以释放。
                     entry.textures.clear();
-                    entry.mini_textures.clear();
-                    entry.mini_rgba = None;
+                    entry.mini_texture = None;
                 }
                 None => {
                     // 文件字节在、但解不出来：等新的 updateFile 换路径，不要每帧重试。
@@ -341,12 +338,8 @@ pub fn decode_to_rgba(bytes: &[u8]) -> Option<Vec<u8>> {
     let scale = TEX as f32 / side;
     let new_w = ((width as f32 * scale).round() as u32).max(1);
     let new_h = ((height as f32 * scale).round() as u32).max(1);
-    let resized = image::imageops::resize(
-        &image,
-        new_w,
-        new_h,
-        image::imageops::FilterType::Triangle,
-    );
+    let resized =
+        image::imageops::resize(&image, new_w, new_h, image::imageops::FilterType::Triangle);
     let off_x = (new_w as i32 - TEX as i32) / 2;
     let off_y = (new_h as i32 - TEX as i32) / 2;
     let mut out = vec![0u8; TEX * TEX * 4];
@@ -451,56 +444,125 @@ fn remember_full_key(photo: &AvatarPhoto, key: i64) {
     });
 }
 
-fn mini_texture(
+/// minithumbnail 的原始比例磨砂贴图（宽高比不变，边长 ≤ `FROST_MAX`）。
+///
+/// 这里不再把底图预裁成方形：方形贴图铺进宽图 / 竖图时只能拉伸。
+/// 调用方按当前显示矩形做 cover 裁切（见 [rounded_image::cover_uv]）。
+fn mini_texture_of(
     ctx: &egui::Context,
     key: i64,
-    bucket: u8,
     photo: &AvatarPhoto,
     frame: u64,
-) -> Option<egui::TextureId> {
+) -> Option<(egui::TextureId, Vec2)> {
     ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
         let entry = entries.entry(key).or_default();
         entry.used = frame;
-        if entry.mini_rgba.is_none() && !entry.mini_failed {
-            // minithumbnail 是真正的低清底图（几十像素，要放大十几倍）：先烘成磨砂面，
-            // 大图上屏前它是一层平滑的色雾，而不是被放大的马赛克。
+        if entry.mini_texture.is_none() && !entry.mini_failed {
             match photo
                 .mini
                 .as_deref()
-                .and_then(|bytes| crate::ui::components::mini_thumb::frosted_square(bytes, TEX))
+                .and_then(crate::ui::components::mini_thumb::frosted_rgba)
             {
-                Some(rgba) => entry.mini_rgba = Some(rgba),
-                None => entry.mini_failed = true,
+                Some((width, height, rgba)) if width > 0 && height > 0 => {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [width as usize, height as usize],
+                        &rgba,
+                    );
+                    let texture = ctx.load_texture(
+                        format!("avatar-mini-{key}"),
+                        image,
+                        TextureOptions::LINEAR,
+                    );
+                    entry.mini_texture = Some(texture);
+                }
+                _ => entry.mini_failed = true,
             }
         }
-        if let Some(rgba) = entry.mini_rgba.take() {
-            if !entry.mini_textures.contains_key(&bucket) {
-                let tex = bake(ctx, "avatar-mini", key, bucket, &rgba);
-                entry.mini_textures.insert(bucket, tex);
-            }
-            entry.mini_rgba = Some(rgba);
-        }
-        entry.mini_textures.get(&bucket).map(|tex| tex.id())
+        entry
+            .mini_texture
+            .as_ref()
+            .map(|texture| (texture.id(), texture.resolution_vec2()))
     })
 }
 
-/// 方形 minithumbnail 贴图（不做圆角），交给调用方按几何形状裁剪。
-///
-/// 剧透遮罩要的不是「圆角贴图」：贴图的圆角是按纹理像素烘焙的，放大十几倍后
-/// 与屏幕上的 10pt 圆角对不上，圆角外侧就会漏出一圈底色。
-pub fn mini_texture_square(ui: &egui::Ui, photo: Option<&AvatarPhoto>) -> Option<egui::TextureId> {
-    let photo = photo?;
-    let key = cache_key(photo)?;
-    let frame = FRAME.with(|f| *f.borrow());
-    mini_texture(ui.ctx(), key, 0, photo, frame)
+/// 只有 minithumbnail 时（没有可下载文件）也能按内容拿到稳定的缓存键。
+fn mini_only_key(bytes: &[u8]) -> i64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    -((hash & 0x7fff_ffff_ffff_ffff).max(1) as i64)
 }
 
-/// 只画 minithumbnail 的磨砂版本：给剧透遮罩用。
+/// 缓存键：优先用 `file_id` / `photo.id`；两者都没有但带 base64 底图时按内容哈希兜底。
+fn cache_key_or_mini(photo: &AvatarPhoto) -> Option<i64> {
+    cache_key(photo).or_else(|| photo.mini.as_deref().map(mini_only_key))
+}
+
+/// 把百分比圆角换算成当前显示矩形的像素圆角（与原先烘焙在方形贴图上的半径一致）。
+fn radii_from_pct(rect: Rect, radius_pct: u8) -> CornerRadius {
+    let radius = rect.width().min(rect.height()) * 0.5 * (radius_pct.min(100) as f32 / 100.0);
+    CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8)
+}
+
+/// 把 minithumbnail 按 cover 等比铺满 `rect`（`align_top` 时贴顶）并按 `radii` 裁剪。
+fn paint_mini_cover(
+    ui: &egui::Ui,
+    rect: Rect,
+    key: i64,
+    photo: &AvatarPhoto,
+    radii: CornerRadius,
+    align_top: bool,
+    frame: u64,
+) -> bool {
+    let Some((texture, size)) = mini_texture_of(ui.ctx(), key, photo, frame) else {
+        return false;
+    };
+    let uv = crate::ui::components::rounded_image::cover_uv(size, rect.size(), align_top);
+    crate::ui::components::rounded_image::paint(ui, rect, texture, uv, radii);
+    true
+}
+
+/// 取原始比例的 minithumbnail 磨砂贴图（id + 像素尺寸），供调用方自行做 cover 裁切。
 ///
-/// 与 [paint] 的区别是**即使大图已就绪也只用 minithumbnail**——剧透只能露出模糊构图，
-/// 不能因为本地已经有原图就把清晰内容透出来。没有 minithumbnail 时返回 false，
-/// 调用方自己铺一层中性底色。
+/// 剧透遮罩等「即使大图已就绪也只用 minithumbnail」的场景直接用它，再由调用方按
+/// 显示矩形计算 uv；贴图不带烘焙圆角。
+pub fn mini_texture_cover(
+    ui: &egui::Ui,
+    photo: Option<&AvatarPhoto>,
+) -> Option<(egui::TextureId, Vec2)> {
+    let photo = photo?;
+    let key = cache_key_or_mini(photo)?;
+    let frame = FRAME.with(|f| *f.borrow());
+    mini_texture_of(ui.ctx(), key, photo, frame)
+}
+
+/// 消息媒体格的 minithumbnail 底图：按显示矩形 cover 裁切、按 `radii` 圆角裁剪。
+///
+/// 只负责绘制；下载 / 解码由调用方的媒体状态机负责。
+pub fn paint_media_mini(
+    ui: &egui::Ui,
+    rect: Rect,
+    photo: &AvatarPhoto,
+    radii: CornerRadius,
+    align_top: bool,
+) -> bool {
+    if !ui.is_rect_visible(rect) {
+        return false;
+    }
+    let Some(key) = cache_key_or_mini(photo) else {
+        return false;
+    };
+    let frame = FRAME.with(|f| *f.borrow());
+    paint_mini_cover(ui, rect, key, photo, radii, align_top, frame)
+}
+
+/// 只画 minithumbnail 的磨砂版本（按显示矩形 cover 裁切）：给会话列表尾部小图等场景用。
+///
+/// 与 [paint] 的区别是**即使大图已就绪也只用 minithumbnail**。没有 minithumbnail
+/// 时返回 false，调用方自己铺中性底色。
 pub fn paint_mini(ui: &egui::Ui, rect: Rect, photo: Option<&AvatarPhoto>, radius_pct: u8) -> bool {
     let Some(photo) = photo else {
         return false;
@@ -508,21 +570,12 @@ pub fn paint_mini(ui: &egui::Ui, rect: Rect, photo: Option<&AvatarPhoto>, radius
     if !ui.is_rect_visible(rect) {
         return false;
     }
-    let Some(key) = cache_key(photo) else {
+    let Some(key) = cache_key_or_mini(photo) else {
         return false;
     };
-    let bucket = (radius_pct.min(100) / 5) * 5;
     let frame = FRAME.with(|f| *f.borrow());
-    let Some(id) = mini_texture(ui.ctx(), key, bucket, photo, frame) else {
-        return false;
-    };
-    ui.painter().image(
-        id,
-        rect,
-        Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
-    true
+    let radii = radii_from_pct(rect, radius_pct);
+    paint_mini_cover(ui, rect, key, photo, radii, false, frame)
 }
 
 /// 已注销 / 空账户头像的归档灰渐变
@@ -620,7 +673,7 @@ pub fn paint(
     let mut painted = false;
 
     if let Some(photo) = photo {
-        if let Some(key) = cache_key(photo) {
+        if let Some(key) = cache_key_or_mini(photo) {
             // 1) 大图已解码：按当前圆角档位烘焙后直接画。
             //
             //    当前档位的文件还没下载、但同一张照片的其它档位已经有完整像素时
@@ -658,17 +711,11 @@ pub fn paint(
                 }
             }
             if !full_ready {
-                if let Some(id) = mini_texture(ctx, key, bucket, photo, frame) {
-                    // 3) minithumbnail 兜底：分辨率低但已经是这张照片的真实画面；
-                    //    大图还没到时仍要排下载 / 解码，不能因为「已经有画面」就不升级
-                    ui.painter().image(
-                        id,
-                        rect,
-                        Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                    painted = true;
-                }
+                // 3) minithumbnail 兜底：分辨率低但已经是这张照片的真实画面；
+                //    按当前显示矩形 cover 裁切（不再把方图拉成宽图 / 竖图）。
+                //    大图还没到时仍要排下载 / 解码，不能因为「已经有画面」就不升级。
+                let radii = radii_from_pct(rect, radius_pct);
+                painted = paint_mini_cover(ui, rect, key, photo, radii, false, frame);
                 // 4) 大图没到：排下载 / 解码（minithumbnail 只是临时兜底）
                 schedule(photo, key, priority, frame);
             }
@@ -756,8 +803,7 @@ fn sync_decode_ready_file(photo: &AvatarPhoto, key: i64, frame: u64) -> bool {
                     entry.failed_at = None;
                     entry.decode_failed = false;
                     entry.textures.clear();
-                    entry.mini_textures.clear();
-                    entry.mini_rgba = None;
+                    entry.mini_texture = None;
                 });
                 true
             }

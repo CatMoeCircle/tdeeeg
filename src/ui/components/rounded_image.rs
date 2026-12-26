@@ -7,8 +7,34 @@
 //! 用法：[paint] 画贴图；[rounded_perimeter] 供需要自建三角扇的地方（渐变底）复用。
 
 use eframe::egui::{
-    pos2, vec2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, TextureId, Ui,
+    pos2, vec2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, TextureId, Ui, Vec2,
 };
+
+/// `object-fit: cover` 的 uv 区间：按原比例等比铺满目标矩形并裁掉多余部分。
+///
+/// 默认居中裁切；`align_top` 为真时纵向贴顶（长截图预览先露出抬头）。
+pub fn cover_uv(image_size: Vec2, target_size: Vec2, align_top: bool) -> Rect {
+    if image_size.x <= 0.0 || image_size.y <= 0.0 || target_size.x <= 0.0 || target_size.y <= 0.0 {
+        return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    }
+    let image_ratio = image_size.x / image_size.y;
+    let target_ratio = target_size.x / target_size.y;
+    if image_ratio > target_ratio {
+        // 原图更宽：左右裁切，居中。
+        let visible = target_ratio / image_ratio;
+        let left = (1.0 - visible) * 0.5;
+        Rect::from_min_max(pos2(left, 0.0), pos2(left + visible, 1.0))
+    } else {
+        // 原图更高：上下裁切，默认居中，长截图可贴顶。
+        let visible = image_ratio / target_ratio;
+        let top = if align_top {
+            0.0
+        } else {
+            (1.0 - visible) * 0.5
+        };
+        Rect::from_min_max(pos2(0.0, top), pos2(1.0, top + visible))
+    }
+}
 
 /// 圆角矩形外沿的采样点（顺时针，从左上圆角结束点开始）。
 ///

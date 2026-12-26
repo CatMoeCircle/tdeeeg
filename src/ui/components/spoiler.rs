@@ -151,8 +151,8 @@ pub fn media_style() -> Style {
 
 /// 媒体剧透：模糊缩略图 + 0x54 黑底 + 白色粒子（媒体 spoiler 画法）。
 ///
-/// 底图只用 minithumbnail 的磨砂版本（[crate::ui::components::avatars::mini_texture_square]），
-/// 并按显示矩形的圆角几何裁剪：本地原图已就绪也不能透出来，圆角外也不能漏底色。
+/// 底图只用 minithumbnail 的磨砂版本（[crate::ui::components::avatars::mini_texture_cover]），
+/// 按显示矩形 cover 裁切并按其圆角几何裁剪：本地原图已就绪也不能透出来，圆角外也不能漏底色。
 /// 没有缩略图时铺一层中性深灰，保证不露底图。
 pub fn paint_media(
     ui: &Ui,
@@ -208,21 +208,20 @@ fn paint_media_on(
     seed: u64,
     hole: Option<RevealHole>,
 ) {
-    let texture = crate::ui::components::avatars::mini_texture_square(ui, photo);
+    let texture = crate::ui::components::avatars::mini_texture_cover(ui, photo);
     let quads = hole.map(|hole| ring_quads(rect, radii, hole.radius));
     match texture {
-        Some(texture) => match &quads {
-            Some(quads) => paint_ring_textured(painter, rect, quads, texture),
-            None => {
-                crate::ui::components::rounded_image::paint_on(
-                    painter,
-                    rect,
-                    texture,
-                    Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                    radii,
-                );
+        Some((texture, size)) => {
+            let uv = crate::ui::components::rounded_image::cover_uv(size, rect.size(), false);
+            match &quads {
+                Some(quads) => paint_ring_textured(painter, rect, quads, texture, uv),
+                None => {
+                    crate::ui::components::rounded_image::paint_on(
+                        painter, rect, texture, uv, radii,
+                    );
+                }
             }
-        },
+        }
         None => {
             let fill =
                 crate::theme::blend(crate::theme::card_bg(), crate::theme::text_primary(), 0.2);
@@ -338,14 +337,15 @@ fn paint_ring_textured(
     rect: Rect,
     quads: &[[Pos2; 4]],
     texture: egui::TextureId,
+    uv: Rect,
 ) {
     if quads.is_empty() || rect.width() < 0.5 || rect.height() < 0.5 {
         return;
     }
     let uv_at = |point: Pos2| {
         Pos2::new(
-            (point.x - rect.left()) / rect.width(),
-            (point.y - rect.top()) / rect.height(),
+            uv.left() + (point.x - rect.left()) / rect.width() * uv.width(),
+            uv.top() + (point.y - rect.top()) / rect.height() * uv.height(),
         )
     };
     let mut mesh = egui::Mesh::with_texture(texture);

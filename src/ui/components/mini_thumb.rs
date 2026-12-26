@@ -10,7 +10,7 @@
 //! 之后的放大是对一片平滑色场做线性采样，放大多少倍都不会再出现马赛克。
 //!
 //! 调用方（`avatars` / `music_player` / `story_viewer` / `profile_content`）只把结果
-//! 当普通贴图画出去，不需要再关心放大倍数。
+//! 当普通贴图画出去，并按目标矩形做 cover 裁切，不需要再关心放大倍数。
 
 use image::imageops::FilterType;
 use image::RgbaImage;
@@ -21,20 +21,6 @@ pub const FROST_MAX: u32 = 64;
 /// 高斯 sigma 相对边长的比例（约 1/16 边长）：足以抹掉 minithumbnail 的像素结构
 /// （源图一个像素放大后是 5~10pt 的一块马赛克），又保留「哪儿亮哪儿暗」的构图。
 const FROST_SIGMA_RATIO: f32 = 1.0 / 16.0;
-
-/// 图片字节 → `side × side` 正方形磨砂 RGBA（cover 居中裁切，等价 CSS `object-fit: cover`）。
-///
-/// 缓冲区形状与 `avatars::decode_to_rgba` 一致（边长 `side` 的方图），
-/// 现成的圆角遮罩 / 贴图烘焙可以直接复用。
-pub fn frosted_square(bytes: &[u8], side: usize) -> Option<Vec<u8>> {
-    if side == 0 {
-        return None;
-    }
-    let image = crate::ui::components::image_decode::decode_rgba(bytes).ok()?;
-    let frosted = frost(&cover_square(&image));
-    let side = side.min(u32::MAX as usize) as u32;
-    Some(image::imageops::resize(&frosted, side, side, FilterType::Triangle).into_raw())
-}
 
 /// 图片字节 → 磨砂后的 `(宽, 高, RGBA)`（不裁切、保持长宽比）。
 ///
@@ -69,16 +55,4 @@ fn frost(image: &RgbaImage) -> RgbaImage {
     // sigma 下限 1.0：即使源图只有几像素也要糊开，否则「磨砂」退化成原样放大。
     let sigma = (small.width().max(small.height()) as f32 * FROST_SIGMA_RATIO).max(1.0);
     image::imageops::blur(&small, sigma)
-}
-
-/// cover 语义的中心方形裁切（短边为准），短边不足时原样返回。
-fn cover_square(image: &RgbaImage) -> RgbaImage {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 {
-        return RgbaImage::new(1, 1);
-    }
-    let side = width.min(height);
-    let x = (width - side) / 2;
-    let y = (height - side) / 2;
-    image::imageops::crop_imm(image, x, y, side, side).to_image()
 }
