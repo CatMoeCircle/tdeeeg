@@ -1585,80 +1585,6 @@ fn spoiler_text_message(id: i64, date: i64) -> MessageView {
     )
 }
 
-/// 引用块样例：两段引用块 + 中间普通行，覆盖 blockquote / mention / hashtag 实体。
-///
-/// 段落级引用按 UTF-16 code unit 计算 offset / length；全部文案均为占位测试内容。
-fn quote_block_message(id: i64, date: i64) -> MessageView {
-    let quote_one = [
-        "[引用块标题]：示例引用文本",
-        "[条目一]：#标签A",
-        "[条目二]：#标签B",
-        "[条目三]：#标签C",
-        "[条目四]：引用段落结束",
-    ]
-    .join("\n");
-    let plain = "普通行：@demo_user_a";
-    let quote_two = ["tags:", "#标签D #标签E #标签F"].join("\n");
-    let text = format!("{quote_one}\n{plain}\n{quote_two}");
-    let u16_len = |s: &str| s.encode_utf16().count();
-    let entity = |kind: &str, offset: usize, length: usize| TextEntity {
-        kind: kind.to_owned(),
-        offset: offset as i32,
-        length: length as i32,
-        ..Default::default()
-    };
-    let one_len = u16_len(&quote_one);
-    let plain_len = u16_len(plain);
-    let two_start = one_len + 1 + plain_len + 1;
-    let mention_at = plain.find('@').unwrap_or(plain.len());
-    let mut entities = vec![
-        entity("textEntityTypeBlockquote", 0, one_len),
-        entity(
-            "textEntityTypeMention",
-            one_len + 1 + u16_len(&plain[..mention_at]),
-            u16_len(&plain[mention_at..]),
-        ),
-        entity("textEntityTypeBlockquote", two_start, u16_len(&quote_two)),
-    ];
-    let mut cursor = 0usize;
-    for line in quote_one.split('\n') {
-        if let Some(hash) = line.find('#') {
-            entities.push(entity(
-                "textEntityTypeHashtag",
-                cursor + u16_len(&line[..hash]),
-                u16_len(&line[hash..]),
-            ));
-        }
-        cursor += u16_len(line) + 1;
-    }
-    let mut cursor = two_start;
-    for line in quote_two.split('\n') {
-        if !line.starts_with('#') {
-            cursor += u16_len(line) + 1;
-            continue;
-        }
-        let mut col = 0usize;
-        for word in line.split(' ') {
-            if word.starts_with('#') {
-                entities.push(entity("textEntityTypeHashtag", cursor + col, u16_len(word)));
-            }
-            col += u16_len(word) + 1;
-        }
-        cursor += u16_len(line) + 1;
-    }
-    msg(
-        id,
-        false,
-        "测试用户B",
-        MessageContent::Text(TextContent {
-            text,
-            preview: None,
-            entities,
-        }),
-        date,
-    )
-}
-
 /// 剧透照片样例：media.spoiler = true（演示粒子遮罩 + 点击揭示）。
 fn spoiler_photo_message(id: i64, date: i64) -> MessageView {
     let mut view = photo_msg(id, false, "own.common.me", "剧透照片", 900, 600, 0, date);
@@ -2761,10 +2687,9 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(service_msg_with(59, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageChatSetMessageAutoDeleteTime", "message_auto_delete_time": 604800 }), today + 840));
     views.push(service_msg_with(60, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageScreenshotTaken" }), today + 900));
 
-    // 61. 清单；62. 行内代码；63. 引用块。
+    // 61. 清单；62. 行内代码（原 63 引用块样例已移除，编号 64+ 保持不变）。
     views.push(checklist_msg(61, "测试用户C", today + 960));
     views.push(code_text_msg(62, "测试机器人", today + 1020));
-    views.push(quote_block_message(63, today + 1080));
 
     // 64–79. 长尾卡片：RawContent 的全部通用形态（字段只给占位，缺失走通用摘要）。
     let raw_cases: [(&str, serde_json::Value); 16] = [
