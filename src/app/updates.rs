@@ -979,6 +979,15 @@ impl App {
                     self.send(td::get_authorization_state().with_extra("auth_state"));
                 }
             }
+            // TDLib 初始化失败（setTdlibParameters 等）没有 @extra：例如数据目录不可写、
+            // 数据库被另一个实例占用时 TDLib 只回一条 error 并停在 WaitTdlibParameters。
+            // 不接这条错误，界面就永远停在「加载 TDLib」开屏；交给开屏错误态
+            // （已有「重试 / 登录设置」两个入口）。
+            if extra.is_empty() && matches!(self.auth.state, AuthState::WaitTdlibParameters) {
+                eprintln!("[tdlib] TDLib 初始化失败，开屏进入错误态（{code}）：{message}");
+                self.boot_error = Some(format!("{message}（错误码 {code}）"));
+                return;
+            }
             // 其它后台请求（getMe / getContacts / getUser）只记日志，不打断用户
             return;
         }

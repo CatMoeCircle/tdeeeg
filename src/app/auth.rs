@@ -31,10 +31,19 @@ impl App {
                     match tdlib::set_tdlib_parameters(&self.accounts.active_dir(), &config) {
                         Ok(request) => {
                             eprintln!("[tdlib] 发送 setTdlibParameters");
-                            self.send(request);
-                            // 就永远不生效（TDLib 不持久化代理）。这里在参数提交后立刻
-                            // 应用一次，保证自动登录/新账户都走设置里的代理。
-                            self.apply_saved_proxy();
+                            // 发送失败（客户端已不在等）不能只打一行日志：否则授权态
+                            // 停在 WaitTdlibParameters，开屏会一直转圈。
+                            match self.send_result(request) {
+                                Ok(()) => {
+                                    // 代理在参数提交后立刻应用一次，保证自动登录/新账户
+                                    // 都走设置里的代理（TDLib 不持久化代理）。
+                                    self.apply_saved_proxy();
+                                }
+                                Err(error) => {
+                                    eprintln!("[tdlib] 发送 setTdlibParameters 失败: {error}");
+                                    self.boot_error = Some(error);
+                                }
+                            }
                         }
                         Err(e) => {
                             eprintln!("[tdlib] 构造 setTdlibParameters 失败: {e}");
