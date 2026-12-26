@@ -79,6 +79,13 @@ pub const BUBBLE_MAX: f32 = 460.0;
 pub(crate) const BUBBLE_RADIUS: u8 = 12;
 /// 非对称圆角时分组末行 / 单条消息的尾部小圆角（入站左下、出站右下）。
 pub(crate) const BUBBLE_TAIL_RADIUS: u8 = 4;
+/// 官方 Android 非媒体气泡的尾巴参数（dp 当 pt）：椭圆半径 6.5 × 10，
+/// 弧心在气泡侧缘外 6.5、底边上 11；弧从侧缘起扫 83°，底边起点距侧缘 5.4。
+const BUBBLE_TAIL_RX: f32 = 6.5;
+const BUBBLE_TAIL_RY: f32 = 10.0;
+const BUBBLE_TAIL_ROOT_H: f32 = 11.0;
+const BUBBLE_TAIL_BOTTOM_INSET: f32 = 5.4;
+const BUBBLE_TAIL_SWEEP: f32 = 83.0;
 /// 非对称圆角时连续消息之间的小圆角（分组首行底角 / 分组末行顶角 / 中间行上下角）。
 pub(crate) const BUBBLE_JOIN_RADIUS: u8 = 6;
 /// 本帧气泡圆角 / 对称开关在 egui 临时数据里的 key（与头像圆角同一套办法）。
@@ -375,6 +382,102 @@ pub(crate) fn bubble_corner(ui: &Ui, outgoing: bool) -> egui::CornerRadius {
 /// 由 [`centered_row`] 画服务消息同款 notice 底。
 pub(crate) fn is_centered_message(msg: &MessageView) -> bool {
     msg.shape() == Shape::Centered || raw::is_unsupported_message(msg)
+}
+
+/// 入站消息气泡左下角向头像方向外凸的 Telegram 尾巴。
+///
+/// 入站贴左下（头像侧），出站镜像贴右下；`show` 为真且在非对称圆角模式下才画。
+/// 形状照官方 Android 非媒体气泡的尾巴路径：从气泡侧缘画**一段**椭圆弧向外下
+/// 弯出，弧在底边上方收住后斜接到底边起点，再沿平直底边接回气泡圆角。
+/// 关键是单段弧；两段圆角在左侧拼接会形成朝左的尖点。
+/// `stroke` 只描外轮廓（设置预览的气泡带 1pt 描边，聊天区传 `Stroke::NONE`）。
+pub(crate) fn paint_bubble_tail(
+    ui: &Ui,
+    rect: egui::Rect,
+    fill: egui::Color32,
+    radius: u8,
+    symmetrical: bool,
+    outgoing: bool,
+    show: bool,
+    stroke: egui::Stroke,
+) {
+    if !show || symmetrical {
+        return;
+    }
+    let corner = BUBBLE_TAIL_RADIUS.min(radius.min(24)) as f32;
+    if corner <= 0.0 || rect.width() <= corner || rect.height() <= BUBBLE_TAIL_ROOT_H {
+        return;
+    }
+    let side = if outgoing { 1.0 } else { -1.0 };
+    let ppp = ui.ctx().pixels_per_point().max(0.1);
+    // 左右气泡的亚像素相位不同会让镜像后的尾巴看起来一高一低、一边更尖；
+    // 侧缘和底边对齐到物理像素网格后再做镜像，左右尾巴的光栅轮廓才一致。
+    let snap = |value: f32| (value * ppp).round() / ppp;
+    let edge = snap(if outgoing { rect.right() } else { rect.left() });
+    // 路径填充的羽化边比 Frame 圆角矩形多探出半个物理像素；尾巴底边上收
+    // 半像素，视觉上才真正与气泡底边齐平，不会在下方多出一行浅色像素。
+    let bottom = snap(rect.bottom()) - 0.5 / ppp;
+    let root_y = bottom - BUBBLE_TAIL_ROOT_H;
+    // 底边接到气泡底部圆角的**内侧**端点（左侧 +corner、右侧 -corner）。
+    let join = egui::pos2(edge - side * corner, bottom);
+
+    // 单个椭圆弧：圆心在气泡侧缘之外，θ=0 是气泡侧缘上的起点，扫到 83° 时接近底边。
+    let cx = edge + side * BUBBLE_TAIL_RX;
+    let sweep = BUBBLE_TAIL_SWEEP.to_radians();
+    let mut outline = vec![egui::pos2(edge, root_y)];
+    outline.extend((1..=16).map(|i| {
+        let theta = sweep * i as f32 / 16.0;
+        egui::pos2(
+            cx - side * BUBBLE_TAIL_RX * theta.cos(),
+            root_y + BUBBLE_TAIL_RY * theta.sin(),
+        )
+    }));
+    // 弧尾斜接到底边起点（官方路径的 close 段），再沿底边接到气泡圆角起点。
+    outline.push(egui::pos2(edge + side * BUBBLE_TAIL_BOTTOM_INSET, bottom));
+    outline.push(join);
+    // epaint 对闭合 PathShape 会先统一绕向，再从首顶点做扇形三角化。尾巴沿弧线
+    // 是凹多边形，只有气泡内侧的 join 能作为有效扇心；若从 root 起扇，出站路径
+    // 会跨过凹弧多填 1–2px，而入站路径反转后恰好从 join 起扇，左右尾巴就不一致。
+    // 因此填充路径固定以 join 为首点并保持顺时针，避免 epaint 再反转首点；描边仍
+    // 按 root → 弧 → join 的外轮廓绘制。
+    let mut fill_outline = Vec::with_capacity(outline.len());
+    fill_outline.push(join);
+    if outgoing {
+        fill_outline.extend_from_slice(&outline[..outline.len() - 1]);
+    } else {
+        fill_outline.extend(outline[..outline.len() - 1].iter().rev().copied());
+    }
+    ui.painter().add(egui::Shape::Path(egui::epaint::PathShape {
+        points: fill_outline,
+        closed: true,
+        fill,
+        stroke: egui::Stroke::NONE.into(),
+    }));
+    if stroke != egui::Stroke::NONE {
+        ui.painter().add(egui::Shape::line(outline, stroke));
+    }
+}
+
+/// 按本帧分组状态给消息气泡补尾巴（普通 / 媒体 / 相册三种外壳共用）。
+/// 分组末行画；频道消息每一条都画（没有头像列时也保留气泡方向）。
+fn paint_message_tail(
+    ui: &Ui,
+    rect: egui::Rect,
+    fill: egui::Color32,
+    outgoing: bool,
+    is_channel: bool,
+) {
+    let (_, group_end) = bubble_group(ui);
+    paint_bubble_tail(
+        ui,
+        rect,
+        fill,
+        bubble_radius(ui),
+        bubble_symmetrical(ui),
+        outgoing,
+        group_end || is_channel,
+        egui::Stroke::NONE,
+    );
 }
 
 /// 消息部件产生的交互事件，由 App 统一映射到 TDLib / 导航动作。
@@ -1380,6 +1483,13 @@ fn album_bubble_block(
     } else {
         draw(ui)
     };
+    paint_message_tail(
+        ui,
+        rect,
+        fill,
+        first.outgoing,
+        opts.channel_chat || first.channel_post,
+    );
     // 相册的内联键盘同样排在相册气泡**外面**的下方（一处）。
     inline_keyboard(ui, first);
     rect
@@ -1652,6 +1762,13 @@ fn bubble_block(
             } else {
                 draw(ui)
             };
+            paint_message_tail(
+                ui,
+                rect,
+                fill,
+                msg.outgoing,
+                opts.channel_chat || msg.channel_post,
+            );
             // 内联键盘在气泡**外面**。
             inline_keyboard(ui, msg);
             rect
@@ -1728,6 +1845,13 @@ fn media_bubble_block(
     } else {
         draw(ui)
     };
+    paint_message_tail(
+        ui,
+        rect,
+        fill,
+        msg.outgoing,
+        opts.channel_chat || msg.channel_post,
+    );
     // 媒体气泡的内联键盘也在气泡外面（一处）。
     inline_keyboard(ui, msg);
     rect

@@ -259,6 +259,16 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
         Stroke::new(1.0, theme::divider()),
         StrokeKind::Inside,
     );
+    crate::ui::pages::message::paint_bubble_tail(
+        ui,
+        incoming,
+        theme::card_bg(),
+        radius,
+        symmetrical,
+        false,
+        true,
+        Stroke::new(1.0, theme::divider()),
+    );
     widgets::text(
         ui,
         Pos2::new(incoming.left() + 12.0, incoming.top() + 8.0),
@@ -306,6 +316,16 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
         Color32::from_rgb(0xe3, 0xfe, 0xe0)
     };
     ui.painter().rect_filled(outgoing, out_corners, out_fill);
+    crate::ui::pages::message::paint_bubble_tail(
+        ui,
+        outgoing,
+        out_fill,
+        radius,
+        symmetrical,
+        true,
+        true,
+        Stroke::NONE,
+    );
     widgets::paint_wrapped(
         ui,
         Pos2::new(outgoing.left() + 12.0, outgoing.top() + 8.0),
