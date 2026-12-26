@@ -4,7 +4,7 @@
 //!
 //! - **气泡外圆形按钮**（`outside_button`）：30×30 圆钮，贴在气泡顶部外侧——
 //!   对方消息在气泡**右侧**、自己消息在气泡**左侧**。
-//! 图标用 tgico 的 `summary-collapse`（未摘要）/ `summary-expand`
+//! 图标用 Telegram 符号字体的 `SummaryCollapse`（未摘要）/ `SummaryExpand`
 //! （摘要生效），对角两颗品牌色 ✦ 星光，悬停时
 //!   两颗交替闪一下。
 //! - **摘要头**（`header`）：回复引用样式（左侧 3pt 品牌竖条 + 10% 品牌底色 +
@@ -25,6 +25,7 @@ use crate::i18n;
 use crate::store::message::{MessageContent, MessageView, TextContent};
 use crate::store::summary::{MessageSummary, SummaryPhase};
 use crate::theme;
+use crate::ui::components::telegram_symbols::{self, Symbol};
 use crate::ui::components::widgets;
 
 /// 气泡外摘要按钮直径（Width/Height 30、CornerRadius 15）。
@@ -214,18 +215,18 @@ fn paint_button(ui: &Ui, rect: Rect, summary: Option<&MessageSummary>, hovered: 
         }
         Some(summary) if summary.phase == SummaryPhase::Error => {
             // 失败：图标压成错误色，点一下重试。
-            paint_glyph(ui, inner, "summary-collapse", theme::error());
+            paint_glyph(ui, inner, Symbol::SummaryCollapse, theme::error());
         }
         Some(summary) => {
-            let name = if summary.active {
-                "summary-expand"
+            let glyph = if summary.active {
+                Symbol::SummaryExpand
             } else {
-                "summary-collapse"
+                Symbol::SummaryCollapse
             };
             paint_glyph(
                 ui,
                 inner,
-                name,
+                glyph,
                 if hovered {
                     theme::brand()
                 } else {
@@ -236,7 +237,7 @@ fn paint_button(ui: &Ui, rect: Rect, summary: Option<&MessageSummary>, hovered: 
         None => paint_glyph(
             ui,
             inner,
-            "summary-collapse",
+            Symbol::SummaryCollapse,
             if hovered {
                 theme::brand()
             } else {
@@ -309,8 +310,8 @@ fn paint_sparkle(ui: &Ui, center: Pos2, size: f32, color: Color32) {
     ));
 }
 
-fn paint_glyph(ui: &Ui, rect: Rect, name: &str, color: Color32) {
-    crate::ui::components::tgico::paint(ui, name, rect, color);
+fn paint_glyph(ui: &Ui, rect: Rect, symbol: Symbol, color: Color32) {
+    telegram_symbols::paint_symbol(ui, symbol, rect, color);
 }
 
 /// 摘要头（回复引用样式，插在气泡内容最前面）：

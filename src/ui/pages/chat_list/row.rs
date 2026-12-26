@@ -336,7 +336,7 @@ pub fn chat_row(
             Pos2::new(pill.left() + 8.0 + 7.0, pill.center().y),
             Vec2::splat(14.0),
         );
-        // tgico-pin rotate-45 —— Telegram 的斜向图钉。
+        // Pin 旋转 45° —— Telegram 的斜向图钉。
         icons::paint_rotated(
             ui,
             Icon::Pin,
@@ -391,7 +391,7 @@ pub fn chat_row(
         .sum();
     let mut title_x = content_left;
     if secret {
-        // 名称前 tgico 锁 text-[13px] + gap-1（4）
+        // 名称前 13pt 锁形图标 + 4pt 间距
         let lock = Rect::from_center_size(Pos2::new(title_x + 6.5, line_center), Vec2::splat(13.0));
         icons::paint(ui, Icon::Lock, lock, theme::ONLINE_GREEN);
         title_x += 17.0;

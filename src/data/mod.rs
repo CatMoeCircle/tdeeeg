@@ -16,19 +16,13 @@ pub mod profile_rating;
 pub mod qr;
 pub mod settings_page;
 pub mod text;
-pub mod tgico_data;
 
 pub use language::LanguageAction;
 pub use qr::qr_svg;
 
-/// Telegram 图标字体 tgico。
+/// Telegram 符号字体（assets/fonts/telegram.ttf，家族名 "telegram-symbols"）。
 ///
-/// 资源不再编进二进制：每次调用都走 src/assets.rs 的进程内缓存（只读一次磁盘）。
-pub fn font_tgico() -> &'static [u8] {
-    crate::assets::bytes("assets/fonts/tgico.ttf")
-}
-
-/// 表情分类栏等私用区图标字形（E911、E920–E927 等），家族名 "Telegram"。
+/// 资源走 src/assets.rs 的进程内缓存（只读一次磁盘）。
 pub fn font_telegram() -> &'static [u8] {
     crate::assets::bytes("assets/fonts/telegram.ttf")
 }

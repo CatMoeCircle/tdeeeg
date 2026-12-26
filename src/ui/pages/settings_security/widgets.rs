@@ -226,10 +226,10 @@ pub(super) fn privacy_row(ui: &mut Ui, label: &str, summary: &str, premium: bool
         theme::text_primary(),
     );
     if premium {
-        // Premium 专属设置用 tgico 锁形图标（.tgico-lock），这里用 Telegram 图标字体。
-        crate::ui::components::tgico::paint(
+        // Premium 专属设置用 Telegram 符号字体的锁形图标。
+        crate::ui::components::telegram_symbols::paint_symbol(
             ui,
-            "premium-lock",
+            crate::ui::components::telegram_symbols::Symbol::PremiumLock,
             Rect::from_center_size(Pos2::new(x + w + 10.0, top + 9.0), Vec2::splat(14.0)),
             theme::brand(),
         );

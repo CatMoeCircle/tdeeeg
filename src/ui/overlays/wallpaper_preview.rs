@@ -31,7 +31,8 @@ use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2}
 use crate::i18n;
 use crate::store::chat_background::ChatBackgroundView;
 use crate::theme;
-use crate::ui::components::{chat_background as paint_bg, icons, tgico};
+use crate::ui::components::telegram_symbols::{self, Symbol};
+use crate::ui::components::{chat_background as paint_bg, icons};
 
 /// 标题栏高度（≈40）。
 const HEADER_H: f32 = 56.0;
@@ -504,9 +505,9 @@ fn footer(
     let both_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(both_w, PILL_H));
     if !state.premium {
         // 锁标画在文字左侧。
-        tgico::paint(
+        telegram_symbols::paint_symbol(
             ui,
-            "lock",
+            Symbol::Lock,
             Rect::from_center_size(
                 Pos2::new(both_rect.left() + 20.0, both_rect.center().y),
                 Vec2::splat(14.0),

@@ -507,7 +507,7 @@ impl FontProvider for LazyFontProvider {
     fn font_for(&self, request: &FallbackRequest<'_>) -> Option<FontInsert> {
         let c = request.cluster.chars().next()?;
         // 只给正文 / 命名正文族（ui-medium / ui-bold / ui-mono…）兜底；
-        // tgico / telegram-symbols / sparkle 这种私有图标族缺字就让调用方走既有降级，
+        // telegram-symbols / sparkle 这种私有图标族缺字就让调用方走既有降级，
         // 不能从系统字体里随便捞一个同码点的字形污染图标。
         if let FontFamily::Name(name) = request.family {
             if !name.starts_with("ui-") {

@@ -418,7 +418,7 @@ fn emoji_status(ui: &Ui, x: f32, cy: f32, data: &TitleBarData<'_>) -> Option<Rec
         .map(|id| crate::ui::components::emoji::paint_cached(ui, id, icon))
         .unwrap_or(false);
     if !painted {
-        // PremiumStatusIcon：tgico 星形 glyph，品牌色
+        // PremiumStatusIcon：自定义 emoji 未就绪时回退到星形图标，品牌色
         crate::ui::components::tg_icons::paint(
             ui,
             crate::ui::components::tg_icons::TgIcon::Star,

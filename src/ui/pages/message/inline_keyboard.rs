@@ -23,7 +23,8 @@ use eframe::egui::{
 
 use crate::store::models::InlineKeyboardButton;
 use crate::theme;
-use crate::ui::components::{emoji, sticker, tgico};
+use crate::ui::components::telegram_symbols::{self, Symbol};
+use crate::ui::components::{emoji, sticker};
 
 /// 键盘与上方气泡的间距。
 pub const TOP_GAP: f32 = 1.0;
@@ -70,7 +71,7 @@ struct Cell {
     /// 前置自定义 emoji（`icon_custom_emoji_id`）。
     icon: Option<i64>,
     /// 右上角的类型角标；无类型角标（回调等）为 None。
-    badge: Option<BadgeGlyph>,
+    badge: Option<Symbol>,
     fill: Color32,
     hover: Color32,
     border: Color32,
@@ -151,24 +152,15 @@ fn is_buy(button: &InlineKeyboardButton) -> bool {
     button.kind == "inlineKeyboardButtonTypeBuy"
 }
 
-/// 按钮右上角的类型角标字形。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BadgeGlyph {
-    /// Telegram 符号字体的实心字形（链接 / Web App / 复制 / 用户 / 切换内联等）。
-    Symbol(tgico::Symbol),
-    /// 买按钮沿用现有的 tgico 卡片图标。
-    Card,
-}
-
 /// 按按钮动作类型取右上角角标。
 ///
 /// 图标语义与富文本按钮右侧的类型图标一致（`button_chip::type_glyph`），
-/// 但这里画在右上角；支付单独用卡片图标，回调类动作没有类型角标。
-fn type_badge(button: &InlineKeyboardButton) -> Option<BadgeGlyph> {
+/// 但这里画在右上角；支付用卡片图标，回调类动作没有类型角标。
+fn type_badge(button: &InlineKeyboardButton) -> Option<Symbol> {
     if is_buy(button) {
-        return Some(BadgeGlyph::Card);
+        return Some(Symbol::Card);
     }
-    crate::ui::pages::message::button_chip::type_glyph(&button.kind).map(BadgeGlyph::Symbol)
+    crate::ui::pages::message::button_chip::type_glyph(&button.kind)
 }
 
 /// 按目标宽度排版整块键盘（不含光标处理）。
@@ -362,7 +354,7 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
                 cell.label.clone(),
                 cell.text,
             );
-            if let Some(badge) = cell.badge {
+            if let Some(symbol) = cell.badge {
                 let badge_rect = Rect::from_min_size(
                     Pos2::new(
                         button.right() - BADGE_INSET_RIGHT - BADGE_ICON,
@@ -371,12 +363,7 @@ fn paint(ui: &Ui, plan: &Plan, rect: Rect, message_id: i64) -> Option<(usize, us
                     Vec2::splat(BADGE_ICON),
                 );
                 let color = cell.text.gamma_multiply(0.8);
-                match badge {
-                    BadgeGlyph::Symbol(symbol) => {
-                        tgico::paint_symbol(ui, symbol, badge_rect, color)
-                    }
-                    BadgeGlyph::Card => tgico::paint(ui, "card", badge_rect, color),
-                }
+                telegram_symbols::paint_symbol(ui, symbol, badge_rect, color);
             }
 
             if hovered {

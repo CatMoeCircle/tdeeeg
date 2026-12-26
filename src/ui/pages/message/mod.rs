@@ -2342,7 +2342,12 @@ fn comments_bar(ui: &mut Ui, msg: &MessageView, comments_allowed: bool) {
         egui::pos2(rect.left() + 9.0, rect.center().y),
         egui::Vec2::splat(16.0),
     );
-    crate::ui::components::tgico::paint(ui, "comments", icon_rect, icon_color);
+    crate::ui::components::telegram_symbols::paint_symbol(
+        ui,
+        crate::ui::components::telegram_symbols::Symbol::Comments,
+        icon_rect,
+        icon_color,
+    );
     let chevron_rect = egui::Rect::from_center_size(
         egui::pos2(rect.right() - 9.0, rect.center().y),
         egui::Vec2::splat(16.0),
@@ -2666,9 +2671,9 @@ fn reply_block(ui: &mut Ui, msg: &MessageView) {
     );
     // 引号图标只在「引用」时出现（模板 `Quote` 默认 `x:Load="False"`，由 SetText 点亮）。
     if quote {
-        crate::ui::components::tgico::paint_symbol(
+        crate::ui::components::telegram_symbols::paint_symbol(
             ui,
-            crate::ui::components::tgico::Symbol::QuoteClose,
+            crate::ui::components::telegram_symbols::Symbol::QuoteClose,
             egui::Rect::from_min_size(
                 egui::pos2(rect.right() - icon_space, rect.top() + REPLY_PAD_TOP),
                 egui::vec2(icon_side, icon_side),

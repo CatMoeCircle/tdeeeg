@@ -20,7 +20,6 @@
 
 | 名称 | 权利人 / 仓库 | 许可证 | 位置 | 备注 |
 |---|---|---|---|---|
-| `tgico.ttf` | [morethanwords/tweb](https://github.com/morethanwords/tweb) | 随仓库 `GPL-3.0` | `assets/fonts/tgico.ttf` | 仓库内没有针对该字体的独立许可文件。 |
 | `Telegram.ttf` | Telegram Messenger | 随仓库 `GPL-3.0` | `assets/fonts/telegram.ttf` | 含 Telegram 商标图形；商标授权与代码许可相互独立。 |
 | `apple.ttf`（彩色 emoji） | Apple | Apple | `assets/fonts/apple.ttf` | 从 Unigram 仓库中复制而来 |
 | AI 供应商品牌图标 | 各平台自己（OpenAI / Anthropic / Google / DeepSeek / 阿里 / 月之暗面 / 智谱 / 腾讯 / MiniMax / 小米） | 各平台商标与品牌规范 | `assets/ai/*.svg`（`scripts/` 外不手绘，换图标 = 换文件） | 只用于标识对应供应商；商标授权与代码许可相互独立。 |
@@ -65,6 +64,6 @@
 ## 四、维护约定
 
 1. 新增第三方代码、字体或图标时，同时更新本表，**不要**只在源码注释里写来源。
-2. 生成物（`lucide_data.rs`、`tgico_data.rs`、`profile_rating.rs`、`td_api.d.rs`）的头部注释只保留
+2. 生成物（`lucide_data.rs`、`profile_rating.rs`、`td_api.d.rs`）的头部注释只保留
    「生成器 + 许可证 + 指向本文件」，具体条款以本表为准。
 3. 上游许可证变更（例如 Plan 9 统一到 MIT）需要复核本表与对应文件头。

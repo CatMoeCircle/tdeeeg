@@ -30,7 +30,7 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Ui, Vec2};
 use crate::store::models::{ButtonLabel, InlineKeyboardButton};
 use crate::theme;
 use crate::ui::components::sticker;
-use crate::ui::components::tgico::{self, Symbol};
+use crate::ui::components::telegram_symbols::{self, Symbol};
 
 /// 标签里自定义 emoji 的边长系数（正文 14pt → 20px，与 `inline.rs::EMOJI_SCALE` 一致）。
 pub const EMOJI_SCALE: f32 = 1.4;
@@ -460,7 +460,7 @@ impl Chip {
                 Pos2::new(x + GLYPH_GAP + side * 0.5, center_y),
                 Vec2::splat(side),
             );
-            tgico::paint_symbol(ui, icon, rect, palette.text);
+            telegram_symbols::paint_symbol(ui, icon, rect, palette.text);
         }
     }
 }

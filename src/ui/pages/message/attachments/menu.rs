@@ -320,7 +320,7 @@ fn menu_entry(
     })
     .icon(item.icon());
     if locked {
-        // tgico premium-lock 图标 13pt，画在行右侧。
+        // 锁标 13pt，画在行右侧。
         entry.trailing_lock()
     } else {
         entry

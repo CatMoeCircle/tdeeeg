@@ -30,7 +30,6 @@ use std::path::PathBuf;
 
 /// 启动自检要求必须存在的资源：缺任何一个界面都会明显残缺，启动时集中报一次。
 const REQUIRED: &[&str] = &[
-    "assets/fonts/tgico.ttf",
     "assets/fonts/telegram.ttf",
     "assets/fonts/apple.ttf",
     "assets/app/icon-512.png",

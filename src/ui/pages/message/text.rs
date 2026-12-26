@@ -745,9 +745,9 @@ fn paint_quote_shell(ui: &Ui, rect: egui::Rect) {
         ),
         egui::vec2(QUOTE_GLYPH, QUOTE_GLYPH),
     );
-    crate::ui::components::tgico::paint_symbol(
+    crate::ui::components::telegram_symbols::paint_symbol(
         ui,
-        crate::ui::components::tgico::Symbol::QuoteClose,
+        crate::ui::components::telegram_symbols::Symbol::QuoteClose,
         glyph,
         theme::quote_bar(),
     );

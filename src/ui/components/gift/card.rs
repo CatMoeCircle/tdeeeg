@@ -433,7 +433,7 @@ fn paint_pin(ui: &Ui, card: Rect) {
     let circle = Rect::from_center_size(outer.center(), Vec2::splat(20.0));
     ui.painter()
         .circle_filled(circle.center(), 10.0, Color32::from_black_alpha(51));
-    // tgico-pin rotate-45，图钉是斜的（竖直像大头针）。
+    // Pin 旋转 45°，图钉是斜的（竖直像大头针）。
     icons::paint_rotated(
         ui,
         Icon::Pin,

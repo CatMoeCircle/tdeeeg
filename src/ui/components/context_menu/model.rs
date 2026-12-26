@@ -144,7 +144,7 @@ impl MenuItem {
         self
     }
 
-    /// 行右侧追加 Premium 锁（附件菜单「清单」需要订阅；是 tgico premium-lock）。
+    /// 行右侧追加 Premium 锁（附件菜单「清单」需要订阅）。
     pub fn trailing_lock(mut self) -> Self {
         self.trailing_lock = true;
         self

@@ -8,6 +8,7 @@ use super::state::{ProfileOutcome, ProfileUiAction, ProfileUiState};
 use crate::store::profile::{ProfileData, ProfileKind};
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::telegram_symbols::{self, Symbol};
 use crate::ui::components::widgets;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
@@ -324,13 +325,13 @@ fn wallet_text_width(ui: &Ui, text: &str, size: f32) -> f32 {
         .x
 }
 
-/// 胶囊钮里的小图标：关闭是 Lucide 的 ChevronDown，钱包是 Telegram `card` 字形
+/// 胶囊钮里的小图标：关闭是 Lucide 的 ChevronDown，钱包是 Telegram 符号字体的 `Card`
 /// （Lucide 图标集里还没有 `wallet` 路径，补图标要改 `scripts/gen-lucide.mjs` 与生成文件
 /// 不归本文件管；先按项目规则用现成资源，别手画）。
 #[derive(Clone, Copy)]
-enum WalletPillIcon<'a> {
+enum WalletPillIcon {
     Lucide(Icon),
-    Telegram(&'a str),
+    Telegram(Symbol),
 }
 
 /// 大卡浮层下方的胶囊钮：`h-10 rounded-full bg-white/15 hover:bg-white/25 text-white`。
@@ -340,7 +341,7 @@ fn wallet_pill_button(
     ui: &mut Ui,
     rect: Rect,
     id: egui::Id,
-    icon: WalletPillIcon<'_>,
+    icon: WalletPillIcon,
     label: Option<&str>,
 ) -> bool {
     let resp = ui.interact(rect, id, Sense::click());
@@ -365,8 +366,8 @@ fn wallet_pill_button(
     );
     match icon {
         WalletPillIcon::Lucide(icon) => icons::paint(ui, icon, icon_rect, fg),
-        WalletPillIcon::Telegram(name) => {
-            crate::ui::components::tgico::paint(ui, name, icon_rect, fg)
+        WalletPillIcon::Telegram(symbol) => {
+            telegram_symbols::paint_symbol(ui, symbol, icon_rect, fg)
         }
     }
     if let (Some(text), Some(x)) = (label, text_left) {
@@ -527,7 +528,7 @@ pub(crate) fn wallet_overlay(
                     ui,
                     wallet_rect,
                     ui.scope_id().with("wallet_settings"),
-                    WalletPillIcon::Telegram("card"),
+                    WalletPillIcon::Telegram(Symbol::Card),
                     Some(wallet_label.as_str()),
                 );
             }

@@ -624,9 +624,9 @@ fn quote_shell<R>(
         pos2(rect.right() - 4.0 - 16.0, rect.top() + 4.0),
         Vec2::splat(16.0),
     );
-    crate::ui::components::tgico::paint_symbol(
+    crate::ui::components::telegram_symbols::paint_symbol(
         ui,
-        crate::ui::components::tgico::Symbol::QuoteClose,
+        crate::ui::components::telegram_symbols::Symbol::QuoteClose,
         glyph,
         theme::quote_bar(),
     );
@@ -923,15 +923,15 @@ fn pull_quote(ui: &mut Ui, text: &RichText, credit: &RichText, ctx: &BlockCtx) {
         ),
         Vec2::splat(MARK),
     );
-    crate::ui::components::tgico::paint_symbol(
+    crate::ui::components::telegram_symbols::paint_symbol(
         ui,
-        crate::ui::components::tgico::Symbol::QuoteOpen,
+        crate::ui::components::telegram_symbols::Symbol::QuoteOpen,
         open,
         accent,
     );
-    crate::ui::components::tgico::paint_symbol(
+    crate::ui::components::telegram_symbols::paint_symbol(
         ui,
-        crate::ui::components::tgico::Symbol::QuoteClose,
+        crate::ui::components::telegram_symbols::Symbol::QuoteClose,
         close,
         accent,
     );

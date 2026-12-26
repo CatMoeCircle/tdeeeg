@@ -73,7 +73,7 @@ pub(super) fn hero(
         avatar_rect
     };
     if data.deleted {
-        // Avatar 的 deletedAccount：归档灰渐变 + tgico 删除账号字形，不是主题色渐变。
+        // Avatar 的 deletedAccount：归档灰渐变 + Telegram 符号字体删除账号字形，不是主题色渐变。
         crate::ui::components::avatars::paint_deleted(ui, avatar_rect, 100);
     } else if has_stories {
         crate::ui::components::avatars::paint(
@@ -389,7 +389,7 @@ pub(super) fn identity_column(
             resp
         };
         // 有 emoji 状态时画 22px 自定义 emoji（CustomEmojiInline）
-        // 纯会员画 tgico-emoji-status 星。渲染器未接线 / 文件未下载时回退星标。
+        // 纯会员画 emoji-status 星。渲染器未接线 / 文件未下载时回退星标。
         let emoji_painted = data
             .emoji_status
             .map(|emoji_id| {

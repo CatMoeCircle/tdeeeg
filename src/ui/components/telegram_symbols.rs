@@ -1,39 +1,17 @@
-//! Telegram 图标字体 tgico（src/assets/tgico.ttf，随上游仓库 GPL-3.0，字体单列许可未确认；见 THIRD_PARTY.md）。
+//! Telegram 符号字体（assets/fonts/telegram.ttf，家族 `telegram-symbols`）的字形绘制入口。
 //!
-//! 用 CSS 类（`.tgico-xxx::before { content: "\\eXXX" }`）按码点显示字形
-//! 这里用同一份 TTF 注册成 egui 字体族 `tgico`，按图标名查到码点后直接画文字。
-//! 码点表由 scripts/gen-tgico.mjs 生成。
+//! 只注册为独立字体族 `telegram-symbols`，按码点画按钮类型图标、引用引号、摘要 / 清单 /
+//! Story 等图标和文件夹图标，不参与正文回退，避免私用区字符被误用。
 
 use eframe::egui::{Color32, FontFamily, FontId, Pos2, Rect, Ui};
 
-include!("tgico_data.rs");
-
 /// egui 字体族名（theme::install_system_font 注册）。
-pub const FAMILY: &str = "tgico";
-
-/// 符号字体族名。
-///
-/// 与 [`FAMILY`] 是两套字体：tgico.ttf 只有**描边**图标，
-/// 的按钮类型图标（`Icons.CopyFilled16` 等）在 `Telegram.ttf` 里是**实心**字形，
-/// 码点还对不上（同码点在 tgico.ttf 里是别的图案）。两者分开注册，谁都不污染谁。
 pub const SYMBOL_FAMILY: &str = "telegram-symbols";
 
-/// 字体数据（运行时从 assets/fonts/tgico.ttf 读，见 src/assets.rs）。
-pub fn font_bytes() -> &'static [u8] {
-    crate::assets::bytes("assets/fonts/tgico.ttf")
-}
-
-/// 在 rect 里画一个 tgico 图标（类名，去掉 tgico- 前缀，例如 "premium-lock"）。
-pub fn paint(ui: &Ui, name: &str, rect: Rect, color: Color32) {
-    let Some(cp) = codepoint(name) else { return };
-    let Some(ch) = char::from_u32(cp) else { return };
-    paint_glyph(ui, ch, FAMILY, rect, color);
-}
-
-/// 按钮类型图标：Telegram.ttf 里的**实心**字形。
+/// Telegram 符号字体里的字形。
 ///
-/// 字体用
-/// 语义见 [crate::ui::pages::message::button_chip]。
+/// 这些是 `telegram.ttf` 的**实心**字形（`Icons.CopyFilled16` 等），
+/// 与旧 `tgico.ttf` 的描边图标码点不通用。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Symbol {
     /// `Icons.ArrowUpRightFilled16`：URL / Login URL 按钮。
@@ -56,10 +34,34 @@ pub enum Symbol {
     QuoteOpen,
     /// `Icons.QuoteBlockFilled16`：PullQuote 右侧引号。
     QuoteClose,
+    /// 买按钮的卡片图标（也用于资料页钱包胶囊）。
+    Card,
+    /// 清单服务消息：已完成项。
+    TodoDone,
+    /// 清单服务消息：新增任务。
+    TodoAdd,
+    /// 清单服务消息：未完成项。
+    TodoUndone,
+    /// AI 摘要头按钮（错误 / 未激活 / 无摘要）。
+    SummaryCollapse,
+    /// 消息下方的评论入口条。
+    Comments,
+    /// 已注销 / 空账户的幽灵头像。
+    DeletedAccount,
+    /// AI 摘要头按钮（摘要激活）。
+    SummaryExpand,
+    /// 壁纸预览「应用给双方」的非 Premium 锁标。
+    Lock,
+    /// 设置隐私页 Premium 项的锁标。
+    PremiumLock,
+    /// Story 未点赞的空心爱心。
+    Favorite,
+    /// Story 已点赞 / 观看者 reaction 的实心爱心。
+    FavoriteFilled,
 }
 
 impl Symbol {
-    /// 字形码点（完全相）。
+    /// 字形码点（telegram.ttf 的私用区）。
     pub fn codepoint(self) -> u32 {
         match self {
             Self::ArrowUpRight => 0xE9B7,
@@ -72,11 +74,23 @@ impl Symbol {
             Self::Edit => 0xEA55,
             Self::QuoteOpen => 0xEB19,
             Self::QuoteClose => 0xEA01,
+            Self::Card => 0xF790,
+            Self::TodoDone => 0xEAD3,
+            Self::TodoAdd => 0xEAD2,
+            Self::TodoUndone => 0xEAD4,
+            Self::SummaryCollapse => 0xEAF7,
+            Self::Comments => 0xE91D,
+            Self::DeletedAccount => 0xE91A,
+            Self::SummaryExpand => 0xEAFA,
+            Self::Lock => 0xEA87,
+            Self::PremiumLock => 0xE9BE,
+            Self::Favorite => 0xE942,
+            Self::FavoriteFilled => 0xE941,
         }
     }
 }
 
-/// 画一个 实心符号图标。
+/// 在 rect 里画一个 `telegram.ttf` 符号字形。
 pub fn paint_symbol(ui: &Ui, symbol: Symbol, rect: Rect, color: Color32) {
     let Some(ch) = char::from_u32(symbol.codepoint()) else {
         return;

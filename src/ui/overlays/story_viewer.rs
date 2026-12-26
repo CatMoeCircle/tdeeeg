@@ -29,6 +29,7 @@ use crate::store::stories::{self as story_store, StoryItem, StoryKind};
 use crate::theme;
 use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
+use crate::ui::components::telegram_symbols::{self, Symbol};
 use crate::ui::components::widgets;
 
 /// 照片故事自动播放时长。
@@ -872,9 +873,9 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
                         // 有反应的观看者右侧画一颗红心：用行矩形定位（不要用 cursor，
                         // 行是自绘的，cursor 位置与行矩形不一致）。
                         if row.reaction.is_some() {
-                            crate::ui::components::tgico::paint(
+                            telegram_symbols::paint_symbol(
                                 ui,
-                                "favorite-filled",
+                                Symbol::FavoriteFilled,
                                 Rect::from_center_size(
                                     Pos2::new(resp.rect.right() - 22.0, resp.rect.center().y),
                                     Vec2::splat(14.0),
@@ -1595,9 +1596,9 @@ fn paint_bottom_bar(
                     .x
                 + 12.0;
             if current.reaction_count > 0 {
-                crate::ui::components::tgico::paint(
+                telegram_symbols::paint_symbol(
                     ui,
-                    "favorite-filled",
+                    Symbol::FavoriteFilled,
                     Rect::from_min_size(
                         Pos2::new(icon_x, inner.center().y - 7.0),
                         Vec2::splat(14.0),
@@ -1770,11 +1771,11 @@ fn paint_heart_button(ui: &mut Ui, rect: Rect, current: &StoryItem, actions: &mu
             .circle_filled(rect.center(), 18.0, Color32::from_white_alpha(26));
     }
     let glyph = if current.liked {
-        "favorite-filled"
+        Symbol::FavoriteFilled
     } else {
-        "favorite"
+        Symbol::Favorite
     };
-    crate::ui::components::tgico::paint(
+    telegram_symbols::paint_symbol(
         ui,
         glyph,
         Rect::from_center_size(rect.center(), Vec2::splat(18.0)),

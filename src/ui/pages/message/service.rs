@@ -31,6 +31,7 @@ use serde_json::Value;
 
 use crate::store::message::{MessageContent, MessageView, ServiceMsg};
 use crate::theme;
+use crate::ui::components::telegram_symbols::{self, Symbol};
 
 use super::service_gift;
 use super::service_photo;
@@ -45,14 +46,6 @@ const LINE_HEIGHT: f32 = FONT_SIZE * 1.35;
 const TEXT_MAX: f32 = 480.0;
 /// 错误行颜色（与站内其它错误提示一致）。
 const ERROR_COLOR: egui::Color32 = egui::Color32::from_rgb(0xd5, 0x49, 0x41);
-
-/// 清单服务消息的前置图标（tgico 类名）。
-///
-/// 在这三条分支前 `Concat` 的是符号字体字形
-/// `\uEAD3` / `\uEAD4` / `\uEAD2`；本端用同一语义的 tgico 图标
-const CHECKLIST_DONE_ICON: &str = "todo-done";
-const CHECKLIST_UNDONE_ICON: &str = "todo-undone";
-const CHECKLIST_ADDED_ICON: &str = "todo-add";
 
 /// 已经上报过的错误（`错误码 + 消息 id`），避免每帧刷同一条 toast / 日志。
 fn reported() -> &'static Mutex<HashSet<String>> {
@@ -136,13 +129,12 @@ pub fn draw(ui: &mut Ui, msg: &MessageView, opts: RowOpts) -> bool {
 
 /// 一条服务消息的成品：可选前置图标 + 分段文案。
 ///
-/// `\uEAD3` 完成 / `\uEAD4` 未完成 / `\uEAD2` 新增）；本端用同一语义的 tgico 图标
-/// （`todo-done` / `todo-undone` / `todo-add`
-/// 用的类名完全一致），画在文案胶囊里、文案左侧。
+/// 清单消息的图标来自 `telegram.ttf`：完成 `TodoDone` / 未完成 `TodoUndone` /
+/// 新增 `TodoAdd`，画在文案胶囊里、文案左侧。
 #[derive(Debug, Default)]
 struct ServiceLine {
-    /// tgico 图标名（`tgico_data.rs` 的 key，不带 `tgico-` 前缀）。
-    icon: Option<&'static str>,
+    /// 文案左侧的前置符号字形。
+    icon: Option<Symbol>,
     pieces: Vec<Piece>,
 }
 
@@ -151,7 +143,7 @@ impl ServiceLine {
         Self { icon: None, pieces }
     }
 
-    fn with_icon(icon: &'static str, pieces: Vec<Piece>) -> Self {
+    fn with_icon(icon: Symbol, pieces: Vec<Piece>) -> Self {
         Self {
             icon: Some(icon),
             pieces,
@@ -246,7 +238,7 @@ fn checklist_line(filled: Vec<Piece>, link_sender: bool, sender: Option<&str>) -
     } else {
         filled
     };
-    ServiceLine::with_icon(CHECKLIST_ADDED_ICON, pieces)
+    ServiceLine::with_icon(Symbol::TodoAdd, pieces)
 }
 
 /// `messageChecklistTasksAdded.tasks[i].text` → 富文本任务表（保留实体）。
@@ -502,7 +494,7 @@ fn service_text(
     // 文案生成后统一把「发送者名出现处」标成实体。
     //
     // 返回 [ServiceLine]（= 无前置图标 + 分段文案），绝大多数分支直接 `Ok(mark(..))`；
-    // 只有清单三类要额外带 `todo-*` 图标（见 [ServiceLine::with_icon]）。
+    // 只有清单三类要额外带 `Todo*` 符号图标（见 [ServiceLine::with_icon]）。
     let mark = |text: String| -> ServiceLine {
         ServiceLine::text(split_around_entity(&text, sender.as_deref()))
     };
@@ -1229,8 +1221,8 @@ fn service_text(
         }
         // ── 清单：新增任务 ──────────────────────────────────────────────
         //
-        // 在文案前拼 `CustomEmoji("\uEAD2 ")`（tgico `todo-add`）——这里用同名
-        // 图标的行内尺寸画在文案左侧，见 [ServiceLine::icon]。
+        // 在文案前拼 `CustomEmoji("\uEAD2 ")`——这里用同一码点的 `Symbol::TodoAdd`
+        // 画在文案左侧，见 [ServiceLine::icon]。
         "messageChecklistTasksAdded" => {
             let tasks = added_tasks(kind, data)?;
             // `Tasks.Count == 0` 直接返回 `_emptyString`：是正常行为，不是适配缺失。
@@ -1291,8 +1283,8 @@ fn service_text(
         }
         // ── 清单：勾选 / 取消勾选 ────────────────────────────────────────
         //
-        // 在这条分支前拼 `CustomEmoji(markedAsDone ? "\uEAD3 " : "\uEAD4 ")`
-        // （tgico `todo-done` / `todo-undone`），见 [ServiceLine::icon]。
+        // 在这条分支前拼 `CustomEmoji(markedAsDone ? "\uEAD3 " : "\uEAD4 ")`，
+        // 这里用同一码点的 `Symbol::TodoDone` / `TodoUndone`，见 [ServiceLine::icon]。
         "messageChecklistTasksDone" => {
             let done_ids = id_array(data, "/marked_as_done_task_ids");
             // 先看「标记完成」的一组，为空才用「标记未完成」的一组。
@@ -1344,9 +1336,9 @@ fn service_text(
             let pieces = link_sender_pieces(filled, sender.as_deref());
             Ok(ServiceLine::with_icon(
                 if marked_as_done {
-                    CHECKLIST_DONE_ICON
+                    Symbol::TodoDone
                 } else {
-                    CHECKLIST_UNDONE_ICON
+                    Symbol::TodoUndone
                 },
                 pieces,
             ))
@@ -1881,7 +1873,7 @@ fn draw_text(ui: &mut Ui, line: &ServiceLine) {
                     egui::pos2(rect.left() + ICON_SIDE * 0.5, rect.top() + row_h * 0.5),
                     egui::Vec2::splat(ICON_SIDE),
                 );
-                crate::ui::components::tgico::paint(ui, icon, icon_rect, theme::text_muted());
+                telegram_symbols::paint_symbol(ui, icon, icon_rect, theme::text_muted());
             }
             let origin = rect.min + egui::vec2(icon_w, 0.0);
             ui.painter()

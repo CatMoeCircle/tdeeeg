@@ -1220,34 +1220,21 @@ impl Theme {
 /// 建立字体表：先按族名查，查不到就做字形覆盖扫描。
 pub fn install_system_font() {
     let mut fonts = FontDefinitions::default();
-    // 注意不能再「挑不到中文就提前 return」：这个函数还负责注册 tgico / 符号字体 /
+    // 注意不能再「挑不到中文就提前 return」：这个函数还负责注册 Telegram 符号字体 /
     // 等宽面，早退会让图标也变成豆腐块。挑不到就只用 egui 自带字体并打日志。
     #[cfg(target_os = "android")]
     install_android_platform_fonts(&mut fonts);
     #[cfg(not(target_os = "android"))]
     install_desktop_platform_fonts(&mut fonts);
-    // tgico 图标字体（`assets/fonts/tgico.ttf`）：注册成独立字体族
-    // 供 ui::components::tgico 按 CSS 码点图画字形（不发散到正文，避免私有区字符被误用）。
-    fonts.font_data.insert(
-        "tgico".to_owned(),
-        Arc::new(FontData::from_static(
-            crate::ui::components::tgico::font_bytes(),
-        )),
-    );
-    fonts.families.insert(
-        FontFamily::Name(crate::ui::components::tgico::FAMILY.into()),
-        vec!["tgico".to_owned()],
-    );
-    // 按钮的类型图标
-    // （`CopyFilled16` / `ArrowUpRightFilled16` / `WindowFilled16` …）是这套字体里
-    // 的**实心**字形，那份 `tgico.ttf` 没有它们（同码点是别的手势/数字）。
-    // 注册成独立字体族，只给 `ui::components::tgico::paint_symbol` 用，不参与正文回退。
+    // Telegram 符号字体（`assets/fonts/telegram.ttf`）：按钮类型图标、引用引号、
+    // 摘要 / 清单 / Story 图标与文件夹图标共用这套私用区字形。
+    // 注册成独立字体族 `telegram-symbols`，不参与正文回退。
     fonts.font_data.insert(
         "telegram-symbols".to_owned(),
         Arc::new(FontData::from_static(crate::data::font_telegram())),
     );
     fonts.families.insert(
-        FontFamily::Name(crate::ui::components::tgico::SYMBOL_FAMILY.into()),
+        FontFamily::Name(crate::ui::components::telegram_symbols::SYMBOL_FAMILY.into()),
         vec!["telegram-symbols".to_owned()],
     );
     let _ = FONTS.set(Arc::new(fonts));

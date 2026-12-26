@@ -39,6 +39,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, TextureHandle, TextureOptions, Vec
 use crate::store::models::AvatarPhoto;
 use crate::tdlib::queue::Priority;
 use crate::theme;
+use crate::ui::components::telegram_symbols::{self, Symbol};
 use crate::ui::components::widgets;
 
 /// 解码目标边长：列表行最大 48pt、资料页 hero 96pt，按 2x DPI 取 128 足够清晰；
@@ -556,9 +557,9 @@ pub fn paint_deleted(ui: &egui::Ui, rect: Rect, radius_pct: u8) {
     let (top, bottom) = deleted_colors();
     widgets::gradient_fill(ui, rect, top, bottom, radius_pct);
     let side = rect.width().min(rect.height());
-    crate::ui::components::tgico::paint(
+    telegram_symbols::paint_symbol(
         ui,
-        "avatar-deletedaccount",
+        Symbol::DeletedAccount,
         Rect::from_center_size(rect.center(), Vec2::splat(side * 0.6)),
         Color32::from_white_alpha(235),
     );
