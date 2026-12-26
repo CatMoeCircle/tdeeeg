@@ -50,7 +50,6 @@ impl App {
             let mode = self.topic_mode(panel_chat);
             self.ensure_topic_list(panel_chat, mode.is_direct_messages);
         }
-        self.sync_topic_icon_fallbacks();
 
         // 分组过滤缓存借出（纯 UI 缓存），渲染后原样写回。
         let mut filters: Vec<chat_list_host::ChatListFilterCache> =

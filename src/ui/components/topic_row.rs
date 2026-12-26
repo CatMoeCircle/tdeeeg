@@ -76,7 +76,7 @@ pub fn avatar(ui: &Ui, rect: Rect, item: &TopicItem) {
 /// 只有纯文本（首字母 / General 的「#」）才铺话题色块，图标直接画在透明背景上。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AvatarContent<'a> {
-    /// 演示 / 兜底用的系统 emoji。
+    /// 演示用的系统 emoji（demo 夹具；真实 TDLib 话题图标只走自定义 emoji）。
     Emoji(&'a str),
     /// TDLib `forumTopicIcon.custom_emoji_id`（贴纸文件，纹理就绪后绘制）。
     CustomEmoji(i64),
@@ -84,7 +84,7 @@ enum AvatarContent<'a> {
     Text,
 }
 
-/// 按优先级判定话题头像该画什么：系统 emoji → 自定义 emoji → 纯文本。
+/// 按优先级判定话题头像该画什么：自定义 emoji → 系统 emoji（demo）→ 纯文本。
 fn avatar_content(item: &TopicItem) -> AvatarContent<'_> {
     if item.custom_emoji_id != 0 {
         return AvatarContent::CustomEmoji(item.custom_emoji_id);
@@ -121,28 +121,23 @@ pub fn avatar_tinted(ui: &Ui, rect: Rect, item: &TopicItem, tint: Option<Color32
         return;
     }
     match avatar_content(item) {
-        // 演示 / 兜底图标：系统 emoji 贴图（Apple CBDT）直接画在透明背景中央。
+        // 演示图标：系统 emoji 贴图（Apple CBDT）直接画在透明背景中央。
         AvatarContent::Emoji(emoji) => {
             paint_topic_emoji(ui, rect, emoji);
             return;
         }
-        // 自定义 emoji 图标：缓存就绪就直接画（同样不铺底色）；没就绪时继续用
-        // Unicode emoji / 纯文本占位。
+        // 自定义 emoji 图标：缩略图就绪就直接画（同样不铺底色）；没就绪时画
+        // 共享闪烁骨架——不回退 Unicode 字形，免得先闪原始 emoji 再跳到自定义 emoji。
         //
         // 话题列表可能同时出现十几张 WEBM 自定义 emoji；这里只画 TDLib 静态缩略图，
         // 不能走 paint_cached 给每张图常驻一个视频解码器（会超过解码槽上限并抖动）。
         AvatarContent::CustomEmoji(id) => {
-            if crate::ui::components::emoji::paint_cached_thumbnail(
-                ui,
-                id,
-                rect.shrink(rect.width() * 0.1),
-            ) {
+            let icon_rect = rect.shrink(rect.width() * 0.1);
+            if crate::ui::components::emoji::paint_cached_thumbnail(ui, id, icon_rect) {
                 return;
             }
-            if let Some(emoji) = item.icon_emoji.as_deref().filter(|emoji| !emoji.is_empty()) {
-                paint_topic_emoji(ui, rect, emoji);
-                return;
-            }
+            crate::ui::components::sticker::paint_placeholder(ui, icon_rect, None);
+            return;
         }
         AvatarContent::Text => {}
     }

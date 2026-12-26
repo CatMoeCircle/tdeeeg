@@ -642,30 +642,6 @@ impl App {
             .filter(|emoji| !emoji.is_empty())
     }
 
-    /// 话题图标在静态缩略图就绪前先用同一个 custom emoji 的 Unicode 字形占位。
-    ///
-    /// 这样一屏视频 emoji 不会为了等缩略图而闪成首字母色块；元数据没到之前仍按
-    /// 原有首字母路径兜底。
-    pub(super) fn sync_topic_icon_fallbacks(&mut self) {
-        let stickers = &self.custom_emojis.stickers;
-        for list in self.topics.lists.values_mut() {
-            for item in &mut list.items {
-                if item.custom_emoji_id == 0 {
-                    continue;
-                }
-                let Some(sticker) = stickers.get(&item.custom_emoji_id) else {
-                    continue;
-                };
-                if sticker.emoji.is_empty()
-                    || item.icon_emoji.as_deref() == Some(sticker.emoji.as_str())
-                {
-                    continue;
-                }
-                item.icon_emoji = Some(sticker.emoji.clone());
-            }
-        }
-    }
-
     #[cfg(feature = "demo")]
     pub(super) fn register_demo_custom_emoji(
         &mut self,
