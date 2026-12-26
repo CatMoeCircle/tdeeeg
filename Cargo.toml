@@ -244,6 +244,13 @@ wry = { version = "0.58", optional = true }
 # 理论接入：目标平台构建与运行尚未验证。
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample", "avfilter", "static"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux 系统托盘（StatusNotifierItem + DBusMenu，见 src/tray.rs）：ksni 0.3.9（iovxw，Unlicense，
+# 维护活跃）是 SNI 规范的纯 Rust 实现，基于已在依赖树中的 zbus 5（rfd → ashpd 已启用
+# zbus/async-io）。禁用默认的 tokio、改用 async-io 运行时的 blocking API：与现有 zbus/async-io
+# 同一运行时，不额外引入 tokio，也避开 ksni 文档里 tokio + 其它 zbus 执行器混用的 panic 条件。
+ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # 调试模式 HUD 读进程 CPU 时间（getrusage）。libc 已在依赖图里（winit / fontdb
 # 等），这里只补一条直接依赖；Linux 走 /proc、Windows 走 kernel32，都不需要它。

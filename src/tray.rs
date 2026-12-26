@@ -1,11 +1,13 @@
-//! 系统托盘（Windows Shell_NotifyIconW）：托盘图标、左键唤起主窗、右键菜单「显示窗口 / 退出」、
-//! 「关闭按钮 = 隐藏到托盘」。
+//! 系统托盘：Windows 用 Shell_NotifyIconW，Linux 用 StatusNotifierItem + DBusMenu（ksni）。
+//! 托盘图标、左键唤起主窗、菜单「显示窗口 / 退出」、「关闭按钮 = 隐藏到后台」。
 //!
-//! - 平台边界：托盘是 Windows Shell 能力，其它平台 install 返回 false、关闭按钮保持普通退出语义
+//! - 平台边界：Windows / Linux 有托盘实现；其它平台 install 返回 false、关闭按钮保持普通退出语义
 //!   （app/system_integration.rs 按 is_installed() 决策「取消并隐藏」还是「放行退出」）。
-//! - 本文件只做外壳交互（图标 / 消息窗口 / 菜单 / 唤起）；「关闭请求 → 隐藏」的 App 侧决策不在这里。
+//!   Linux Wayland 协议没有隐藏顶层窗口的请求（winit 的 `set_visible(false)` 是空操作），
+//!   关闭时退化为最小化（进程与 TDLib 仍在后台运行）。
+//! - 本文件只做外壳交互（图标 / 消息窗口 / 菜单 / 唤起 / 隐藏细节）；「关闭请求 → 隐藏」的 App 侧决策不在这里。
 //!
-//! ## 托盘消息窗口（自动化验收用）
+//! ## Windows 托盘消息窗口（自动化验收用）
 //!
 //! - 窗口类名：TdeeegTrayWindow（PowerShell 用 FindWindowW 找它）
 //! - 托盘图标 uID：1；回调消息：WM_APP + 1（0x8001），lParam 低 16 位是鼠标消息
@@ -13,8 +15,9 @@
 //!
 //! ## 调试钩子
 //!
-//! TD_TRAY_TEST=show|hide|menu-show|menu-quit：安装托盘后用 SetTimer 在托盘窗口上等 3 秒执行一次
-//! 对应动作（menu-* 走 WM_COMMAND，与菜单同一处理路径）；不设该变量时零行为。
+//! TD_TRAY_TEST=show|hide|menu-show|menu-quit：安装托盘后等 3 秒执行一次对应动作
+//! （Windows 用托盘窗口 SetTimer，menu-* 走 WM_COMMAND；Linux 在测试线程里直接调用与菜单
+//! 相同的处理函数）；不设该变量时零行为。
 //!
 //! 验证（TD_TRAY_TEST 调试钩子）见 docs/changes 记录。
 
@@ -60,9 +63,43 @@ pub fn reveal_main_window(ctx: &eframe::egui::Context) {
     ctx.request_repaint();
 }
 
+/// 隐藏主窗口到后台（关闭按钮走这里）：Windows / Linux X11 隐藏窗口；Wayland 改为最小化。
+/// 进程、TDLib 与后台音乐都继续运行，只有托盘菜单「退出」才真正退出。
+pub fn hide_main_window(ctx: &eframe::egui::Context) {
+    imp::hide(ctx)
+}
+
 /// 移除托盘图标（退出时）；幂等。
 pub fn shutdown() {
     imp::shutdown();
+}
+
+/// TD_TRAY_TEST 的取值（Windows / Linux 共用）：安装托盘后 3 秒自动执行一次托盘动作。
+#[cfg(any(windows, target_os = "linux"))]
+mod hook {
+    /// 自动化验收用的托盘动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum TrayHook {
+        /// 等效左键唤起。
+        Show,
+        /// 隐藏主窗口（模拟「关闭到托盘」，但不发关闭请求）。
+        Hide,
+        /// 菜单「显示窗口」的同一条处理路径。
+        MenuShow,
+        /// 菜单「退出」的同一条处理路径。
+        MenuQuit,
+    }
+
+    /// 环境变量取值 → 钩子动作；未知取值返回 None（只打一行日志，不做事）。
+    pub(super) fn tray_hook_from_name(name: &str) -> Option<TrayHook> {
+        match name {
+            "show" => Some(TrayHook::Show),
+            "hide" => Some(TrayHook::Hide),
+            "menu-show" => Some(TrayHook::MenuShow),
+            "menu-quit" => Some(TrayHook::MenuQuit),
+            _ => None,
+        }
+    }
 }
 
 /// 菜单 id / 回调消息 / 调试钩子的纯映射。
@@ -70,6 +107,8 @@ pub fn shutdown() {
 /// 全部是不碰 Win32 的纯函数，随 Windows 实现一起编译。
 #[cfg(windows)]
 mod action {
+    use super::hook::TrayHook;
+
     /// 「显示窗口」菜单项 id（MENU_OPEN）。
     pub(super) const MENU_ID_SHOW: usize = 1001;
     /// 「退出」菜单项 id（MENU_EXIT）。
@@ -113,30 +152,6 @@ mod action {
             MOUSE_LBUTTONUP | MOUSE_LBUTTONDBLCLK => TrayAction::Reveal,
             MOUSE_RBUTTONUP => TrayAction::PopupMenu,
             _ => TrayAction::None,
-        }
-    }
-
-    /// TD_TRAY_TEST 的取值：安装 3 秒后自动执行一次托盘动作（自动化验收用）。
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub(super) enum TrayHook {
-        /// 等效左键唤起。
-        Show,
-        /// 隐藏主窗口（模拟「关闭到托盘」，但不发关闭请求）。
-        Hide,
-        /// 发 WM_COMMAND MENU_ID_SHOW，走菜单同一条处理路径。
-        MenuShow,
-        /// 发 WM_COMMAND MENU_ID_QUIT，走菜单同一条处理路径。
-        MenuQuit,
-    }
-
-    /// 环境变量取值 → 钩子动作；未知取值返回 None（只打一行日志，不做事）。
-    pub(super) fn tray_hook_from_name(name: &str) -> Option<TrayHook> {
-        match name {
-            "show" => Some(TrayHook::Show),
-            "hide" => Some(TrayHook::Hide),
-            "menu-show" => Some(TrayHook::MenuShow),
-            "menu-quit" => Some(TrayHook::MenuQuit),
-            _ => None,
         }
     }
 
@@ -200,8 +215,9 @@ mod imp {
 
     use super::action::{
         action_for_icon_callback, action_for_menu_id, hook_from_timer_id, hook_timer_id,
-        tray_hook_from_name, TrayAction, TrayHook, MENU_ID_QUIT, MENU_ID_SHOW,
+        TrayAction, MENU_ID_QUIT, MENU_ID_SHOW,
     };
+    use super::hook::{tray_hook_from_name, TrayHook};
     use super::{INSTALLED, QUIT_REQUESTED};
 
     /// 托盘消息窗口的窗口类名（自动化验收用 FindWindowW 找它）。
@@ -268,6 +284,13 @@ mod imp {
         );
         start_test_hook(hwnd);
         true
+    }
+
+    /// 关闭按钮 → 隐藏窗口到托盘（真实关闭决策在 App::handle_main_close_request）。
+    pub(super) fn hide(ctx: &egui::Context) {
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        ctx.request_repaint();
+        eprintln!("[tray] 关闭按钮 → 隐藏到托盘（托盘菜单「退出」才真正退出）");
     }
 
     pub(super) fn shutdown() {
@@ -575,9 +598,244 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod imp {
-    //! 非 Windows：托盘是 Windows Shell 能力，这里保持空实现；关闭按钮走普通退出语义。
+    //! Linux 实现：StatusNotifierItem + DBusMenu（ksni 0.3.9，基于 zbus 5 / async-io）。
+    //!
+    //! 线程模型：ksni 的 blocking API 自己起执行器线程；菜单 / 激活回调跑在那条线程上，
+    //! 只碰原子量 + egui 视口指令（Context 的 send_viewport_cmd / request_repaint 线程安全）。
+    //! 图标走 `icon_pixmap`（由 assets/app/icon-512.png 解码成 16/32/64 三档 ARGB32）：
+    //! 开发 / 打包环境都不保证 hicolor 主题里装了 `tdeeeg` 图标，不依赖图标主题。
+
+    use std::sync::atomic::Ordering;
+    use std::sync::{LazyLock, Mutex};
+    use std::time::Duration;
+
+    use eframe::egui::{self, ViewportCommand};
+    use ksni::blocking::TrayMethods as _;
+
+    use super::hook::{tray_hook_from_name, TrayHook};
+    use super::{INSTALLED, QUIT_REQUESTED};
+
+    /// 托盘菜单文案的自有键（与 Windows 托盘一致）。
+    const SHOW_KEY: &str = "own.appdata.show_window";
+    const QUIT_KEY: &str = "own.appdata.leave";
+
+    /// 托盘服务句柄：install 成功后存入，shutdown 时取走并停机。
+    static HANDLE: Mutex<Option<ksni::blocking::Handle<LinuxTray>>> = Mutex::new(None);
+    /// 回调里要用的 egui 上下文：install 时存，shutdown 时清。
+    static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
+
+    /// 托盘图标（16 / 32 / 64 px，ARGB32 网络字节序）。
+    static ICONS: LazyLock<Vec<ksni::Icon>> = LazyLock::new(|| {
+        use image::imageops::FilterType;
+        let bytes = crate::assets::bytes("assets/app/icon-512.png");
+        let Ok(source) = image::load_from_memory_with_format(bytes, image::ImageFormat::Png) else {
+            eprintln!("[tray] 应用图标解码失败，Linux 托盘没有图标 pixmap");
+            return Vec::new();
+        };
+        let source = source.to_rgba8();
+        let mut icons = Vec::new();
+        for size in [16u32, 32, 64] {
+            let rgba = image::imageops::resize(&source, size, size, FilterType::Lanczos3);
+            let mut data = rgba.into_raw();
+            for pixel in data.chunks_exact_mut(4) {
+                pixel.rotate_right(1); // RGBA → ARGB（SNI icon_pixmap 要求网络字节序）
+            }
+            icons.push(ksni::Icon {
+                width: size as i32,
+                height: size as i32,
+                data,
+            });
+        }
+        icons
+    });
+
+    struct LinuxTray;
+
+    impl ksni::Tray for LinuxTray {
+        fn id(&self) -> String {
+            "tdeeeg".to_string()
+        }
+
+        fn title(&self) -> String {
+            "tdeeeg".to_string()
+        }
+
+        fn category(&self) -> ksni::Category {
+            ksni::Category::Communications
+        }
+
+        fn status(&self) -> ksni::Status {
+            ksni::Status::Active
+        }
+
+        fn icon_name(&self) -> String {
+            // 不依赖图标主题里是否装了 tdeeeg：有的宿主查不到主题图标时只显示占位符，
+            // 不回退 pixmap；空串让它直接使用 icon_pixmap。
+            String::new()
+        }
+
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            ICONS.clone()
+        }
+
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            use ksni::menu::StandardItem;
+            vec![
+                StandardItem {
+                    label: crate::i18n::tr_owned(SHOW_KEY),
+                    activate: Box::new(|_| reveal_from_context()),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem {
+                    label: crate::i18n::tr_owned(QUIT_KEY),
+                    activate: Box::new(|_| request_quit()),
+                    ..Default::default()
+                }
+                .into(),
+            ]
+        }
+
+        fn activate(&mut self, _x: i32, _y: i32) {
+            reveal_from_context();
+        }
+    }
+
+    pub(super) fn install(ctx: &egui::Context) -> bool {
+        if INSTALLED.load(Ordering::Relaxed) {
+            store_context(ctx);
+            return true;
+        }
+        store_context(ctx);
+        // 真正注册到 org.kde.StatusNotifierWatcher；失败（没有会话总线 / 托盘宿主不支持 SNI）
+        // 就返回 false，关闭按钮保持普通退出语义，不会把窗口藏到一个看不见的地方。
+        match LinuxTray.spawn() {
+            Ok(handle) => {
+                if let Ok(mut slot) = HANDLE.lock() {
+                    *slot = Some(handle);
+                }
+                INSTALLED.store(true, Ordering::Relaxed);
+                eprintln!("[tray] Linux 托盘已安装（StatusNotifierItem + DBusMenu）");
+                start_test_hook();
+                true
+            }
+            Err(error) => {
+                eprintln!("[tray] Linux 托盘安装失败（关闭按钮保持普通退出）: {error}");
+                false
+            }
+        }
+    }
+
+    pub(super) fn shutdown() {
+        // 先停机再从 static 里移除：Handle 的 Drop 不会主动注销，shutdown 才会让
+        // StatusNotifierItem 从托盘消失并释放总线上的 well-known name。
+        let handle = HANDLE.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(handle) = handle {
+            handle.shutdown().wait();
+        }
+        INSTALLED.store(false, Ordering::Relaxed);
+        if let Ok(mut slot) = CONTEXT.lock() {
+            *slot = None;
+        }
+    }
+
+    /// 关闭按钮 → 后台驻留：X11 真正隐藏窗口（winit 走 XUnmapWindow）；
+    /// Wayland 没有隐藏顶层窗口的协议请求，只能最小化，进程照常驻留。
+    pub(super) fn hide(ctx: &egui::Context) {
+        if wayland_session() {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            eprintln!(
+                "[tray] 关闭按钮 → 最小化到后台（Wayland 无法隐藏窗口，托盘菜单「退出」才真正退出）"
+            );
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            eprintln!("[tray] 关闭按钮 → 隐藏到托盘（托盘菜单「退出」才真正退出）");
+        }
+        ctx.request_repaint();
+    }
+
+    /// 当前 winit 后端是否 Wayland：与 winit 的选择一致，WAYLAND_DISPLAY / WAYLAND_SOCKET
+    /// 非空优先于 DISPLAY（XWayland 下 DISPLAY 也会设置）。
+    fn wayland_session() -> bool {
+        let non_empty = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        non_empty("WAYLAND_DISPLAY") || non_empty("WAYLAND_SOCKET")
+    }
+
+    fn hide_from_context() {
+        if let Some(ctx) = context() {
+            hide(&ctx);
+        } else {
+            eprintln!("[tray] 隐藏：egui 上下文缺失");
+        }
+    }
+
+    fn reveal_from_context() {
+        if let Some(ctx) = context() {
+            eprintln!("[tray] 托盘激活 → 显示主窗口");
+            super::reveal_main_window(&ctx);
+        } else {
+            eprintln!("[tray] 托盘激活：egui 上下文缺失，无法显示主窗口");
+        }
+    }
+
+    /// 托盘菜单「退出」：置退出标记并请求关闭主窗口。
+    ///
+    /// 关闭请求会被 App::handle_main_close_request 看到——因为 QUIT_REQUESTED 已置位，
+    /// 它不再取消关闭，于是 winit 正常退出、on_exit 里再调 shutdown() 清掉托盘项。
+    fn request_quit() {
+        QUIT_REQUESTED.store(true, Ordering::Relaxed);
+        match context() {
+            Some(ctx) => {
+                eprintln!("[tray] 托盘菜单「退出」→ 请求关闭主窗口");
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                ctx.request_repaint();
+            }
+            None => eprintln!("[tray] 托盘菜单「退出」：egui 上下文缺失，无法请求关闭"),
+        }
+    }
+
+    /// 安装调试钩子；未设置 TD_TRAY_TEST 时什么都不做。
+    fn start_test_hook() {
+        let Ok(mode) = std::env::var("TD_TRAY_TEST") else {
+            return;
+        };
+        let Some(hook) = tray_hook_from_name(&mode) else {
+            eprintln!("[tray] TD_TRAY_TEST={mode} 无效，支持：show | hide | menu-show | menu-quit");
+            return;
+        };
+        eprintln!("[tray] TD_TRAY_TEST={mode}：3 秒后自动执行 {hook:?}");
+        let spawned = std::thread::Builder::new()
+            .name("tdeeeg-tray-test".to_string())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                match hook {
+                    // menu-show / menu-quit 与菜单回调走同一个函数（见 menu() 里的 activate）。
+                    TrayHook::Show | TrayHook::MenuShow => reveal_from_context(),
+                    TrayHook::Hide => hide_from_context(),
+                    TrayHook::MenuQuit => request_quit(),
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("[tray] 启动托盘测试钩子线程失败: {error}");
+        }
+    }
+
+    fn context() -> Option<egui::Context> {
+        CONTEXT.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn store_context(ctx: &egui::Context) {
+        if let Ok(mut slot) = CONTEXT.lock() {
+            *slot = Some(ctx.clone());
+        }
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+mod imp {
+    //! 其它平台（macOS / Android 等）：托盘保持空实现；关闭按钮走普通退出语义。
 
     use eframe::egui;
 
@@ -586,4 +844,6 @@ mod imp {
     }
 
     pub(super) fn shutdown() {}
+
+    pub(super) fn hide(_ctx: &egui::Context) {}
 }

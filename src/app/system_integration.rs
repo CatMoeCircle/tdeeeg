@@ -30,8 +30,8 @@ impl App {
         crate::window_state::tick(ctx);
     }
 
-    /// 关闭按钮：托盘可用时取消关闭并隐藏窗口（可从托盘菜单退出）；
-    /// 托盘不可用（非 Windows / 安装失败 / 已从托盘选择退出）时放行普通关闭。
+    /// 关闭按钮：托盘可用时取消关闭并隐藏到后台（可从托盘菜单退出）；
+    /// 托盘不可用（平台无托盘 / 安装失败 / 已从托盘选择退出）时放行普通关闭。
     fn handle_main_close_request(&mut self, ctx: &egui::Context) {
         if !ctx.input(|input| input.viewport().close_requested()) {
             return;
@@ -41,8 +41,7 @@ impl App {
         let hide_to_tray = crate::tray::is_installed() && !crate::tray::quit_requested();
         if hide_to_tray {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            eprintln!("[tray] 关闭按钮 → 隐藏到托盘（托盘菜单「退出」才真正退出）");
+            crate::tray::hide_main_window(ctx);
         }
     }
 }
