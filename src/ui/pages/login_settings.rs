@@ -199,13 +199,16 @@ fn header(ui: &mut Ui, state: &mut LoginSettings) -> bool {
         Stroke::new(1.0, theme::divider()),
     );
 
-    let mut labels = vec![
+    let labels = vec![
         crate::i18n::tr("Language", "Language"),
         "API".to_owned(),
         crate::i18n::tr("ProxySettings", "ProxySettings"),
     ];
     #[cfg(not(target_os = "android"))]
-    labels.push(crate::i18n::tr("DataSettings", "WalletSigningData"));
+    let labels = labels
+        .into_iter()
+        .chain([crate::i18n::tr("DataSettings", "WalletSigningData")])
+        .collect::<Vec<_>>();
     let mut x = rect.left() + 8.0;
     for (i, label) in labels.iter().enumerate() {
         let on = state.tab == i;

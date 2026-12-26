@@ -927,6 +927,7 @@ impl App {
     fn miniapp_launch_request(&mut self, request: OpenRequest) {
         self.miniapp_ensure();
         // 同一 launch 重开（含 launch 0 的即时预览 / 链接入口）：旧头像纹理不能沿用。
+        #[cfg(not(target_os = "android"))]
         self.miniapp.avatars.remove(&request.launch_id);
         self.miniapp.view_counts.remove(&request.launch_id);
         let rules = self.miniapp_lockdown_rules();

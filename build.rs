@@ -346,6 +346,10 @@ fn stage_tdjson() {
         ("windows", _) => "windows-x64",
         ("macos", "aarch64") => "macos-arm64",
         ("macos", _) => "macos-x64",
+        ("android", "aarch64") => "android-arm64-v8a",
+        ("android", "arm") => "android-armeabi-v7a",
+        ("android", "x86_64") => "android-x86_64",
+        ("android", "x86") => "android-x86",
         (_, "aarch64") => "linux-aarch64",
         _ => "linux-x86_64",
     };

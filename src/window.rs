@@ -236,9 +236,6 @@ fn strip_window_frame(hwnd: isize) {
     }
 }
 
-#[cfg(not(windows))]
-fn strip_window_frame(_hwnd: isize) {}
-
 /// 标题栏（DWM 原生按钮所在的那条）的高度，单位与 egui 的 point 一致。
 #[cfg(windows)]
 pub fn caption_height(hwnd: isize, pixels_per_point: f32) -> f32 {

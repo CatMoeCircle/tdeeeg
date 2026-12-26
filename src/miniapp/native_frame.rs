@@ -15,6 +15,7 @@
 //! （实际运行：install 返回成功但一条消息都收不到）。直接替换 wndproc 并在下一帧校验
 //! 是否被改回去，被改回就重新接管。
 
+#[cfg(windows)]
 #[derive(Debug, Clone, Default)]
 struct HitArea {
     /// 标题栏高度（物理像素）。
