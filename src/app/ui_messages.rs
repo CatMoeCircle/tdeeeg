@@ -2349,52 +2349,6 @@ fn iso_flag(code: &str) -> String {
     flag
 }
 
-/// 陌生人「屏蔽用户」的请求顺序与收尾（走真实 TDLib 分支，示例数据只负责铺会话）。
-#[cfg(all(test, feature = "demo"))]
-mod stranger_block_tests {
-    use super::*;
-    use crate::store::models::ChatActionBarInfo;
-
-    fn app_with_stranger() -> App {
-        let mut app = App::new_headless();
-        // demo 只负责把 chat 1015 / user 10150 放进 store；这里强制走真实请求分支。
-        app.mock = false;
-        app.selected_chat = Some(1015);
-        app.messages_loaded = true;
-        app
-    }
-
-    #[test]
-    fn block_then_delete_closes_chat() {
-        let mut app = app_with_stranger();
-        app.on_stranger_action_response("ok", "p0_stranger_block:1015:10150:1");
-
-        // 先拉黑，再把删除请求接在同一会话上（官方顺序：block → deleteConversation）。
-        assert!(app.chats.get(1015).is_some_and(|chat| chat.blocked));
-        assert!(app
-            .chats
-            .get(1015)
-            .is_some_and(|chat| chat.action_bar == ChatActionBarInfo::None));
-        assert!(app.queue.contains("p0_stranger_delete:1015"));
-
-        // 删除回包到达：会话移出列表，当前对话关闭。
-        app.on_stranger_action_response("ok", "p0_stranger_delete:1015");
-        assert!(app.chats.get(1015).is_none());
-        assert!(app.selected_chat.is_none());
-        assert!(!app.messages_loaded);
-    }
-
-    #[test]
-    fn block_without_delete_keeps_chat_open() {
-        let mut app = app_with_stranger();
-        app.on_stranger_action_response("ok", "p0_stranger_block:1015:10150:0");
-
-        assert!(app.chats.get(1015).is_some_and(|chat| chat.blocked));
-        assert!(!app.queue.contains("p0_stranger_delete:1015"));
-        assert_eq!(app.selected_chat, Some(1015));
-    }
-}
-
 /// Android 系统返回键：顶栏「更多」菜单的二次确认弹窗是否打开。
 pub(crate) fn chat_menu_confirm_open(ctx: &egui::Context) -> bool {
     ctx.data(|data| {

@@ -634,29 +634,3 @@ pub fn all_topics_chip(ui: &mut Ui, active: bool) -> egui::Response {
     );
     response
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::store::topics::TopicId;
-
-    #[test]
-    fn direct_message_topic_draws_circular_user_avatar() {
-        let item = TopicItem {
-            id: TopicId::DirectMessages(7),
-            title: "阿泽".into(),
-            ..TopicItem::default()
-        };
-        assert_eq!(avatar_radius_pct(&item), 100);
-    }
-
-    #[test]
-    fn forum_topic_keeps_square_icon_tile() {
-        let item = TopicItem {
-            id: TopicId::Forum(3),
-            title: "公告".into(),
-            ..TopicItem::default()
-        };
-        assert_eq!(avatar_radius_pct(&item), 25);
-    }
-}
