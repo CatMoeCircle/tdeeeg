@@ -442,6 +442,38 @@ pub fn activation_endpoint(data_dir: &Path) -> ActivationEndpoint {
     }
 }
 
+/// 当前平台上的全部激活端点候选（按优先级；绑定失败时继续试下一个）。
+///
+/// Unix 的候选来自 [socket_path_candidates]：`$XDG_RUNTIME_DIR` → `<data_dir>/run` →
+/// `<tmp>/tdeeeg`。沙箱 / 容器里 XDG 运行时目录可能不可写，只选第一个会在 bind 时
+/// 失败并丢掉单实例保护；这里把长度合法的候选全部返回，由调用方逐个尝试。
+pub fn activation_endpoints(data_dir: &Path) -> Vec<ActivationEndpoint> {
+    #[cfg(windows)]
+    {
+        vec![pipe_endpoint(data_dir)]
+    }
+    #[cfg(unix)]
+    {
+        let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let tmp_dir = std::env::temp_dir();
+        let candidates = socket_path_candidates(data_dir, runtime_dir.as_deref(), &tmp_dir);
+        let mut endpoints: Vec<ActivationEndpoint> = candidates
+            .iter()
+            .filter(|path| path.as_os_str().len() <= UNIX_SOCKET_PATH_MAX)
+            .cloned()
+            .map(ActivationEndpoint::Socket)
+            .collect();
+        if endpoints.is_empty() {
+            endpoints.push(ActivationEndpoint::Socket(choose_socket_path(candidates)));
+        }
+        endpoints
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        vec![ActivationEndpoint::Pipe(activation_name(data_dir))]
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 锁文件内容（诊断用；不是互斥的依据）
 // ---------------------------------------------------------------------------
@@ -771,7 +803,8 @@ pub struct Secondary {
 pub struct Primary {
     /// 只持有不解锁：字段活到 Primary 析构，由 InstanceLock::drop 释放单实例锁。
     _lock: InstanceLock,
-    endpoint: ActivationEndpoint,
+    /// 激活端点候选：绑定时逐个尝试，实际绑成功的是 [ActivationServer] 里的那个。
+    endpoints: Vec<ActivationEndpoint>,
     server: Option<ActivationServer>,
 }
 
@@ -784,6 +817,7 @@ impl Primary {
                 format!("创建数据目录 {} 失败：{error}", data_dir.display()),
             )
         })?;
+        // 锁文件里的诊断字段写首选端点；实际绑定的端点可能因不可写而落到后面的候选。
         let endpoint = activation_endpoint(data_dir);
         let metadata = LockMetadata::current(&endpoint.display());
         let Some(lock) = InstanceLock::try_acquire(&lock_file_path(data_dir), metadata)? else {
@@ -791,7 +825,7 @@ impl Primary {
         };
         Ok(Some(Self {
             _lock: lock,
-            endpoint,
+            endpoints: activation_endpoints(data_dir),
             server: None,
         }))
     }
@@ -806,7 +840,7 @@ impl Primary {
         if self.server.is_some() {
             return Ok(());
         }
-        self.server = Some(ActivationServer::start(self.endpoint.clone(), on_activate)?);
+        self.server = Some(ActivationServer::start(&self.endpoints, on_activate)?);
         Ok(())
     }
 
@@ -843,16 +877,39 @@ where
     F: Fn(ActivationRequest) + Send + Sync + 'static,
 {
     if let Some(mut primary) = Primary::try_acquire(data_dir)? {
-        primary.start_listener(on_activate)?;
+        // 监听起不来（端点全不可写）时不能把已经拿到的锁丢掉：那样第二次启动会
+        // 成为第二个主实例，和本实例抢同一个 TDLib 数据库。锁继续持有，只是不能
+        // 转交命令行 / 唤起窗口。
+        if let Err(error) = primary.start_listener(on_activate) {
+            eprintln!(
+                "[instance] 绑定激活端点失败：{error}（单实例锁继续生效，第二次启动不会转交）"
+            );
+        }
         return Ok(Acquire::Primary(primary));
     }
 
-    let endpoint = activation_endpoint(data_dir);
     let request = ActivationRequest::from_process(args);
-    let (delivered, error) = match imp::connect_and_send(&endpoint, request.encode().as_bytes()) {
-        Ok(()) => (true, None),
-        Err(error) => (false, Some(error.to_string())),
-    };
+    let endpoints = activation_endpoints(data_dir);
+    let mut delivered = false;
+    let mut error = None;
+    let mut endpoint = endpoints
+        .first()
+        .cloned()
+        .unwrap_or_else(|| activation_endpoint(data_dir));
+    for candidate in &endpoints {
+        match imp::connect_and_send(candidate, request.encode().as_bytes()) {
+            Ok(()) => {
+                delivered = true;
+                error = None;
+                endpoint = candidate.clone();
+                break;
+            }
+            Err(cause) => {
+                endpoint = candidate.clone();
+                error = Some(cause.to_string());
+            }
+        }
+    }
     Ok(Acquire::Secondary(Secondary {
         delivered,
         error,
@@ -876,12 +933,27 @@ pub struct ActivationServer {
 }
 
 impl ActivationServer {
-    /// 绑定端点并起监听线程。绑定失败会以 `Err` 返回（调用方据此放弃「主实例」身份）。
-    pub fn start<F>(endpoint: ActivationEndpoint, on_activate: F) -> io::Result<Self>
+    /// 按顺序绑定激活端点并起监听线程；首个绑定成功的端点生效，全部失败才返回 `Err`。
+    pub fn start<F>(endpoints: &[ActivationEndpoint], on_activate: F) -> io::Result<Self>
     where
         F: Fn(ActivationRequest) + Send + Sync + 'static,
     {
-        let listener = imp::Listener::bind(&endpoint)?;
+        let mut last_error = None;
+        let mut bound = None;
+        for endpoint in endpoints {
+            match imp::Listener::bind(endpoint) {
+                Ok(listener) => {
+                    bound = Some((endpoint.clone(), listener));
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let Some((endpoint, listener)) = bound else {
+            return Err(last_error.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "没有可用的激活端点")
+            }));
+        };
         let handler: Handler = Arc::new(on_activate);
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
