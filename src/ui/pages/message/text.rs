@@ -111,6 +111,11 @@ fn draw_impl(ui: &mut Ui, msg: &MessageView, selectable: bool) -> bool {
     let content: &TextContent = summary_content.as_ref().unwrap_or(original);
     // 摘要 / 译文都不是原消息正文，选中后不能拿去引用。
     let selectable = selectable && summary_content.is_none();
+    // 原位替换翻译进行中：原文保持可见，覆盖一层文字扫光 + 淡背景呼吸（对齐官方 replace 模式）。
+    let replace_shimmer = matches!(msg.content, MessageContent::Text(_))
+        && summary_content.is_none()
+        && super::translation::mode(ui.ctx()) == 2
+        && super::translation::is_pending(msg.id);
 
     let has_text = !content.text.trim().is_empty();
     // 三个字段全空的预览视为数据缺失，不画空卡片。
@@ -137,7 +142,7 @@ fn draw_impl(ui: &mut Ui, msg: &MessageView, selectable: bool) -> bool {
     }
 
     if has_text {
-        tail = text_body(ui, content, target, msg.id, selectable);
+        tail = text_body(ui, content, target, msg.id, selectable, replace_shimmer);
     } else if preview.is_none() {
         // 数据缺失（TDLib / mock 的 text 为空）时给可见占位，不留一行空白。
         ui.label(
@@ -179,26 +184,49 @@ pub(super) fn text_body(
     width: f32,
     msg_id: i64,
     selectable: bool,
+    replace_shimmer: bool,
 ) -> Option<TextTail> {
     // 会话内搜索生效期间：正文 / caption 里的命中词和结果列表用同一份高亮底色，
     // 跳过来就能看见命中位置。
     let highlights = super::search::chat_highlight_ranges(ui.ctx(), &content.text);
+    let shimmer = replace_shimmer.then(|| ReplaceShimmer {
+        time: ui.input(|input| input.time) as f32,
+        color: theme::blend(theme::text_primary(), egui::Color32::WHITE, 0.72),
+    });
     // 外层气泡在「自己发的消息」里是 right_to_left 布局；逐段绘制时会整段右对齐，
     // 这里统一放进 top_down(Align::Min) 的子 ui，保证每段都从左侧起排。
-    ui.allocate_ui_with_layout(
+    let response = ui.allocate_ui_with_layout(
         egui::vec2(width, 0.0),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             // 行距完全交给 line_height，关掉控件间距，避免每段之间多出默认 3pt。
             ui.spacing_mut().item_spacing.y = 0.0;
             if content.entities.is_empty() {
-                scan_body(ui, &content.text, width, msg_id, selectable, &highlights)
+                scan_body(
+                    ui,
+                    &content.text,
+                    width,
+                    msg_id,
+                    selectable,
+                    &highlights,
+                    shimmer,
+                )
             } else {
-                entity_body(ui, content, width, msg_id, selectable, &highlights)
+                entity_body(ui, content, width, msg_id, selectable, &highlights, shimmer)
             }
         },
-    )
-    .inner
+    );
+    if let Some(shimmer) = shimmer {
+        // 淡品牌色呼吸底：叠在正文区域上，与文字扫光一起表示「正在原位替换」。
+        let pulse = 0.5 - 0.5 * (shimmer.time * std::f32::consts::TAU * 1.4).cos();
+        ui.painter().rect_filled(
+            response.response.rect.expand(1.0),
+            6.0,
+            theme::brand().gamma_multiply(0.05 + 0.10 * pulse),
+        );
+        ui.ctx().request_repaint();
+    }
+    response.inner
 }
 
 /// 量出正文不换行时的自然宽度（多段落 / 引用块内缩取最大值）。
@@ -246,6 +274,42 @@ fn content_width(ui: &Ui) -> f32 {
     ui.available_width().min(BUBBLE_MAX).max(1.0)
 }
 
+/// 原位替换翻译进行中的扫光参数（与官方 replace 模式一致：1s 线性循环、只落在字形上）。
+#[derive(Clone, Copy)]
+struct ReplaceShimmer {
+    time: f32,
+    color: egui::Color32,
+}
+
+impl ReplaceShimmer {
+    /// 本帧扫光带与给定正文矩形的交集；光带从左向右移动。
+    fn clip_rect(self, rect: egui::Rect) -> Option<egui::Rect> {
+        let phase = (self.time / 1.0).fract();
+        let band = (rect.width() * 0.42).max(36.0);
+        let left = rect.left() - band + phase * (rect.width() + band);
+        let clip = egui::Rect::from_min_max(
+            egui::pos2(left, rect.top()),
+            egui::pos2(left + band, rect.bottom()),
+        )
+        .intersect(rect);
+        (clip.width() > 0.5 && clip.height() > 0.5).then_some(clip)
+    }
+}
+
+/// 生成只用于扫光叠加的排版：字形颜色改成占位色（绘制时统一上高亮色），
+/// 原本透明的字形（未揭示的剧透）保持透明，避免扫光把剧透提前露出来。
+fn shimmer_job(job: &egui::text::LayoutJob) -> egui::text::LayoutJob {
+    let mut out = job.clone();
+    for section in &mut out.sections {
+        if section.format.color.a() > 0 {
+            section.format.color = egui::Color32::PLACEHOLDER;
+            // 扫光副本只负责高亮字形，不重复铺搜索命中底色。
+            section.format.background = egui::Color32::TRANSPARENT;
+        }
+    }
+    out
+}
+
 // ── 无实体回退：手写 URL / 邮箱扫描（第一轮行为）──────────────────────────
 
 /// 没有实体的纯文本：整段排版 + 手写扫描出的链接用主题色高亮。
@@ -256,8 +320,13 @@ fn scan_body(
     msg_id: i64,
     selectable: bool,
     highlights: &[std::ops::Range<usize>],
+    shimmer: Option<ReplaceShimmer>,
 ) -> Option<TextTail> {
     let job = scan_job(text, width, super::text_body_size(ui), highlights);
+    let shimmer_galley = shimmer.map(|_| {
+        let shimmer_job = shimmer_job(&job);
+        ui.painter().layout_job(shimmer_job)
+    });
     let galley = ui.painter().layout_job(job);
     if galley.size().x <= 0.0 || galley.size().y <= 0.0 {
         return None;
@@ -265,6 +334,13 @@ fn scan_body(
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter()
         .galley(rect.min, galley.clone(), theme::text_primary());
+    if let (Some(shimmer), Some(shimmer_galley)) = (shimmer, shimmer_galley) {
+        if let Some(clip) = shimmer.clip_rect(rect) {
+            ui.painter()
+                .with_clip_rect(clip.intersect(ui.clip_rect()))
+                .galley(rect.min, shimmer_galley, shimmer.color);
+        }
+    }
     if selectable {
         let segment = super::text_selection::Segment {
             origin: rect.min,
@@ -364,6 +440,7 @@ fn entity_body(
     msg_id: i64,
     selectable: bool,
     highlights: &[std::ops::Range<usize>],
+    shimmer: Option<ReplaceShimmer>,
 ) -> Option<TextTail> {
     let text = content.text.as_str();
     let map = TextMap::new(text);
@@ -424,6 +501,10 @@ fn entity_body(
             super::text_body_size(ui),
             highlights,
         );
+        let shimmer_galley = shimmer.map(|_| {
+            let shimmer_job = shimmer_job(&job);
+            ui.painter().layout_job(shimmer_job)
+        });
         // 揭示动画期间：底图保持「原文透明」的隐藏排版；另排一份可见正文，
         // 只画在中央扩散的洞口内（洞口外仍是粒子遮罩，清晰原文不会提前漏出）。
         let reveal_galley = if revealing {
@@ -447,6 +528,7 @@ fn entity_body(
         paragraphs.push(LayoutParagraph {
             galley: ui.painter().layout_job(job),
             reveal_galley,
+            shimmer_galley,
             links,
             spoilers,
             quote: block.quote,
@@ -466,6 +548,7 @@ fn entity_body(
         spoiler_phase,
         quote_state,
         &mut segments,
+        shimmer,
     );
     let body_rect = segments.iter().fold(egui::Rect::NOTHING, |rect, segment| {
         rect.union(segment.rect)
@@ -481,6 +564,8 @@ struct LayoutParagraph {
     galley: std::sync::Arc<egui::Galley>,
     /// 揭示动画期间的可见正文（spoiler 不再透明），按中央洞口裁切绘制。
     reveal_galley: Option<std::sync::Arc<egui::Galley>>,
+    /// 原位替换翻译进行中的扫光副本（仅正常字形着色，剧透透明段保持透明）。
+    shimmer_galley: Option<std::sync::Arc<egui::Galley>>,
     links: Vec<EntityLink>,
     spoilers: Vec<(usize, usize)>,
     /// 所属引用实体（`quote_ranges` 下标）；None = 普通段落。
@@ -522,6 +607,7 @@ fn paint_paragraphs(
     spoiler_phase: crate::ui::components::spoiler::RevealPhase,
     quote_state: egui::Id,
     segments: &mut Vec<super::text_selection::Segment>,
+    shimmer: Option<ReplaceShimmer>,
 ) -> Option<TextTail> {
     let mut tail = None;
     let mut index = 0usize;
@@ -536,6 +622,7 @@ fn paint_paragraphs(
                 custom_emojis,
                 spoiler_id,
                 spoiler_phase,
+                shimmer,
             );
             tail = paragraph_tail;
             if !paragraph.is_empty() {
@@ -619,6 +706,7 @@ fn paint_paragraphs(
                     custom_emojis,
                     spoiler_id,
                     spoiler_phase,
+                    shimmer,
                 );
                 let paragraph_rect = egui::Rect::from_min_size(
                     origin,
@@ -1227,6 +1315,7 @@ fn paint_one_paragraph(
     custom_emojis: &[(usize, usize, i64)],
     spoiler_id: egui::Id,
     spoiler_phase: crate::ui::components::spoiler::RevealPhase,
+    shimmer: Option<ReplaceShimmer>,
 ) -> (egui::Rect, Option<TextTail>) {
     if paragraph.is_empty() {
         // 空段落（原文里的空行）：保留一个行高的空白
@@ -1243,6 +1332,7 @@ fn paint_one_paragraph(
         custom_emojis,
         spoiler_id,
         spoiler_phase,
+        shimmer,
     );
     (rect, row_tail(&paragraph.galley, rect.min))
 }
@@ -1255,6 +1345,7 @@ fn paint_paragraph_at(
     custom_emojis: &[(usize, usize, i64)],
     spoiler_id: egui::Id,
     spoiler_phase: crate::ui::components::spoiler::RevealPhase,
+    shimmer: Option<ReplaceShimmer>,
 ) {
     let galley = &paragraph.galley;
     let char_base = paragraph.char_base;
@@ -1263,6 +1354,16 @@ fn paint_paragraph_at(
     // 引用块内的正文用 quote_text()（只有底色 / 竖条区分）。
     ui.painter()
         .galley(origin, galley.clone(), theme::text_primary());
+    // 原位替换翻译进行中：同一段字形再画一遍高亮副本，只保留扫光带覆盖到的字形，
+    // 形成官方 replace 模式那样「光只扫在文字上」的逐行扫光。
+    if let (Some(shimmer), Some(shimmer_galley)) = (shimmer, &paragraph.shimmer_galley) {
+        let rect = egui::Rect::from_min_size(origin, galley.size());
+        if let Some(clip) = shimmer.clip_rect(rect) {
+            ui.painter()
+                .with_clip_rect(clip.intersect(ui.clip_rect()))
+                .galley(origin, shimmer_galley.clone(), shimmer.color);
+        }
+    }
     // custom emoji 原字符仅占位排版；就绪后画透明贴图，未缓存/失败时画共享骨架。
     let spans = custom_emojis
         .iter()

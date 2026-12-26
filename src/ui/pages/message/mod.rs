@@ -523,6 +523,8 @@ pub enum MessageUiEvent {
     OpenComments(i64),
     /// 移除该消息的译文（右键「显示原文」/ 译文块右上角关闭）
     RemoveTranslation(i64),
+    /// 用 AI 校准该消息的机翻 / Telegram 译文（译文块 / 弹窗 / 右键菜单入口）
+    CalibrateTranslation(i64),
     /// 点击摘要按钮 / 摘要头：首次请求、失败重试或在摘要与原文之间切换。
     Summary(i64),
     Retry(i64),
@@ -1791,8 +1793,14 @@ fn draw_inline_translation(ui: &mut egui::Ui, message_id: i64) {
         return;
     };
     let label = crate::ui::pages::message::translation::target_label(ui.ctx());
-    if crate::ui::pages::message::translation::draw_inline(ui, message_id, &text, &label) {
-        emit_message_event(ui.ctx(), MessageUiEvent::RemoveTranslation(message_id));
+    match crate::ui::pages::message::translation::draw_inline(ui, message_id, &text, &label) {
+        crate::ui::pages::message::translation::InlineTranslationAction::None => {}
+        crate::ui::pages::message::translation::InlineTranslationAction::Close => {
+            emit_message_event(ui.ctx(), MessageUiEvent::RemoveTranslation(message_id));
+        }
+        crate::ui::pages::message::translation::InlineTranslationAction::Calibrate => {
+            emit_message_event(ui.ctx(), MessageUiEvent::CalibrateTranslation(message_id));
+        }
     }
 }
 

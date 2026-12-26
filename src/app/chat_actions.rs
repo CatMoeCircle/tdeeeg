@@ -31,6 +31,8 @@ pub(crate) struct ChatActions {
     pub search: SearchState,
     pub new_chat: NewChatState,
     pub translated: HashMap<(i64, i64), String>,
+    /// 每条译文由哪个提供方生成：决定右键菜单 / 译文块是否提供「使用 AI 校准」。
+    pub translated_by: HashMap<(i64, i64), crate::translate::Provider>,
     /// 全部翻译自动产生的译文（关闭时只清这一批，保留手动翻译）。
     pub translated_auto: HashSet<(i64, i64)>,
     pub scheduled: HashMap<i64, Vec<MessageView>>,
@@ -42,6 +44,35 @@ pub(crate) struct ChatActions {
     pub senders_requested: HashSet<i64>,
 }
 
+impl ChatActions {
+    /// 统一写入译文与来源提供方（所有翻译落库点都走这里）。
+    pub(crate) fn set_translation(
+        &mut self,
+        chat_id: i64,
+        message_id: i64,
+        text: String,
+        provider: crate::translate::Provider,
+    ) {
+        self.translated.insert((chat_id, message_id), text);
+        self.translated_by.insert((chat_id, message_id), provider);
+    }
+
+    /// 统一移除译文与来源提供方。
+    pub(crate) fn remove_translation(&mut self, chat_id: i64, message_id: i64) {
+        self.translated.remove(&(chat_id, message_id));
+        self.translated_by.remove(&(chat_id, message_id));
+    }
+
+    /// 这条消息当前译文的来源提供方；None = 没有译文 / 来源未知。
+    pub(crate) fn translation_provider(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+    ) -> Option<crate::translate::Provider> {
+        self.translated_by.get(&(chat_id, message_id)).copied()
+    }
+}
+
 /// 一个可选的发送身份（TDLib chatMessageSender 的投影）。
 ///
 /// needs_premium = 该身份要 Telegram Premium 才能用：选择器里画锁、点击只 toast
@@ -50,24 +81,6 @@ pub(crate) struct ChatActions {
 pub(crate) struct SenderOption {
     pub sender: crate::store::models::MessageSenderId,
     pub needs_premium: bool,
-}
-
-/// 右键翻译的提供方（设置 → 翻译 →「右键翻译提供方」）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TranslateProvider {
-    /// TDLib `translateMessageText`（默认，也是 Telegram 官方接口）。
-    Telegram,
-    /// 用户显式选择的 AI 供应商（需要已配置 API Key）。
-    Ai,
-}
-
-/// 设置值 → 提供方。默认 0 = 官方接口；只有 3 是 AI，其它脏值一律回落官方。
-pub(crate) fn translate_provider_for(provider_message: usize) -> TranslateProvider {
-    if provider_message == 3 {
-        TranslateProvider::Ai
-    } else {
-        TranslateProvider::Telegram
-    }
 }
 
 /// 解析翻译请求的 @extra：`p0_translate:{chat_id}:{message_id}[:{target}]`。
@@ -2424,8 +2437,8 @@ impl App {
 
     /// 右键翻译。
     ///
-    /// 提供方：默认 Telegram 官方 `translateMessageText`；只有用户在
-    /// 设置 → 翻译 →「右键翻译提供方」里显式选了 AI 才走 AI 供应商。
+    /// 提供方：默认 Telegram 官方 `translateMessageText`；用户在
+    /// 设置 → 翻译 →「翻译提供方」里显式选择 Google / Bing / AI 才走对应接口。
     /// 任何一步失败都必须可见（toast + 日志），禁止静默 return。
     pub(crate) fn translate_message(&mut self, message_id: i64) {
         if self.mock {
@@ -2441,9 +2454,15 @@ impl App {
             crate::ui::components::toast::error("没有打开的会话，无法翻译");
             return;
         };
-        match translate_provider_for(self.settings.net_extra.provider_message) {
-            TranslateProvider::Ai => self.ai_translate_message(message_id),
-            TranslateProvider::Telegram => {
+        match crate::translate::Provider::from_setting(self.settings.net_extra.provider_message) {
+            crate::translate::Provider::Ai => self.ai_translate_message(message_id),
+            crate::translate::Provider::Google => {
+                self.web_translate_message(message_id, crate::translate::Provider::Google)
+            }
+            crate::translate::Provider::Bing => {
+                self.web_translate_message(message_id, crate::translate::Provider::Bing)
+            }
+            crate::translate::Provider::Telegram => {
                 let target = crate::translate::target_code(
                     self.settings.translate.target,
                     self.settings.language.index,
@@ -2487,12 +2506,12 @@ impl App {
         chat_id: i64,
         message_id: i64,
         text: String,
+        provider: crate::translate::Provider,
     ) {
         if !text.trim().is_empty() {
             crate::ui::pages::message::translation::note_success(message_id);
             self.chat_actions
-                .translated
-                .insert((chat_id, message_id), text);
+                .set_translation(chat_id, message_id, text, provider);
             return;
         }
         let target = crate::translate::target_code(
@@ -3131,7 +3150,12 @@ impl App {
             let message_id = rest.next().and_then(|id| id.parse::<i64>().ok());
             if let (Some(chat_id), Some(message_id)) = (chat_id, message_id) {
                 let text = crate::store::message::formatted_text_body(update).to_string();
-                self.ai_auto_translate_set(chat_id, message_id, text);
+                self.ai_auto_translate_set(
+                    chat_id,
+                    message_id,
+                    text,
+                    crate::translate::Provider::Telegram,
+                );
             }
             return true;
         }
@@ -3144,7 +3168,12 @@ impl App {
             let message_id = rest.next().and_then(|id| id.parse::<i64>().ok());
             if let (Some(chat_id), Some(message_id)) = (chat_id, message_id) {
                 let text = crate::store::message::formatted_text_body(update).to_string();
-                self.finish_message_translation(chat_id, message_id, text);
+                self.finish_message_translation(
+                    chat_id,
+                    message_id,
+                    text,
+                    crate::translate::Provider::Telegram,
+                );
             }
             return true;
         }

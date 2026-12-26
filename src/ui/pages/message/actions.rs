@@ -35,6 +35,8 @@ pub enum MessageAction {
     Translate(i64),
     /// 显示原文：移除该消息的译文
     ShowOriginal(i64),
+    /// 使用 AI 校准当前译文（Telegram / Google / Bing 译文可用的额外动作）。
+    CalibrateTranslation(i64),
     /// 打开消息回应选择器（右键顶部入口 / 回应条）。
     Reaction {
         id: i64,
@@ -246,7 +248,7 @@ fn menu_entries_with_rights(
     pinned: bool,
     chat_id: Option<i64>,
     copy_json: bool,
-    translated: bool,
+    translated: Option<crate::translate::Provider>,
     show_translate: bool,
     rights: MessageMenuRights,
 ) -> Vec<MessageMenuEntry> {
@@ -348,20 +350,29 @@ fn menu_entries_with_rights(
     }
 
     if show_translate && !copy_text.is_empty() {
-        if translated {
+        if let Some(provider) = translated {
             entries.push(item(
                 "ShowOriginalButton",
                 Icon::Languages,
                 MessageAction::ShowOriginal(id),
                 false,
             ));
+            if provider != crate::translate::Provider::Ai {
+                entries.push(item(
+                    "own.common.calibrate_with_ai",
+                    Icon::Sparkles,
+                    MessageAction::CalibrateTranslation(id),
+                    false,
+                ));
+            }
+        } else {
+            entries.push(item(
+                "TranslateMessages",
+                Icon::Languages,
+                MessageAction::Translate(id),
+                false,
+            ));
         }
-        entries.push(item(
-            "TranslateMessages",
-            Icon::Languages,
-            MessageAction::Translate(id),
-            false,
-        ));
     }
     if props.can_get_link() && !saved_or_secret {
         entries.push(item(
@@ -543,7 +554,7 @@ impl MessageMenuController {
         position: Pos2,
     ) {
         // 译文状态与「显示翻译按钮」开关走本帧快照（ui_messages 每帧写入）。
-        let translated = crate::ui::pages::message::translation::text_for(ctx, msg.id).is_some();
+        let translated = crate::ui::pages::message::translation::provider_for(ctx, msg.id);
         let show_translate = crate::ui::pages::message::translation::show_translate_button(ctx);
         let entries = menu_entries_with_rights(
             msg,

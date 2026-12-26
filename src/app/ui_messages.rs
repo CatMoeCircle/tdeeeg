@@ -695,7 +695,16 @@ impl App {
                         && (auto_translation_active
                             || !translated_auto.contains(&(*chat_id, *message_id)))
                 })
-                .map(|((_, message_id), text)| (*message_id, text.clone()))
+                .map(|((chat_id, message_id), text)| {
+                    (
+                        *message_id,
+                        text.clone(),
+                        self.chat_actions
+                            .translated_by
+                            .get(&(*chat_id, *message_id))
+                            .copied(),
+                    )
+                })
                 .collect(),
         };
         crate::ui::pages::message::translation::set(ui.ctx(), translation_overlay);

@@ -6,6 +6,39 @@
 //! - 门控规则见 `lang_detect` 模块。
 
 pub mod lang_detect;
+pub mod web;
+
+/// 设置里 `NetExtra::provider_message` / `provider_chat` 的提供方取值。
+/// 0 默认 Telegram、1 Google、2 微软 Bing、3 AI（历史值保持不变）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Provider {
+    Telegram,
+    Google,
+    Bing,
+    Ai,
+}
+
+impl Provider {
+    /// 设置值 → 提供方；未知 / 脏值回落 Telegram（与旧行为一致）。
+    pub fn from_setting(value: usize) -> Self {
+        match value {
+            1 => Self::Google,
+            2 => Self::Bing,
+            3 => Self::Ai,
+            _ => Self::Telegram,
+        }
+    }
+
+    /// 提供方 → 设置值。
+    pub fn setting_value(self) -> usize {
+        match self {
+            Self::Telegram => 0,
+            Self::Google => 1,
+            Self::Bing => 2,
+            Self::Ai => 3,
+        }
+    }
+}
 
 /// `translateText.to_language_code` 的目标语言（顺序与 `NetExtra::target_langs()` 一致）。
 ///

@@ -794,17 +794,18 @@ impl App {
                 // 换目标语言重译：目标语言落库 → 清旧译文 → 重新请求（弹窗保持打开）。
                 self.settings.translate.target = target;
                 if let Some(chat_id) = self.selected_chat {
-                    self.chat_actions.translated.remove(&(chat_id, message_id));
+                    self.chat_actions.remove_translation(chat_id, message_id);
                 }
                 self.translate_message(message_id);
             }
             DialogEvent::ShowOriginal(message_id) => {
                 translation::forget(message_id);
                 if let Some(chat_id) = self.selected_chat {
-                    self.chat_actions.translated.remove(&(chat_id, message_id));
+                    self.chat_actions.remove_translation(chat_id, message_id);
                 }
                 translation::close_dialog(ctx);
             }
+            DialogEvent::Calibrate(message_id) => self.ai_calibrate_message(message_id),
         }
     }
 
@@ -993,9 +994,10 @@ impl App {
                 crate::ui::pages::message::translation::forget(id);
                 crate::ui::pages::message::translation::close_dialog(ctx);
                 if let Some(chat_id) = self.selected_chat {
-                    self.chat_actions.translated.remove(&(chat_id, id));
+                    self.chat_actions.remove_translation(chat_id, id);
                 }
             }
+            MessageAction::CalibrateTranslation(id) => self.ai_calibrate_message(id),
             MessageAction::Report(id) => self.p0_ui.open_report(id),
             MessageAction::Pin { id, unpin } => {
                 if unpin {

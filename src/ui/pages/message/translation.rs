@@ -18,9 +18,10 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, FontId, Id, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Color32, FontId, Id, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::theme;
+use crate::translate::Provider;
 
 /// 右键翻译请求的服务端超时兜底（与 `tdlib::queue` 的 15s 回收一致）。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -31,7 +32,8 @@ pub struct TranslationOverlay {
     pub mode: usize,
     /// 目标语言展示名（如 简体中文）
     pub target_label: String,
-    pub entries: Vec<(i64, String)>,
+    /// (message_id, 译文, 来源提供方)
+    pub entries: Vec<(i64, String, Option<Provider>)>,
 }
 
 fn overlay_id() -> Id {
@@ -102,9 +104,20 @@ pub fn text_for(ctx: &egui::Context, message_id: i64) -> Option<String> {
         value
             .entries
             .iter()
-            .find(|(id, _)| *id == message_id)
-            .map(|(_, text)| text.clone())
+            .find(|(id, _, _)| *id == message_id)
+            .map(|(_, text, _)| text.clone())
             .filter(|text| !text.trim().is_empty())
+    })
+}
+
+/// 这条消息当前译文的来源提供方；None = 没有译文 / 来源未知。
+pub fn provider_for(ctx: &egui::Context, message_id: i64) -> Option<Provider> {
+    overlay(ctx).and_then(|value| {
+        value
+            .entries
+            .iter()
+            .find(|(id, _, _)| *id == message_id)
+            .and_then(|(_, _, provider)| *provider)
     })
 }
 
@@ -117,9 +130,10 @@ pub fn signature(ctx: &egui::Context) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     value.mode.hash(&mut hasher);
     value.entries.len().hash(&mut hasher);
-    for (id, text) in &value.entries {
+    for (id, text, provider) in &value.entries {
         id.hash(&mut hasher);
         text.len().hash(&mut hasher);
+        (*provider).hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -322,6 +336,7 @@ pub enum DialogEvent {
     Copy(String),
     Retranslate { message_id: i64, target: usize },
     ShowOriginal(i64),
+    Calibrate(i64),
 }
 
 /// 圆角信息框。
@@ -365,6 +380,10 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
     let dialog = dialog(ctx)?;
     let message_id = dialog.message_id;
     let translated = text_for(ctx, message_id);
+    let provider = provider_for(ctx, message_id);
+    let can_calibrate = translated.is_some()
+        && !is_pending(message_id)
+        && provider.is_some_and(|provider| provider != Provider::Ai);
     let notice = notice_for(message_id);
     // 没有正文 / caption 的媒体（贴纸、无说明的相册子消息…）：原文区给占位而不是空白框。
     let original_text = if dialog.original.trim().is_empty() {
@@ -396,6 +415,7 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
     let close_label = crate::i18n::tr("Close", "Close");
     let retry_label = crate::i18n::tr("Retry", "Retry");
     let show_original_label = crate::i18n::tr("ShowOriginalButton", "ShowOriginalButton");
+    let calibrate_label = crate::i18n::tr_owned("own.common.calibrate_with_ai");
     let loading_label = crate::i18n::tr("Loading", "正在翻译…");
 
     let outcome = crate::ui::components::settings_kit::modal_dialog(
@@ -481,6 +501,11 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
                     choice = ModalChoice::Close;
                 }
                 if let Some(text) = &translated {
+                    if can_calibrate
+                        && crate::ui::components::settings_kit::button(ui, &calibrate_label, false)
+                    {
+                        event = Some(DialogEvent::Calibrate(message_id));
+                    }
                     if crate::ui::components::settings_kit::button(ui, &copy_label, false) {
                         event = Some(DialogEvent::Copy(text.clone()));
                     }
@@ -517,9 +542,22 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
 
 // ── 气泡内 / 原位替换 ──────────────────────────────────────
 
-/// 气泡内附加译文块：分隔线 + 语言标签 + 关闭；返回是否点了关闭。
-pub fn draw_inline(ui: &mut Ui, message_id: i64, text: &str, target_label: &str) -> bool {
-    let mut closed = false;
+/// 气泡内附加译文块产生的用户动作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlineTranslationAction {
+    None,
+    Close,
+    Calibrate,
+}
+
+/// 气泡内附加译文块：分隔线 + 语言标签 + 使用 AI 校准（机翻 / Telegram 译文）+ 关闭。
+pub fn draw_inline(
+    ui: &mut Ui,
+    message_id: i64,
+    text: &str,
+    target_label: &str,
+) -> InlineTranslationAction {
+    let mut action = InlineTranslationAction::None;
     ui.add_space(6.0);
     let width = ui.available_width().max(1.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
@@ -544,6 +582,44 @@ pub fn draw_inline(ui: &mut Ui, message_id: i64, text: &str, target_label: &str)
         FontId::proportional(10.0),
         theme::brand(),
     );
+    // 机翻 / Telegram 译文额外提供「使用 AI 校准」；AI 译文或校准进行中不显示。
+    let can_calibrate = provider_for(ui.ctx(), message_id)
+        .is_some_and(|provider| provider != Provider::Ai)
+        && !is_pending(message_id);
+    if can_calibrate {
+        let calibrate_text = crate::i18n::tr_owned("own.common.calibrate_with_ai");
+        let galley = ui.painter().layout_no_wrap(
+            calibrate_text,
+            FontId::proportional(10.0),
+            theme::text_muted(),
+        );
+        let w = galley.size().x + 8.0;
+        let calibrate = Rect::from_min_size(
+            Pos2::new(row_rect.right() - 22.0 - w, row_rect.top()),
+            Vec2::new(w, row_h),
+        );
+        let calibrate_resp = ui.interact(
+            calibrate,
+            ui.scope_id().with(("calibrate-translation", message_id)),
+            Sense::click(),
+        );
+        let color = if calibrate_resp.hovered() {
+            theme::brand()
+        } else {
+            theme::text_muted()
+        };
+        ui.painter().galley(
+            Pos2::new(
+                calibrate.left() + 4.0,
+                row_rect.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            color,
+        );
+        if calibrate_resp.clicked() {
+            action = InlineTranslationAction::Calibrate;
+        }
+    }
     let close = Rect::from_center_size(
         egui::pos2(row_rect.right() - 8.0, row_rect.center().y),
         Vec2::splat(16.0),
@@ -564,10 +640,10 @@ pub fn draw_inline(ui: &mut Ui, message_id: i64, text: &str, target_label: &str)
         },
     );
     if close_resp.clicked() {
-        closed = true;
+        action = InlineTranslationAction::Close;
     }
     ui.add(egui::Label::new(RichText::new(text).size(14.0).color(theme::text_muted())).wrap());
-    closed
+    action
 }
 
 /// 原位替换：只画译文正文（调用方负责换掉原 MessageView 的正文）。

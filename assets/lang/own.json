@@ -4559,6 +4559,48 @@
     "zh-CN": "AI 翻译",
     "zh-TW": "AI 翻譯"
   },
+  "own.common.ai_calibration_done": {
+    "en": "Translation refined by AI",
+    "ru": "Перевод уточнён ИИ",
+    "zh-CN": "AI 校准完成",
+    "zh-TW": "AI 校準完成"
+  },
+  "own.common.calibrate_with_ai": {
+    "en": "Refine with AI",
+    "ru": "Уточнить с помощью ИИ",
+    "zh-CN": "使用 AI 校准",
+    "zh-TW": "使用 AI 校準"
+  },
+  "own.common.calibrating_with_ai": {
+    "en": "Refining with AI…",
+    "ru": "ИИ уточняет перевод…",
+    "zh-CN": "正在使用 AI 校准…",
+    "zh-TW": "正在使用 AI 校準…"
+  },
+  "own.common.bing_translate": {
+    "en": "Bing Translate",
+    "ru": "Bing Переводчик",
+    "zh-CN": "Bing 翻译",
+    "zh-TW": "Bing 翻譯"
+  },
+  "own.common.bing_translate_web_desc": {
+    "en": "Microsoft Bing web translation (no API key needed)",
+    "ru": "Веб-перевод Microsoft Bing (API-ключ не нужен)",
+    "zh-CN": "微软 Bing 翻译网页接口（无需 API Key）",
+    "zh-TW": "微軟 Bing 翻譯網頁介面（無需 API Key）"
+  },
+  "own.common.google_translate": {
+    "en": "Google Translate",
+    "ru": "Google Переводчик",
+    "zh-CN": "Google 翻译",
+    "zh-TW": "Google 翻譯"
+  },
+  "own.common.google_translate_web_desc": {
+    "en": "Google Translate web translation (no API key needed)",
+    "ru": "Веб-перевод Google Translate (API-ключ не нужен)",
+    "zh-CN": "Google 翻译网页接口（无需 API Key）",
+    "zh-TW": "Google 翻譯網頁介面（無需 API Key）"
+  },
   "own.common.all_ai_sessions": {
     "en": "All AI sessions",
     "ru": "Все AI-сессии",
@@ -6198,10 +6240,10 @@
     "zh-TW": "三角圓"
   },
   "own.common.right_click_translate_opens_a_popup_translating_the_whole_chat_r": {
-    "en": "Right-click translate opens a popup; translating the whole chat replaces text in place",
-    "ru": "Перевод по правой кнопке открывает окно; перевод всего чата заменяет текст на месте",
-    "zh-CN": "右键翻译在独立弹窗中展示；「全部翻译」时结果原位替换",
-    "zh-TW": "右鍵翻譯在獨立彈窗中展示；「全部翻譯」時結果原位取代"
+    "en": "Right-click translate opens a popup; Translate All only supports inline and replace modes",
+    "ru": "Перевод по правой кнопке открывает окно; перевод всего чата доступен только в режимах внутри сообщения и замены на месте",
+    "zh-CN": "右键翻译在独立弹窗中展示；「全部翻译」仅支持消息内和原位替换",
+    "zh-TW": "右鍵翻譯在獨立彈窗中展示；「全部翻譯」僅支援訊息內和原位取代"
   },
   "own.common.ring_default": {
     "en": "Ring (default)",

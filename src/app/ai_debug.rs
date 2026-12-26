@@ -103,13 +103,27 @@ impl App {
                 return;
             }
             for (index, message_id) in ids.iter().enumerate() {
-                self.chat_actions.translated.insert(
-                    (chat_id, *message_id),
+                self.chat_actions.set_translation(
+                    chat_id,
+                    *message_id,
                     format!(
                         "「译文示例 {}」这是一条本地演示译文，用来验收三种翻译展示方式。",
                         index + 1
                     ),
+                    crate::translate::Provider::Telegram,
                 );
+            }
+            // 截图调试：把一条未译文本标成「翻译进行中」，供验收原位替换扫光动画。
+            if std::env::var_os("TD_TRANSLATE_PENDING_DEMO").is_some() {
+                if let Some(message) = self.messages.iter().find(|message| {
+                    !message.text.trim().is_empty()
+                        && !self
+                            .chat_actions
+                            .translated
+                            .contains_key(&(chat_id, message.id))
+                }) {
+                    crate::ui::pages::message::translation::begin_request(message.id);
+                }
             }
             self.ai.translate_debug_seeded = true;
         }

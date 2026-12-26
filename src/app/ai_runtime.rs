@@ -133,12 +133,15 @@ pub(crate) struct AiUi {
     /// 宿主 TDLib 回包标识的轮次代际：旧轮次的迟到回包不得匹配到新一轮同 id 请求。
     host_epoch: u64,
     approval_host_id: Option<u64>,
-    /// AI 翻译请求回包（chat_id, message_id, 结果）
-    translate_rx: Option<Receiver<(i64, i64, Result<String, String>)>>,
+    /// 后台翻译请求回包（chat_id, message_id, 提供方, 结果）
+    translate_rx: Option<Receiver<(i64, i64, crate::translate::Provider, Result<String, String>)>>,
+    /// 「使用 AI 校准」请求回包（chat_id, message_id, 结果）
+    calibrate_rx: Option<Receiver<(i64, i64, Result<String, String>)>>,
     /// 全部翻译：待翻队列 / 已发请求 / AI 回包
     pub(crate) auto_tr_queue: Vec<(i64, i64, String)>,
     pub(crate) auto_tr_pending: HashSet<(i64, i64)>,
-    pub(crate) auto_tr_rx: Option<Receiver<(i64, i64, Result<String, String>)>>,
+    pub(crate) auto_tr_rx:
+        Option<Receiver<(i64, i64, crate::translate::Provider, Result<String, String>)>>,
     pub(crate) auto_tr_last: f64,
     /// 语言门控缓存：target + text -> 是否翻译
     pub(crate) auto_gate_cache: HashMap<String, bool>,
@@ -184,6 +187,7 @@ impl Default for AiUi {
             host_epoch: 0,
             approval_host_id: None,
             translate_rx: None,
+            calibrate_rx: None,
             auto_tr_queue: Vec::new(),
             auto_tr_pending: HashSet::new(),
             auto_tr_rx: None,
@@ -657,15 +661,15 @@ impl App {
         self.ai_reap_host_timeouts();
         if let Some(rx) = &self.ai.translate_rx {
             match rx.try_recv() {
-                Ok((chat_id, message_id, Ok(text))) => {
+                Ok((chat_id, message_id, provider, Ok(text))) => {
                     self.ai.translate_rx = None;
-                    self.finish_message_translation(chat_id, message_id, text);
+                    self.finish_message_translation(chat_id, message_id, text, provider);
                 }
-                Ok((_, message_id, Err(error))) => {
+                Ok((_, message_id, _, Err(error))) => {
                     self.ai.translate_rx = None;
                     // 技术细节只进日志，界面走本地化失败文案。
                     crate::ui::pages::message::translation::note_failure(message_id);
-                    eprintln!("[translate] ai failed: {error}");
+                    eprintln!("[translate] background translate failed: {error}");
                     toast::error(crate::i18n::tr(
                         "TranslationFailedAlert2",
                         "翻译失败，请稍后重试",
@@ -673,6 +677,20 @@ impl App {
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.ai.translate_rx = None,
+            }
+        }
+        if let Some(rx) = &self.ai.calibrate_rx {
+            match rx.try_recv() {
+                Ok((chat_id, message_id, Ok(text))) => {
+                    self.ai.calibrate_rx = None;
+                    self.finish_ai_calibration(chat_id, message_id, text);
+                }
+                Ok((_, message_id, Err(error))) => {
+                    self.ai.calibrate_rx = None;
+                    self.fail_message_translation(message_id, format!("AI 校准失败: {error}"));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.ai.calibrate_rx = None,
             }
         }
         if self.ai.any_busy() && self.ai.last_persist.elapsed() >= Duration::from_millis(800) {
@@ -1818,8 +1836,11 @@ impl App {
             toast::error(detail);
             return;
         };
-        let target =
-            ["zh-CN", "en", "ja", "ru", "es"][self.settings.translate.target.min(4)].to_string();
+        let target = crate::translate::target_code(
+            self.settings.translate.target,
+            self.settings.language.index,
+        )
+        .to_string();
         let endpoint = provider.endpoint.trim().trim_end_matches('/').to_string();
         let api_key = provider.api_key.clone();
         let format = crate::ai::protocol::Format::of_index(provider.format);
@@ -1859,10 +1880,179 @@ impl App {
                     headers: &headers,
                 };
                 let result = client.generate(&messages).map(|reply| reply.text.trim().to_string());
-                let _ = tx.send((chat_id, message_id, result));
+                let _ = tx.send((
+                    chat_id,
+                    message_id,
+                    crate::translate::Provider::Ai,
+                    result,
+                ));
             })
             .ok();
         self.ai.translate_rx = Some(rx);
+    }
+
+    /// 右键翻译：用设置里显式选择的 Google / 微软 Bing 网页接口翻译一条消息。
+    pub(crate) fn web_translate_message(
+        &mut self,
+        message_id: i64,
+        provider: crate::translate::Provider,
+    ) {
+        let Some(chat_id) = self.selected_chat else {
+            toast::error("没有打开的会话，无法翻译");
+            return;
+        };
+        if self.ai.translate_rx.is_some() {
+            toast::warning("上一条翻译还在进行");
+            return;
+        }
+        let text = super::chat_actions::message_text_for_translation(&self.messages, message_id);
+        if text.trim().is_empty() {
+            toast::info(crate::i18n::tr("NoText", "没有可翻译的文本"));
+            return;
+        }
+        let target = crate::translate::target_code(
+            self.settings.translate.target,
+            self.settings.language.index,
+        )
+        .to_string();
+        crate::ui::pages::message::translation::begin_request(message_id);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawn = std::thread::Builder::new()
+            .name("web-translate".to_string())
+            .spawn(move || {
+                let result = crate::translate::web::translate(provider, &text, &target);
+                let _ = tx.send((chat_id, message_id, provider, result));
+            });
+        match spawn {
+            Ok(_) => self.ai.translate_rx = Some(rx),
+            Err(error) => {
+                let detail = format!("无法启动翻译线程: {error}");
+                self.fail_message_translation(message_id, detail);
+            }
+        }
+    }
+
+    /// 对 Telegram / 机翻（Google、Bing）译文做「使用 AI 校准」：
+    /// 带上原文 + 现有译文请求设置里选中的 AI 供应商润色，结果原位替换译文并标记为 AI 来源。
+    pub(crate) fn ai_calibrate_message(&mut self, message_id: i64) {
+        let Some(chat_id) = self.selected_chat else {
+            toast::error("没有打开的会话，无法翻译");
+            return;
+        };
+        if self.ai.calibrate_rx.is_some() {
+            toast::warning("上一条 AI 校准还在进行");
+            return;
+        }
+        let Some(provider) = self.chat_actions.translation_provider(chat_id, message_id) else {
+            toast::info("请先翻译这条消息");
+            return;
+        };
+        if provider == crate::translate::Provider::Ai {
+            toast::info("这条译文已经是 AI 生成");
+            return;
+        }
+        let Some(translation) = self
+            .chat_actions
+            .translated
+            .get(&(chat_id, message_id))
+            .cloned()
+        else {
+            toast::info("请先翻译这条消息");
+            return;
+        };
+        if translation.trim().is_empty() {
+            toast::info("请先翻译这条消息");
+            return;
+        }
+        let source = super::chat_actions::message_text_for_translation(&self.messages, message_id);
+        if source.trim().is_empty() {
+            toast::info(crate::i18n::tr("NoText", "没有可翻译的文本"));
+            return;
+        }
+        let Some((provider_entry, model_entry)) = crate::settings::ai::translate_provider(
+            &self.settings.ai_extra.providers,
+            self.settings.net_extra.ai_provider,
+            self.settings.net_extra.ai_model,
+        ) else {
+            let detail = "未配置 AI 翻译供应商：请先在设置 → AI 里添加供应商和 API Key";
+            eprintln!("[translate] ai calibrate provider missing: {detail}");
+            toast::error(detail);
+            return;
+        };
+        let endpoint = provider_entry
+            .endpoint
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        let api_key = provider_entry.api_key.clone();
+        let format = crate::ai::protocol::Format::of_index(provider_entry.format);
+        let model = model_entry.id.clone();
+        let headers = provider_entry.headers.clone();
+        let target = crate::translate::target_code(
+            self.settings.translate.target,
+            self.settings.language.index,
+        )
+        .to_string();
+        crate::ui::pages::message::translation::begin_request(message_id);
+        toast::info(crate::i18n::tr_owned("own.common.calibrating_with_ai"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawn = std::thread::Builder::new()
+            .name("ai-calibrate".to_string())
+            .spawn(move || {
+                let headers =
+                    crate::ai::protocol::parse_custom_headers(&headers).unwrap_or_default();
+                let messages = vec![
+                    crate::ai::protocol::ChatMessage {
+                        role: "system".into(),
+                        text: "You are a professional translation editor. You will receive the source text and a machine translation. Refine the translation for accuracy, natural phrasing and fluency in the target language. Do not add, remove or explain anything. Preserve line breaks, punctuation, numbers and formatting. Output ONLY the refined translation - no explanations, no quotes, no prefixes.".to_string(),
+                        ..Default::default()
+                    },
+                    crate::ai::protocol::ChatMessage {
+                        role: "user".into(),
+                        text: format!(
+                            "Target language: {target}\n\nSource text:\n{source}\n\nMachine translation:\n{translation}"
+                        ),
+                        ..Default::default()
+                    },
+                ];
+                let client = crate::ai::protocol::ChatClient {
+                    format,
+                    endpoint: &endpoint,
+                    api_key: &api_key,
+                    model: &model,
+                    tools: &[],
+                    effort: None,
+                    max_output_tokens: Some(4096),
+                    hosted_web_search: false,
+                    headers: &headers,
+                };
+                let result = client
+                    .generate(&messages)
+                    .map(|reply| reply.text.trim().to_string());
+                let _ = tx.send((chat_id, message_id, result));
+            });
+        match spawn {
+            Ok(_) => self.ai.calibrate_rx = Some(rx),
+            Err(error) => {
+                self.fail_message_translation(message_id, format!("无法启动 AI 校准线程: {error}"));
+            }
+        }
+    }
+
+    /// AI 校准回包落库：空结果按失败处理（不覆盖旧译文）；成功则替换译文并标成 AI 来源。
+    fn finish_ai_calibration(&mut self, chat_id: i64, message_id: i64, text: String) {
+        if text.trim().is_empty() {
+            self.fail_message_translation(message_id, "AI 校准返回了空译文".to_string());
+            return;
+        }
+        crate::ui::pages::message::translation::note_success(message_id);
+        self.chat_actions.set_translation(
+            chat_id,
+            message_id,
+            text,
+            crate::translate::Provider::Ai,
+        );
+        toast::success(crate::i18n::tr_owned("own.common.ai_calibration_done"));
     }
 }
 

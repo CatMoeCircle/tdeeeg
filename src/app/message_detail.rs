@@ -335,8 +335,11 @@ impl App {
         match event {
             crate::ui::pages::message::MessageUiEvent::RemoveTranslation(message_id) => {
                 if let Some(chat_id) = self.selected_chat {
-                    self.chat_actions.translated.remove(&(chat_id, message_id));
+                    self.chat_actions.remove_translation(chat_id, message_id);
                 }
+            }
+            crate::ui::pages::message::MessageUiEvent::CalibrateTranslation(message_id) => {
+                self.ai_calibrate_message(message_id);
             }
             crate::ui::pages::message::MessageUiEvent::Summary(message_id) => {
                 self.on_summary_click(message_id);

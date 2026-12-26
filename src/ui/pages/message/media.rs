@@ -1604,7 +1604,7 @@ pub(super) fn draw_caption_for(
         let tail = ui
             .horizontal(|ui| {
                 ui.add_space(inset.max(0.0));
-                super::text::text_body(ui, &summary, inner_width, note_id, true)
+                super::text::text_body(ui, &summary, inner_width, note_id, true, false)
             })
             .inner;
         if let Some(tail) = tail {
@@ -1632,7 +1632,7 @@ pub(super) fn draw_caption_for(
     let tail = ui
         .horizontal(|ui| {
             ui.add_space(inset.max(0.0));
-            super::text::text_body(ui, caption, inner_width, note_id, true)
+            super::text::text_body(ui, caption, inner_width, note_id, true, false)
         })
         .inner;
     if let Some(tail) = tail {

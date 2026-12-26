@@ -11,7 +11,7 @@ use eframe::egui::{self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Ui, 
 
 use super::common::{
     block_gap, card_frame, chips_remove, ensure_seeded, field_label, mode_card, paragraph,
-    section_label_desc, soft, soft_circle, target_lang_code, AMBER, GREEN, PURPLE,
+    section_label_desc, soft, soft_circle, target_lang_code, AMBER, CYAN, GREEN, PURPLE,
 };
 
 // ── 翻译 ───────────────────────────────────────────────────
@@ -126,11 +126,10 @@ fn provider_header(
     soft_circle(ui, icon_center, 36.0, icon, color);
     let x = icon_center.x + 18.0 + 12.0;
     let top = rect.center().y - text_h * 0.5;
-    let tg = ui.painter().layout_no_wrap(
-        title.to_owned(),
-        FontId::proportional(14.0),
-        theme::text_primary(),
-    );
+    let title = crate::i18n::tr_owned(title);
+    let tg = ui
+        .painter()
+        .layout_no_wrap(title, FontId::proportional(14.0), theme::text_primary());
     let title_w = tg.size().x;
     ui.painter()
         .galley(Pos2::new(x, top), tg, theme::text_primary());
@@ -343,13 +342,19 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         let provider_card_x = ui.cursor().min.x;
         let provider_card_w = ui.available_width();
         let mut provider_divider_y: Option<f32> = None;
+        let google_label = crate::i18n::tr_owned("own.common.google_translate");
+        let bing_label = crate::i18n::tr_owned("own.common.bing_translate");
         card_frame(ui, false, |ui| {
-            let opts = [("Telegram", true), (ai_label.as_str(), ai_ready)];
-            let cur_msg = if settings.net_extra.provider_message == 3 {
-                1
-            } else {
-                0
-            };
+            let opts = [
+                ("Telegram", true),
+                (google_label.as_str(), true),
+                (bing_label.as_str(), true),
+                (ai_label.as_str(), ai_ready),
+            ];
+            // 选项顺序 == 设置值：0 Telegram / 1 Google / 2 Bing / 3 AI。
+            let cur_msg =
+                crate::translate::Provider::from_setting(settings.net_extra.provider_message)
+                    .setting_value();
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_message",
@@ -359,18 +364,16 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 cur_msg,
                 200.0,
             ) {
-                settings.net_extra.provider_message = if i == 1 { 3 } else { 0 };
+                settings.net_extra.provider_message = i;
                 changed = true;
             }
             ui.add_space(12.0);
             // 分割线位置记录下来，卡内通栏绘制（见 card_frame 之后）。
             provider_divider_y = Some(ui.cursor().min.y);
             ui.add_space(12.0);
-            let cur_chat = if settings.net_extra.provider_chat == 3 {
-                1
-            } else {
-                0
-            };
+            let cur_chat =
+                crate::translate::Provider::from_setting(settings.net_extra.provider_chat)
+                    .setting_value();
             if let Some(i) = kit::select_row(
                 ui,
                 "translate_provider_chat",
@@ -380,7 +383,7 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 cur_chat,
                 200.0,
             ) {
-                settings.net_extra.provider_chat = if i == 1 { 3 } else { 0 };
+                settings.net_extra.provider_chat = i;
                 changed = true;
             }
         });
@@ -394,9 +397,13 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         }
         ui.add_space(12.0);
 
-        // Telegram 提供方卡：只有真的在用官方接口时才标「使用中」（两个场景都选了 AI 才熄灭）。
-        let telegram_in_use =
-            settings.net_extra.provider_message != 3 || settings.net_extra.provider_chat != 3;
+        // Telegram 提供方卡：只有真的在用官方接口时才标「使用中」。
+        let provider_message =
+            crate::translate::Provider::from_setting(settings.net_extra.provider_message);
+        let provider_chat =
+            crate::translate::Provider::from_setting(settings.net_extra.provider_chat);
+        let telegram_in_use = provider_message == crate::translate::Provider::Telegram
+            || provider_chat == crate::translate::Provider::Telegram;
         card_frame(ui, telegram_in_use, |ui| {
             provider_header(
                 ui,
@@ -410,9 +417,41 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         });
         ui.add_space(12.0);
 
+        // Google 翻译网页接口卡（免 Key）。
+        let google_in_use = provider_message == crate::translate::Provider::Google
+            || provider_chat == crate::translate::Provider::Google;
+        card_frame(ui, google_in_use, |ui| {
+            provider_header(
+                ui,
+                Icon::Globe,
+                GREEN,
+                "own.common.google_translate",
+                "own.common.google_translate_web_desc",
+                None,
+                google_in_use,
+            );
+        });
+        ui.add_space(12.0);
+
+        // 微软 Bing 翻译网页接口卡（免 Key）。
+        let bing_in_use = provider_message == crate::translate::Provider::Bing
+            || provider_chat == crate::translate::Provider::Bing;
+        card_frame(ui, bing_in_use, |ui| {
+            provider_header(
+                ui,
+                Icon::Languages,
+                CYAN,
+                "own.common.bing_translate",
+                "own.common.bing_translate_web_desc",
+                None,
+                bing_in_use,
+            );
+        });
+        ui.add_space(12.0);
+
         // AI 提供方卡（未配置时标「未配置」，卡片内是供应商 + 模型）
-        let ai_active =
-            settings.net_extra.provider_message == 3 || settings.net_extra.provider_chat == 3;
+        let ai_active = provider_message == crate::translate::Provider::Ai
+            || provider_chat == crate::translate::Provider::Ai;
         let mut new_provider: Option<usize> = None;
         let mut new_model: Option<usize> = None;
         card_frame(ui, ai_active, |ui| {

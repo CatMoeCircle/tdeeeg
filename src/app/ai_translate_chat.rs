@@ -38,6 +38,11 @@ impl App {
     /// 聊天级门控：聊天可翻译、所选翻译提供方就绪、已成功识别源语言，
     /// 且源语言不在目标语言 / 「不翻译」列表里；尚未识别时返回 false。
     pub(crate) fn chat_translate_can_translate(&self, chat_id: i64) -> bool {
+        // 「全部翻译」只支持消息内（mode 1）与原位替换（mode 2）；弹窗模式（mode 0）不显示翻译栏、
+        // 也不自动翻译任何消息。
+        if !chat_translate_mode_supported(self.settings.translate.mode) {
+            return false;
+        }
         #[cfg(debug_assertions)]
         if std::env::var_os("TD_TRANSLATE_BAR").is_some() {
             return true;
@@ -61,15 +66,19 @@ impl App {
         )
     }
 
-    /// 官方提供方默认可用；选了 AI 时至少要有已配 Key 且有模型的供应商。
+    /// 官方 / Google / Bing 网页接口无需配置，默认可用；选了 AI 时至少要有已配 Key 且有模型的供应商。
     fn chat_translate_provider_ready(&self) -> bool {
-        self.settings.net_extra.provider_chat != 3
-            || self
+        match crate::translate::Provider::from_setting(self.settings.net_extra.provider_chat) {
+            crate::translate::Provider::Telegram
+            | crate::translate::Provider::Google
+            | crate::translate::Provider::Bing => true,
+            crate::translate::Provider::Ai => self
                 .settings
                 .ai_extra
                 .providers
                 .iter()
-                .any(|provider| provider.has_key() && !provider.models.is_empty())
+                .any(|provider| provider.has_key() && !provider.models.is_empty()),
+        }
     }
 
     /// 翻译栏是否显示：未手动隐藏，且聊天级语言门控通过。
@@ -195,21 +204,26 @@ impl App {
             .copied()
             .collect();
         for key in keys {
-            self.chat_actions.translated.remove(&key);
+            self.chat_actions.remove_translation(key.0, key.1);
             self.chat_actions.translated_auto.remove(&key);
         }
         self.ai.auto_tr_queue.retain(|(cid, _, _)| *cid != chat_id);
         self.ai.auto_tr_pending.retain(|(cid, _)| *cid != chat_id);
     }
 
-    pub(crate) fn ai_auto_translate_set(&mut self, chat_id: i64, message_id: i64, text: String) {
+    pub(crate) fn ai_auto_translate_set(
+        &mut self,
+        chat_id: i64,
+        message_id: i64,
+        text: String,
+        provider: crate::translate::Provider,
+    ) {
         self.ai.auto_tr_pending.remove(&(chat_id, message_id));
         if text.trim().is_empty() {
             return;
         }
         self.chat_actions
-            .translated
-            .insert((chat_id, message_id), text);
+            .set_translation(chat_id, message_id, text, provider);
         self.chat_actions
             .translated_auto
             .insert((chat_id, message_id));
@@ -303,10 +317,65 @@ impl App {
         self.ai.auto_tr_queue.remove(0);
         self.ai.auto_tr_pending.insert((chat_id, message_id));
         self.ai.auto_tr_last = now;
-        if self.settings.net_extra.provider_chat == 3 {
-            if let Some((endpoint, format, api_key, model, headers)) = self.ai_takeover_target() {
+        match crate::translate::Provider::from_setting(self.settings.net_extra.provider_chat) {
+            crate::translate::Provider::Telegram => {
+                let extra = format!("p0_translate_auto:{chat_id}:{message_id}");
+                let _ = self.queue.push(
+                    extra,
+                    crate::tdlib::queue::Priority::High,
+                    crate::tdlib::api::td_api::translate_message_text(
+                        chat_id,
+                        message_id,
+                        target.to_string(),
+                        String::new(),
+                    ),
+                );
+            }
+            crate::translate::Provider::Google | crate::translate::Provider::Bing => {
+                let provider =
+                    crate::translate::Provider::from_setting(self.settings.net_extra.provider_chat);
                 let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::Builder::new()
+                let spawn = std::thread::Builder::new()
+                    .name("web-auto-translate".to_string())
+                    .spawn(move || {
+                        let result = crate::translate::web::translate(provider, &text, target);
+                        let _ = tx.send((chat_id, message_id, provider, result));
+                    });
+                match spawn {
+                    Ok(_) => self.ai.auto_tr_rx = Some(rx),
+                    Err(error) => {
+                        self.ai.auto_tr_pending.remove(&(chat_id, message_id));
+                        eprintln!("[translate] auto web thread failed: {error}");
+                        crate::ui::components::toast::error(crate::i18n::tr(
+                            "TranslationFailedAlert2",
+                            "翻译失败，请稍后重试",
+                        ));
+                    }
+                }
+            }
+            crate::translate::Provider::Ai => {
+                let Some((provider_entry, model_entry)) = crate::settings::ai::translate_provider(
+                    &self.settings.ai_extra.providers,
+                    self.settings.net_extra.ai_provider,
+                    self.settings.net_extra.ai_model,
+                ) else {
+                    self.ai.auto_tr_pending.remove(&(chat_id, message_id));
+                    let detail = "未配置 AI 翻译供应商：请先在设置 → AI 里添加供应商和 API Key";
+                    eprintln!("[translate] auto ai provider missing: {detail}");
+                    crate::ui::components::toast::error(detail);
+                    return;
+                };
+                let endpoint = provider_entry
+                    .endpoint
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                let api_key = provider_entry.api_key.clone();
+                let format = crate::ai::protocol::Format::of_index(provider_entry.format);
+                let model = model_entry.id.clone();
+                let headers = provider_entry.headers.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                let spawn = std::thread::Builder::new()
                     .name("ai-auto-translate".to_string())
                     .spawn(move || {
                         let headers =
@@ -336,24 +405,26 @@ impl App {
                             headers: &headers,
                         };
                         let result = client.generate(&messages).map(|reply| reply.text.trim().to_string());
-                        let _ = tx.send((chat_id, message_id, result));
-                    })
-                    .ok();
-                self.ai.auto_tr_rx = Some(rx);
-                return;
+                        let _ = tx.send((
+                            chat_id,
+                            message_id,
+                            crate::translate::Provider::Ai,
+                            result,
+                        ));
+                    });
+                match spawn {
+                    Ok(_) => self.ai.auto_tr_rx = Some(rx),
+                    Err(error) => {
+                        self.ai.auto_tr_pending.remove(&(chat_id, message_id));
+                        eprintln!("[translate] auto ai thread failed: {error}");
+                        crate::ui::components::toast::error(crate::i18n::tr(
+                            "TranslationFailedAlert2",
+                            "翻译失败，请稍后重试",
+                        ));
+                    }
+                }
             }
         }
-        let extra = format!("p0_translate_auto:{chat_id}:{message_id}");
-        let _ = self.queue.push(
-            extra,
-            crate::tdlib::queue::Priority::High,
-            crate::tdlib::api::td_api::translate_message_text(
-                chat_id,
-                message_id,
-                target.to_string(),
-                String::new(),
-            ),
-        );
     }
 
     /// 收 AI 自动翻译回包（由 pump_ai 调用）。
@@ -362,11 +433,19 @@ impl App {
             return;
         };
         match rx.try_recv() {
-            Ok((chat_id, message_id, Ok(text))) => {
+            Ok((chat_id, message_id, provider, Ok(text))) => {
                 self.ai.auto_tr_rx = None;
-                self.ai_auto_translate_set(chat_id, message_id, text);
+                self.ai_auto_translate_set(chat_id, message_id, text, provider);
             }
-            Ok((_, _, Err(_))) => self.ai.auto_tr_rx = None,
+            Ok((_, message_id, _, Err(error))) => {
+                self.ai.auto_tr_rx = None;
+                // 保留 pending，避免每 120ms 重新入队造成失败风暴；错误可见（日志 + toast）。
+                eprintln!("[translate] auto message {message_id} failed: {error}");
+                crate::ui::components::toast::error(crate::i18n::tr(
+                    "TranslationFailedAlert2",
+                    "翻译失败，请稍后重试",
+                ));
+            }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => self.ai.auto_tr_rx = None,
         }
@@ -375,6 +454,10 @@ impl App {
 
 /// 会话级显示门控（纯函数，便于单测）：非秘密 / 收藏、`chat.is_translatable`、
 /// 提供方可用、已成功识别且语言允许。
+fn chat_translate_mode_supported(mode: usize) -> bool {
+    matches!(mode.min(2), 1 | 2)
+}
+
 fn chat_translate_gate(
     chat: &ChatItem,
     provider_ready: bool,
