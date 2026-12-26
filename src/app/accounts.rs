@@ -76,6 +76,7 @@ impl App {
             chat_actions: std::mem::take(&mut self.chat_actions),
             summaries: std::mem::take(&mut self.summaries),
             membership: std::mem::take(&mut self.membership),
+            bot_commands: std::mem::take(&mut self.bot_commands),
             topics: std::mem::take(&mut self.topics),
             self_photo: self.self_photo.take(),
             tdlib_version: std::mem::take(&mut self.tdlib_version),
@@ -130,6 +131,7 @@ impl App {
         self.chat_actions = projection.chat_actions;
         self.summaries = projection.summaries;
         self.membership = projection.membership;
+        self.bot_commands = projection.bot_commands;
         self.topics = projection.topics;
         self.self_photo = projection.self_photo;
         self.options_loaded = false;
@@ -242,6 +244,8 @@ impl App {
         self.requested_contact_users.clear();
         self.requested_message_users.clear();
         self.requested_message_chats.clear();
+        // full info（壁纸权限位 / Bot 命令）按账户重取：同一 bot user id 可能跨账户复用。
+        self.requested_peer_full.clear();
         self.requested_replies.clear();
         self.requested_rich_full.clear();
         self.requested_slices.clear();

@@ -160,6 +160,15 @@ pub struct MentionQuery {
     pub query: String,
 }
 
+/// 消息开头输入 `/` 时的命令查询（`start` = `/` 的 UTF-8 byte 起点）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandQuery {
+    pub start: usize,
+    pub end: usize,
+    /// 不含前导 `/` 的命令名前缀。
+    pub query: String,
+}
+
 /// 输入区交互结果。旧字段保持兼容；新增字段默认 false/None。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InputOutcome {
@@ -179,6 +188,8 @@ pub struct InputOutcome {
     /// 空草稿按 ArrowUp，编辑最近一条自己发送的消息。
     pub edit_last_requested: bool,
     pub mention: Option<MentionQuery>,
+    /// 草稿以 `/` 开头时命中的 Bot 命令查询。
+    pub command: Option<CommandQuery>,
     pub paste_images: usize,
     pub dropped_files: Vec<PathBuf>,
     /// 发送身份选择器的交互结果（None = 本帧没有动作）。
@@ -1444,6 +1455,7 @@ pub fn bar_with_context(
             .unwrap_or(draft.len())
     };
     outcome.mention = mention_at_cursor(draft, cursor_byte);
+    outcome.command = command_at_cursor(draft, cursor_byte);
     outcome.paste_images = if was_focused || manual_pasted_image {
         ui.input(|input| {
             input
@@ -1614,6 +1626,33 @@ pub fn mention_at_cursor(draft: &str, cursor: usize) -> Option<MentionQuery> {
     })
 }
 
+/// 光标位于消息开头的 `/command` token 内时返回命令查询；命令后跟空白即停止。
+///
+/// 只认消息开头（忽略前导空白）的斜杠，正文 / URL 中间的 `/` 不触发命令菜单。
+pub fn command_at_cursor(draft: &str, cursor: usize) -> Option<CommandQuery> {
+    let mut cursor = cursor.min(draft.len());
+    while !draft.is_char_boundary(cursor) {
+        cursor = cursor.saturating_sub(1);
+    }
+    let prefix = &draft[..cursor];
+    let start = prefix.rfind('/')?;
+    if !prefix[..start].trim().is_empty() {
+        return None;
+    }
+    let query = &prefix[start + 1..];
+    if query
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch == '/' || ch == '@')
+    {
+        return None;
+    }
+    Some(CommandQuery {
+        start,
+        end: cursor,
+        query: query.to_owned(),
+    })
+}
+
 /// 用完整 @username 替换当前 token，并保留光标后的正文。
 pub fn replace_mention(
     draft: &mut String,
@@ -1631,22 +1670,37 @@ pub fn mention_replacement(
     mention: &MentionQuery,
     replacement: &str,
 ) -> Option<(Range<usize>, String)> {
-    if mention.start > mention.end
-        || mention.end > draft.len()
-        || !draft.is_char_boundary(mention.start)
-        || !draft.is_char_boundary(mention.end)
+    token_replacement(draft, mention.start, mention.end, replacement)
+}
+
+/// 计算 `/command` token 的替换编辑；与 mention 共用「末尾补一个空格」规则。
+pub fn command_replacement(
+    draft: &str,
+    command: &CommandQuery,
+    replacement: &str,
+) -> Option<(Range<usize>, String)> {
+    token_replacement(draft, command.start, command.end, replacement)
+}
+
+fn token_replacement(
+    draft: &str,
+    start: usize,
+    end: usize,
+    replacement: &str,
+) -> Option<(Range<usize>, String)> {
+    if start > end
+        || end > draft.len()
+        || !draft.is_char_boundary(start)
+        || !draft.is_char_boundary(end)
     {
         return None;
     }
     let mut insertion = replacement.to_owned();
-    let suffix_starts_space = draft[mention.end..]
-        .chars()
-        .next()
-        .is_some_and(char::is_whitespace);
+    let suffix_starts_space = draft[end..].chars().next().is_some_and(char::is_whitespace);
     if !insertion.ends_with(' ') && !suffix_starts_space {
         insertion.push(' ');
     }
-    Some((mention.start..mention.end, insertion))
+    Some((start..end, insertion))
 }
 
 fn context_height(width: f32, context: &InputContext<'_>) -> f32 {

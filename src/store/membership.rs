@@ -154,6 +154,8 @@ pub struct BasicGroupInfo {
     pub status: MemberStatus,
     pub member_count: i32,
     pub upgraded_to_supergroup_id: i64,
+    /// `basicGroupFullInfo` 是否已经拉到（决定 Bot 命令要不要再请求）。
+    pub full_loaded: bool,
     /// 受限成员的 `permissions`（同 [SupergroupInfo::restricted_permissions]）。
     pub restricted_permissions: Option<crate::store::permissions::ChatPermissions>,
 }
@@ -374,6 +376,15 @@ impl MembershipStore {
         if entry.direct_messages_chat_id != 0 {
             entry.has_direct_messages_group = true;
         }
+    }
+
+    /// 进 `basicGroupFullInfo`（`getBasicGroupFullInfo` 回复 / `updateBasicGroupFullInfo`）：
+    /// 普通群此前只拉 `basicGroup`，full info 里才有 Bot 命令列表，所以单独记加载态。
+    pub fn apply_basic_group_full(&mut self, basic_group_id: i64) {
+        self.basic_groups
+            .entry(basic_group_id)
+            .or_default()
+            .full_loaded = true;
     }
 
     /// 进 `basicGroup` 对象（`getBasicGroup` 回复 / `updateBasicGroup`）。

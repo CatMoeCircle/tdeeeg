@@ -22,12 +22,21 @@ impl App {
         if self.mock {
             return;
         }
-        let Some((supergroup_id, basic_group_id)) = self
-            .chat_by_id(chat_id)
-            .map(|item| (item.supergroup_id, item.basic_group_id))
+        let Some((supergroup_id, basic_group_id, user_id, is_bot_chat)) =
+            self.chat_by_id(chat_id).map(|item| {
+                (
+                    item.supergroup_id,
+                    item.basic_group_id,
+                    item.user_id,
+                    item.kind == crate::store::models::ChatKind::Bot,
+                )
+            })
         else {
             return;
         };
+        // 会话的 kind 可能还是 Private（user 元信息未回填），以 users 表里的 is_bot 兜底。
+        let is_bot_chat = is_bot_chat
+            || user_id.is_some_and(|id| self.users.get(&id).is_some_and(|user| user.is_bot));
         if let Some(id) = supergroup_id {
             let need_info = self.membership.supergroup(id).is_none();
             let need_full = self
@@ -58,6 +67,46 @@ impl App {
                     td::get_basic_group(id),
                 );
             }
+            // 普通群的 Bot 命令只在 basicGroupFullInfo 里；full info 同时补成员数。
+            let need_full = self
+                .membership
+                .basic_group(id)
+                .map(|info| !info.full_loaded)
+                .unwrap_or(true);
+            if need_full {
+                self.queue.push(
+                    format!("membership_basic_group_full:{id}"),
+                    Priority::High,
+                    td::get_basic_group_full_info(id),
+                );
+            }
+        }
+        // 私聊 Bot 的命令来自 userFullInfo.bot_info；空会话没有消息，不会走消息元信息的
+        // 壁纸补拉，所以打开会话时就请求一次。与壁纸共用去重集合，同 key 不会重复发。
+        if is_bot_chat {
+            if let Some(user_id) = user_id {
+                if self.requested_peer_full.insert(user_id) {
+                    self.queue.push(
+                        format!("getUserFullInfo:{user_id}"),
+                        Priority::Normal,
+                        td::get_user_full_info(user_id),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Bot 命令到达后确保 bot 的 `UserInfo` 在表里：头像 / 名字取不到时补一次 getUser。
+    pub(super) fn ensure_bot_command_user(&mut self, bot_user_id: i64) {
+        if !self.users.contains_key(&bot_user_id) {
+            self.request_user(bot_user_id, "bot_commands");
+        }
+    }
+
+    /// 群 full info 的 `bot_commands` 到达后，为每个 bot 补一次 `getUser`（头像 / 名字）。
+    pub(super) fn request_bot_command_users(&mut self, bot_ids: Vec<i64>) {
+        for bot_user_id in bot_ids {
+            self.request_user(bot_user_id, "bot_commands");
         }
     }
 

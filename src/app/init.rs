@@ -177,6 +177,7 @@ impl App {
             chat_actions: Default::default(),
             summaries: Default::default(),
             membership: Default::default(),
+            bot_commands: Default::default(),
             sender_picker: Default::default(),
             topics: topics_state,
             pending_clipboard: None,
@@ -356,7 +357,7 @@ impl App {
             message_detail: Default::default(),
             wallpaper_preview: None,
             wallpaper_remove_confirm: None,
-            requested_wallpaper_full: HashSet::new(),
+            requested_peer_full: HashSet::new(),
             #[cfg(feature = "demo")]
             demo_sticker_set_opened: false,
         };
@@ -389,6 +390,9 @@ impl App {
                 // 示例用户表里 id=1 是「我」（mock_user / mock_users），陌生人会话的
                 // 「您已为所有聊天已设置自毁计时器」判定要读 self_user_id。
                 app.self_user_id = Some(1);
+                // 输入 `/` 的 Bot 命令选择器夹具：会话 1007 的天气小助手（一条隐藏消息命令）。
+                app.bot_commands
+                    .set_user_commands(mock::DEMO_WEATHER_BOT_ID, mock::mock_bot_commands());
                 // 话题演示夹具：三种布局（list / tag / sidebar）+ 频道私信话题，只编译进 demo。
                 app.seed_demo_topics();
                 app.messages_loaded = true;

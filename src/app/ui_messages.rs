@@ -1725,20 +1725,32 @@ impl App {
         if let Some(mention) = input.mention.clone() {
             let mut selected_mention = None;
             let q = mention.query.to_lowercase();
+            // 全部匹配的联系人交给选择器：超过三行时在弹层内上下滚动。
             let contacts = self
                 .contacts
                 .iter()
-                .filter(|contact| q.is_empty() || contact.name.to_lowercase().contains(&q))
-                .take(6)
-                .cloned()
+                .filter(|contact| {
+                    q.is_empty()
+                        || contact.name.to_lowercase().contains(&q)
+                        || contact
+                            .username
+                            .as_deref()
+                            .is_some_and(|username| username.to_lowercase().contains(&q))
+                })
                 .collect::<Vec<_>>();
-            if let Some(base) = out.mention_anchor {
-                if let Some(name) = ui::pages::message_view::mention_picker(ui, base, &contacts) {
-                    selected_mention = Some(name);
+            if let Some(base) = out.composer_anchor {
+                if let Some(handle) = ui::pages::message_view::mention_picker(
+                    ui,
+                    base,
+                    out.pane_width,
+                    &mention.query,
+                    &contacts,
+                ) {
+                    selected_mention = Some(handle);
                 }
             }
-            if let Some(name) = selected_mention {
-                let replacement = format!("@{name}");
+            if let Some(handle) = selected_mention {
+                let replacement = format!("@{handle}");
                 if let Some((range, insertion)) = ui::pages::message::input::mention_replacement(
                     &self.draft,
                     &mention,
@@ -1755,6 +1767,91 @@ impl App {
                 }
             }
         }
+        if let Some(command) = input.command.clone() {
+            let query = command.query.to_lowercase();
+            // 只按命令名前缀匹配（大小写不敏感），保持 Bot 返回的顺序。
+            let commands = self
+                .composer_command_suggestions(&item)
+                .into_iter()
+                .filter(|suggestion| {
+                    query.is_empty() || suggestion.command.to_lowercase().starts_with(&query)
+                })
+                .collect::<Vec<_>>();
+            let mut selected_command = None;
+            if let Some(base) = out.composer_anchor {
+                selected_command = ui::pages::message_view::command_picker(
+                    ui,
+                    base,
+                    out.pane_width,
+                    &command.query,
+                    &commands,
+                );
+            }
+            if let Some(command_name) = selected_command {
+                let replacement = format!("/{command_name}");
+                if let Some((range, insertion)) = ui::pages::message::input::command_replacement(
+                    &self.draft,
+                    &command,
+                    &replacement,
+                ) {
+                    let inserted = self.composer_replace_range(range, &insertion, None);
+                    let cursor = inserted.end;
+                    ui::pages::message::input::set_composer_cursor(
+                        ui.ctx(),
+                        &self.draft,
+                        cursor..cursor,
+                        true,
+                    );
+                }
+            }
+        }
+    }
+
+    /// 当前会话可用的 Bot 命令：私聊 bot（userFullInfo.bot_info.commands）、
+    /// 普通群 / 超级群的 bot_commands 三种来源合成一份候选快照。
+    fn composer_command_suggestions(
+        &self,
+        item: &crate::store::models::ChatItem,
+    ) -> Vec<ui::pages::message_view::CommandSuggestion> {
+        let mut out = Vec::new();
+        let mut push = |bot_user_id: i64, command: &crate::store::bot_commands::BotCommandItem| {
+            let bot = self.users.get(&bot_user_id);
+            out.push(ui::pages::message_view::CommandSuggestion {
+                bot_name: bot
+                    .map(|bot| bot.display())
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| "Bot".to_owned()),
+                bot_accent: bot.map(|bot| bot.accent).unwrap_or(0),
+                // 跨帧快照需要拥有头像数据（H11：随建议跨过对 self 的不可变借用）。
+                bot_photo: bot.and_then(|bot| bot.photo.clone()),
+                bot_deleted: bot.is_some_and(|bot| bot.deleted),
+                command: command.command.clone(),
+                description: command.description.clone(),
+                is_ephemeral: command.is_ephemeral,
+            });
+        };
+        if item.kind == crate::store::models::ChatKind::Bot {
+            if let Some(user_id) = item.user_id {
+                for command in self.bot_commands.user_commands(user_id) {
+                    push(user_id, command);
+                }
+            }
+        }
+        if let Some(group_id) = item.basic_group_id {
+            for bot in self.bot_commands.basic_group_commands(group_id) {
+                for command in &bot.commands {
+                    push(bot.bot_user_id, command);
+                }
+            }
+        }
+        if let Some(supergroup_id) = item.supergroup_id {
+            for bot in self.bot_commands.supergroup_commands(supergroup_id) {
+                for command in &bot.commands {
+                    push(bot.bot_user_id, command);
+                }
+            }
+        }
+        out
     }
 
     /// 陌生人操作栏 / 账号信息卡的只读投影。

@@ -182,7 +182,7 @@ impl super::App {
 
     /// 当前私聊的对方补一次 `getUserFullInfo`（`set_chat_background` 的唯一来源）。
     ///
-    /// 同一个用户只请求一次：用 `requested_wallpaper_full` 去重，避免每帧重发。
+    /// 同一个用户只请求一次：用 `requested_peer_full` 去重，避免每帧重发。
     pub(crate) fn request_wallpaper_peer_full(&mut self) {
         if self.mock {
             return;
@@ -196,14 +196,16 @@ impl super::App {
         // 只有私聊 / 私密聊天才需要这个权限位。
         if !matches!(
             item.kind,
-            crate::store::models::ChatKind::Private | crate::store::models::ChatKind::Secret
+            crate::store::models::ChatKind::Private
+                | crate::store::models::ChatKind::Secret
+                | crate::store::models::ChatKind::Bot
         ) {
             return;
         }
         let Some(user_id) = item.user_id else {
             return;
         };
-        if !self.requested_wallpaper_full.insert(user_id) {
+        if !self.requested_peer_full.insert(user_id) {
             return;
         }
         let _ = self.queue.push(

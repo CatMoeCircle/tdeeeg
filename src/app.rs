@@ -604,6 +604,8 @@ struct AccountProjection {
     summaries: crate::store::summary::SummaryStore,
     /// 群 / 频道的成员身份缓存（底栏「加入 / 静音」的判断依据）。
     membership: crate::store::membership::MembershipStore,
+    /// 输入 `/` 时的 Bot 命令候选（三种 full info 来源，随账户保存 / 恢复）。
+    bot_commands: crate::store::bot_commands::BotCommandsStore,
     /// 话题状态（随账户投影保存 / 恢复）。
     topics: topics::TopicsState,
     self_photo: Option<AvatarPhoto>,
@@ -669,6 +671,7 @@ impl AccountProjection {
             chat_actions: chat_actions::ChatActions::default(),
             summaries: crate::store::summary::SummaryStore::default(),
             membership: Default::default(),
+            bot_commands: Default::default(),
             topics: topics::TopicsState::default(),
             self_photo: None,
             tdlib_version: String::new(),
@@ -865,6 +868,8 @@ pub struct App {
     summaries: crate::store::summary::SummaryStore,
     /// 群 / 频道的成员身份缓存（`supergroup` / `basicGroup` / full info 的投影）。
     membership: crate::store::membership::MembershipStore,
+    /// 当前账户的 Bot 命令缓存（输入 `/` 的命令候选）。
+    bot_commands: crate::store::bot_commands::BotCommandsStore,
     /// 输入区「发送身份」选择器的本地 UI 状态（是否展开；选中的身份在 ChatItem / ChatActions 里）。
     sender_picker: crate::ui::pages::message::sender_picker::SenderPickerState,
     /// 话题（论坛 / 频道私信）展示形态、话题列表与当前话题详情。
@@ -1178,7 +1183,7 @@ pub struct App {
     /// 等待确认的移除壁纸（`None` = 没有弹窗）。
     wallpaper_remove_confirm: Option<(i64, wallpaper::WallpaperPendingRemove)>,
     /// 已经为哪些用户排过 `getUserFullInfo`（`set_chat_background` 的补拉去重）。
-    requested_wallpaper_full: HashSet<i64>,
+    requested_peer_full: HashSet<i64>,
     /// demo 截图钩子：`TD_STICKER_SET_DEMO=1` 只自动打开一次示例贴纸包。
     #[cfg(feature = "demo")]
     demo_sticker_set_opened: bool,

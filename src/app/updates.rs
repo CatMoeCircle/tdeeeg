@@ -1477,6 +1477,15 @@ impl App {
                 if let Some(supergroup_id) = target {
                     self.membership
                         .apply_supergroup_full(supergroup_id, &update);
+                    self.bot_commands
+                        .apply_supergroup_full(supergroup_id, &update);
+                    let bot_ids = self
+                        .bot_commands
+                        .supergroup_commands(supergroup_id)
+                        .iter()
+                        .map(|bot| bot.bot_user_id)
+                        .collect::<Vec<_>>();
+                    self.request_bot_command_users(bot_ids);
                 }
                 if let Some(data) = self.profile_page.as_mut() {
                     if target.is_some() && data.supergroup_id == target {
@@ -1492,6 +1501,18 @@ impl App {
                         .strip_prefix("profile_basic_full:")
                         .and_then(|rest| rest.parse::<i64>().ok())
                 });
+                if let Some(basic_group_id) = target {
+                    self.membership.apply_basic_group_full(basic_group_id);
+                    self.bot_commands
+                        .apply_basic_group_full(basic_group_id, &update);
+                    let bot_ids = self
+                        .bot_commands
+                        .basic_group_commands(basic_group_id)
+                        .iter()
+                        .map(|bot| bot.bot_user_id)
+                        .collect::<Vec<_>>();
+                    self.request_bot_command_users(bot_ids);
+                }
                 if let Some(data) = self.profile_page.as_mut() {
                     if target.is_some() && data.basic_group_id == target {
                         profile_store::apply_chat_full(data, &update);
@@ -1527,9 +1548,27 @@ impl App {
                     .or_else(|| update.get("basic_group_full_info"));
                 // 讨论组 / 频道私聊的会话 id（底栏侧键）走全局缓存：TDLib 在 getChat
                 // 之后会自动推这条 update，不需要每个会话单独再拉一次。
-                if is_supergroup {
-                    if let (Some(full), Some(target)) = (full, target) {
+                if let (Some(full), Some(target)) = (full, target) {
+                    if is_supergroup {
                         self.membership.apply_supergroup_full(target, full);
+                        self.bot_commands.apply_supergroup_full(target, full);
+                        let bot_ids = self
+                            .bot_commands
+                            .supergroup_commands(target)
+                            .iter()
+                            .map(|bot| bot.bot_user_id)
+                            .collect::<Vec<_>>();
+                        self.request_bot_command_users(bot_ids);
+                    } else {
+                        self.membership.apply_basic_group_full(target);
+                        self.bot_commands.apply_basic_group_full(target, full);
+                        let bot_ids = self
+                            .bot_commands
+                            .basic_group_commands(target)
+                            .iter()
+                            .map(|bot| bot.bot_user_id)
+                            .collect::<Vec<_>>();
+                        self.request_bot_command_users(bot_ids);
                     }
                 }
                 if let (Some(full), Some(data), Some(target)) = (full, self.profile_page.as_mut(), target)
@@ -2081,6 +2120,10 @@ impl App {
                 // 不接这条的话缓存里永远是初始值 true，按钮会一直显示「移除」——
                 // 即使对方已经把这张壁纸删掉了。
                 self.apply_user_full_permissions(response_id, full);
+                if let Some(user_id) = response_id {
+                    self.bot_commands.apply_user_full(user_id, full);
+                    self.ensure_bot_command_user(user_id);
+                }
                 let me = self.self_user_id;
                 if let Some(data) = self.profile_page.as_mut() {
                     // full info（别人的评级 / 卡片 / 头像会跑到自己资料页上）。
@@ -2119,6 +2162,10 @@ impl App {
                 if let Some(full) = update.get("user_full_info") {
                     let response_id = crate::store::models::int_field(&update, "user_id");
                     self.apply_user_full_permissions(response_id, full);
+                    if let Some(user_id) = response_id {
+                        self.bot_commands.apply_user_full(user_id, full);
+                        self.ensure_bot_command_user(user_id);
+                    }
                     let me = self.self_user_id;
                     if let Some(data) = self.profile_page.as_mut() {
                         let matches = match response_id {

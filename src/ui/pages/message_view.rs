@@ -1,5 +1,5 @@
 //! 消息区动作式 UI 组件（ChatDetail/ 的整块）：页头、话题栏 / 话题侧边栏、
-//! 消息搜索、置顶卡、消息滚动列表、输入条 / 成员底栏、@ 提及选择器全部在这里绘制。
+//! 消息搜索、置顶卡、消息滚动列表、输入条 / 成员底栏、@ 提及与 / 命令选择器全部在这里绘制。
 //!
 //! 契约见 docs/ui-action-contract.md：本模块只借只读数据快照 + 组件内 UI 状态，绘制完返回
 //! 动作；TDLib 请求、话题 / 置顶 / 搜索业务、阅读位置与分页状态都留在
@@ -324,7 +324,9 @@ pub struct MessageViewOutput {
     /// 页头带实际高度（含上下留白）。
     pub header_band_height: f32,
     /// @ 提及选择器的锚点（scroll_rect 右下角减去输入区高度）；App 用它画选择器。
-    pub mention_anchor: Option<Pos2>,
+    pub composer_anchor: Option<Pos2>,
+    /// 输入选择器可用的横向宽度（= 消息区 pane 宽），决定响应式列数。
+    pub pane_width: f32,
     /// 输入区总高（= 输入条 + 底部话题栏）。
     pub bottom_inset: f32,
     /// 本帧是否提前结束（返回 / 话题栏点击）。
@@ -965,7 +967,8 @@ pub fn show(
                 actions,
                 scroll: scroll_out,
                 header_band_height: header_band_h,
-                mention_anchor: Some(base_mention),
+                composer_anchor: Some(base_mention),
+                pane_width: pane.width(),
                 bottom_inset,
                 early_exit: true,
                 ..MessageViewOutput::default()
@@ -992,7 +995,8 @@ pub fn show(
                 actions,
                 scroll: scroll_out,
                 header_band_height: header_band_h,
-                mention_anchor: Some(base_mention),
+                composer_anchor: Some(base_mention),
+                pane_width: pane.width(),
                 bottom_inset,
                 early_exit: true,
                 ..MessageViewOutput::default()
@@ -1040,7 +1044,8 @@ pub fn show(
                     actions,
                     scroll: scroll_out,
                     header_band_height: header_band_h,
-                    mention_anchor: Some(base_mention),
+                    composer_anchor: Some(base_mention),
+                    pane_width: pane.width(),
                     bottom_inset,
                     music_events,
                     translate_actions,
@@ -1193,7 +1198,8 @@ pub fn show(
                     top_card_measured,
                     top_inset,
                     header_band_height: header_band_h,
-                    mention_anchor: Some(base_mention),
+                    composer_anchor: Some(base_mention),
+                    pane_width: pane.width(),
                     bottom_inset,
                     music_events,
                     translate_actions,
@@ -1441,7 +1447,8 @@ pub fn show(
             top_card_measured,
             top_inset,
             header_band_height: header_band_h,
-            mention_anchor: Some(base_mention),
+            composer_anchor: Some(base_mention),
+            pane_width: pane.width(),
             bottom_inset,
             music_events,
             translate_actions,
@@ -1469,7 +1476,8 @@ pub fn show(
         top_card_measured,
         top_inset,
         header_band_height: header_band_h,
-        mention_anchor: Some(base_mention),
+        composer_anchor: Some(base_mention),
+        pane_width: pane.width(),
         bottom_inset,
         music_events,
         translate_actions,
@@ -1879,23 +1887,591 @@ fn topic_sidebar_close(ui: &mut Ui, head: Rect) -> egui::Response {
     response
 }
 
-/// @ 提及选择器（输入框的 mention picker）：在输入条左上方弹出联系人候选。
-pub fn mention_picker(ui: &mut Ui, base: Pos2, contacts: &[ContactItem]) -> Option<String> {
+const PICKER_MAX_W: f32 = 800.0;
+const PICKER_SIDE_INSET: f32 = 8.0;
+const PICKER_PAD: f32 = 10.0;
+const PICKER_RADIUS: u8 = 18;
+const PICKER_ITEM_H: f32 = 56.0;
+const PICKER_ITEM_RADIUS: u8 = 12;
+const PICKER_GAP: f32 = 8.0;
+const PICKER_SCROLLBAR_GUTTER: f32 = 14.0;
+const PICKER_MAX_ROWS: usize = 3;
+/// 页头 + 顶部安全留白：矮横屏据此减少可见行数，避免选择器顶到页头。
+const PICKER_TOP_SAFE: f32 = 132.0;
+const PICKER_FADE_H: f32 = 14.0;
+const PICKER_AVATAR: f32 = 32.0;
+const PICKER_ITEM_PAD_X: f32 = 10.0;
+const PICKER_AVATAR_GAP: f32 = 8.0;
+
+fn picker_pane_width(pane_width: f32) -> f32 {
+    if pane_width.is_finite() && pane_width > 0.0 {
+        pane_width
+    } else {
+        640.0
+    }
+}
+
+fn picker_panel_width(pane_width: f32) -> f32 {
+    (pane_width - PICKER_SIDE_INSET * 2.0)
+        .max(120.0)
+        .min(PICKER_MAX_W)
+}
+
+fn picker_grid_columns(layout_w: f32, min_col_w: f32, max_cols: usize) -> usize {
+    (((layout_w + PICKER_GAP) / (min_col_w + PICKER_GAP)).floor() as usize).clamp(1, max_cols)
+}
+
+fn picker_command_columns(layout_w: f32) -> usize {
+    if layout_w >= 620.0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// 输入条上方实际能容纳的行数：矮横屏自动降到两行 / 一行，避免顶到页头。
+fn picker_view_rows(ctx: &egui::Context, base_y: f32, rows: usize) -> usize {
+    let top_limit = ctx.content_rect().top() + PICKER_TOP_SAFE;
+    let available = (base_y - top_limit - PICKER_PAD * 2.0).max(PICKER_ITEM_H);
+    let fit = ((available + PICKER_GAP) / (PICKER_ITEM_H + PICKER_GAP)).floor() as usize;
+    rows.min(PICKER_MAX_ROWS).min(fit.max(1))
+}
+
+fn picker_scroll_style(mut style: egui::style::ScrollStyle) -> egui::style::ScrollStyle {
+    style.floating = true;
+    style.bar_width = 6.0;
+    style.floating_width = 4.0;
+    style.floating_allocated_width = 0.0;
+    style.handle_min_length = 28.0;
+    style.foreground_color = true;
+    style.dormant_handle_opacity = if theme::is_dark() { 0.24 } else { 0.34 };
+    style.active_handle_opacity = if theme::is_dark() { 0.40 } else { 0.54 };
+    style.interact_handle_opacity = if theme::is_dark() { 0.64 } else { 0.78 };
+    style.dormant_background_opacity = 0.0;
+    style.active_background_opacity = 0.0;
+    style.interact_background_opacity = 0.0;
+    style
+}
+
+fn paint_picker_fade(
+    painter: &egui::Painter,
+    rect: Rect,
+    color: egui::Color32,
+    top_opaque: bool,
+    alpha: f32,
+) {
+    let opaque = egui::Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+    );
+    let clear = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
+    let (top, bottom) = if top_opaque {
+        (opaque, clear)
+    } else {
+        (clear, opaque)
+    };
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// 滚动状态：上下溢出处渐隐，滚动条由局部 floating 样式常显，避免内容被硬切。
+fn paint_picker_scroll_fades<R>(ui: &Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let viewport = out.inner_rect;
+    let overflow = (out.content_size.y - viewport.height()).max(0.0);
+    if overflow <= 0.5 || viewport.height() <= 1.0 {
+        return;
+    }
+    let offset = out.state.clamped_offset().y.clamp(0.0, overflow);
+    let fade_h = PICKER_FADE_H.min(viewport.height() * 0.35).max(6.0);
+    let color = theme::card_bg();
+    let painter = ui.painter().with_clip_rect(viewport);
+    let top_alpha = (offset / fade_h).clamp(0.0, 1.0);
+    if top_alpha > 0.0 {
+        paint_picker_fade(
+            &painter,
+            Rect::from_min_max(
+                viewport.left_top(),
+                egui::pos2(viewport.right(), viewport.top() + fade_h),
+            ),
+            color,
+            true,
+            top_alpha,
+        );
+    }
+    let bottom_alpha = ((overflow - offset) / fade_h).clamp(0.0, 1.0);
+    if bottom_alpha > 0.0 {
+        paint_picker_fade(
+            &painter,
+            Rect::from_min_max(
+                egui::pos2(viewport.left(), viewport.bottom() - fade_h),
+                viewport.right_bottom(),
+            ),
+            color,
+            false,
+            bottom_alpha,
+        );
+    }
+}
+
+/// @ 提及选择器（输入框的 mention picker）：在输入条上方弹出联系人候选。
+///
+/// 统一悬浮圆角卡片内排双行信息卡：头像 32pt，名称 14pt，`@username` 12pt 次要色；
+/// 宽屏四列、窄屏自动降到三 / 二 / 一列，三行视口内滚动。
+/// 返回要插入的 mention 主体——有用户名用用户名（`@` 由调用方补），没有用户名退回展示名。
+pub fn mention_picker(
+    ui: &mut Ui,
+    base: Pos2,
+    pane_width: f32,
+    query: &str,
+    contacts: &[&ContactItem],
+) -> Option<String> {
+    const MIN_COL_W: f32 = 176.0;
+    const MAX_COLS: usize = 4;
+    const NAME_SIZE: f32 = 14.0;
+    const USERNAME_SIZE: f32 = 12.0;
+
+    if contacts.is_empty() {
+        return None;
+    }
+    let pane_width = picker_pane_width(pane_width);
+    let panel_w = picker_panel_width(pane_width);
+    let inner_w = (panel_w - PICKER_PAD * 2.0).max(80.0);
+    let layout_w = (inner_w - PICKER_SCROLLBAR_GUTTER).max(80.0);
+    let cols = picker_grid_columns(layout_w, MIN_COL_W, MAX_COLS);
+    let col_w = (layout_w - PICKER_GAP * cols.saturating_sub(1) as f32) / cols as f32;
+    let rows = contacts.len().div_ceil(cols);
+    let viewport_rows = picker_view_rows(ui.ctx(), base.y, rows);
+    let viewport_h =
+        viewport_rows as f32 * PICKER_ITEM_H + viewport_rows.saturating_sub(1) as f32 * PICKER_GAP;
+    let scroll_id = ("composer-mention-picker-scroll", query);
+
     let mut selected = None;
     egui::Area::new(egui::Id::unique("composer-mention-picker"))
-        .fixed_pos(base - egui::vec2(280.0, 40.0 + contacts.len() as f32 * 34.0))
         .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(Pos2::new(base.x - pane_width * 0.5, base.y))
+        .constrain(true)
         .show(ui.ctx(), |ui| {
             egui::Frame::new()
                 .fill(theme::card_bg())
-                .stroke(egui::Stroke::new(1.0, theme::divider()))
-                .corner_radius(egui::CornerRadius::same(10))
+                .stroke(egui::Stroke::new(1.0, theme::popover_border()))
+                .corner_radius(egui::CornerRadius::same(PICKER_RADIUS))
+                .shadow(theme::glass_shadow())
+                .inner_margin(egui::Margin::same(PICKER_PAD as i8))
                 .show(ui, |ui| {
-                    for contact in contacts {
-                        if ui.button(&contact.name).clicked() {
-                            selected = Some(contact.name.clone());
+                    ui.set_min_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, PICKER_GAP);
+                    let scroll_style = picker_scroll_style(ui.spacing().scroll);
+                    ui.spacing_mut().scroll = scroll_style;
+                    let paint_contact = |ui: &mut Ui, index: usize, item: Rect| -> Option<String> {
+                        let contact = contacts[index];
+                        let response = ui
+                            .interact(
+                                item,
+                                ui.scope_id().with(("mention-contact", index)),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        ui.painter().rect_filled(
+                            item,
+                            egui::CornerRadius::same(PICKER_ITEM_RADIUS),
+                            if response.hovered() {
+                                theme::brand_soft()
+                            } else {
+                                theme::secondary_button_bg()
+                            },
+                        );
+                        let avatar = Rect::from_min_size(
+                            egui::pos2(
+                                item.left() + PICKER_ITEM_PAD_X,
+                                item.center().y - PICKER_AVATAR * 0.5,
+                            ),
+                            Vec2::splat(PICKER_AVATAR),
+                        );
+                        crate::ui::components::avatars::paint_account(
+                            ui,
+                            avatar,
+                            &contact.name,
+                            contact.accent,
+                            contact.photo.as_ref(),
+                            contact.deleted,
+                            100,
+                            contact.online,
+                            crate::tdlib::queue::Priority::Normal,
+                        );
+                        let text_left = avatar.right() + PICKER_AVATAR_GAP;
+                        let text_w = (item.right() - PICKER_ITEM_PAD_X - text_left).max(1.0);
+                        let username = contact
+                            .username
+                            .as_deref()
+                            .map(str::trim)
+                            .map(|username| username.trim_start_matches('@'))
+                            .filter(|username| !username.is_empty());
+                        let mut name_job = egui::text::LayoutJob::default();
+                        name_job.wrap.max_width = text_w;
+                        name_job.wrap.max_rows = 1;
+                        name_job.wrap.break_anywhere = true;
+                        name_job.wrap.overflow_character = Some('…');
+                        name_job.append(
+                            &contact.name,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: egui::FontId::proportional(NAME_SIZE),
+                                color: theme::text_primary(),
+                                valign: egui::Align::Center,
+                                ..Default::default()
+                            },
+                        );
+                        let name_galley = ui.painter().layout_job(name_job);
+                        let username_galley = username.map(|username| {
+                            let mut job = egui::text::LayoutJob::default();
+                            job.wrap.max_width = text_w;
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = true;
+                            job.wrap.overflow_character = Some('…');
+                            job.append(
+                                &format!("@{username}"),
+                                0.0,
+                                egui::TextFormat {
+                                    font_id: egui::FontId::proportional(USERNAME_SIZE),
+                                    color: theme::text_muted(),
+                                    valign: egui::Align::Center,
+                                    ..Default::default()
+                                },
+                            );
+                            ui.painter().layout_job(job)
+                        });
+                        let line_gap = if username_galley.is_some() { 1.0 } else { 0.0 };
+                        let block_h = name_galley.size().y
+                            + line_gap
+                            + username_galley
+                                .as_ref()
+                                .map_or(0.0, |galley| galley.size().y);
+                        let block_top = item.center().y - block_h * 0.5;
+                        ui.painter().galley(
+                            egui::pos2(text_left, block_top),
+                            name_galley.clone(),
+                            theme::text_primary(),
+                        );
+                        if let Some(galley) = username_galley {
+                            ui.painter().galley(
+                                egui::pos2(text_left, block_top + name_galley.size().y + line_gap),
+                                galley,
+                                theme::text_muted(),
+                            );
                         }
-                    }
+                        response.widget_info(|| {
+                            let label = username.map_or_else(
+                                || contact.name.clone(),
+                                |username| format!("{} @{username}", contact.name),
+                            );
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, label)
+                        });
+                        if response.clicked() {
+                            let handle = mention_handle(contact);
+                            if !handle.is_empty() {
+                                return Some(handle);
+                            }
+                        }
+                        None
+                    };
+                    crate::ui::components::touch_scroll::prepare(ui, scroll_id);
+                    let out = crate::ui::components::touch_scroll::vertical(scroll_id)
+                        .max_height(viewport_h)
+                        .auto_shrink([false, true])
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .show_rows(ui, PICKER_ITEM_H, rows, |ui, row_range| {
+                            for row in row_range {
+                                let (row_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(layout_w, PICKER_ITEM_H),
+                                    Sense::hover(),
+                                );
+                                for col in 0..cols {
+                                    let index = row * cols + col;
+                                    if index >= contacts.len() {
+                                        break;
+                                    }
+                                    let item = Rect::from_min_size(
+                                        egui::pos2(
+                                            row_rect.left() + col as f32 * (col_w + PICKER_GAP),
+                                            row_rect.top(),
+                                        ),
+                                        Vec2::new(col_w, PICKER_ITEM_H),
+                                    );
+                                    if let Some(handle) = paint_contact(ui, index, item) {
+                                        selected = Some(handle);
+                                    }
+                                }
+                            }
+                        });
+                    paint_picker_scroll_fades(ui, &out);
+                });
+        });
+    selected
+}
+
+/// 提及插入主体：优先 @username（TDLib 的 user.username 不带 @），否则退回展示名。
+fn mention_handle(contact: &ContactItem) -> String {
+    match contact
+        .username
+        .as_deref()
+        .map(str::trim)
+        .map(|username| username.trim_start_matches('@'))
+        .filter(|username| !username.is_empty())
+    {
+        Some(username) => username.to_owned(),
+        None => contact.name.trim().to_owned(),
+    }
+}
+
+/// 输入 `/` 时的 Bot 命令候选（由 App 从当前会话的 `bot_commands` 组装）。
+#[derive(Debug, Clone)]
+pub struct CommandSuggestion {
+    pub bot_name: String,
+    pub bot_accent: u8,
+    pub bot_photo: Option<AvatarPhoto>,
+    pub bot_deleted: bool,
+    /// 不带前导 `/` 的命令名。
+    pub command: String,
+    pub description: String,
+    /// 隐藏消息命令：执行后只给发送者自己看（命令后画眼睛划掉图标）。
+    pub is_ephemeral: bool,
+}
+
+/// 输入 `/` 的 Bot 命令选择器：与 @ 提及选择器共用同一套悬浮圆角卡片。
+///
+/// 宽屏两列、窄屏一列等宽信息卡：Bot 头像 32pt，第一行品牌色 `/command` 与必要的
+/// 隐藏消息眼睛图标，第二行 12pt 次要色解释；三行视口内滚动。
+/// 返回要插入的命令名（不含前导 `/`）。
+pub fn command_picker(
+    ui: &mut Ui,
+    base: Pos2,
+    pane_width: f32,
+    query: &str,
+    commands: &[CommandSuggestion],
+) -> Option<String> {
+    const COMMAND_SIZE: f32 = 14.0;
+    const DESCRIPTION_SIZE: f32 = 12.0;
+    const EYE_ICON: f32 = 16.0;
+    const EYE_GAP: f32 = 4.0;
+
+    if commands.is_empty() {
+        return None;
+    }
+    let pane_width = picker_pane_width(pane_width);
+    let panel_w = picker_panel_width(pane_width);
+    let inner_w = (panel_w - PICKER_PAD * 2.0).max(80.0);
+    let layout_w = (inner_w - PICKER_SCROLLBAR_GUTTER).max(80.0);
+    let cols = picker_command_columns(layout_w);
+    let col_w = (layout_w - PICKER_GAP * cols.saturating_sub(1) as f32) / cols as f32;
+    let rows = commands.len().div_ceil(cols);
+    let viewport_rows = picker_view_rows(ui.ctx(), base.y, rows);
+    let viewport_h =
+        viewport_rows as f32 * PICKER_ITEM_H + viewport_rows.saturating_sub(1) as f32 * PICKER_GAP;
+    let ephemeral_hint = crate::i18n::tr("EphemeralMessageVisibleToYou", "Only visible to you");
+    let scroll_id = ("composer-command-picker-scroll", query);
+
+    let mut selected = None;
+    egui::Area::new(egui::Id::unique("composer-command-picker"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(Pos2::new(base.x - pane_width * 0.5, base.y))
+        .constrain(true)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(theme::card_bg())
+                .stroke(egui::Stroke::new(1.0, theme::popover_border()))
+                .corner_radius(egui::CornerRadius::same(PICKER_RADIUS))
+                .shadow(theme::glass_shadow())
+                .inner_margin(egui::Margin::same(PICKER_PAD as i8))
+                .show(ui, |ui| {
+                    ui.set_min_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, PICKER_GAP);
+                    let scroll_style = picker_scroll_style(ui.spacing().scroll);
+                    ui.spacing_mut().scroll = scroll_style;
+                    crate::ui::components::touch_scroll::prepare(ui, scroll_id);
+                    let out = crate::ui::components::touch_scroll::vertical(scroll_id)
+                        .max_height(viewport_h)
+                        .auto_shrink([false, true])
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .show_rows(ui, PICKER_ITEM_H, rows, |ui, row_range| {
+                            for row in row_range {
+                                let (row_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(layout_w, PICKER_ITEM_H),
+                                    Sense::hover(),
+                                );
+                                for col in 0..cols {
+                                    let index = row * cols + col;
+                                    let Some(command) = commands.get(index) else {
+                                        break;
+                                    };
+                                    let item = Rect::from_min_size(
+                                        egui::pos2(
+                                            row_rect.left() + col as f32 * (col_w + PICKER_GAP),
+                                            row_rect.top(),
+                                        ),
+                                        Vec2::new(col_w, PICKER_ITEM_H),
+                                    );
+                                    let response = ui
+                                        .interact(
+                                            item,
+                                            ui.scope_id().with(("command-contact", index)),
+                                            Sense::click(),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    ui.painter().rect_filled(
+                                        item,
+                                        egui::CornerRadius::same(PICKER_ITEM_RADIUS),
+                                        if response.hovered() {
+                                            theme::brand_soft()
+                                        } else {
+                                            theme::secondary_button_bg()
+                                        },
+                                    );
+                                    let avatar = Rect::from_min_size(
+                                        egui::pos2(
+                                            item.left() + PICKER_ITEM_PAD_X,
+                                            item.center().y - PICKER_AVATAR * 0.5,
+                                        ),
+                                        Vec2::splat(PICKER_AVATAR),
+                                    );
+                                    crate::ui::components::avatars::paint_account(
+                                        ui,
+                                        avatar,
+                                        &command.bot_name,
+                                        command.bot_accent,
+                                        command.bot_photo.as_ref(),
+                                        command.bot_deleted,
+                                        100,
+                                        false,
+                                        crate::tdlib::queue::Priority::Normal,
+                                    );
+                                    let text_left = avatar.right() + PICKER_AVATAR_GAP;
+                                    let text_w =
+                                        (item.right() - PICKER_ITEM_PAD_X - text_left).max(1.0);
+                                    let eye_reserve = if command.is_ephemeral {
+                                        EYE_GAP + EYE_ICON
+                                    } else {
+                                        0.0
+                                    };
+                                    let mut command_job = egui::text::LayoutJob::default();
+                                    command_job.wrap.max_width = (text_w - eye_reserve).max(1.0);
+                                    command_job.wrap.max_rows = 1;
+                                    command_job.wrap.break_anywhere = true;
+                                    command_job.wrap.overflow_character = Some('…');
+                                    command_job.append(
+                                        &format!("/{}", command.command),
+                                        0.0,
+                                        egui::TextFormat {
+                                            font_id: egui::FontId::proportional(COMMAND_SIZE),
+                                            color: theme::brand(),
+                                            valign: egui::Align::Center,
+                                            ..Default::default()
+                                        },
+                                    );
+                                    let command_galley = ui.painter().layout_job(command_job);
+                                    let description_galley = (!command.description.is_empty())
+                                        .then(|| {
+                                            let mut job = egui::text::LayoutJob::default();
+                                            job.wrap.max_width = text_w;
+                                            job.wrap.max_rows = 1;
+                                            job.wrap.break_anywhere = true;
+                                            job.wrap.overflow_character = Some('…');
+                                            job.append(
+                                                &command.description,
+                                                0.0,
+                                                egui::TextFormat {
+                                                    font_id: egui::FontId::proportional(
+                                                        DESCRIPTION_SIZE,
+                                                    ),
+                                                    color: theme::text_muted(),
+                                                    valign: egui::Align::Center,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            ui.painter().layout_job(job)
+                                        });
+                                    let line_gap = if description_galley.is_some() {
+                                        1.0
+                                    } else {
+                                        0.0
+                                    };
+                                    let block_h = command_galley.size().y
+                                        + line_gap
+                                        + description_galley
+                                            .as_ref()
+                                            .map_or(0.0, |galley| galley.size().y);
+                                    let block_top = item.center().y - block_h * 0.5;
+                                    ui.painter().galley(
+                                        egui::pos2(text_left, block_top),
+                                        command_galley.clone(),
+                                        theme::brand(),
+                                    );
+                                    if command.is_ephemeral {
+                                        let eye = Rect::from_center_size(
+                                            egui::pos2(
+                                                text_left
+                                                    + command_galley.size().x
+                                                    + EYE_GAP
+                                                    + EYE_ICON * 0.5,
+                                                block_top + command_galley.size().y * 0.5,
+                                            ),
+                                            Vec2::splat(EYE_ICON),
+                                        );
+                                        icons::paint(ui, Icon::EyeOff, eye, theme::text_faint());
+                                    }
+                                    if let Some(description) = description_galley {
+                                        ui.painter().galley(
+                                            egui::pos2(
+                                                text_left,
+                                                block_top + command_galley.size().y + line_gap,
+                                            ),
+                                            description,
+                                            theme::text_muted(),
+                                        );
+                                    }
+                                    let mut label = format!("/{}", command.command);
+                                    if !command.description.is_empty() {
+                                        label.push(' ');
+                                        label.push_str(&command.description);
+                                    }
+                                    if !command.bot_name.is_empty() {
+                                        label.push_str(" — ");
+                                        label.push_str(&command.bot_name);
+                                    }
+                                    if command.is_ephemeral {
+                                        label.push_str(" · ");
+                                        label.push_str(&ephemeral_hint);
+                                    }
+                                    response.widget_info(|| {
+                                        egui::WidgetInfo::labeled(egui::Role::Button, true, &label)
+                                    });
+                                    let response = if command.is_ephemeral {
+                                        response.on_hover_text(ephemeral_hint.clone())
+                                    } else {
+                                        response
+                                    };
+                                    if response.clicked() {
+                                        selected = Some(command.command.clone());
+                                    }
+                                }
+                            }
+                        });
+                    paint_picker_scroll_fades(ui, &out);
                 });
         });
     selected
