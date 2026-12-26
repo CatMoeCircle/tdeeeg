@@ -96,6 +96,7 @@ enum AccountOverlay {
 enum BackTarget {
     // ── 全窗浮层（前景层 / 全局弹窗）──
     BotCallbackAlert,
+    InviteJoinPrompt,
     ConfirmGate,
     MediaViewerMenu,
     MediaViewer,
@@ -241,6 +242,9 @@ impl App {
         // ── 全窗覆盖层（前景层 / 模态）──
         if !self.bot_callback_alerts.is_empty() {
             return Some(BackTarget::BotCallbackAlert);
+        }
+        if self.pending_invite_join.is_some() {
+            return Some(BackTarget::InviteJoinPrompt);
         }
         if self.pending_confirm.is_some() {
             return Some(BackTarget::ConfirmGate);
@@ -641,6 +645,7 @@ impl App {
             BackTarget::BotCallbackAlert => {
                 self.bot_callback_alerts.pop_front();
             }
+            BackTarget::InviteJoinPrompt => self.pending_invite_join = None,
             BackTarget::ConfirmGate => self.pending_confirm = None,
             BackTarget::MediaViewerMenu => {
                 // 与视频查看器的 Esc 一致：先收起速度 / 画质 / 音轨 / 字幕菜单，不关查看器。

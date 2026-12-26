@@ -26,7 +26,7 @@ pub(crate) enum LinkRequest {
     },
     /// getMessageLinkInfo 之后：打开会话并跳到消息。
     Message,
-    /// checkChatInviteLink 之后：还没加入就 joinChatByInviteLink。
+    /// checkChatInviteLink 的原始邀请链接：尚未加入时用来展示确认弹窗。
     Invite { url: String },
     /// getInternalLinkType 的原始链接：解析失败时退回系统浏览器。
     Internal { url: String },
@@ -38,6 +38,70 @@ pub(crate) struct PendingBotStart {
     pub chat_id: i64,
     pub bot_user_id: i64,
     pub start_parameter: String,
+}
+
+/// `checkChatInviteLink` 返回、等待用户确认的私密群 / 频道邀请。
+#[derive(Debug, Clone)]
+pub(crate) struct PendingInviteJoin {
+    pub url: String,
+    pub title: String,
+    pub description: String,
+    pub member_count: i32,
+    pub is_channel: bool,
+    pub requires_approval: bool,
+    pub photo: Option<crate::store::models::AvatarPhoto>,
+    pub accent: u8,
+}
+
+impl PendingInviteJoin {
+    fn from_info(url: String, info: &Value) -> Self {
+        let title = info
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let description = info
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let member_count = crate::store::models::int_field(info, "member_count")
+            .unwrap_or(0)
+            .clamp(0, i64::from(i32::MAX)) as i32;
+        let kind = info
+            .pointer("/type/@type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let is_channel = kind == "inviteLinkChatTypeChannel";
+        let requires_approval = info
+            .get("creates_join_request")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let photo = info
+            .get("photo")
+            .filter(|photo| !photo.is_null())
+            .and_then(|photo| {
+                crate::store::models::AvatarPhoto::from_profile_photo(photo, 160)
+            });
+        let accent_id = crate::store::models::int_field(info, "accent_color_id").unwrap_or(-1);
+        let accent = crate::store::models::avatar_accent_index(
+            accent_id.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            -1,
+            &title,
+        );
+        Self {
+            url,
+            title,
+            description,
+            member_count,
+            is_channel,
+            requires_approval,
+            photo,
+            accent,
+        }
+    }
 }
 
 impl App {
@@ -263,28 +327,36 @@ impl App {
                 if chat_id != 0 {
                     self.finish_link_chat(chat_id, false, None);
                 } else if let Some(LinkRequest::Invite { url }) = request {
-                    // 还没加入：直接 join（会先弹 JoinChatPopup；本项目暂用轻量确认）。
-                    let seq = self.next_link_seq();
-                    let join_extra = format!("link:join:{seq}");
-                    self.queue.push(
-                        join_extra,
-                        Priority::High,
-                        td::join_chat_by_invite_link(url),
+                    // 还没加入：先展示邀请资料，用户确认后才真正发加入请求。
+                    let pending = PendingInviteJoin::from_info(url, update);
+                    eprintln!(
+                        "[links] 邀请链接待确认 members={} channel={} approval={}",
+                        pending.member_count, pending.is_channel, pending.requires_approval
                     );
+                    self.pending_invite_join = Some(pending);
                 }
             }
             "chatJoinResultSuccess" => {
                 let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
                 if chat_id != 0 {
+                    eprintln!("[links] 邀请链接加入成功 chat={chat_id}");
                     crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.joined_the_chat"));
                     self.finish_link_chat(chat_id, false, None);
                 }
             }
             "chatJoinResultRequestSent" => {
+                eprintln!("[links] 邀请链接加入申请已提交");
                 crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.request_to_join_sent"));
             }
             "chatJoinResultDeclined" => {
+                eprintln!("[links] 邀请链接加入申请被拒绝");
                 crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.join_request_declined"));
+            }
+            "chatJoinResultGuardBotApprovalRequired" => {
+                eprintln!("[links] 邀请链接加入需要机器人审批");
+                crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                    "own.common.approval_required",
+                ));
             }
             "chat" => {
                 let chat = update.get("chat").unwrap_or(update);
@@ -566,6 +638,43 @@ impl App {
             Priority::High,
             td::send_bot_start_message(pending.bot_user_id, chat_id, pending.start_parameter),
         );
+    }
+
+    /// 绘制邀请确认弹窗，并把用户选择转成加入请求或取消。
+    pub(crate) fn show_invite_join_prompt(&mut self, ctx: &egui::Context) {
+        let action = if let Some(pending) = self.pending_invite_join.as_ref() {
+            let data = crate::ui::overlays::invite_join::InviteJoinData {
+                title: &pending.title,
+                description: &pending.description,
+                member_count: pending.member_count,
+                is_channel: pending.is_channel,
+                requires_approval: pending.requires_approval,
+                photo: pending.photo.as_ref(),
+                accent: pending.accent,
+            };
+            crate::ui::overlays::invite_join::show(ctx, &data)
+        } else {
+            return;
+        };
+        match action {
+            Some(crate::ui::overlays::invite_join::InviteJoinAction::Confirm) => {
+                let Some(pending) = self.pending_invite_join.take() else {
+                    return;
+                };
+                eprintln!("[links] 邀请链接确认加入");
+                let seq = self.next_link_seq();
+                self.queue.push(
+                    format!("link:join:{seq}"),
+                    Priority::High,
+                    td::join_chat_by_invite_link(pending.url),
+                );
+            }
+            Some(crate::ui::overlays::invite_join::InviteJoinAction::Cancel) => {
+                self.pending_invite_join = None;
+                eprintln!("[links] 邀请链接已取消加入");
+            }
+            None => {}
+        }
     }
 
     /// 打开会话；profile = true 时尽量先打开资料页。

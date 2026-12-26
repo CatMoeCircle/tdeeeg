@@ -713,6 +713,8 @@ pub struct App {
     acrylic: bool,
     /// 待确认的安全模式动作（陌生私聊 / 风险文件；见 `app::security_gate`）。
     pending_confirm: Option<security_gate::PendingConfirm>,
+    /// 待确认的私密群 / 频道邀请链接（见 `app::links`）。
+    pending_invite_join: Option<links::PendingInviteJoin>,
     /// 窗口当前是否在前台（每帧从 egui 视口焦点回填）。
     ///
     /// 用途：通知页「窗口在前台时也通知」（关掉后前台不弹）与高级页「效率模式」

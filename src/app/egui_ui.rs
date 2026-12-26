@@ -674,6 +674,7 @@ impl App {
             self.draw_login_settings(ui);
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
+            self.show_invite_join_prompt(ui.ctx());
             self.show_bot_callback_alert(ui.ctx());
             crate::ui::components::toast::render(ui.ctx(), body_rect);
             return;
@@ -689,6 +690,7 @@ impl App {
             self.draw_login_settings(ui);
             // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
             self.show_confirm_gate(ui.ctx());
+            self.show_invite_join_prompt(ui.ctx());
             self.show_bot_callback_alert(ui.ctx());
             crate::ui::components::toast::render(ui.ctx(), body_rect);
             return;
@@ -1229,6 +1231,7 @@ impl App {
         // 全局 Toast 宿主（在所有面板之后绘制，浮在最上层）
         // 安全模式待确认面板（陌生私聊 / 风险文件）：画在 toast 之下、所有页面之上。
         self.show_confirm_gate(ui.ctx());
+        self.show_invite_join_prompt(ui.ctx());
         self.show_bot_callback_alert(ui.ctx());
         crate::ui::components::toast::render(ui.ctx(), body_rect);
 

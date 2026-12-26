@@ -96,6 +96,7 @@ impl App {
             // 首帧按「在前台」处理：真值每帧由 App::ui 从视口焦点回填。
             window_focused: true,
             pending_confirm: None,
+            pending_invite_join: None,
             title_bar_h: 32.0,
             hwnd: None,
             route: Route::Chats,
