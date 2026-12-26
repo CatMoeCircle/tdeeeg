@@ -831,6 +831,11 @@ impl App {
                     );
                 }
             }
+            MessageAction::OpenLink(url) => self.open_link(ctx, &url),
+            MessageAction::CopyLinkUrl(url) => {
+                ctx.copy_text(url);
+                crate::ui::components::toast::success(crate::i18n::tr_owned("LinkCopied"));
+            }
             MessageAction::Save(id) => {
                 if let (Some(chat_id), Some(saved_id)) = (self.selected_chat, self.self_user_id) {
                     let _ = self.queue.push(

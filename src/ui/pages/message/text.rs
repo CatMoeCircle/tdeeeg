@@ -993,7 +993,9 @@ struct EntityLink {
 /// 共用同一套命中检测，只是动作不同。
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum EntityTarget {
-    /// URL / 邮箱 / 提及 / 隐藏用户名：交给 App 解析（跳会话 / 打开浏览器）。
+    /// URL / 文本 URL：左键直接打开，右击 / 触控长按弹链接菜单。
+    Link(String),
+    /// 邮箱 / 电话 / 提及 / 隐藏用户名：沿用原动作，不弹链接菜单。
     Open(String),
     /// 行内代码：复制这段代码原文。
     Copy(String),
@@ -1002,8 +1004,8 @@ enum EntityTarget {
 /// 每个字符的点击目标（URL / @用户名 / tg://user?id=… / 行内代码 / 日期）。
 ///
 /// 样式表只描述「看起来像链接」，具体跳到哪由这里决定：
-/// - textEntityTypeUrl：实体覆盖的正文；
-/// - textEntityTypeTextUrl：实体自带的 url 字段；
+/// - textEntityTypeUrl：实体覆盖的正文，归类为链接实体；
+/// - textEntityTypeTextUrl：实体自带的 url 字段，归类为链接实体；
 /// - textEntityTypeEmailAddress：mailto:；
 /// - textEntityTypeMention：@用户名文本；
 /// - textEntityTypeMentionName：隐藏用户 id 拼成 tg://user?id=。
@@ -1023,9 +1025,14 @@ fn link_targets(entities: &[TextEntity], map: &TextMap, text: &str) -> Vec<Optio
             // 行内代码：点击复制该段原文。
             "textEntityTypeCode" => Some(EntityTarget::Copy(slice())),
             "textEntityTypeTextUrl" => {
-                (!entity.url.trim().is_empty()).then(|| EntityTarget::Open(entity.url.clone()))
+                let url = entity.url.trim();
+                (!url.is_empty()).then(|| EntityTarget::Link(url.to_owned()))
             }
-            "textEntityTypeUrl" => Some(EntityTarget::Open(slice())),
+            "textEntityTypeUrl" => {
+                let url = slice();
+                let url = url.trim();
+                (!url.is_empty()).then(|| EntityTarget::Link(url.to_owned()))
+            }
             "textEntityTypeEmailAddress" => Some(EntityTarget::Open(format!("mailto:{}", slice()))),
             "textEntityTypePhoneNumber" => Some(EntityTarget::Open(slice())),
             "textEntityTypeMention" => Some(EntityTarget::Open(slice())),
@@ -1290,8 +1297,15 @@ fn paint_paragraph_at(
     {
         paint_spoiler_runs(ui, origin, &galley, spoilers, spoiler_id, hole);
     }
-    if let Some(target) = link_hover(ui, origin, &galley, links, char_base) {
-        activate(ui, target);
+    match link_hover(ui, origin, &galley, links, char_base) {
+        Some(EntityInteraction::Activate(target)) => activate(ui, target),
+        Some(EntityInteraction::OpenLinkMenu { url, anchor }) => {
+            super::emit_message_event(
+                ui.ctx(),
+                super::MessageUiEvent::LinkEntityMenu { url, anchor },
+            );
+        }
+        None => {}
     }
 }
 
@@ -1394,7 +1408,7 @@ fn paint_spoiler_runs(
 /// 执行一个实体点击动作：代码复制走剪贴板 + toast，链接交给 App 解析。
 fn activate(ui: &Ui, target: EntityTarget) {
     match target {
-        EntityTarget::Open(url) => {
+        EntityTarget::Link(url) | EntityTarget::Open(url) => {
             let preview = ui
                 .ctx()
                 .data(|data| {
@@ -1432,11 +1446,45 @@ fn entity_click_id() -> egui::Id {
     egui::Id::unique("tdeeeg-message-entity-click")
 }
 
-/// 记录一次实体点击；后续同一帧的开菜单判定据此避让。
+fn link_hit_frame_id() -> egui::Id {
+    egui::Id::unique("tdeeeg-message-link-menu-hits")
+}
+
+#[derive(Clone, Default)]
+struct LinkHitFrame {
+    frame: u64,
+    rects: Vec<egui::Rect>,
+}
+
+/// 登记本帧可弹链接菜单的矩形，供触控状态机在按下帧避让选词。
+fn note_link_menu_hit(ctx: &egui::Context, rect: egui::Rect) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let hits = data.get_temp_mut_or_default::<LinkHitFrame>(link_hit_frame_id());
+        if hits.frame != frame {
+            hits.frame = frame;
+            hits.rects.clear();
+        }
+        hits.rects.push(rect);
+    });
+}
+
+/// 触控按下点是否落在可弹菜单的链接实体上（只认当前帧刚登记的可点击矩形）。
+pub(super) fn link_menu_hit_at(ctx: &egui::Context, pos: egui::Pos2) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| {
+        data.get_temp::<LinkHitFrame>(link_hit_frame_id())
+            .is_some_and(|hits| {
+                hits.frame == frame && hits.rects.iter().any(|rect| rect.expand(1.0).contains(pos))
+            })
+    })
+}
+
+/// 记录一次实体交互；后续同一帧的开菜单判定据此避让。
 ///
-/// 整行右键菜单（[`super::context_pos`]）在开菜单前读它：鼠标右击 / 触控轻点
-/// 落在蓝色实体上时，这次输入已经由实体自己消费（打开资料 / 浏览器 / 复制），
-/// 不能再弹出消息右键菜单。
+/// 整行右键菜单（[`super::context_pos`]）在开菜单前读它：鼠标右击 / 触控轻点 /
+/// 长按落在蓝色实体上时，这次输入已经由实体自己消费（打开资料 / 浏览器 / 复制 /
+/// 链接菜单），不能再弹出消息右键菜单。
 fn note_entity_click(ui: &Ui) {
     let frame = ui.ctx().cumulative_frame_nr();
     ui.ctx()
@@ -1458,7 +1506,12 @@ fn galley_char_count(_ui: &Ui, galley: &egui::Galley) -> usize {
         .sum()
 }
 
-/// 给链接片段挂手型光标，点击时返回目标（URL / @用户名 / tg://user?id=… / 代码复制）。
+enum EntityInteraction {
+    Activate(EntityTarget),
+    OpenLinkMenu { url: String, anchor: egui::Rect },
+}
+
+/// 给链接片段挂手型光标，返回本帧实体交互（打开 / 复制 / 弹链接菜单）。
 ///
 /// epaint 的 Row::glyphs 与字符一一对应（不含换行符），所以可以按行累加 char 下标，
 /// 再把链接区间映射成若干行内的矩形。
@@ -1468,11 +1521,11 @@ fn link_hover(
     galley: &egui::Galley,
     links: &[EntityLink],
     char_base: usize,
-) -> Option<EntityTarget> {
+) -> Option<EntityInteraction> {
     if links.is_empty() {
         return None;
     }
-    let mut clicked = None;
+    let touch_in_frame = crate::ui::components::touch::touch_in_frame(ui.ctx());
     let mut char_cursor = 0usize;
     for (row_idx, placed) in galley.rows.iter().enumerate() {
         let row_start = char_cursor;
@@ -1502,7 +1555,14 @@ fn link_hover(
             let rect = egui::Rect::from_min_max(
                 origin + egui::vec2(min_x, placed.pos.y),
                 origin + egui::vec2(max_x, placed.pos.y + placed.row.size.y),
-            );
+            )
+            .intersect(ui.clip_rect());
+            if !rect.is_positive() {
+                continue;
+            }
+            if matches!(link.target, EntityTarget::Link(_)) {
+                note_link_menu_hit(ui.ctx(), rect);
+            }
             let resp = ui
                 .interact(
                     rect,
@@ -1521,31 +1581,87 @@ fn link_hover(
             } else {
                 resp
             };
-            // 左键 / 触控轻点 / 右键统一按全局指针位置判定：正文上方还压着选词拖拽层
+            // 鼠标左键 / 触控轻点按全局指针位置判定：正文上方还压着选词拖拽层
             // （`Sense::drag`），egui 0.38 的命中测试会把被拖拽层盖住的 click 命中吞成
-            // None，只认 `Response::clicked()` 的话链接根本点不开、右键也只能弹菜单。
-            // 指针在本链接矩形内、且最上层不是别的浮层（菜单 / 弹窗）时算命中；
-            // 键盘 / 无障碍的激活仍走 `Response::clicked()`。拖拽选词不是 click，
-            // 触控长按也不是（长按属于选词，`secondary_clicked` 的 LONG_TOUCHED 不算）。
-            let click_pos = ui.ctx().input(|input| {
-                (input.pointer.primary_clicked() || input.pointer.secondary_clicked())
+            // None；指针在本链接矩形内、且最上层不是别的浮层时算命中。
+            // 键盘 / 无障碍的激活仍走 `Response::clicked()`。
+            let primary_pos = ui.ctx().input(|input| {
+                input
+                    .pointer
+                    .primary_clicked()
                     .then(|| input.pointer.interact_pos())
                     .flatten()
             });
-            let hit = click_pos.is_some_and(|pos| {
+            let primary_hit = primary_pos.is_some_and(|pos| {
                 rect.expand(1.0).contains(pos)
                     && ui
                         .ctx()
                         .layer_id_at(pos)
                         .is_none_or(|layer| layer == ui.layer_id())
             });
-            if resp.clicked() || hit {
+            // 鼠标右键与触控长按只在 URL / 文本 URL 上弹菜单；其他实体保持原动作。
+            if matches!(link.target, EntityTarget::Link(_)) {
+                let mouse_secondary_pos = ui.ctx().input(|input| {
+                    (!touch_in_frame && input.pointer.secondary_clicked())
+                        .then(|| input.pointer.interact_pos())
+                        .flatten()
+                });
+                let secondary_hit = mouse_secondary_pos.is_some_and(|pos| {
+                    rect.expand(1.0).contains(pos)
+                        && ui
+                            .ctx()
+                            .layer_id_at(pos)
+                            .is_none_or(|layer| layer == ui.layer_id())
+                });
+                if secondary_hit {
+                    let EntityTarget::Link(url) = &link.target else {
+                        return None;
+                    };
+                    note_entity_click(ui);
+                    return Some(EntityInteraction::OpenLinkMenu {
+                        url: url.clone(),
+                        anchor: rect,
+                    });
+                }
+                if let Some(origin) = crate::ui::components::touch::long_press(ui.ctx(), &resp) {
+                    if !super::text_selection::captures_touch(ui.ctx(), origin) {
+                        let EntityTarget::Link(url) = &link.target else {
+                            return None;
+                        };
+                        note_entity_click(ui);
+                        return Some(EntityInteraction::OpenLinkMenu {
+                            url: url.clone(),
+                            anchor: rect,
+                        });
+                    }
+                }
+            } else {
+                let secondary_pos = ui.ctx().input(|input| {
+                    input
+                        .pointer
+                        .secondary_clicked()
+                        .then(|| input.pointer.interact_pos())
+                        .flatten()
+                });
+                let secondary_hit = secondary_pos.is_some_and(|pos| {
+                    rect.expand(1.0).contains(pos)
+                        && ui
+                            .ctx()
+                            .layer_id_at(pos)
+                            .is_none_or(|layer| layer == ui.layer_id())
+                });
+                if secondary_hit {
+                    note_entity_click(ui);
+                    return Some(EntityInteraction::Activate(link.target.clone()));
+                }
+            }
+            if resp.clicked() || primary_hit {
                 note_entity_click(ui);
-                clicked = Some(link.target.clone());
+                return Some(EntityInteraction::Activate(link.target.clone()));
             }
         }
     }
-    clicked
+    None
 }
 
 /// 样式 → egui 的 TextFormat（包含所有降级处理）。

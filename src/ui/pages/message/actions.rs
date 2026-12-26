@@ -27,6 +27,10 @@ pub enum MessageAction {
     Select(i64),
     ClearSelection,
     Copy(String),
+    /// 打开消息正文中的链接实体（交给 App 统一解析内外链）。
+    OpenLink(String),
+    /// 复制消息正文中的链接实体目标。
+    CopyLinkUrl(String),
     Forward(Vec<i64>),
     Translate(i64),
     /// 显示原文：移除该消息的译文
@@ -458,6 +462,26 @@ fn menu_entries_with_rights(
     entries
 }
 
+/// 链接实体菜单：只保留当前可兑现的「打开 / 复制链接」。
+fn link_entity_menu_entries(url: String) -> Vec<MessageMenuEntry> {
+    // 两个动作各自持有 URL，避免菜单关闭后还要回头读取 UI 状态。
+    let copy_url = url.clone();
+    vec![
+        item(
+            "Open",
+            Icon::ExternalLink,
+            MessageAction::OpenLink(url),
+            false,
+        ),
+        item(
+            "CopyLink",
+            Icon::Copy,
+            MessageAction::CopyLinkUrl(copy_url),
+            false,
+        ),
+    ]
+}
+
 /// 复用项目通用 ContextMenu，只把最终动作转成枚举。
 #[derive(Default)]
 pub struct MessageMenuController {
@@ -645,6 +669,37 @@ impl MessageMenuController {
         self.pending = pending;
         self.reaction_message_id = Some(msg.id);
         self.menu.open_at(ctx, menu, position);
+    }
+
+    /// 链接实体菜单：贴在实体矩形下方；空间不足由 ContextMenu 自动翻转 / 夹取。
+    pub fn open_link_entity(&mut self, ctx: &egui::Context, url: String, anchor: Rect) {
+        let pending = Rc::new(RefCell::new(None));
+        // 标题与两个动作各自持有 URL：蓝字只是展示文案，菜单必须直接给出真实实体目标。
+        let mut menu = Menu::new().width(240.0).header_wrapped(url.clone());
+        for entry in link_entity_menu_entries(url) {
+            match entry {
+                MessageMenuEntry::Separator => menu = menu.separator(),
+                MessageMenuEntry::Item {
+                    label,
+                    icon,
+                    action,
+                    danger,
+                } => {
+                    let pending = pending.clone();
+                    let mut row = MenuItem::new(menu_label(label), move || {
+                        *pending.borrow_mut() = Some(action);
+                    })
+                    .icon(icon);
+                    if danger {
+                        row = row.danger();
+                    }
+                    menu = menu.item(row);
+                }
+            }
+        }
+        self.pending = pending;
+        self.reaction_message_id = None;
+        self.menu.open_at_element(ctx, menu, anchor);
     }
 
     /// 单选项菜单：投票 / 撤回、回复选项、复制。

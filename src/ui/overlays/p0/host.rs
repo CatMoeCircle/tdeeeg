@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use eframe::egui::{self, Pos2};
+use eframe::egui::{self, Pos2, Rect};
 
 use crate::store::message::MessageView;
 use crate::ui::pages::message::actions::{
@@ -299,6 +299,10 @@ impl P0Ui {
             rights,
             position,
         );
+    }
+
+    pub fn open_link_entity_menu(&mut self, ctx: &egui::Context, url: String, anchor: Rect) {
+        self.message_menu.open_link_entity(ctx, url, anchor);
     }
 
     fn accept_message_action(&mut self, action: MessageAction, actions: &mut Vec<P0Action>) {

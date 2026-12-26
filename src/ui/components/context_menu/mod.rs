@@ -53,6 +53,8 @@ const AVATAR_SIZE: f32 = 38.0;
 const AVATAR_LABEL_LEFT: f32 = 8.0 + AVATAR_SIZE + 14.0;
 /// 面板顶部标题行高。
 const HEADER_H: f32 = 30.0;
+/// 两行折行标题（链接目标地址等）的行高。
+const HEADER_WRAPPED_H: f32 = 42.0;
 /// 分隔条高度（含上下留白）。
 const SEP_H: f32 = 9.0;
 /// 面板内边距。

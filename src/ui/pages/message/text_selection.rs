@@ -690,8 +690,11 @@ fn advance_touch(ctx: &Context, now: f64) {
             } else if let Some(cursor) = text_body_at(ctx, origin) {
                 // 起点被盖在正文之上的可点击控件（输入框吞点击底带 / TextEdit）接管：
                 // 这次按压归它，背后滚到输入条下的正文不能被长按选词。
+                // 链接实体还由正文自己走长按菜单；0.5s 就选词会抢在约 0.8s 的
+                // 长按触发前把动作吞掉，所以按下帧就明确让位。
                 let claimed =
-                    crate::ui::components::touch::click_widget_owns_press(ctx, origin, None);
+                    crate::ui::components::touch::click_widget_owns_press(ctx, origin, None)
+                        || super::text::link_menu_hit_at(ctx, origin);
                 if claimed {
                     store.touch = None;
                     store.touch_id = None;

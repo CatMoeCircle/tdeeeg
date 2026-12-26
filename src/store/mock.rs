@@ -2401,24 +2401,25 @@ fn checklist_msg(id: i64, sender: &str, date: i64) -> MessageView {
     view
 }
 
-/// 普通文本 + 原始 URL 实体（链接菜单演示；正文直接显示完整占位链接）。
+/// 普通文本 + `TextUrl` 实体：正文只显示蓝色 `123`，实际实体链接藏在 url 字段。
 fn link_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
-    let prefix = "【链接】原始 URL 文本：";
-    let url = "https://example.com/demo";
-    let text = format!("{prefix}{url}");
+    let text = "普通文本：123";
+    let prefix = "普通文本：";
+    let label = "123";
     let offset = prefix.encode_utf16().count() as i32;
-    let length = url.encode_utf16().count() as i32;
+    let length = label.encode_utf16().count() as i32;
     msg(
         id,
         false,
         sender,
         MessageContent::Text(TextContent {
-            text,
+            text: text.to_owned(),
             preview: None,
             entities: vec![TextEntity {
-                kind: "textEntityTypeUrl".to_owned(),
+                kind: "textEntityTypeTextUrl".to_owned(),
                 offset,
                 length,
+                url: "https://example.com/demo".to_owned(),
                 ..Default::default()
             }],
         }),
@@ -2606,7 +2607,7 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     quoted.reply_to_id = 3;
     views.push(quoted);
 
-    // 6. 文本实体；7. 原始 URL 链接；8. 链接预览；9. 日期实体；10. 剧透文本。
+    // 6. 文本实体；7. 蓝色标签指向隐藏链接；8. 链接预览；9. 日期实体；10. 剧透文本。
     views.push(formatted_text_msg(6, "测试用户C", yesterday + 200));
     views.push(link_text_msg(7, "测试用户A", yesterday + 240));
     views.push(text_with_preview(

@@ -3,7 +3,7 @@
 use eframe::egui::{Pos2, Rect, Vec2};
 
 use super::placement::SCREEN_MARGIN;
-use super::{HEADER_H, PAD, ROW_H, ROW_H_TWO_LINE, SEP_H};
+use super::{HEADER_H, HEADER_WRAPPED_H, PAD, ROW_H, ROW_H_TWO_LINE, SEP_H};
 
 /// 单项行高：有副标题时按两行算。
 pub(super) fn item_row_h(item: &MenuItem) -> f32 {
@@ -161,6 +161,8 @@ pub struct Menu {
     pub(super) entries: Vec<MenuEntry>,
     /// 面板顶部标题；None = 没有标题行。
     pub(super) header: Option<String>,
+    /// 标题是否按两行折行显示（链接目标等长地址）。
+    pub(super) header_wrapped: bool,
     /// 菜单顶部的快捷回应栏（emoji 子串 + 点击回调）。
     pub(super) reaction_row: Option<crate::ui::components::context_menu::ReactionRow>,
     width: f32,
@@ -261,6 +263,7 @@ impl Menu {
         Self {
             entries: Vec::new(),
             header: None,
+            header_wrapped: false,
             reaction_row: None,
             width: DEFAULT_WIDTH,
             max_height: DEFAULT_MAX_HEIGHT,
@@ -286,6 +289,14 @@ impl Menu {
     /// 面板顶部标题（只有发送身份这类「列表需要一个说明」的菜单才用）。
     pub fn header(mut self, header: impl Into<String>) -> Self {
         self.header = Some(header.into());
+        self.header_wrapped = false;
+        self
+    }
+
+    /// 两行折行标题：完整展示链接目标等长文本，溢出时在第二行省略。
+    pub fn header_wrapped(mut self, header: impl Into<String>) -> Self {
+        self.header = Some(header.into());
+        self.header_wrapped = true;
         self
     }
 
@@ -321,7 +332,11 @@ impl Menu {
             };
         }
         if self.header.is_some() {
-            height += HEADER_H;
+            height += if self.header_wrapped {
+                HEADER_WRAPPED_H
+            } else {
+                HEADER_H
+            };
         }
         // 回应栏不占面板高度：它是菜单上方的独立胶囊（见 reaction_bar）。
         height

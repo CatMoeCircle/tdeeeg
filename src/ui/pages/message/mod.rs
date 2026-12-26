@@ -513,6 +513,12 @@ pub enum MessageUiEvent {
         url: String,
         title: String,
     },
+    /// 右击或触控长按消息正文里的 URL / TextUrl 实体：App 在锚点旁打开
+    /// 「打开 / 复制链接」菜单；菜单动作仍由 App 统一执行。
+    LinkEntityMenu {
+        url: String,
+        anchor: egui::Rect,
+    },
     /// 点击频道帖子底部评论条：进入该帖子的评论线程。
     OpenComments(i64),
     /// 移除该消息的译文（右键「显示原文」/ 译文块右上角关闭）
@@ -1109,8 +1115,8 @@ fn secondary_click_pos(ui: &Ui, rect: egui::Rect) -> Option<egui::Pos2> {
 
 fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<egui::Pos2> {
     let ctx = ui.ctx();
-    // 这次点击已经由正文里的可跳转实体消费（右击 @用户名 / 链接 / 日期 = 打开资料、
-    // 浏览器或复制）：不能再弹消息右键菜单。
+    // 这次点击已经由正文里的可跳转实体消费（右击 / 长按链接弹实体菜单，
+    // 右击 @用户名 / 日期执行原动作）：不能再弹消息右键菜单。
     if text::entity_consumed_click(ctx) || poll::consumed_option_menu(ctx) {
         return None;
     }

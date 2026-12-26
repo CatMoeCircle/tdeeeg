@@ -192,22 +192,49 @@ pub(super) fn render_panel(
                             // 见 `context_menu::reaction_bar`。
                             // 顶部标题（「以哪个身份发送消息…」）：不可点、浅色小字。
                             if let Some(header) = panel.menu.header.clone() {
+                                let header_h = if panel.menu.header_wrapped {
+                                    super::HEADER_WRAPPED_H * scale
+                                } else {
+                                    super::HEADER_H * scale
+                                };
                                 let (rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(inner_size.x, super::HEADER_H * scale),
+                                    Vec2::new(inner_size.x, header_h),
                                     Sense::hover(),
                                 );
-                                let galley = ui.painter().layout_no_wrap(
-                                    header,
-                                    FontId::proportional(12.0 * scale),
-                                    alpha_color(theme::text_muted(), opacity),
+                                let color = alpha_color(
+                                    if panel.menu.header_wrapped {
+                                        theme::link()
+                                    } else {
+                                        theme::text_muted()
+                                    },
+                                    opacity,
                                 );
+                                let left = rect.left() + 12.0 * scale;
+                                let galley = if panel.menu.header_wrapped {
+                                    let mut job = egui::text::LayoutJob::single_section(
+                                        header,
+                                        egui::TextFormat {
+                                            font_id: FontId::proportional(12.0 * scale),
+                                            color,
+                                            ..Default::default()
+                                        },
+                                    );
+                                    job.wrap.max_width = (inner_size.x - 24.0 * scale).max(1.0);
+                                    job.wrap.max_rows = 2;
+                                    job.wrap.break_anywhere = true;
+                                    job.wrap.overflow_character = Some('…');
+                                    ui.painter().layout_job(job)
+                                } else {
+                                    ui.painter().layout_no_wrap(
+                                        header,
+                                        FontId::proportional(12.0 * scale),
+                                        color,
+                                    )
+                                };
                                 ui.painter().galley(
-                                    pos2(
-                                        rect.left() + 12.0 * scale,
-                                        rect.center().y - galley.size().y * 0.5,
-                                    ),
+                                    pos2(left, rect.center().y - galley.size().y * 0.5),
                                     galley,
-                                    alpha_color(theme::text_muted(), opacity),
+                                    color,
                                 );
                             }
                             for (index, entry) in panel.menu.entries.iter().enumerate() {
