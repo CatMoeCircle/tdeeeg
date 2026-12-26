@@ -158,5 +158,5 @@ fn centered_wrapped(ui: &mut Ui, text: &str, size: f32, color: Color32, weight: 
     job.wrap.break_anywhere = false;
     let galley = ui.painter().layout_job(job);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
-    widgets::paint_wrapped(ui, rect.min, &galley, color);
+    widgets::paint_wrapped(ui, rect.center_top(), &galley, color);
 }
