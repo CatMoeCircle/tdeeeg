@@ -211,6 +211,31 @@ pub fn window_bg() -> Color32 {
     pick(page_bg_light(), page_bg_dark())
 }
 
+/// Linux 标题栏窗口控制按钮（Ubuntu / Yaru）：图标前景色。
+///
+/// 浅色 #3D3D3D、深色 #F7F7F7（Yaru `windowcontrols button` 的 `color`）。
+pub fn window_control_foreground() -> Color32 {
+    pick(
+        Color32::from_rgb(0x3d, 0x3d, 0x3d),
+        Color32::from_rgb(0xf7, 0xf7, 0xf7),
+    )
+}
+
+/// Linux 标题栏窗口控制按钮的圆形默认底色：前景色 10% 透明度（Yaru 默认态）。
+pub fn window_control_fill() -> Color32 {
+    with_alpha(window_control_foreground(), 0.10)
+}
+
+/// Linux 标题栏窗口控制按钮的圆形悬停底色：前景色 15% 透明度（Yaru hover）。
+pub fn window_control_hover_fill() -> Color32 {
+    with_alpha(window_control_foreground(), 0.15)
+}
+
+/// Linux 标题栏窗口控制按钮的圆形按下底色：前景色 25% 透明度（Yaru active）。
+pub fn window_control_active_fill() -> Color32 {
+    with_alpha(window_control_foreground(), 0.25)
+}
+
 /// 媒体查看器（图片 / 视频）的舞台底色。
 ///
 /// 半透明压暗：舞台底透出底下的聊天界面，同时把画面衬出来；深浅主题同一档。

@@ -20,7 +20,22 @@ const TITLEBAR_PAD: f32 = 8.0;
 /// 标题栏左侧组子项间距。
 const TITLEBAR_GAP: f32 = 4.0;
 /// 自绘窗口按钮宽度（最小化 / 最大化 / 关闭）。
+///
+/// Linux（Yaru）用 24pt 圆形按钮、圆心间距 37pt；点击热区取同宽格子，
+/// 其余平台保持原来的 44×32 矩形按钮。
+#[cfg(not(target_os = "linux"))]
 const WINDOW_BTN_W: f32 = 44.0;
+#[cfg(target_os = "linux")]
+const WINDOW_BTN_W: f32 = 37.0;
+/// 关闭按钮圆心距窗口右缘：非 Linux 是 44pt 格子的中点；
+/// Linux 是 10pt 右边距 + 12pt 半径 = 22pt。
+const WINDOW_BTN_CLOSE_CENTER: f32 = 22.0;
+/// Linux 圆形按钮直径（Ubuntu / Yaru：24px 圆）。
+#[cfg(target_os = "linux")]
+const UBUNTU_BTN_DIAMETER: f32 = 24.0;
+/// Linux 按钮图标边长：参考图字形约 8px（Lucide 24 视框内字形占 18/24）。
+#[cfg(target_os = "linux")]
+const UBUNTU_ICON_SIZE: f32 = 11.0;
 /// 单栏标题栏右上角「更多」按钮的热区边长。
 const MORE_BTN_SIZE: f32 = 36.0;
 
@@ -119,18 +134,11 @@ pub fn show_row(
     let bar_h = data.height;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, bar_h), egui::Sense::hover());
-    let btn_w = WINDOW_BTN_W;
-    let btn_h = bar_h;
-    let close_rect = Rect::from_min_size(
-        Pos2::new(rect.right() - btn_w, rect.top()),
-        egui::vec2(btn_w, btn_h),
-    );
-    let max_rect = close_rect.translate(egui::vec2(-btn_w, 0.0));
-    let min_rect = max_rect.translate(egui::vec2(-btn_w, 0.0));
+    let (min_rect, max_rect, close_rect, window_controls_left) = window_button_rects(rect);
     // 没有窗口按钮时，右侧整段都归内容区（Android）：拖动区 / 文本裁剪 / 调试 HUD
-    // 都以窗口右缘为界，不能再给根本不存在的三个按钮留 132pt。
+    // 都以窗口右缘为界，不能再给根本不存在的三个按钮留位置。
     let controls_left = if data.window_controls {
-        min_rect.left()
+        window_controls_left
     } else {
         rect.right()
     };
@@ -362,7 +370,7 @@ pub fn show_row(
 /// 带桌面窗口按钮时排在三个窗口按钮左侧（与旧下载入口同一落位）。
 fn more_button_rect(bar: Rect, window_controls: bool) -> Rect {
     let right_limit = if window_controls {
-        bar.right() - WINDOW_BTN_W * 3.0
+        window_button_rects(bar).3
     } else {
         bar.right()
     };
@@ -370,6 +378,18 @@ fn more_button_rect(bar: Rect, window_controls: bool) -> Rect {
         Pos2::new(right_limit - 8.0 - MORE_BTN_SIZE * 0.5, bar.center().y),
         egui::Vec2::splat(MORE_BTN_SIZE),
     )
+}
+
+/// 三个自绘窗口按钮的点击格与控件区左缘（拖动区 / 文本裁剪 / 「更多」按钮布局共用）。
+fn window_button_rects(bar: Rect) -> (Rect, Rect, Rect, f32) {
+    let cell = egui::vec2(WINDOW_BTN_W, bar.height());
+    let close_rect = Rect::from_center_size(
+        Pos2::new(bar.right() - WINDOW_BTN_CLOSE_CENTER, bar.center().y),
+        cell,
+    );
+    let max_rect = close_rect.translate(egui::vec2(-WINDOW_BTN_W, 0.0));
+    let min_rect = max_rect.translate(egui::vec2(-WINDOW_BTN_W, 0.0));
+    (min_rect, max_rect, close_rect, min_rect.left())
 }
 
 /// 标题栏 emoji 状态：只有 Premium 用户显示。
@@ -430,6 +450,85 @@ fn window_button(ui: &mut Ui, rect: Rect, icon: Icon, actions: &mut Vec<TitleBar
     let id = ui.scope_id().with(("win_btn", icon as u8));
     let resp = ui.interact(rect, id, egui::Sense::click());
 
+    paint_window_button(ui, &resp, rect, icon);
+
+    if resp.clicked() {
+        match icon {
+            Icon::Close => actions.push(TitleBarAction::WindowClose),
+            Icon::Maximize => actions.push(TitleBarAction::WindowMaximize),
+            Icon::Minimize => actions.push(TitleBarAction::WindowMinimize),
+            _ => {}
+        }
+    }
+}
+
+/// Linux（Ubuntu / Yaru）：24pt 圆形底 + 深色线性图标；
+/// 底色是前景色 10%，悬停 15%，按下 25%，关闭按钮悬停不变红。
+#[cfg(target_os = "linux")]
+fn paint_window_button(ui: &Ui, resp: &egui::Response, rect: Rect, icon: Icon) {
+    let fill = if resp.is_pointer_button_down_on() {
+        theme::window_control_active_fill()
+    } else if resp.hovered() {
+        theme::window_control_hover_fill()
+    } else {
+        theme::window_control_fill()
+    };
+    let center = rect.center();
+    ui.painter()
+        .circle_filled(center, UBUNTU_BTN_DIAMETER * 0.5, fill);
+    let foreground = theme::window_control_foreground();
+    if icon == Icon::Maximize
+        && ui
+            .ctx()
+            .input(|input| input.viewport().maximized.unwrap_or(false))
+    {
+        paint_restore_glyph(ui, center, foreground);
+        return;
+    }
+    let glyph = Rect::from_center_size(center, egui::Vec2::splat(ubuntu_icon_size(icon)));
+    icons::paint(ui, icon, glyph, foreground);
+}
+
+/// Linux 圆形按钮内的图标边长：Lucide 的方框路径占视框 18/24（加描边 20/24），
+/// 比 Yaru 的 8px 方框大一圈；缩到 9.5pt 后与 minimize / close 的视觉尺寸一致。
+#[cfg(target_os = "linux")]
+fn ubuntu_icon_size(icon: Icon) -> f32 {
+    match icon {
+        Icon::Maximize => 9.5,
+        _ => UBUNTU_ICON_SIZE,
+    }
+}
+
+/// 最大化态的「还原」图标（Ubuntu Yaru `window-restore-symbolic`）：
+/// 整体 8×8，前窗 6×6 实色 1pt 描边，后窗是上边 + 右边的 L 形（50% 透明度），
+/// 比 Lucide `copy` 更贴近 Ubuntu 的窗口按钮字形。
+#[cfg(target_os = "linux")]
+fn paint_restore_glyph(ui: &Ui, center: Pos2, color: Color32) {
+    let left = center.x - 4.0;
+    let top = center.y - 4.0;
+    let back = theme::with_alpha(color, 0.5);
+    let painter = ui.painter();
+    painter.rect_filled(
+        Rect::from_min_size(Pos2::new(left + 2.0, top), egui::vec2(6.0, 1.0)),
+        0.0,
+        back,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(Pos2::new(left + 7.0, top), egui::vec2(1.0, 6.0)),
+        0.0,
+        back,
+    );
+    painter.rect_stroke(
+        Rect::from_min_size(Pos2::new(left, top + 2.0), egui::vec2(6.0, 6.0)),
+        0.0,
+        egui::Stroke::new(1.0, color),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// 其余平台保持原矩形窗口按钮（Windows 10 / macOS）。
+#[cfg(not(target_os = "linux"))]
+fn paint_window_button(ui: &Ui, resp: &egui::Response, rect: Rect, icon: Icon) {
     if resp.hovered() {
         let bg = match icon {
             Icon::Close => Color32::from_rgb(0xe8, 0x11, 0x23),
@@ -445,13 +544,4 @@ fn window_button(ui: &mut Ui, rect: Rect, icon: Icon, actions: &mut Vec<TitleBar
     };
     let glyph = Rect::from_center_size(rect.center(), egui::vec2(10.0, 10.0));
     icons::paint(ui, icon, glyph, tint);
-
-    if resp.clicked() {
-        match icon {
-            Icon::Close => actions.push(TitleBarAction::WindowClose),
-            Icon::Maximize => actions.push(TitleBarAction::WindowMaximize),
-            Icon::Minimize => actions.push(TitleBarAction::WindowMinimize),
-            _ => {}
-        }
-    }
 }
