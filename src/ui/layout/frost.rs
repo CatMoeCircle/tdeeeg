@@ -156,8 +156,25 @@ impl Frost {
     ///
     /// 返回是否真的提交了绘制（渲染器不可用 / 参数无效时为 false）。
     pub fn frost_passes(&self, ui: &egui::Ui, passes: &[BackdropPass]) -> bool {
-        if !self.available() {
+        let Some(shape) = self.frost_passes_shape(ui, passes) else {
             return false;
+        };
+        ui.painter().add(shape);
+        true
+    }
+
+    /// 同 [`Self::frost_passes`]，但返回待提交的 [`egui::Shape`]。
+    ///
+    /// 服务消息胶囊需要在内容绘制前先用 `Painter::add(Shape::Noop)` 占位，
+    /// 等量出胶囊矩形后再 `Painter::set` 成毛玻璃回调；否则回调排在文字之后会把
+    /// 本层文字也抓进模糊里。
+    pub fn frost_passes_shape(
+        &self,
+        ui: &egui::Ui,
+        passes: &[BackdropPass],
+    ) -> Option<egui::Shape> {
+        if !self.available() {
+            return None;
         }
         // 抓取 + 合成是裸 GL 绘制，绕开 egui 的裁剪矩形：不在这里夹一下，
         // 目标矩形越过卡片边缘的那一截（比如页头右侧让出 4pt 内容缝的位置）
@@ -177,7 +194,7 @@ impl Frost {
             })
             .collect();
         if passes.is_empty() {
-            return false;
+            return None;
         }
         // 回调矩形的并集：两趟模糊都必须落在 egui 的裁剪范围内，
         // 否则被裁掉的那一趟连抓取都不会发生。
@@ -227,11 +244,10 @@ impl Frost {
                 }
             }
         });
-        ui.painter().add(egui::Shape::Callback(egui::PaintCallback {
+        Some(egui::Shape::Callback(egui::PaintCallback {
             rect: bounds,
             callback: Arc::new(callback),
-        }));
-        true
+        }))
     }
 
     /// 本帧是否有可用的整窗快照。
@@ -575,7 +591,9 @@ struct Band {
 }
 
 /// 同时缓存的抓取纹理尺寸上限（页头 + 输入条 + 多行输入框的几档高度）。
-const MAX_SLOTS: usize = 4;
+/// 另外服务消息胶囊每条宽度不同，至少要让一屏内可见的若干胶囊各自复用槽位，
+/// 否则每帧反复创建 / 销毁离屏纹理。
+const MAX_SLOTS: usize = 24;
 
 /// 毛玻璃 GL 资源。所有字段都只在上下文 current 的时候创建 / 使用 / 销毁。
 struct Gpu {

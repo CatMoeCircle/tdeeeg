@@ -9,7 +9,7 @@ use std::rc::Rc;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Ui, Vec2};
 
 use crate::data::icons::Icon;
-use crate::store::message::{MessageContent, MessageView, PollMsg, Shape};
+use crate::store::message::{MessageContent, MessageView, PollMsg};
 use crate::store::models::ChatKind;
 
 // reactions.rs 与本模块同目录；放在 actions 下可避免改动 message/mod.rs 的模块清单。
@@ -248,7 +248,7 @@ fn menu_entries_with_rights(
 ) -> Vec<MessageMenuEntry> {
     // 真实菜单规划（单一出处，见 menu_entries_with_rights）
 
-    if msg.shape() == Shape::Centered {
+    if super::is_centered_message(msg) {
         return Vec::new();
     }
 

@@ -24,7 +24,7 @@ use std::hash::{Hash, Hasher};
 
 use eframe::egui::{self, pos2, Pos2, Rect, Ui};
 
-use crate::store::message::{MessageContent, MessageView, SendingState, Shape};
+use crate::store::message::{MessageContent, MessageView, SendingState};
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 
@@ -32,8 +32,8 @@ use super::jump::{self, UnreadMarker};
 use super::motion::{self, EnterAnim};
 use super::ton_transfer;
 use super::{
-    album_group_id, album_row, context_pos, day_index, is_group_start, row, row_with_gutter,
-    set_avatar_radius, text_selection, Neighbors, RowOpts,
+    album_group_id, album_row, context_pos, day_index, is_centered_message, is_group_start, row,
+    row_with_gutter, set_avatar_radius, text_selection, Neighbors, RowOpts,
 };
 
 /// 视口上下各留的缓冲高度：滚动时提前画好下一屏，减少快速滑动时的露白。
@@ -648,7 +648,7 @@ impl RowWindow {
             let eligible = line
                 .messages
                 .first()
-                .is_some_and(|message| !matches!(message.shape(), Shape::Centered));
+                .is_some_and(|message| !is_centered_message(message));
             let duplicate = self
                 .motion
                 .ghosts
@@ -947,7 +947,7 @@ impl RowWindow {
             let row_selectable = selection.is_some()
                 && unit_messages
                     .iter()
-                    .all(|message| message.shape() != Shape::Centered);
+                    .all(|message| !is_centered_message(message));
             // 相册的行单元由多条独立 message 组成：多选时每个成员各自一个勾选圆，
             // 非相册消息仍是一行一个勾选圆。
             let single_selectable = row_selectable && !unit.album;

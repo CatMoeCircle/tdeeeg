@@ -265,9 +265,11 @@ fn event_list(
                         // 近期操作里每条事件都是独立条目，这里把差值补到统一间距。
                         let leading = if row.action.is_some() {
                             2.0
-                        } else if row.message.as_deref().is_some_and(|card| {
-                            card.shape() != crate::store::message::Shape::Centered
-                        }) {
+                        } else if row
+                            .message
+                            .as_deref()
+                            .is_some_and(|card| !message::is_centered_message(card))
+                        {
                             8.0
                         } else {
                             2.0

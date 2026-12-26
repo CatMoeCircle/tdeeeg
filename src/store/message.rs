@@ -1584,7 +1584,7 @@ impl MessageView {
             MessageContent::Voice(v) if v.video_note => Shape::Standalone,
             MessageContent::Location(l) if l.kind != LocationKind::Venue => Shape::Standalone,
             MessageContent::Media(m) if m.caption.is_empty() => Shape::Media,
-            MessageContent::Raw(r) if r.kind == "messageWidget" => Shape::FullWidth,
+            MessageContent::Raw(r) if r.kind == "messageWidget" => Shape::Centered,
             _ => Shape::Bubble,
         }
     }

@@ -12,8 +12,9 @@ use eframe::egui::{
     UiBuilder, Vec2,
 };
 use serde_json::Value;
+use std::sync::Arc;
 
-use super::{placeholder_box, BUBBLE_MAX};
+use super::placeholder_box;
 use crate::store::message::{
     checklist_of, ChecklistTaskView, ChecklistText, ChecklistView, MessageContent, MessageView,
     RawContent, TextEntity,
@@ -54,14 +55,33 @@ const STATS_GAP_TOP: f32 = 6.0;
 const STATS_TEXT_SIZE: f32 = 11.0;
 /// 进度条宽度过渡时长。
 const BAR_ANIM_SECS: f64 = 0.3;
+/// 未适配 / 待更新卡片的最大宽度（web `max-w-[320px]`）。
+const UNSUPPORTED_CARD_MAX_W: f32 = 320.0;
+/// 卡片里的 44pt 圆形图标（web `h-11 w-11`）。
+const UNSUPPORTED_ICON: f32 = 44.0;
+const UNSUPPORTED_ICON_GLYPH: f32 = 20.0;
+const UNSUPPORTED_GAP: f32 = 10.0;
+const UNSUPPORTED_TEXT_GAP: f32 = 2.0;
+const UNSUPPORTED_BUTTON_H: f32 = 32.0;
+const UNSUPPORTED_BUTTON_PAD_X: f32 = 14.0;
+/// web `appLinks.ts` 的两个统一反馈入口。
+const PROJECT_REPO_URL: &str = "https://github.com/CatMoeCircle/tdeeeg";
+const OFFICIAL_GROUP_URL: &str = "https://t.me/CatMoeCircle_Group";
 
 pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     let MessageContent::Raw(raw) = &msg.content else {
         return false;
     };
     let kind = raw.kind.as_str();
+    let unsupported = unsupported_card(raw);
+    // 未适配 / 待更新卡片走居中提示行：scope 的布局必须继承垂直居中，
+    // 否则子 UI 的 max_rect 虽铺满整行，卡片仍会贴在消息区左边。
     let _ = ui.scope_builder(
-        UiBuilder::new().layout(Layout::top_down(Align::Min)),
+        UiBuilder::new().layout(if unsupported.is_some() {
+            Layout::top_down(Align::Center)
+        } else {
+            Layout::top_down(Align::Min)
+        }),
         |ui| {
             // 关闭默认 item_spacing（全局 6pt），卡片内间距全部用固定 pt。
             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -73,16 +93,21 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
             let checklist = (kind == "messageChecklist")
                 .then(|| checklist_of(&msg.content))
                 .flatten();
-            let width = match kind {
-                "messageChecklist" => checklist_width(ui, checklist.as_ref()),
-                "messageWidget" => ui.available_width().min(BUBBLE_MAX),
-                "messageRichMessage" => ui.available_width().min(400.0),
-                _ => ui.available_width().min(320.0),
+            let width = if let Some(card) = &unsupported {
+                unsupported_card_width(ui, card)
+            } else {
+                match kind {
+                    "messageChecklist" => checklist_width(ui, checklist.as_ref()),
+                    "messageRichMessage" => ui.available_width().min(400.0),
+                    _ => ui.available_width().min(320.0),
+                }
             };
             ui.set_width(width);
+            if let Some(card) = &unsupported {
+                draw_unsupported(ui, msg, card, width);
+                return;
+            }
             match kind {
-                // 满宽小部件：没有气泡底色，卡片自己铺底
-                "messageWidget" => draw_widget(ui, raw, msg),
                 "messageChecklist" => draw_checklist(ui, msg, checklist.as_ref(), width),
                 // 礼物 / 抽奖 / 付费媒体：顶部一块贴纸占位、下方居中文案
                 "messageGift"
@@ -102,27 +127,6 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
 }
 
 // ── 各形态卡片 ──────────────────────────────────────────────
-
-/// 网页小部件：满宽卡片 + 132pt 占位区（HTML 暂不渲染， iframe 的位置）。
-fn draw_widget(ui: &mut Ui, raw: &RawContent, msg: &MessageView) {
-    egui::Frame::new()
-        .fill(theme::card_bg())
-        .stroke(Stroke::new(1.0, theme::divider()))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(egui::Margin::symmetric(12, 10))
-        .show(ui, |ui| {
-            // 取 Frame 内的实际可用宽度（减去左右内边距），避免外层给不足时溢出。
-            let inner = ui.available_width().max(120.0);
-            ui.set_width(inner);
-            let (icon, title) = icon_title(raw.kind.as_str());
-            header_row(ui, icon, title, inner);
-            ui.add_space(8.0);
-            let label = text_ptr(&raw.data, "/url")
-                .map(|url| shorten(&url, 42))
-                .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.web_widget_sent_by_the_bot"));
-            placeholder_box(ui, Vec2::new(inner, 132.0), &label, msg.accent, false);
-        });
-}
 
 /// 清单卡片的期望宽度：容器 `min-w-[200px] max-w-[340px]`。
 ///
@@ -440,6 +444,210 @@ fn draw_centered(ui: &mut Ui, raw: &RawContent, msg: &MessageView, width: f32) {
     );
 }
 
+/// 未适配 / 待更新卡片的固定文案与跳转目标（对齐 web `MessageUnsupportedContent.vue`）。
+#[derive(Debug)]
+struct UnsupportedCard {
+    title: String,
+    detail: String,
+    action: String,
+    url: &'static str,
+    monospace_detail: bool,
+}
+
+/// 清单有独立于正文的专用形态（可交互任务清单），不应被「未适配」分类吞掉。
+/// 网页小部件本端不渲染，与礼物 / 抽奖 / 付费媒体等一样统一按未适配卡片处理。
+fn has_dedicated_raw_layout(kind: &str) -> bool {
+    matches!(kind, "messageChecklist")
+}
+
+/// 识别 web `MessageUnsupportedContent` 的两种状态：
+/// - `messageUnsupported`：TDLib 自己都不认识，需要更新客户端，引导到仓库；
+/// - 其它没有解析出正文的 Raw 类型：本端暂未适配，显示类型名并引导提交反馈。
+fn unsupported_card(raw: &RawContent) -> Option<UnsupportedCard> {
+    let kind = raw.kind.as_str();
+    if kind == "messageUnsupported" {
+        return Some(UnsupportedCard {
+            title: crate::i18n::tr_owned("own.message.unsupported_title"),
+            detail: crate::i18n::tr_owned("own.message.unsupported_update_hint"),
+            action: crate::i18n::tr_owned("own.message.unsupported_open_repo"),
+            url: PROJECT_REPO_URL,
+            monospace_detail: false,
+        });
+    }
+    if has_dedicated_raw_layout(kind) || !body_lines(raw).is_empty() {
+        return None;
+    }
+    let detail = if kind.is_empty() {
+        crate::i18n::tr_owned("own.message.content_not_supported_yet")
+    } else {
+        kind.to_owned()
+    };
+    Some(UnsupportedCard {
+        title: crate::i18n::tr_owned("own.message.unsupported_not_adapted"),
+        detail,
+        action: crate::i18n::tr_owned("own.message.unsupported_report"),
+        url: OFFICIAL_GROUP_URL,
+        monospace_detail: !kind.is_empty(),
+    })
+}
+
+/// 这条消息是否走未适配 / 待更新的居中提示卡片（不占头像列、不进气泡）。
+pub(crate) fn is_unsupported_message(msg: &MessageView) -> bool {
+    matches!(&msg.content, MessageContent::Raw(raw) if unsupported_card(raw).is_some())
+}
+
+fn unsupported_text_width(ui: &Ui, text: &str, font: FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+        .size()
+        .x
+}
+
+fn unsupported_galley(
+    ui: &Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_width: f32,
+    break_anywhere: bool,
+) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::text::TextFormat {
+            font_id: font,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = max_width.max(1.0);
+    job.wrap.break_anywhere = break_anywhere;
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+fn unsupported_button_width(ui: &Ui, card: &UnsupportedCard) -> f32 {
+    unsupported_text_width(ui, &card.action, FontId::proportional(14.0))
+        + UNSUPPORTED_BUTTON_PAD_X * 2.0
+}
+
+/// 宽度对齐 web `w-fit max-w-[320px]`：图标 + 两行文字 + 按钮自然宽度，超过 320pt 再收缩文字区。
+fn unsupported_card_width(ui: &Ui, card: &UnsupportedCard) -> f32 {
+    let avail = ui.available_width().min(UNSUPPORTED_CARD_MAX_W);
+    let title_w = unsupported_text_width(ui, &card.title, theme::bold_font(14.0));
+    let detail_font = if card.monospace_detail {
+        FontId::monospace(12.0)
+    } else {
+        FontId::proportional(12.0)
+    };
+    let detail_w = unsupported_text_width(ui, &card.detail, detail_font);
+    let text_w = title_w.max(detail_w);
+    (UNSUPPORTED_ICON
+        + UNSUPPORTED_GAP
+        + text_w
+        + UNSUPPORTED_GAP
+        + unsupported_button_width(ui, card))
+    .min(avail)
+}
+
+/// 未适配 / 待更新卡片：44pt 深色半透明圆形 Send 图标 + 白色标题 / 次要说明 + 右侧胶囊按钮。
+fn draw_unsupported(ui: &mut Ui, msg: &MessageView, card: &UnsupportedCard, width: f32) {
+    let fg = theme::service_notice_text();
+    let button_w = unsupported_button_width(ui, card);
+    let text_w = (width - UNSUPPORTED_ICON - UNSUPPORTED_GAP * 2.0 - button_w).max(1.0);
+    let title = unsupported_galley(ui, &card.title, theme::bold_font(14.0), fg, text_w, false);
+    let detail_font = if card.monospace_detail {
+        FontId::monospace(12.0)
+    } else {
+        FontId::proportional(12.0)
+    };
+    let detail = unsupported_galley(
+        ui,
+        &card.detail,
+        detail_font,
+        theme::service_notice_secondary_text(),
+        text_w,
+        card.monospace_detail,
+    );
+    let title_h = title.size().y;
+    let text_h = title_h + UNSUPPORTED_TEXT_GAP + detail.size().y;
+    let row_h = UNSUPPORTED_ICON.max(text_h);
+    let (row, _) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
+
+    let icon_rect = Rect::from_min_size(
+        Pos2::new(row.left(), row.center().y - UNSUPPORTED_ICON * 0.5),
+        Vec2::splat(UNSUPPORTED_ICON),
+    );
+    ui.painter().circle_filled(
+        icon_rect.center(),
+        UNSUPPORTED_ICON * 0.5,
+        theme::service_notice_icon_fill(),
+    );
+    icons::paint(
+        ui,
+        Icon::Send,
+        Rect::from_center_size(icon_rect.center(), Vec2::splat(UNSUPPORTED_ICON_GLYPH)),
+        fg,
+    );
+
+    let text_left = icon_rect.right() + UNSUPPORTED_GAP;
+    let text_top = row.center().y - text_h * 0.5;
+    ui.painter()
+        .galley(Pos2::new(text_left, text_top), title, fg);
+    ui.painter().galley(
+        Pos2::new(text_left, text_top + title_h + UNSUPPORTED_TEXT_GAP),
+        detail,
+        theme::service_notice_secondary_text(),
+    );
+
+    let button_rect = Rect::from_min_size(
+        Pos2::new(
+            row.right() - button_w,
+            row.center().y - UNSUPPORTED_BUTTON_H * 0.5,
+        ),
+        Vec2::new(button_w, UNSUPPORTED_BUTTON_H),
+    );
+    let response = ui.interact(
+        button_rect,
+        ui.scope_id().with(("message-unsupported-action", msg.id)),
+        Sense::click(),
+    );
+    let hovered = response.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    // web `hover:opacity-80`：悬停时背景与文字一起减淡，不换另一套颜色。
+    let base_button = theme::service_notice_button_fill();
+    let button_bg = if hovered {
+        Color32::from_black_alpha((base_button.a() as f32 * 0.8).round() as u8)
+    } else {
+        base_button
+    };
+    let button_fg = theme::service_notice_button_text(hovered);
+    ui.painter()
+        .rect_filled(button_rect, CornerRadius::same(255), button_bg);
+    let action = unsupported_galley(
+        ui,
+        &card.action,
+        FontId::proportional(14.0),
+        button_fg,
+        button_w,
+        false,
+    );
+    ui.painter().galley(
+        Pos2::new(
+            button_rect.center().x - action.size().x * 0.5,
+            button_rect.center().y - action.size().y * 0.5,
+        ),
+        action,
+        button_fg,
+    );
+    if response.clicked() {
+        super::emit_message_event(
+            ui.ctx(),
+            super::MessageUiEvent::OpenLink(card.url.to_owned()),
+        );
+    }
+}
+
 /// 统一左对齐卡片：类型图标 + 中文类型名 + 正文（账单 / 富文本 / 游戏 / TON / 未知）。
 fn draw_card(ui: &mut Ui, raw: &RawContent, msg: &MessageView, width: f32) {
     let (icon, title) = icon_title(raw.kind.as_str());
@@ -687,7 +895,6 @@ fn centered_paragraph(ui: &mut Ui, width: f32, text: &str, size: f32, color: Col
 fn icon_title(kind: &str) -> (Icon, &'static str) {
     match kind {
         "messageRichMessage" => (Icon::Type, "own.legacy.rich_message"),
-        "messageWidget" => (Icon::Code, "own.legacy.web_widget"),
         "messageInvoice" => (Icon::FileText, "PaymentInvoice"),
         "messageGift" => (Icon::Star, "Gift2Gift"),
         "messageUpgradedGift" => (Icon::Star, "Gift2UpgradeTitle"),
@@ -720,8 +927,8 @@ fn media_label(kind: &str) -> &'static str {
     }
 }
 
-/// 从 RawContent.data 尽量抽出正文；抽不到时退回 mock 摘要 / 通用占位，永不为空。
-fn body_text(raw: &RawContent, msg: &MessageView) -> String {
+/// 从 RawContent.data 抽出各 raw 类型已适配的正文行（不包含兜底文案）。
+fn body_lines(raw: &RawContent) -> Vec<String> {
     let data = &raw.data;
     let mut lines: Vec<String> = Vec::new();
     match raw.kind.as_str() {
@@ -736,18 +943,6 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
                         lines.push(line);
                     }
                 }
-            }
-        }
-        "messageWidget" => {
-            if let Some(url) = text_ptr(data, "/url") {
-                lines.push(url);
-            }
-            if data
-                .pointer("/is_locked")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                lines.push(crate::i18n::tr_owned("own.message.the_widget_is_locked_and_will_load_after_confirmation").to_owned());
             }
         }
         "messageChecklist" => {
@@ -907,6 +1102,12 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         }
         _ => {}
     }
+    lines
+}
+
+/// 从 RawContent.data 尽量抽出正文；抽不到时退回 mock 摘要 / 通用占位，永不为空。
+fn body_text(raw: &RawContent, msg: &MessageView) -> String {
+    let mut lines = body_lines(raw);
 
     if lines.is_empty() {
         if let Some(summary) = readable_summary(msg) {

@@ -348,6 +348,38 @@ pub fn notice_surface() -> Color32 {
     }
 }
 
+/// 服务消息毛玻璃胶囊的黑色底膜：浅色壁纸上也要托住白色文案；
+/// 也是 GL 毛玻璃不可用时的半透明兜底。
+pub fn service_notice_tint() -> Color32 {
+    // 参考 Telegram Android 未适配卡：同壁纸只压一层约 15% 黑膜，仍透出背景色。
+    Color32::from_black_alpha(if is_dark() { 72 } else { 40 })
+}
+
+/// 服务消息（含未适配 / 待更新提示）的统一白色文案。
+pub fn service_notice_text() -> Color32 {
+    Color32::WHITE
+}
+
+/// 服务提示里的次要说明文字：白色但降低透明度（参考图第二行）。
+pub fn service_notice_secondary_text() -> Color32 {
+    Color32::from_white_alpha(if is_dark() { 190 } else { 184 })
+}
+
+/// 未适配卡圆形图标的深色底：比胶囊再压深一档，托住白色 Send 图标。
+pub fn service_notice_icon_fill() -> Color32 {
+    Color32::from_black_alpha(if is_dark() { 84 } else { 60 })
+}
+
+/// 未适配卡右侧胶囊按钮底：同色系再压深一档，不用品牌蓝。
+pub fn service_notice_button_fill() -> Color32 {
+    Color32::from_black_alpha(if is_dark() { 78 } else { 48 })
+}
+
+/// 未适配消息操作按钮文字：纯白，悬停按 web `opacity-80` 降到 80%。
+pub fn service_notice_button_text(hovered: bool) -> Color32 {
+    Color32::from_white_alpha(if hovered { 204 } else { 255 })
+}
+
 /// 输入胶囊底色（bg-white/70 dark:bg-gray-800/70 + backdrop-blur）。
 pub fn composer_surface() -> Color32 {
     if is_dark() {

@@ -71,6 +71,7 @@ use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::widgets;
 use crate::ui::components::{emoji, peer_accent};
+use crate::ui::layout::frost;
 
 /// 气泡最大宽度（max-w-[460px]）。
 pub const BUBBLE_MAX: f32 = 460.0;
@@ -370,6 +371,12 @@ pub(crate) fn bubble_corner(ui: &Ui, outgoing: bool) -> egui::CornerRadius {
     )
 }
 
+/// 服务消息 / 未适配消息 / 待更新消息共用的居中提示行：无头像列、无气泡、
+/// 由 [`centered_row`] 画服务消息同款 notice 底。
+pub(crate) fn is_centered_message(msg: &MessageView) -> bool {
+    msg.shape() == Shape::Centered || raw::is_unsupported_message(msg)
+}
+
 /// 消息部件产生的交互事件，由 App 统一映射到 TDLib / 导航动作。
 #[derive(Debug, Clone, PartialEq)]
 pub enum MessageUiEvent {
@@ -577,6 +584,7 @@ pub(super) fn row_with_gutter(
     }
     let group_start = is_group_start(msg, nbrs.prev, nbrs.break_before);
     let group_end = is_group_end(msg, nbrs.next, nbrs.break_after);
+    let centered = is_centered_message(msg);
     set_bubble_group(ui, group_start, group_end);
     // 日期分隔：跨天时插一条居中的日期标签（天分组；首条消息前没有分隔条）
     if nbrs
@@ -586,7 +594,7 @@ pub(super) fn row_with_gutter(
         day_separator(ui, msg.date);
     }
     // 非组末 mb-0.5 = 2、组末 mb-2 = 8（由下一行开头补）。
-    ui.add_space(if msg.shape() == Shape::Centered {
+    ui.add_space(if centered {
         2.0
     } else if group_start {
         8.0
@@ -598,7 +606,7 @@ pub(super) fn row_with_gutter(
     // 贴气泡外、用 Grid 列 0/2 占位）；这里先把按钮槽位从气泡宽度里让出来
     // 窄窗口下按钮才不会压到行边缘或被裁掉。
     let summarizable = summary::can_summarize(msg);
-    let selection_gutter = if msg.shape() == Shape::Centered {
+    let selection_gutter = if centered {
         0.0
     } else {
         selection_gutter.max(0.0)
@@ -608,7 +616,7 @@ pub(super) fn row_with_gutter(
     if summarizable {
         bubble_max = (bubble_max - summary::SLOT).max(120.0);
     }
-    if msg.shape() == Shape::Centered {
+    if centered {
         centered_row(ui, msg, opts);
     } else if msg.outgoing {
         // 自己发的消息靠右：先量宽再右对齐（egui 的 Align::Max 会把气泡拉满整行）
@@ -2294,7 +2302,7 @@ fn comments_bar(ui: &mut Ui, msg: &MessageView, comments_allowed: bool) {
     let Some(info) = msg.reply_info.as_ref() else {
         return;
     };
-    if matches!(msg.shape(), Shape::Centered | Shape::Standalone) {
+    if is_centered_message(msg) || msg.shape() == Shape::Standalone {
         return;
     }
     // 不要在这里 `.max(0)`：负数在 TDLib 里表示「评论数未知」，抹成 0 会把
@@ -2514,20 +2522,47 @@ fn centered_row(ui: &mut Ui, msg: &MessageView, opts: RowOpts) {
         if community_card || ton_card || wallpaper_card || photo_card || gift_card {
             draw_all(ui, msg, opts);
         } else {
-            // 普通服务消息是 rounded-full 的 msg-notice-surface 胶囊（px-3 py-1）。
-            egui::Frame::new()
-                .fill(theme::notice_surface())
-                .corner_radius(egui::CornerRadius::same(255))
-                .inner_margin(egui::Margin::symmetric(12, 4))
-                .show(ui, |ui| {
-                    draw_all(ui, msg, opts);
-                });
+            // 普通服务消息（含未适配 / 待更新提示）是圆角磨砂胶囊（px-3 py-1）。
+            service_notice_pill(ui, |ui| draw_all(ui, msg, opts));
         }
         // 服务消息的回应：模板第 1 行的 `ReactionsPanel`
         // （居中、宽度上限 432、与胶囊间隔 4）。回应画在胶囊**外面**，所以背后的底色
         // 是内容区底色；壁纸背景下标签孔洞会有色差，这个限制记录在 docs/changes。
         reactions::bar_centered(ui, msg, theme::detail_bg());
     });
+}
+
+/// 普通服务消息的居中磨砂胶囊：白色文案压在真实背景模糊 + 黑色底膜上。
+///
+/// 背景先占一个 `Shape::Noop` 槽位，等内容量完胶囊矩形后替换成 Frost 回调；
+/// 回调若在内容之后提交，会把本胶囊的文字也抓进模糊里。
+fn service_notice_pill(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
+    let backdrop = ui.painter().add(egui::Shape::Noop);
+    let response = egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(12, 4))
+        .show(ui, add_contents);
+    let rect = response.response.rect;
+    let tint = theme::service_notice_tint();
+    let radius = rect.height() * 0.5;
+    let frosted = ui
+        .ctx()
+        .data(|data| data.get_temp::<frost::Frost>(frost::handle_id()))
+        .filter(|frost| frost.available())
+        .and_then(|frost| {
+            let mut pass = frost::BackdropPass::new(rect, radius, 16.0);
+            pass.tint = tint;
+            frost.frost_passes_shape(ui, &[pass])
+        });
+    let shape = frosted.unwrap_or_else(|| {
+        egui::Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            egui::CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8),
+            tint,
+            egui::Stroke::NONE,
+            egui::StrokeKind::Inside,
+        ))
+    });
+    ui.painter().set(backdrop, shape);
 }
 
 /// 气泡底色：自己消息固定 #E3FEE0 绿底（明暗一致）
@@ -3106,9 +3141,16 @@ pub(crate) fn status_after_body(
 /// `break_before` 是「本条之前画了分隔条」（新消息线 / 相册 / 服务消息），
 /// 分隔条本身就会把连续消息切开，此时必须重新出名字。
 pub fn is_group_start(msg: &MessageView, prev: Option<&MessageView>, break_before: bool) -> bool {
+    // 未适配 / 待更新消息像服务消息一样自成一组、不占头像列。
+    if is_centered_message(msg) {
+        return true;
+    }
     let Some(prev) = prev else {
         return true;
     };
+    if is_centered_message(prev) {
+        return true;
+    }
     if break_before {
         return true;
     }
@@ -3130,7 +3172,7 @@ pub fn is_group_start(msg: &MessageView, prev: Option<&MessageView>, break_befor
     if prev.shape() != msg.shape() {
         return true;
     }
-    msg.shape() == Shape::Centered
+    false
 }
 
 /// 是否分组末行（决定把头像画在哪一条上）。
@@ -3139,9 +3181,16 @@ pub fn is_group_start(msg: &MessageView, prev: Option<&MessageView>, break_befor
 /// （`showAvatar: isLast`）。连续同一个人
 /// 发多条时，名字在分组顶部、头像在分组底部，中间的条目只占头像列不画像素。
 pub fn is_group_end(msg: &MessageView, next: Option<&MessageView>, break_after: bool) -> bool {
+    // 与 `is_group_start` 同一条规则：提示卡片不并入相邻消息组。
+    if is_centered_message(msg) {
+        return true;
+    }
     let Some(next) = next else {
         return true;
     };
+    if is_centered_message(next) {
+        return true;
+    }
     if break_after {
         return true;
     }
@@ -3161,7 +3210,7 @@ pub fn is_group_end(msg: &MessageView, next: Option<&MessageView>, break_after: 
     if next.shape() != msg.shape() {
         return true;
     }
-    msg.shape() == Shape::Centered
+    false
 }
 
 fn guest_bot_active(msg: &MessageView) -> bool {

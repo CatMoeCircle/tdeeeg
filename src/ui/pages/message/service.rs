@@ -1838,7 +1838,7 @@ fn draw_text(ui: &mut Ui, line: &ServiceLine) {
                 // 自定义 emoji：替代字符只用于排版，字形画成透明（贴图另叠）。
                 egui::Color32::TRANSPARENT
             } else {
-                theme::text_muted()
+                theme::service_notice_text()
             };
             let mut format = egui::TextFormat {
                 font_id: egui::FontId::proportional(FONT_SIZE),
@@ -1873,11 +1873,11 @@ fn draw_text(ui: &mut Ui, line: &ServiceLine) {
                     egui::pos2(rect.left() + ICON_SIDE * 0.5, rect.top() + row_h * 0.5),
                     egui::Vec2::splat(ICON_SIDE),
                 );
-                telegram_symbols::paint_symbol(ui, icon, icon_rect, theme::text_muted());
+                telegram_symbols::paint_symbol(ui, icon, icon_rect, theme::service_notice_text());
             }
             let origin = rect.min + egui::vec2(icon_w, 0.0);
             ui.painter()
-                .galley(origin, galley.clone(), theme::text_muted());
+                .galley(origin, galley.clone(), theme::service_notice_text());
             // 自定义 emoji 贴图：按字符区间在 galley 上叠（未缓存画共享骨架）。
             let spans = custom_emoji_spans(pieces);
             if !spans.is_empty() {

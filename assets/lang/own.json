@@ -2177,6 +2177,36 @@
     "zh-CN": "暂未适配的消息类型：{}",
     "zh-TW": "暫未適配的訊息型別：{}"
   },
+  "own.message.unsupported_title": {
+    "en": "Unsupported message",
+    "ru": "Неподдерживаемое сообщение",
+    "zh-CN": "不支持的消息",
+    "zh-TW": "不支援的訊息"
+  },
+  "own.message.unsupported_not_adapted": {
+    "en": "This message type isn't supported yet",
+    "ru": "Этот тип сообщения пока не поддерживается",
+    "zh-CN": "当前消息类型并未适配",
+    "zh-TW": "目前訊息類型尚未適配"
+  },
+  "own.message.unsupported_update_hint": {
+    "en": "Update the app to view this message",
+    "ru": "Обновите приложение, чтобы увидеть это сообщение",
+    "zh-CN": "请更新客户端以查看此消息",
+    "zh-TW": "請更新客戶端以檢視此訊息"
+  },
+  "own.message.unsupported_report": {
+    "en": "Report",
+    "ru": "Сообщить",
+    "zh-CN": "提交反馈",
+    "zh-TW": "提交回饋"
+  },
+  "own.message.unsupported_open_repo": {
+    "en": "Open repository",
+    "ru": "Открыть репозиторий",
+    "zh-CN": "前往仓库",
+    "zh-TW": "前往儲存庫"
+  },
   "own.message.enter_a_poll_question": {
     "en": "Enter a poll question",
     "ru": "Пожалуйста, введите вопрос для голосования",
