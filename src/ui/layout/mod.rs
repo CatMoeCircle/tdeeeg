@@ -9,6 +9,7 @@ pub mod side_nav;
 pub mod splash;
 pub mod splash_login;
 pub mod title_bar;
+pub mod window_corners;
 
 #[cfg(windows)]
 pub mod ffmpeg_video;

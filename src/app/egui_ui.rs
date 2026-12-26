@@ -1058,6 +1058,9 @@ impl eframe::App for App {
         // 帧尾同步输入法桥的焦点：TextEdit 新聚焦时让 ImeBridgeView 成为 IME 编辑目标并
         // 弹键盘；失焦时收起键盘、清掉桥焦点并丢弃残留输入。桌面 no-op。
         crate::app_lifecycle::sync_ime_bridge(ui.ctx());
+        // Linux 窗口四角圆角：所有页面 / 浮层 / Toast 都提交完之后再裁窗口外角，
+        // 这样遮罩不会被后面的全屏浮层盖回去。
+        crate::ui::layout::window_corners::paint(ui.ctx());
     }
 
     /// 帧尾平台输出钩子（Android）：点中聚焦输入框的那一帧，清掉 egui 的 IME 中断标记，
@@ -1105,6 +1108,7 @@ impl eframe::App for App {
         // GL 资源必须在上下文仍 current 时释放（crate 的 teardown 契约）
         if let Some(gl) = gl {
             self.frost.destroy(gl);
+            crate::ui::layout::window_corners::destroy(gl);
             // 3D 钻石渲染器（thread_local 缓存）也必须在上下文仍 current 时释放
             crate::ui::components::diamond_gl::destroy(gl);
             crate::ui::components::star3d_gl::destroy(gl);
@@ -1115,7 +1119,9 @@ impl eframe::App for App {
         // eframe 默认清屏色是半透明深灰 (12,12,12,180)，那层灰同样会把
         // DWM 的亚克力模糊盖住。亚克力模式必须清成全透明，让模糊真正透上来；
         // 非亚克力平台退回不透明白色兜底。
-        if self.theme.acrylic {
+        // Linux 窗口圆角靠透明角透出桌面（遮罩把圆角外的 alpha 清零）；亚克力本来就要求
+        // 全透明清屏。Windows / macOS / Android 保留不透明兜底。
+        if self.theme.acrylic || crate::ui::layout::window_corners::ENABLED {
             [0.0, 0.0, 0.0, 0.0]
         } else {
             theme::window_bg().to_normalized_gamma_f32()

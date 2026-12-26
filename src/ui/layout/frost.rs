@@ -331,7 +331,7 @@ impl Frost {
 // ── GL 实现 ────────────────────────────────────────────────
 
 /// 全屏三角形（gl_VertexID 生成，不需要 VBO）。
-const VERT_BODY: &str = r#"
+pub(crate) const VERT_BODY: &str = r#"
 out vec2 v_uv;
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -1009,7 +1009,10 @@ impl Gpu {
 
 // ── GL 小工具 ─────────────────────────────────────────────
 
-fn compile_program(gl: &glow::Context, frag_body: &str) -> Result<glow::Program, String> {
+pub(crate) fn compile_program(
+    gl: &glow::Context,
+    frag_body: &str,
+) -> Result<glow::Program, String> {
     // 先按桌面 GL 3.3 编译；失败再按 GLES 3.0（少见的 GLES / ANGLE 环境）重试。
     let mut last = String::new();
     for header in [
