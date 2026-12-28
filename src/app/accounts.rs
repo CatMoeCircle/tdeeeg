@@ -246,6 +246,7 @@ impl App {
         self.requested_message_chats.clear();
         // full info（壁纸权限位 / Bot 命令）按账户重取：同一 bot user id 可能跨账户复用。
         self.requested_peer_full.clear();
+        self.requested_avatar_full.clear();
         self.requested_replies.clear();
         self.requested_rich_full.clear();
         self.requested_slices.clear();
@@ -253,6 +254,7 @@ impl App {
         self.history = super::HistoryPaging::default();
         self.archive_count = 0;
         crate::ui::components::avatars::reset();
+        self.avatar_viewer.reset();
         // 切换账户后 file_id 会指向另一个账户的文件：媒体落盘表必须一起清空，
         // 否则视频 / 音乐会拿旧账户的路径去播放。
         crate::store::media_files::clear();
@@ -416,6 +418,8 @@ impl App {
                         file_id: 0,
                         mini: None,
                         local_path: Some(path),
+                        has_animation: false,
+                        animation: None,
                     });
                 }
             }
@@ -443,6 +447,8 @@ impl App {
             file_id: 0,
             mini: None,
             local_path: Some(path),
+            has_animation: false,
+            animation: None,
         })
     }
 

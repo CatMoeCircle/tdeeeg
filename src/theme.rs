@@ -249,6 +249,41 @@ pub fn viewer_backdrop_solid() -> Color32 {
     Color32::from_rgb(0x0b, 0x0d, 0x10)
 }
 
+/// 资料页头像查看器的半透明深色底：不随明暗主题变化，避免浅色主题下透出资料页。
+pub fn avatar_viewer_backdrop() -> Color32 {
+    Color32::from_rgba_unmultiplied(0x22, 0x22, 0x22, 0xEB)
+}
+
+/// 资料页头像查看器全屏态的纯黑底。
+pub fn avatar_viewer_backdrop_fullscreen() -> Color32 {
+    Color32::from_rgb(0, 0, 0)
+}
+
+/// 资料页头像查看器的正文 / 图标色（固定深色底上的浅色前景）。
+pub fn avatar_viewer_foreground() -> Color32 {
+    Color32::from_rgb(0xF2, 0xF2, 0xF2)
+}
+
+/// 资料页头像查看器的次要文字色（日期）。
+pub fn avatar_viewer_secondary() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xF2, 0xF2, 0xF2, 0x96)
+}
+
+/// 资料页头像查看器的图标色。
+pub fn avatar_viewer_icon() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xE8, 0xE8, 0xE8, 0xE6)
+}
+
+/// 资料页头像查看器不可用图标的颜色。
+pub fn avatar_viewer_icon_disabled() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xE8, 0xE8, 0xE8, 0x4D)
+}
+
+/// 资料页头像查看器的图标按钮悬停底。
+pub fn avatar_viewer_hover() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x1A)
+}
+
 /// 整屏压暗遮罩（资料页钱包大卡等浮层）：纯黑 ~50%，深浅主题同一档。
 ///
 /// 和 [viewer_backdrop] 分开定义：两者用途不同，透明度要各自调整。

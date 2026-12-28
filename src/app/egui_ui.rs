@@ -429,12 +429,14 @@ impl App {
         // 媒体查看器（视频 / 图片）整窗铺满时，Win11 DWM 那圈 1px 边框会透出桌面，
         // 顶部看起来就是一条 1px 亮线；打开查看器期间染成查看器底色。
         if let Some(hwnd) = self.hwnd {
-            let viewer_active = self.media_viewer_open || self.image_viewer_open;
+            let viewer_active =
+                self.media_viewer_open || self.image_viewer_open || self.avatar_viewer.is_open();
             // 全屏判定同时看查看器自身的开关（点下去的当帧就生效，不等 winit 回传）
             // 和视口的真实全屏状态（系统层面改了也能跟上）。
             let viewer_fullscreen = viewer_active
                 && (self.media_viewer_ui.fullscreen
                     || self.image_viewer_ui.fullscreen
+                    || self.avatar_viewer.is_fullscreen()
                     || ui
                         .ctx()
                         .input(|input| input.viewport().fullscreen == Some(true)));
@@ -641,7 +643,10 @@ impl App {
         // 查看器顶部信息卡自己按系统状态栏 inset 定位（见 media_viewer::paint）。
         // Android 竖屏窄布局本身就没有应用顶部栏（状态 / 名称 / 故事下放到对话列表顶部）。
         let hide_title_bar = android_portrait_chrome
-            || (cfg!(target_os = "android") && (self.media_viewer_open || self.image_viewer_open));
+            || (cfg!(target_os = "android")
+                && (self.media_viewer_open
+                    || self.image_viewer_open
+                    || self.avatar_viewer.is_open()));
         if !hide_title_bar {
             self.title_bar(ui);
         }
@@ -1026,7 +1031,8 @@ impl eframe::App for App {
         let _park = crate::ui::pages::music_player::MusicParkGuard::new(&mut self.music_player);
         // 系统栏图标明暗：媒体查看器全屏浮层 / 深色主题用浅色图标，其余跟浅色主题；
         // 只在状态变化时走一次 JNI（桌面 no-op）。
-        let viewer_open = self.media_viewer_open || self.image_viewer_open;
+        let viewer_open =
+            self.media_viewer_open || self.image_viewer_open || self.avatar_viewer.is_open();
         crate::app_lifecycle::sync_system_bar_appearance(viewer_open || crate::theme::is_dark());
         // 视频查看器控制 UI 显隐 → Android 顶部状态栏联动；退出查看器时顺带恢复屏幕方向。
         crate::app_lifecycle::sync_video_viewer_status_bar(

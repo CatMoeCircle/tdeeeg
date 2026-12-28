@@ -1295,6 +1295,8 @@ fn rich_slideshow_fixture(id: i64, sender: &str, date: i64) -> MessageView {
                 mini: None,
                 file_id: 0,
                 local_path: Some(path),
+                has_animation: false,
+                animation: None,
             });
         }
         photo
@@ -2187,6 +2189,8 @@ fn reaction_fixture(id: i64, sender: &str, date: i64) -> MessageView {
             local_path: Some(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
             ),
+            has_animation: false,
+            animation: None,
         })
     };
     view.reactions = vec![

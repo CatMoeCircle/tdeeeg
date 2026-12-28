@@ -1204,6 +1204,7 @@ impl App {
                 if let Some(info) = update.get("user").and_then(UserInfo::from_json) {
                     let id = info.id;
                     let is_me = self.self_user_id == Some(id);
+                    let info = self.store_user(info);
                     if is_me {
                         // 自己的私聊在 TDLib 里是普通 chatTypePrivate（标题是自己的名字）：
                         // 知道 id 之后立刻把会话标成收藏夹，列表 / 页头 / 资料页都靠这个。
@@ -1213,7 +1214,6 @@ impl App {
                         );
                         self.project_profile();
                     }
-                    self.users.insert(id, info.clone());
                     self.chats.apply_user(&info);
                     if is_me {
                         if !self.settings.account_extra.avatar_accent_customized {
@@ -1257,11 +1257,11 @@ impl App {
                 // user 对象本身（字段平铺），而部分封装会包一层 `user`；两种都接受。
                 let payload = update.get("user").unwrap_or(&update);
                 if let Some(info) = UserInfo::from_json(payload) {
+                    let info = self.store_user(info);
                     let id = info.id;
-            self.users.insert(id, info.clone());
-            self.chats.apply_user(&info);
-            self.refresh_autodelete_member_names();
-            if extra == "get_me" || extra == "getMe:menu" {
+                    self.chats.apply_user(&info);
+                    self.refresh_autodelete_member_names();
+                    if extra == "get_me" || extra == "getMe:menu" {
                         self.self_user_id = Some(id);
                         self.chats.set_self_user(id);
                         self.queue.push(
@@ -1405,8 +1405,13 @@ impl App {
                                 if !item.title.is_empty() {
                                     data.title = item.title.clone();
                                 }
-                                if item.photo.is_some() {
-                                    data.photo = item.photo.clone();
+                                if let Some(photo) = item.photo.as_ref() {
+                                    // chatPhotoInfo 只有 has_animation 布尔；合并而不是整份覆盖，
+                                    // 否则 createPrivateChat 的晚到回复会把 full info 拿到的视频冲掉。
+                                    profile_store::merge_profile_photo(
+                                        &mut data.photo,
+                                        photo.clone(),
+                                    );
                                 }
                             }
                             // 私聊 chat 级字段（保护内容 / 资料页背景 emoji / chat id）：
@@ -1468,9 +1473,14 @@ impl App {
             "supergroupFullInfo" => {
                 // getSupergroupFullInfo 的显式回复：简介 / 成员数 / 礼物数。
                 self.note_emoji_media_group_info(&extra, &update);
+                let avatar_request = extra.starts_with("avatar_supergroup_full:");
                 let target = crate::store::models::int_field(&update, "supergroup_id").or_else(|| {
                     extra
                         .strip_prefix("profile_supergroup_full:")
+                        .and_then(|rest| rest.parse::<i64>().ok())
+                }).or_else(|| {
+                    extra
+                        .strip_prefix("avatar_supergroup_full:")
                         .and_then(|rest| rest.parse::<i64>().ok())
                 });
                 // 讨论组 / 频道私聊的会话 id（底栏侧键）走全局缓存。
@@ -1479,6 +1489,9 @@ impl App {
                         .apply_supergroup_full(supergroup_id, &update);
                     self.bot_commands
                         .apply_supergroup_full(supergroup_id, &update);
+                    if !avatar_request || self.requested_avatar_full.contains(&(1, supergroup_id)) {
+                        self.sync_supergroup_avatar_animation(supergroup_id);
+                    }
                     let bot_ids = self
                         .bot_commands
                         .supergroup_commands(supergroup_id)
@@ -1496,15 +1509,26 @@ impl App {
             "basicGroupFullInfo" => {
                 // getBasicGroupFullInfo 的显式回复：普通群没有 member_count，
                 // 成员数用 members 数组长度表达。
+                let avatar_request = extra.starts_with("avatar_basic_group_full:");
                 let target = crate::store::models::int_field(&update, "basic_group_id").or_else(|| {
                     extra
                         .strip_prefix("profile_basic_full:")
                         .and_then(|rest| rest.parse::<i64>().ok())
+                }).or_else(|| {
+                    extra
+                        .strip_prefix("avatar_basic_group_full:")
+                        .and_then(|rest| rest.parse::<i64>().ok())
                 });
                 if let Some(basic_group_id) = target {
-                    self.membership.apply_basic_group_full(basic_group_id);
+                    self.membership
+                        .apply_basic_group_full(basic_group_id, &update);
                     self.bot_commands
                         .apply_basic_group_full(basic_group_id, &update);
+                    if !avatar_request
+                        || self.requested_avatar_full.contains(&(2, basic_group_id))
+                    {
+                        self.sync_basic_group_avatar_animation(basic_group_id);
+                    }
                     let bot_ids = self
                         .bot_commands
                         .basic_group_commands(basic_group_id)
@@ -1560,7 +1584,7 @@ impl App {
                             .collect::<Vec<_>>();
                         self.request_bot_command_users(bot_ids);
                     } else {
-                        self.membership.apply_basic_group_full(target);
+                        self.membership.apply_basic_group_full(target, full);
                         self.bot_commands.apply_basic_group_full(target, full);
                         let bot_ids = self
                             .bot_commands
@@ -1569,6 +1593,11 @@ impl App {
                             .map(|bot| bot.bot_user_id)
                             .collect::<Vec<_>>();
                         self.request_bot_command_users(bot_ids);
+                    }
+                    if is_supergroup {
+                        self.sync_supergroup_avatar_animation(target);
+                    } else {
+                        self.sync_basic_group_avatar_animation(target);
                     }
                 }
                 if let (Some(full), Some(data), Some(target)) = (full, self.profile_page.as_mut(), target)
@@ -1798,6 +1827,10 @@ impl App {
                         profile_store::apply_profile_photos(data, &update);
                     }
                 }
+                // 资料页头像查看器请求的历史头像：按 @extra 里的用户 id 缓存 / 刷新。
+                if extra.starts_with("avatar_history:") {
+                    self.avatar_viewer.on_profile_photos(&extra, &update);
+                }
             }
             "audios" | "userProfileAudios" => {
                 // getUserProfileAudios 的返回值：这个用户的整份资料音乐（资料页音乐卡播放用）。
@@ -1837,8 +1870,11 @@ impl App {
                                 if !item.title.is_empty() {
                                     data.title = item.title.clone();
                                 }
-                                if item.photo.is_some() {
-                                    data.photo = item.photo.clone();
+                                if let Some(photo) = item.photo.as_ref() {
+                                    profile_store::merge_profile_photo(
+                                        &mut data.photo,
+                                        photo.clone(),
+                                    );
                                 }
                                 data.verified = item.verified;
                                 data.scam = item.scam;
@@ -1848,6 +1884,7 @@ impl App {
                         }
                         let item_id = item.id;
                         self.chats.insert_from_json(chat, &self.users);
+                        self.request_chat_avatar_animation(item_id);
                         self.draft_ingest_chat(chat);
                         // 共同群组：getChat 回来 → 按服务端顺序重建列表（之前只有 id）。
                         if extra.starts_with("profile_common_chat:") {
@@ -2123,6 +2160,10 @@ impl App {
                 if let Some(user_id) = response_id {
                     self.bot_commands.apply_user_full(user_id, full);
                     self.ensure_bot_command_user(user_id);
+                    // 动态头像：user.profile_photo 只有 has_animation，视频文件在 full info 的
+                    // chatPhoto 里；补到用户缓存后会同步到聊天列表 / 消息 / 自己的账户头像。
+                    self.apply_user_avatar_full(user_id, full);
+                    self.avatar_viewer.on_user_full_info(user_id, full);
                 }
                 let me = self.self_user_id;
                 if let Some(data) = self.profile_page.as_mut() {
@@ -2145,17 +2186,6 @@ impl App {
                     self.request_profile_personal_chat(personal_chat_id);
                 }
                 self.ensure_profile_custom_emojis();
-                // 账户头像（账户切换页）：userFullInfo 的 profile_photo 和 getMe 是同一张头像，
-                // 也要落一份到账户目录（老账户靠这里的回包补齐）。
-                if response_id.is_some() && response_id == self.self_user_id {
-                    if let Some(photo) = full
-                        .get("photo")
-                        .filter(|photo| !photo.is_null())
-                        .and_then(|photo| AvatarPhoto::from_profile_photo(photo, 160))
-                    {
-                        self.adopt_self_photo(Some(photo));
-                    }
-                }
             }
             "updateUserFullInfo" => {
                 // getUserFullInfo 之后的增量推送：评级 / bot_info / 机构认证说明
@@ -2165,6 +2195,8 @@ impl App {
                     if let Some(user_id) = response_id {
                         self.bot_commands.apply_user_full(user_id, full);
                         self.ensure_bot_command_user(user_id);
+                        self.apply_user_avatar_full(user_id, full);
+                        self.avatar_viewer.on_user_full_info(user_id, full);
                     }
                     let me = self.self_user_id;
                     if let Some(data) = self.profile_page.as_mut() {
@@ -2974,6 +3006,20 @@ impl App {
                     }
                 }
                 let applied = self.chats.apply(&update, &self.users);
+                if applied && kind == "updateChatPhoto" {
+                    if let Some(chat_id) =
+                        crate::store::models::int_field(&update, "chat_id")
+                    {
+                        // 换头像后旧的动态句柄不再有效；清掉缓存，列表下一轮会按
+                        // 新头像的 has_animation 重新补 full info。
+                        self.invalidate_chat_avatar_animation(chat_id);
+                        self.request_chat_avatar_animation(chat_id);
+                    }
+                } else if applied && kind == "updateNewChat" {
+                    if let Some(chat_id) = update.pointer("/chat/id").and_then(Value::as_i64) {
+                        self.request_chat_avatar_animation(chat_id);
+                    }
+                }
                 if kind == "updateChatDraftMessage" {
                     self.draft_on_chat_update(&update);
                 } else if kind == "updateNewChat" {

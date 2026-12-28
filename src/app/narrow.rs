@@ -257,7 +257,7 @@ impl App {
         {
             return Some(BackTarget::MediaViewerMenu);
         }
-        if self.media_viewer_open || self.image_viewer_open {
+        if self.media_viewer_open || self.image_viewer_open || self.avatar_viewer.is_open() {
             return Some(BackTarget::MediaViewer);
         }
         if self.story_viewer.open {
@@ -654,7 +654,13 @@ impl App {
                 self.media_viewer_ui.audio_menu = false;
                 self.media_viewer_ui.subtitle_menu = false;
             }
-            BackTarget::MediaViewer => self.stop_media(),
+            BackTarget::MediaViewer => {
+                if self.avatar_viewer.is_open() {
+                    self.avatar_viewer.close(ctx);
+                } else {
+                    self.stop_media();
+                }
+            }
             BackTarget::StoryViewers => {
                 self.story_viewer.viewers = None;
                 self.story_viewer.suspended = false;

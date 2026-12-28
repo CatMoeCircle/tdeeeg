@@ -352,6 +352,7 @@ impl App {
             rich_image_playlist: Vec::new(),
             rich_image_index: 0,
             image_viewer_ui: Default::default(),
+            avatar_viewer: Default::default(),
             image_smoke: None,
             image_smoke_caption: String::new(),
             media_smoke_qualities: Vec::new(),
@@ -359,6 +360,7 @@ impl App {
             wallpaper_preview: None,
             wallpaper_remove_confirm: None,
             requested_peer_full: HashSet::new(),
+            requested_avatar_full: HashSet::new(),
             #[cfg(feature = "demo")]
             demo_sticker_set_opened: false,
         };

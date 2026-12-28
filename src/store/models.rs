@@ -55,6 +55,28 @@ pub struct AvatarPhoto {
     pub file_id: i32,
     /// 该文件已经**完整**缓存到的本地路径（TDLib 下载完成 / 命中缓存）。
     pub local_path: Option<std::path::PathBuf>,
+    /// 动态头像（MPEG4 循环视频）；只有 `chatPhoto` 形态带，见 [AvatarAnimation]。
+    pub animation: Option<AvatarAnimation>,
+    /// TDLib `has_animation`：这张头像有动态版本，但当前对象只带了静态文件
+    /// （`profilePhoto` / `chatPhotoInfo`）。App 据此补拉 full info 拿视频句柄。
+    pub has_animation: bool,
+}
+
+/// 动态头像的视频文件（TDLib `chatPhoto.animation` / `small_animation`）。
+///
+/// 只有 `chatPhoto`（`userFullInfo.photo` / `supergroupFullInfo.photo` /
+/// `basicGroupFullInfo.photo` / `getChatPhotos`）带这段 MPEG4；
+/// `profilePhoto` / `chatPhotoInfo` 只有一个 `has_animation` 布尔，没有文件——
+/// 所以会话列表（`chat.photo` 是 `chatPhotoInfo`）永远拿不到动态头像，
+/// 只有资料页（走 full info）能播。
+///
+/// 视频是**独立于静态图**的另一份下载：静态图先上屏，视频落盘后再在它上面循环播放。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarAnimation {
+    /// 动画文件 `file.id`（与静态头像的 `AvatarPhoto::file_id` 不是同一个文件）。
+    pub file_id: i32,
+    /// 视频已经**完整**落盘的本地路径（下载完成前为 `None`，此时只画静态图）。
+    pub local_path: Option<std::path::PathBuf>,
 }
 
 impl AvatarPhoto {
@@ -96,11 +118,22 @@ impl AvatarPhoto {
             .or_else(|| int_field(photo_file, "id"))
             .unwrap_or(0) as i32;
         let local_path = local_path_from_file(photo_file);
+        let animation = animation_of(photo);
         Some(Self {
             id,
             mini,
             file_id,
             local_path,
+            // `chatPhoto`（`userFullInfo.photo` / `supergroupFullInfo.photo`，动态头像的
+            // 唯一来源）**同时**带 `sizes`（静态档位）和 `animation` / `small_animation`
+            // （MPEG4 视频）。它走的就是本条 `sizes` 分支，所以动态句柄必须在这里取；
+            // 普通 `photo` 没有这两个键，[animation_of] 返回 None。
+            has_animation: animation.is_some()
+                || photo
+                    .get("has_animation")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            animation,
         })
     }
 
@@ -121,6 +154,8 @@ impl AvatarPhoto {
             mini: mini_b64.and_then(decode_base64),
             file_id,
             local_path: local_path_from_file(file),
+            has_animation: false,
+            animation: None,
         })
     }
 }
@@ -160,13 +195,47 @@ impl AvatarPhoto {
         }?;
         let file_id = int_field(selected, "id").unwrap_or(0) as i32;
         let local_path = local_path_from_file(selected);
+        let animation = animation_of(value);
         Some(Self {
             id,
             mini,
             file_id,
             local_path,
+            has_animation: animation.is_some()
+                || value
+                    .get("has_animation")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            animation,
         })
     }
+}
+
+/// `chatPhoto.animation` / `small_animation` → [AvatarAnimation]；没有动态版本返回 None。
+///
+/// **永远优先 `small_animation`（160×160）**：动态头像只画在
+/// 资料页 hero（96pt，2x 下 192px），160 的源放大一点即可；`animation`（最长边可达 1280）
+/// 是几 MB 的下载 + 几十 MB 的帧图集，为这点清晰度划不来。只有服务端没给小档时才用大档。
+/// JSON 兼容路径（当前唯一入站实现）。
+fn animation_of(value: &Value) -> Option<AvatarAnimation> {
+    // 小档优先，但小档缺 file / id 无效时继续看大档，不能因为一个坏句柄丢掉整段动画。
+    for key in ["small_animation", "animation"] {
+        let Some(selected) = value.get(key).filter(|item| item.is_object()) else {
+            continue;
+        };
+        let Some(file) = selected.get("file") else {
+            continue;
+        };
+        let file_id = int_field(file, "id").unwrap_or(0) as i32;
+        if file_id == 0 {
+            continue;
+        }
+        return Some(AvatarAnimation {
+            file_id,
+            local_path: local_path_from_file(file),
+        });
+    }
+    None
 }
 
 /// 解 TDLib 的 minithumbnail（标准 base64）；
@@ -2235,6 +2304,32 @@ pub fn message_from_json(message: &Value, users: &HashMap<i64, UserInfo>) -> Mes
 }
 
 impl AvatarPhoto {
+    /// 两个快照是否是同一张头像照片（TDLib 的 photo id 最可靠）。
+    ///
+    /// 同一个视频会出现在 `profilePhoto` / `chatPhotoInfo` / `chatPhoto` 等不同形态里，
+    /// 静态档位文件 id 也各不相同；只有 `id` 在 `profilePhoto` 与 `chatPhoto` 之间保持
+    /// 同一个照片身份。缺 id 的旧形态才退回静态 `file_id`。
+    pub fn same_photo(&self, other: &Self) -> bool {
+        if self.id != 0 && other.id != 0 {
+            return self.id == other.id;
+        }
+        self.file_id != 0 && self.file_id == other.file_id
+    }
+
+    /// 同一张照片的后到快照只有静态文件时，继承先前从 full info 拿到的视频句柄。
+    ///
+    /// 只有新快照自己仍标着 `has_animation` 才继承：换了头像（photo id 不同）或
+    /// 对方已经移除动态头像（`has_animation = false`）都必须丢掉旧视频，否则新静图
+    /// 底下会叠着旧动画。
+    pub fn adopt_animation_from(&mut self, previous: &Self) {
+        if self.animation.is_none() && self.has_animation && self.same_photo(previous) {
+            if previous.animation.is_some() {
+                self.animation = previous.animation.clone();
+                self.has_animation = true;
+            }
+        }
+    }
+
     /// 从 TDLib `photo` JSON 对象解析（入站使用 JSON 实现）。
     pub fn from_json(photo: &Value, min_width: i32) -> Option<Self> {
         Self::from_json_legacy(photo, min_width)
@@ -2340,4 +2435,131 @@ pub fn content_text(content: &Value) -> String {
 /// 最后一条消息的媒体类型（入站使用 JSON 实现）。
 pub(crate) fn media_kind(content: &Value) -> Option<MediaKind> {
     media_kind_legacy(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chat_photo_prefers_small_animation() {
+        let small_file = json!({
+            "id": 22,
+            "local": {"is_downloading_completed": true, "path": "small.mp4"}
+        });
+        let big_file = json!({
+            "id": 23,
+            "local": {"is_downloading_completed": true, "path": "big.mp4"}
+        });
+        let value = json!({
+            "@type": "chatPhoto",
+            "id": "6161243612931364106",
+            "sizes": [{
+                "width": 160,
+                "height": 160,
+                "photo": {"id": 11, "local": {"is_downloading_completed": true, "path": "s.jpg"}}
+            }],
+            "small_animation": {"file": small_file},
+            "animation": {"file": big_file}
+        });
+        let photo = AvatarPhoto::from_profile_photo(&value, 160).expect("chatPhoto");
+        assert_eq!(photo.id, 6_161_243_612_931_364_106);
+        assert!(photo.has_animation);
+        let animation = photo.animation.expect("animation");
+        assert_eq!(animation.file_id, 22);
+        assert_eq!(
+            animation.local_path.as_deref(),
+            Some(std::path::Path::new("small.mp4"))
+        );
+    }
+
+    #[test]
+    fn chat_photo_falls_back_to_big_animation() {
+        let value = json!({
+            "@type": "chatPhoto",
+            "id": "7",
+            "sizes": [{
+                "width": 160,
+                "height": 160,
+                "photo": {"id": 11, "local": {"is_downloading_completed": true, "path": "s.jpg"}}
+            }],
+            "small_animation": {"file": {"id": 0}},
+            "animation": {"file": {"id": 23}}
+        });
+        let photo = AvatarPhoto::from_profile_photo(&value, 160).expect("chatPhoto");
+        assert_eq!(photo.animation.expect("animation").file_id, 23);
+    }
+
+    #[test]
+    fn profile_photo_marks_animation_pending() {
+        let value = json!({
+            "@type": "profilePhoto",
+            "id": 99,
+            "small": {"id": 1},
+            "big": {"id": 2},
+            "has_animation": true
+        });
+        let photo = AvatarPhoto::from_profile_photo(&value, 160).expect("profilePhoto");
+        assert!(photo.has_animation);
+        assert!(photo.animation.is_none());
+        assert_eq!(photo.file_id, 1);
+    }
+
+    #[test]
+    fn animation_inherits_only_for_same_photo() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut next = AvatarPhoto {
+            id: 99,
+            file_id: 200,
+            has_animation: true,
+            ..Default::default()
+        };
+        let previous = AvatarPhoto {
+            id: 99,
+            file_id: 100,
+            animation: Some(animation.clone()),
+            has_animation: true,
+            ..Default::default()
+        };
+        next.adopt_animation_from(&previous);
+        assert_eq!(next.animation, Some(animation.clone()));
+
+        let mut changed = AvatarPhoto {
+            id: 100,
+            file_id: 300,
+            ..Default::default()
+        };
+        changed.adopt_animation_from(&previous);
+        assert!(changed.animation.is_none());
+
+        let mut removed = AvatarPhoto {
+            id: 99,
+            file_id: 200,
+            has_animation: false,
+            ..Default::default()
+        };
+        removed.adopt_animation_from(&previous);
+        assert!(removed.animation.is_none());
+    }
+
+    #[test]
+    fn same_photo_falls_back_to_static_file_without_ids() {
+        let left = AvatarPhoto {
+            file_id: 7,
+            ..Default::default()
+        };
+        let right = AvatarPhoto {
+            file_id: 7,
+            ..Default::default()
+        };
+        assert!(left.same_photo(&right));
+        assert!(!left.same_photo(&AvatarPhoto {
+            file_id: 8,
+            ..Default::default()
+        }));
+    }
 }

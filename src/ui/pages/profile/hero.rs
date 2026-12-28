@@ -98,18 +98,28 @@ pub(super) fn hero(
             crate::tdlib::queue::Priority::High,
         );
     }
-    if has_stories {
+    // 头像点击：有头像时打开头像查看器（用户资料页可在查看器里滚动看历史头像）；
+    // 没有头像但有活跃动态时保留原来的「点环看动态」；两者都没有就不做可点击假入口。
+    // 有头像又有动态时优先看头像，动态仍从「动态」标签进入。
+    // demo 构建没有真实历史头像回包：允许点开头像查看器看样例布局（只用于样式截图）。
+    let can_open_avatar = !data.deleted && (data.photo.is_some() || cfg!(feature = "demo"));
+    if can_open_avatar || has_stories {
         let resp = ui.interact(
             avatar_rect,
             ui.scope_id().with("profile_stories"),
             Sense::click(),
-        );
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
         // 头像按钮没有额外悬停描边（StoryRing 只在有动态时画一圈）。
         if resp.clicked() {
-            out.push(ProfileUiAction::OpenStory {
-                archived: false,
-                index: 0,
-            });
+            if can_open_avatar {
+                out.push(ProfileUiAction::OpenAvatar);
+            } else if has_stories {
+                out.push(ProfileUiAction::OpenStory {
+                    archived: false,
+                    index: 0,
+                });
+            }
         }
     }
 

@@ -210,7 +210,7 @@ static VIEWER_RESTORE_MAXIMIZED: std::sync::atomic::AtomicBool =
 /// 开启的 undecorated shadow；winit 的 `WM_NCCALCSIZE` 因而把客户区顶部下移 1px，
 /// 透明窗口会透出桌面，形成全屏顶部亮线。`Decorations(false)` 会让 egui-winit 按当前
 /// 全屏状态重设阴影；退出全屏后再发一次可恢复普通窗口阴影。
-fn set_viewer_fullscreen(ctx: &egui::Context, fullscreen: bool) {
+pub(super) fn set_viewer_fullscreen(ctx: &egui::Context, fullscreen: bool) {
     if fullscreen {
         let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
         VIEWER_RESTORE_MAXIMIZED.store(maximized, Ordering::Relaxed);
@@ -2831,6 +2831,8 @@ fn push_rich_document_photo(
         mini: None,
         file_id: document.file_id.max(0),
         local_path: document.local_path.clone(),
+        has_animation: false,
+        animation: None,
     }];
     if let Some(thumb) = document.thumb.clone() {
         if thumb.file_id != document.file_id {

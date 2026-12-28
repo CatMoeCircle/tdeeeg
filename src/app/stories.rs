@@ -380,6 +380,8 @@ impl App {
                             mini: None,
                             file_id: 0,
                             local_path: Some(path.clone()),
+                            has_animation: false,
+                            animation: None,
                         });
                         item.photo_tiers.clear();
                         self.story_store.replace_items(id, items.clone());

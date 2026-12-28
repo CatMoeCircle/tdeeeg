@@ -4,6 +4,7 @@
 //! mounted as `crate::tdlib::media`. [RangeServer] is also re-exported from
 //! `crate::tdlib` for backend integrations.
 
+pub mod avatar_video;
 pub mod ffmpeg_decoder;
 pub mod ffmpeg_player;
 mod ass_render;

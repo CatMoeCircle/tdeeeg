@@ -1222,6 +1222,8 @@ impl App {
                     file_id: 0,
                     local_path: Some(cover_path.clone()),
                     mini: None,
+                    has_animation: false,
+                    animation: None,
                 });
             }
         }

@@ -3066,7 +3066,15 @@ fn apply_profile_photos_legacy(data: &mut ProfileData, photos: &Value) {
     };
     let Some(first) = list.first() else { return };
     if let Some(photo) = AvatarPhoto::from_profile_photo(first, 192) {
-        merge_profile_photo(&mut data.photo, photo);
+        // 这个接口返回的是资料相册（可能把历史静态头像排在前面）。资料页主头像
+        // 已经由 user / userFullInfo 给出时，不能用相册里另一张旧照片把它换掉。
+        let same = data
+            .photo
+            .as_ref()
+            .map_or(true, |current| current.same_photo(&photo));
+        if same {
+            merge_profile_photo(&mut data.photo, photo);
+        }
     }
 }
 
@@ -3429,11 +3437,64 @@ pub fn rebuild_common_groups(data: &mut ProfileData, lookup: impl Fn(i64) -> Opt
 /// 2. 新头像还没下载 → 保留当前头像（同一张照片的低清档，画面稳定）；只在当前缺
 ///    minithumbnail 时补上新的，保证占位是真实画面而不是首字母；
 /// 3. 当前没有头像 → 采用新头像（至少能铺 minithumbnail）。
-fn merge_profile_photo(existing: &mut Option<AvatarPhoto>, incoming: AvatarPhoto) {
+pub(crate) fn merge_profile_photo(existing: &mut Option<AvatarPhoto>, incoming: AvatarPhoto) {
+    if std::env::var_os("TD_TRACE").is_some() {
+        let describe = |photo: &AvatarPhoto| {
+            format!(
+                "id={} file={} has={} anim={:?} local={}",
+                photo.id,
+                photo.file_id,
+                photo.has_animation,
+                photo.animation.as_ref().map(|item| item.file_id),
+                photo.local_path.is_some()
+            )
+        };
+        eprintln!(
+            "[avatar-anim] merge existing=[{}] incoming=[{}]",
+            existing
+                .as_ref()
+                .map(describe)
+                .unwrap_or_else(|| "none".to_owned()),
+            describe(&incoming)
+        );
+    }
+    let mut incoming = incoming;
+    let incoming_static_animated = incoming.animation.is_none() && incoming.has_animation;
+    // 视频句柄只在 `chatPhoto` 上（`userFullInfo.photo` 等），而 `profilePhoto` /
+    // `chatPhotoInfo` 只有一个 `has_animation` 布尔。后到的同一张静态照片
+    // （`getUserProfilePhotos` / `apply_user`）不能把已经拿到的视频冲掉；
+    // 换了头像则必须丢弃旧视频，不能让新静图上叠着上一个人的动画。
+    if let Some(current) = existing
+        .as_ref()
+        .filter(|current| current.same_photo(&incoming))
+    {
+        incoming.adopt_animation_from(current);
+    }
+    // 同一张照片的后到静态快照（chatPhotoInfo / profilePhoto，只有 has_animation 布尔）
+    // 即使自带已下载的静态文件，也不能把更完整、已在播的动画快照换回静图。
+    let keep_animated_current = incoming_static_animated
+        && existing
+            .as_ref()
+            .is_some_and(|current| current.animation.is_some() && current.same_photo(&incoming));
     match existing.as_mut() {
-        Some(current) if incoming.local_path.is_none() => {
+        Some(current)
+            if current.same_photo(&incoming)
+                && (incoming.local_path.is_none() || keep_animated_current) =>
+        {
             if current.mini.is_none() {
-                current.mini = incoming.mini;
+                current.mini = incoming.mini.take();
+            }
+            // 这张没落盘就不会整份替换，视频句柄要单独补进去：
+            // full info 新带回动画 → 直接采用；后到的静态快照仍标 has_animation →
+            // 保留已有动画；明确没有动态版本 → 清掉旧句柄。
+            if incoming.animation.is_some() {
+                current.animation = incoming.animation.take();
+                current.has_animation = true;
+            } else if incoming.has_animation {
+                current.has_animation = true;
+            } else {
+                current.animation = None;
+                current.has_animation = false;
             }
         }
         _ => *existing = Some(incoming),
@@ -3458,7 +3519,15 @@ pub fn apply_user(data: &mut ProfileData, user: &UserInfo) {
     data.status = user.status_text(now_unix());
     data.online = user.online;
     // user 对象是整份快照：照片被删除时也要清空，避免资料页停在旧头像。
-    data.photo = user.photo.clone();
+    // `user.photo` 是 `profilePhoto`（没有视频文件）：动态头像的句柄只存在于
+    // `userFullInfo.photo`，所以更新静态档位时要把它继承过来，不能整份覆盖。
+    data.photo = user.photo.clone().map(|photo| {
+        let mut next = photo;
+        if let Some(current) = data.photo.as_ref() {
+            next.adopt_animation_from(current);
+        }
+        next
+    });
     // 会员 / 认证 / 角色标识：`updateUser` 每次都会带整份 user 对象，这里原地刷新。
     data.premium = user.is_premium;
     data.emoji_status = user.emoji_status;
@@ -3543,4 +3612,160 @@ pub fn apply_tab_count(data: &mut ProfileData, key: &str, total: i32) {
 /// 错误只在日志里记录（见 `updates.rs` 的错误分支）。
 pub fn note_count_failed(data: &mut ProfileData) {
     data.counts_waiting = data.counts_waiting.saturating_sub(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::models::AvatarAnimation;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn photo(
+        id: i64,
+        file_id: i32,
+        local: bool,
+        animation: Option<AvatarAnimation>,
+    ) -> AvatarPhoto {
+        AvatarPhoto {
+            id,
+            file_id,
+            local_path: local.then(|| PathBuf::from(format!("{file_id}.jpg"))),
+            has_animation: animation.is_some(),
+            animation,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn merge_keeps_animation_for_same_photo() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(99, 100, true, Some(animation.clone())));
+        let mut incoming = photo(99, 200, true, None);
+        incoming.has_animation = true;
+        merge_profile_photo(&mut existing, incoming);
+        assert_eq!(
+            existing.as_ref().and_then(|item| item.animation.as_ref()),
+            Some(&animation)
+        );
+    }
+
+    #[test]
+    fn merge_drops_old_animation_when_photo_changes() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(99, 100, true, Some(animation)));
+        merge_profile_photo(&mut existing, photo(100, 300, true, None));
+        let merged = existing.expect("new photo");
+        assert_eq!(merged.id, 100);
+        assert!(merged.animation.is_none());
+    }
+
+    #[test]
+    fn merge_replaces_photo_even_when_new_static_file_is_not_ready() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(99, 100, true, Some(animation)));
+        merge_profile_photo(&mut existing, photo(100, 300, false, None));
+        let merged = existing.expect("new photo");
+        assert_eq!(merged.id, 100);
+        assert!(merged.animation.is_none());
+        assert!(merged.local_path.is_none());
+    }
+
+    #[test]
+    fn merge_copies_animation_from_full_info_without_replacing_ready_static() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(99, 100, true, None));
+        merge_profile_photo(
+            &mut existing,
+            photo(99, 200, false, Some(animation.clone())),
+        );
+        let merged = existing.expect("existing photo kept");
+        assert_eq!(merged.file_id, 100);
+        assert!(merged.local_path.is_some());
+        assert_eq!(merged.animation, Some(animation));
+    }
+
+    #[test]
+    fn merge_clears_animation_when_same_photo_is_now_static() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(99, 100, true, Some(animation)));
+        merge_profile_photo(&mut existing, photo(99, 200, false, None));
+        let merged = existing.expect("existing photo kept");
+        assert!(merged.animation.is_none());
+        assert!(!merged.has_animation);
+    }
+
+    #[test]
+    fn merge_keeps_animated_snapshot_when_static_chat_photo_arrives_late() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let mut existing = Some(photo(616, 1264, true, Some(animation.clone())));
+        // createPrivateChat / getChat 的 chatPhotoInfo：没有 photo id、没有视频文件，
+        // 只有 has_animation=true 和已下载的静态小图。
+        let mut incoming = photo(0, 1264, true, None);
+        incoming.has_animation = true;
+        merge_profile_photo(&mut existing, incoming);
+        let merged = existing.expect("animated snapshot kept");
+        assert_eq!(merged.id, 616);
+        assert_eq!(merged.file_id, 1264);
+        assert_eq!(merged.animation, Some(animation));
+    }
+
+    #[test]
+    fn profile_album_old_static_photo_does_not_replace_current_animated_avatar() {
+        let animation = AvatarAnimation {
+            file_id: 42,
+            local_path: None,
+        };
+        let current = photo(616, 1264, true, Some(animation.clone()));
+        let item = ChatItem {
+            id: 5895998976,
+            kind: ChatKind::Private,
+            user_id: Some(5895998976),
+            title: "权 王".to_owned(),
+            photo: Some(current),
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        let album = json!({
+            "total_count": 1,
+            "photos": [{
+                "@type": "chatPhoto",
+                "id": "6066640537260855477",
+                "sizes": [{
+                    "width": 160,
+                    "height": 160,
+                    "photo": {
+                        "id": 3178,
+                        "local": {
+                            "is_downloading_completed": true,
+                            "path": "old.jpg"
+                        }
+                    }
+                }]
+            }]
+        });
+        apply_profile_photos(&mut data, &album);
+        let merged = data.photo.expect("profile photo");
+        assert_eq!(merged.id, 616);
+        assert_eq!(merged.file_id, 1264);
+        assert_eq!(merged.animation, Some(animation));
+    }
 }

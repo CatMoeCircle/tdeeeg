@@ -572,7 +572,7 @@ impl App {
             "user" if key == "business_bot_user" => {
                 let payload = update.get("user").unwrap_or(update);
                 if let Some(user) = UserInfo::from_json(payload) {
-                    self.users.insert(user.id, user);
+                    self.store_user(user);
                     self.project_profile();
                 }
                 true

@@ -58,6 +58,9 @@ pub enum ProfileUiAction {
         archived: bool,
         index: usize,
     },
+    /// 点头像打开头像查看器（当前头像 + 历史头像；有活跃动态时也优先看头像，
+    /// 动态仍从「动态」标签进入）。
+    OpenAvatar,
     OpenSharedItem {
         tab: ProfileTabKey,
         index: usize,

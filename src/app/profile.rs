@@ -943,6 +943,7 @@ impl App {
             .as_ref()
             .map(|item| item.file_id)
             .unwrap_or(0);
+        let previous_photo = self.self_photo.as_ref();
         let Some(photo) = photo else {
             self.self_photo = None;
             if let Err(error) = self.accounts.set_avatar(&account_id, None) {
@@ -952,6 +953,8 @@ impl App {
         };
         let mut photo = photo;
         let same_file = photo.file_id != 0 && photo.file_id == previous_file;
+        let same_photo = previous_photo.is_some_and(|current| current.same_photo(&photo));
+        let previous_animation = previous_photo.and_then(|current| current.animation.clone());
         let cached_path = self
             .accounts
             .avatar_path(&account_id)
@@ -961,6 +964,17 @@ impl App {
         if same_file && photo.local_path.is_none() {
             if let Some(path) = cached_path.clone() {
                 photo.local_path = Some(path);
+            }
+        }
+        // `user.photo` 是 `profilePhoto`（只有 `has_animation` 布尔、没有视频文件）：
+        // 动态头像的视频句柄来自 `userFullInfo.photo`（`chatPhoto`），同一张照片的
+        // `updateUser` 不能把它冲掉，否则账户切换页的头像每次刷新都会退回静图。
+        // 这里按 photo id 判断「同一张」，不能只看静态 file_id：同一张照片的
+        // profilePhoto / chatPhoto 静态档位文件 id 并不相同。
+        if photo.animation.is_none() && same_photo {
+            photo.animation = previous_animation;
+            if photo.animation.is_some() {
+                photo.has_animation = true;
             }
         }
         let local = photo.local_path.clone();

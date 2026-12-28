@@ -69,7 +69,8 @@ impl App {
         );
         // 右键翻译 15s 无回包 → 失败 + toast（不能永远转圈）。
         crate::ui::pages::message::translation::tick();
-        let busy = self.tick_media(ui);
+        let mut busy = self.tick_media(ui);
+        busy |= self.tick_avatar_viewer(ui);
         // 内部链接的异步回包可能带回外链（tg:// → http）：本帧交给系统浏览器。
         if let Some(url) = self.pending_open_url.take() {
             Self::open_external_link(ui.ctx(), &url);
@@ -1024,6 +1025,7 @@ impl App {
             ProfileUiAction::Back => {
                 self.back_profile();
             }
+            ProfileUiAction::OpenAvatar => self.open_profile_avatar_viewer(ctx),
             ProfileUiAction::OpenChat(chat_id) => {
                 self.close_profile();
                 self.route = Route::Chats;

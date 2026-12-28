@@ -45,6 +45,8 @@ mod ai_runtime;
 mod ai_takeover;
 mod ai_translate_chat;
 mod auth;
+mod avatar_history;
+mod avatars;
 mod bot_add;
 mod bot_callback;
 mod chat_actions;
@@ -1173,6 +1175,8 @@ pub struct App {
     rich_image_playlist: Vec<media::RichPhotoEntry>,
     rich_image_index: usize,
     image_viewer_ui: ui::overlays::media_viewer::ImageViewerState,
+    /// 资料页头像查看器（点击头像打开，可滚动查看历史头像）。
+    avatar_viewer: avatar_history::AvatarViewer,
     /// 调试钩子 TD_PHOTO_SMOKE：直接用本地图片打开查看器（截图验收用）。
     image_smoke: Option<std::path::PathBuf>,
     /// 调试钩子 TD_PHOTO_SMOKE_CAPTION：给 smoke 图片挂一条说明（截图验收用）。
@@ -1186,6 +1190,8 @@ pub struct App {
     wallpaper_remove_confirm: Option<(i64, wallpaper::WallpaperPendingRemove)>,
     /// 已经为哪些用户排过 `getUserFullInfo`（`set_chat_background` 的补拉去重）。
     requested_peer_full: HashSet<i64>,
+    /// 动态头像补拉 full info 的去重键：(0 用户 / 1 超级群 / 2 普通群, id)。
+    requested_avatar_full: HashSet<(u8, i64)>,
     /// demo 截图钩子：`TD_STICKER_SET_DEMO=1` 只自动打开一次示例贴纸包。
     #[cfg(feature = "demo")]
     demo_sticker_set_opened: bool,

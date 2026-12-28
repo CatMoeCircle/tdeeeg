@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use super::models::{ChatItem, ChatKind, VerificationStatus};
+use super::models::{AvatarAnimation, ChatItem, ChatKind, VerificationStatus};
 
 /// 当前用户在某群 / 频道的成员身份（TDLib `ChatMemberStatus` 的投影）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -146,6 +146,10 @@ pub struct SupergroupInfo {
     ///
     /// 只在 `status` 为 `Restricted` 时有意义；其余状态为 `None`，判定回落 `chat.permissions`。
     pub restricted_permissions: Option<crate::store::permissions::ChatPermissions>,
+    /// `supergroupFullInfo.photo` 的动态头像视频句柄（只有 full info 的 chatPhoto 带）。
+    pub photo_animation: Option<AvatarAnimation>,
+    /// 当前头像的动画信息是否已由 full info 确认（换头像后清除，等待新 full info）。
+    pub avatar_animation_known: bool,
 }
 
 /// 普通群（`basicGroup`）的成员信息。
@@ -158,6 +162,10 @@ pub struct BasicGroupInfo {
     pub full_loaded: bool,
     /// 受限成员的 `permissions`（同 [SupergroupInfo::restricted_permissions]）。
     pub restricted_permissions: Option<crate::store::permissions::ChatPermissions>,
+    /// `basicGroupFullInfo.photo` 的动态头像视频句柄。
+    pub photo_animation: Option<AvatarAnimation>,
+    /// 当前头像的动画信息是否已由 full info 确认。
+    pub avatar_animation_known: bool,
 }
 
 /// 底栏两旁的圆形快捷按钮（子集）。
@@ -369,6 +377,12 @@ impl MembershipStore {
         entry.direct_messages_chat_id =
             super::models::int_field(value, "direct_messages_chat_id").unwrap_or(0);
         entry.can_send_gift = bool_at(value, "can_send_gift");
+        entry.photo_animation = value
+            .get("photo")
+            .filter(|photo| !photo.is_null())
+            .and_then(|photo| super::models::AvatarPhoto::from_profile_photo(photo, 160))
+            .and_then(|photo| photo.animation);
+        entry.avatar_animation_known = true;
         // full info 里带的 id 是权威值：supergroup 上的 has_* 还没推到时也能显示侧键。
         if entry.linked_chat_id != 0 {
             entry.has_linked_chat = true;
@@ -380,11 +394,31 @@ impl MembershipStore {
 
     /// 进 `basicGroupFullInfo`（`getBasicGroupFullInfo` 回复 / `updateBasicGroupFullInfo`）：
     /// 普通群此前只拉 `basicGroup`，full info 里才有 Bot 命令列表，所以单独记加载态。
-    pub fn apply_basic_group_full(&mut self, basic_group_id: i64) {
-        self.basic_groups
-            .entry(basic_group_id)
-            .or_default()
-            .full_loaded = true;
+    pub fn apply_basic_group_full(&mut self, basic_group_id: i64, value: &Value) {
+        let entry = self.basic_groups.entry(basic_group_id).or_default();
+        entry.full_loaded = true;
+        entry.photo_animation = value
+            .get("photo")
+            .filter(|photo| !photo.is_null())
+            .and_then(|photo| super::models::AvatarPhoto::from_profile_photo(photo, 160))
+            .and_then(|photo| photo.animation);
+        entry.avatar_animation_known = true;
+    }
+
+    /// 群换了头像：旧的动态句柄不再属于新照片，等新 full info 重新确认。
+    pub fn clear_supergroup_avatar_animation(&mut self, supergroup_id: i64) {
+        if let Some(entry) = self.supergroups.get_mut(&supergroup_id) {
+            entry.photo_animation = None;
+            entry.avatar_animation_known = false;
+        }
+    }
+
+    /// 普通群换了头像：同 [Self::clear_supergroup_avatar_animation]。
+    pub fn clear_basic_group_avatar_animation(&mut self, basic_group_id: i64) {
+        if let Some(entry) = self.basic_groups.get_mut(&basic_group_id) {
+            entry.photo_animation = None;
+            entry.avatar_animation_known = false;
+        }
     }
 
     /// 进 `basicGroup` 对象（`getBasicGroup` 回复 / `updateBasicGroup`）。

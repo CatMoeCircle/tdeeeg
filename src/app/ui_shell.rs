@@ -237,6 +237,7 @@ impl App {
             .is_some_and(|player| player.overlay_open)
             || self.media_viewer_open
             || self.image_viewer_open
+            || self.avatar_viewer.is_open()
             // 「查看壁纸」是整窗不透明铺满，背景冻结后不必再重画整页。
             || self.wallpaper_preview.is_some()
             || self.wallpaper_remove_confirm.is_some()

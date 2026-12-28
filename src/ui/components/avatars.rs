@@ -29,14 +29,14 @@
 //! 文件重下、条目被淘汰之后的旧结果一律丢弃，避免把 A 的像素贴到 B 上。
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, TextureHandle, TextureOptions, Vec2};
 
-use crate::store::models::AvatarPhoto;
+use crate::store::models::{AvatarAnimation, AvatarPhoto};
 use crate::tdlib::queue::Priority;
 use crate::theme;
 use crate::ui::components::telegram_symbols::{self, Symbol};
@@ -61,6 +61,22 @@ const READ_RETRY: Duration = Duration::from_secs(2);
 /// 避免「先画首字母 / minithumbnail，再被后台解码结果覆盖」的闪一下。会话列表里的小
 /// 头像仍走后台线程——首屏一次同步解码几十张小图会明显拖慢第一帧。
 const SYNC_DECODE_SIDE: f32 = 64.0;
+
+/// 动态头像的解码画布档位（像素）：按显示矩形 × DPI 向上取档。
+///
+/// 聊天列表 48pt / 消息 36pt / 资料页 hero 96pt 在 1x–2x 下分别落在 48–96 / 40–80 /
+/// 96–192 档；小头像用 192 解码会白烧十几倍显存，所以每种显示尺寸各自解码一档，
+/// 缓存键包含 `(file_id, side)`。
+const ANIMATED_SIDES: [u32; 9] = [32, 40, 48, 64, 80, 96, 128, 160, 192];
+
+/// 动态头像帧图集的总内存预算（RGBA 纹理像素，含未使用图集格）。
+///
+/// 121 帧 96px ≈ 4.5MB、192px ≈ 18MB；列表同时出现多个动态头像时按最久未用淘汰，
+/// 超过预算且都在屏上时宁可不加载新的一段，也不无限涨内存。
+const ANIMATED_BUDGET_BYTES: usize = 64 * 1024 * 1024;
+
+/// 动态头像解码失败 / 被淘汰后的冷却时间：冷却期内停在静态头像，避免抖动重试。
+const ANIMATED_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Entry {
@@ -91,6 +107,88 @@ struct DecodeResult {
     rgba: Option<Vec<u8>>,
 }
 
+/// 一段已解码的动态头像：帧按 `ceil(sqrt(n))` 列排进一张图集纹理，播放只改 UV。
+struct AnimatedAtlas {
+    /// 每帧边长（像素）。
+    side: u32,
+    cols: u32,
+    rows: u32,
+    durations_ms: Vec<u16>,
+    total_ms: f64,
+    texture: TextureHandle,
+    /// 这张图集纹理占用的 RGBA 字节数（LRU 内存预算）。
+    bytes: usize,
+    /// 上次被画到的帧号（LRU 淘汰用）。
+    used: u64,
+    /// 第一次真正画到时的 trace 只打一次，避免每帧刷日志。
+    logged: bool,
+    /// 上次 trace 的 30 帧档位（只在 TD_TRACE 下每 30 帧打一行，验证播放持续推进）。
+    trace_bucket: i32,
+}
+
+/// 动态头像缓存键：同一个视频在不同显示尺寸下各自一张图集。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct AnimatedKey {
+    file_id: i32,
+    side: u32,
+}
+
+impl AnimatedAtlas {
+    /// 当前该播第几帧：按累积时长取，超过循环长度就取模（无限循环）。
+    fn frame_at(&self, time_ms: f64) -> usize {
+        let total = self.total_ms.max(1.0);
+        if self.durations_ms.is_empty() {
+            return 0;
+        }
+        let local = time_ms.rem_euclid(total);
+        let mut acc = 0.0;
+        for (index, duration) in self.durations_ms.iter().enumerate() {
+            acc += f64::from(*duration);
+            if local < acc {
+                return index;
+            }
+        }
+        self.durations_ms.len().saturating_sub(1)
+    }
+
+    /// 帧在图集里的 UV：内缩半个像素，避免 LINEAR 采样吃到相邻帧。
+    fn uv(&self, index: usize) -> Rect {
+        let cols = self.cols.max(1);
+        let rows = self.rows.max(1);
+        let side = self.side.max(1) as f32;
+        let index = index.min(self.durations_ms.len().saturating_sub(1));
+        let col = (index as u32 % cols) as f32;
+        let row = (index as u32 / cols) as f32;
+        let width = cols as f32 * side;
+        let height = rows as f32 * side;
+        let inset = 0.5;
+        Rect::from_min_max(
+            egui::pos2((col * side + inset) / width, (row * side + inset) / height),
+            egui::pos2(
+                ((col + 1.0) * side - inset) / width,
+                ((row + 1.0) * side - inset) / height,
+            ),
+        )
+    }
+}
+
+/// 动态头像解码线程的产物：已经排好图集的 RGBA + 时间轴。
+struct AnimatedDecoded {
+    side: u32,
+    cols: u32,
+    rows: u32,
+    durations_ms: Vec<u16>,
+    total_ms: f64,
+    rgba: Vec<u8>,
+}
+
+/// 一个正在解码的动态头像。
+struct AnimatedPending {
+    /// 动画文件的 `file_id`（缓存身份；视频与静态 JPEG 是两个不同的文件）。
+    key: AnimatedKey,
+    rx: Receiver<Option<AnimatedDecoded>>,
+}
+
 thread_local! {
     static ENTRIES: RefCell<HashMap<i64, Entry>> = RefCell::new(HashMap::new());
     /// updateFile / file 回复确认「下载完成」的本地路径（file_id → path）。
@@ -109,6 +207,26 @@ thread_local! {
     static DECODE_TX: RefCell<Option<Sender<(i64, PathBuf, Vec<u8>)>>> = const { RefCell::new(None) };
     static DECODE_RX: RefCell<Option<Receiver<DecodeResult>>> = const { RefCell::new(None) };
     static FRAME: RefCell<u64> = const { RefCell::new(0) };
+    /// 动态头像：动画文件 `file_id` → 帧图集（播放中）或冷却截止时间（失败 / 被淘汰）。
+    ///
+    /// 键必须是 `file_id` 而不是本地路径：TDLib 存储优化会删缓存再重下到同一个路径，
+    /// 按路径当键会让「同一份素材」在重新落盘后白白丢一次解码结果。
+    static ANIMATED: RefCell<HashMap<AnimatedKey, AnimatedFrame>> = RefCell::new(HashMap::new());
+    /// 正在解码的动态头像（同一时刻只有一路）。
+    static ANIMATED_PENDING: RefCell<Option<AnimatedPending>> = const { RefCell::new(None) };
+    /// 已解码、等上传的动态头像（上传预算每帧一段，避免掉帧）。
+    static ANIMATED_READY: RefCell<VecDeque<(AnimatedKey, AnimatedDecoded)>> =
+        const { RefCell::new(VecDeque::new()) };
+    /// 动态头像的快照路径（`AvatarPhoto.animation.local_path`）：只有 TDLib 已经缓存的
+    /// 文件才没有 `updateFile` 回包，这条兜底保证那些头像也能直接解码。
+    static ANIMATION_SNAPSHOTS: RefCell<HashMap<i32, PathBuf>> =
+        RefCell::new(HashMap::new());
+}
+
+/// 动态头像缓存里的一项：要么是能播的图集，要么是冷却截止时间。
+enum AnimatedFrame {
+    Ready(AnimatedAtlas),
+    Cooling(Instant),
 }
 
 /// 头像缓存键：`file_id` 在同一个 TDLib 会话内唯一且为正，优先用它；没有文件
@@ -239,6 +357,7 @@ pub fn request_download(file_id: i32, priority: Priority) {
 /// 每帧调用一次：推进帧序号、收下后台解码结果。
 pub fn pump(ctx: &egui::Context) {
     FRAME.with(|frame| *frame.borrow_mut() += 1);
+    pump_animated(ctx);
     let results: Vec<DecodeResult> = DECODE_RX.with(|rx| {
         let borrowed = rx.borrow();
         let Some(rx) = borrowed.as_ref() else {
@@ -305,6 +424,100 @@ fn ensure_worker() {
             *rx.borrow_mut() = Some(r);
         }
     });
+}
+
+/// 收下动态头像的解码结果、按预算上传图集（每帧最多一段）。
+///
+/// 解码在独立线程做（H.264 整段解码几十毫秒起，绝不能在 UI 线程里跑）；
+/// 上传走 `ColorImage` 也要几毫秒，所以每帧只放一段，剩下的排队。
+fn pump_animated(ctx: &egui::Context) {
+    // 1) 收结果：同一时刻只有一路在飞，简单判断即可。
+    let finished = ANIMATED_PENDING.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some(pending) = slot.as_ref() else {
+            return None;
+        };
+        match pending.rx.try_recv() {
+            Ok(decoded) => {
+                let key = pending.key;
+                *slot = None;
+                Some((key, decoded))
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                let key = pending.key;
+                *slot = None;
+                Some((key, None))
+            }
+        }
+    });
+    if let Some((key, decoded)) = finished {
+        if std::env::var_os("TD_TRACE").is_some() {
+            eprintln!(
+                "[avatar-anim] result file={} side={} ok={}",
+                key.file_id,
+                key.side,
+                decoded.is_some()
+            );
+        }
+        match decoded {
+            Some(decoded) => {
+                ANIMATED_READY.with(|ready| ready.borrow_mut().push_back((key, decoded)))
+            }
+            None => {
+                // 解不出来：冷却期内停在静态头像，别每帧重试同一份坏文件。
+                ANIMATED.with(|cache| {
+                    cache
+                        .borrow_mut()
+                        .insert(key, AnimatedFrame::Cooling(Instant::now() + ANIMATED_RETRY));
+                });
+            }
+        }
+    }
+
+    // 2) 上传预算：每帧一段。
+    let ready = ANIMATED_READY.with(|ready| ready.borrow_mut().pop_front());
+    if let Some((key, decoded)) = ready {
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [
+                (decoded.cols * decoded.side) as usize,
+                (decoded.rows * decoded.side) as usize,
+            ],
+            &decoded.rgba,
+        );
+        let texture = ctx.load_texture(
+            format!("avatar-anim:{}:{}", key.file_id, key.side),
+            image,
+            TextureOptions::LINEAR,
+        );
+        let bytes =
+            (decoded.cols * decoded.side) as usize * (decoded.rows * decoded.side) as usize * 4;
+        let frame = FRAME.with(|frame| *frame.borrow());
+        ANIMATED.with(|cache| {
+            cache.borrow_mut().insert(
+                key,
+                AnimatedFrame::Ready(AnimatedAtlas {
+                    side: decoded.side,
+                    cols: decoded.cols,
+                    rows: decoded.rows,
+                    durations_ms: decoded.durations_ms,
+                    total_ms: decoded.total_ms,
+                    texture,
+                    bytes,
+                    used: frame,
+                    logged: false,
+                    trace_bucket: -1,
+                }),
+            );
+        });
+        trim_animated(frame);
+    }
+    if ANIMATED_PENDING.with(|slot| slot.borrow().is_some()) {
+        ctx.request_repaint_after(Duration::from_millis(30));
+    }
+    if ANIMATED_READY.with(|ready| !ready.borrow().is_empty()) {
+        ctx.request_repaint();
+    }
 }
 
 fn queue_decode(key: i64, source: PathBuf, bytes: Vec<u8>) -> bool {
@@ -720,6 +933,11 @@ pub fn paint(
                 schedule(photo, key, priority, frame);
             }
         }
+        // 5) 动态头像：静态图已经铺好之后，视频落盘了就在同一个矩形上循环播放。
+        //    视频没就绪（还没下载完 / 解码中）时什么都不做，静态头像继续显示。
+        if painted {
+            paint_animated(ui, rect, photo, radius_pct, priority);
+        }
     }
 
     // 媒体缩略图复用这里时 title 传空串：不能退回「渐变 + 首字母」头像占位
@@ -740,6 +958,305 @@ pub fn paint(
 /// 不能再画「渐变 + 首字母」（空标题的首字母是问号）。
 fn avatar_fallback_allowed(title: &str) -> bool {
     !title.trim().is_empty()
+}
+
+/// 动态头像的视频本地路径：`updateFile` 确认过的最新路径优先，快照被 `STALE` 作废时不用。
+///
+/// 和静态图的 [ready_local_path] 同一套规则，但用动画自己的 `file_id`——
+/// 视频与静态 JPEG 是**两个不同的文件**，混用会把 JPEG 当 MP4 解。
+fn ready_animation_path(animation: &AvatarAnimation) -> Option<PathBuf> {
+    if STALE.with(|stale| stale.borrow().contains(&animation.file_id)) {
+        return None;
+    }
+    FILES
+        .with(|files| files.borrow().get(&animation.file_id).cloned())
+        .or_else(|| animation.local_path.clone())
+}
+
+/// 按显示矩形 × 当前 DPI 选解码档位：聊天列表 / 消息 / 资料页 hero 各自取够用的最小档。
+fn animated_side(rect: Rect, pixels_per_point: f32) -> Option<u32> {
+    let side = rect.width().min(rect.height());
+    if !side.is_finite() || side < 16.0 {
+        return None;
+    }
+    let needed = (side * pixels_per_point.max(1.0)).ceil() as u32;
+    Some(
+        ANIMATED_SIDES
+            .iter()
+            .copied()
+            .find(|candidate| *candidate >= needed)
+            .unwrap_or(ANIMATED_SIDES[ANIMATED_SIDES.len() - 1]),
+    )
+}
+
+/// 把动态头像画进 `rect`：有帧图集就按时间轴取帧、按圆角裁切；否则排下载 / 解码。
+///
+/// 静态照片必须先铺好（调用方只在 `painted` 为真时才进来），所以这里**永远不画占位**，
+/// 视频没就绪时安静地留在静态头像上——不会出现「先黑一下再出动画」。
+fn paint_animated(
+    ui: &egui::Ui,
+    rect: Rect,
+    photo: &AvatarPhoto,
+    radius_pct: u8,
+    priority: Priority,
+) {
+    let Some(animation) = photo.animation.as_ref() else {
+        return;
+    };
+    let Some(side) = animated_side(rect, ui.ctx().pixels_per_point()) else {
+        return;
+    };
+    let key = AnimatedKey {
+        file_id: animation.file_id,
+        side,
+    };
+    let frame = FRAME.with(|f| *f.borrow());
+    let radii = radii_from_pct(rect, radius_pct);
+    // 记下这份快照路径：TDLib 已经缓存过的动画不会再发 `updateFile`，解码线程要从
+    // `ANIMATION_SNAPSHOTS` 里取路径（`FILES` 只收 `updateFile` / `file` 回包）。
+    if let Some(path) = ready_animation_path(animation) {
+        ANIMATION_SNAPSHOTS.with(|snapshots| {
+            snapshots.borrow_mut().insert(animation.file_id, path);
+        });
+    }
+    let painted = ANIMATED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let Some(AnimatedFrame::Ready(atlas)) = cache.get_mut(&key) else {
+            return false;
+        };
+        atlas.used = frame;
+        if !atlas.logged {
+            atlas.logged = true;
+            if std::env::var_os("TD_TRACE").is_some() {
+                eprintln!(
+                    "[avatar-anim] paint file={} side={} rect={:.0}",
+                    animation.file_id,
+                    atlas.side,
+                    rect.width()
+                );
+            }
+        }
+        let now = ui.input(|input| input.time) * 1000.0;
+        let index = atlas.frame_at(now);
+        if std::env::var_os("TD_TRACE").is_some() {
+            let bucket = (index / 30) as i32;
+            if bucket != atlas.trace_bucket {
+                atlas.trace_bucket = bucket;
+                eprintln!(
+                    "[avatar-anim] frame file={} side={} index={} time_ms={:.0} focused={}",
+                    animation.file_id,
+                    atlas.side,
+                    index,
+                    now,
+                    ui.ctx().input(|input| input.focused)
+                );
+            }
+        }
+        let uv = atlas.uv(index);
+        crate::ui::components::rounded_image::paint(ui, rect, atlas.texture.id(), uv, radii);
+        true
+    });
+    if painted {
+        // 只在焦点窗口里推进：失焦时整窗不重绘，动画自然停在当前帧。
+        if cfg!(target_os = "android") || ui.ctx().input(|input| input.focused) {
+            ui.ctx()
+                .request_repaint_after(crate::pacing::frame_interval(ui.ctx()));
+        }
+        return;
+    }
+    // 没有帧图集：按动画自己的 file_id 排下载 / 解码。下载完成后 `note_file` 会给路径。
+    let file_id = animation.file_id;
+    let ready = ready_animation_path(animation).is_some();
+    if !ready {
+        // 视频还没落盘：先请 TDLib 下载，静态头像继续显示。
+        REQUESTS.with(|reqs| {
+            let mut reqs = reqs.borrow_mut();
+            let slot = reqs.entry(file_id).or_insert(priority);
+            if priority < *slot {
+                *slot = priority;
+            }
+        });
+    }
+    request_animated(ui.ctx(), key, ready, frame);
+}
+
+/// 排一次动态头像解码（同一时刻只跑一段，避免切页时堆任务抢核）。
+fn request_animated(ctx: &egui::Context, key: AnimatedKey, have_file: bool, frame: u64) {
+    if key.file_id == 0 {
+        return;
+    }
+    trim_animated(frame);
+    // 已经能播 / 还在失败冷却期：什么都不用做。
+    let settled = ANIMATED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let Some(entry) = cache.get(&key) else {
+            return false;
+        };
+        match entry {
+            AnimatedFrame::Ready(_) => true,
+            AnimatedFrame::Cooling(until) => {
+                if Instant::now() < *until {
+                    return true;
+                }
+                cache.remove(&key);
+                false
+            }
+        }
+    });
+    if settled {
+        return;
+    }
+    // 同一时刻只跑一段：别的头像正在解码时等下一帧，不堆任务。
+    if ANIMATED_PENDING.with(|slot| slot.borrow().is_some()) {
+        ctx.request_repaint_after(Duration::from_millis(30));
+        return;
+    }
+    if ANIMATED_READY.with(|ready| ready.borrow().iter().any(|(queued, _)| *queued == key)) {
+        return;
+    }
+    if !have_file {
+        return;
+    }
+    // 内存预算已经用满（且屏上活跃图集都还不能淘汰）：这一帧先留在静态头像上，
+    // 不为了多播一段把整屏纹理无限撑大。
+    let ready_bytes = ANIMATED.with(|cache| animated_ready_bytes(&cache.borrow()));
+    if ready_bytes >= ANIMATED_BUDGET_BYTES {
+        return;
+    }
+    // 路径从通道里取：`note_file` 随时可能把落盘位置换掉，解码线程用当帧最新那份。
+    // TDLib 已经缓存过的素材不会再发 `updateFile`，所以还要看创建 `AvatarPhoto` 时的快照。
+    let source = FILES
+        .with(|files| files.borrow().get(&key.file_id).cloned())
+        .or_else(|| {
+            ANIMATION_SNAPSHOTS.with(|snapshots| snapshots.borrow().get(&key.file_id).cloned())
+        });
+    let Some(source) = source else {
+        if std::env::var_os("TD_TRACE").is_some() {
+            eprintln!(
+                "[avatar-anim] no local path file={} side={}",
+                key.file_id, key.side
+            );
+        }
+        return;
+    };
+    if std::env::var_os("TD_TRACE").is_some() {
+        eprintln!(
+            "[avatar-anim] spawn file={} side={} path={}",
+            key.file_id,
+            key.side,
+            source.display()
+        );
+    }
+    spawn_animated(ctx, key, source, frame);
+}
+
+/// 起一条解码线程并把结果接进 `ANIMATED_PENDING`。
+fn spawn_animated(ctx: &egui::Context, key: AnimatedKey, source: PathBuf, frame: u64) {
+    let (tx, rx) = channel();
+    let spawned = std::thread::Builder::new()
+        .name("avatar-anim".to_owned())
+        .spawn(move || {
+            let _ = tx.send(decode_animated(&source, key.side));
+        });
+    if spawned.is_err() {
+        ANIMATED.with(|cache| {
+            cache
+                .borrow_mut()
+                .insert(key, AnimatedFrame::Cooling(Instant::now() + ANIMATED_RETRY));
+        });
+        return;
+    }
+    // 解码要几十毫秒起：让主循环在结果回来时还有帧可画（`pump_animated` 每帧收结果）。
+    ctx.request_repaint_after(Duration::from_millis(30));
+    ANIMATED_PENDING.with(|slot| {
+        *slot.borrow_mut() = Some(AnimatedPending { key, rx });
+    });
+    trim_animated(frame);
+}
+
+/// 当前所有动态头像帧图集占用的 RGBA 字节数。
+fn animated_ready_bytes(cache: &HashMap<AnimatedKey, AnimatedFrame>) -> usize {
+    cache
+        .values()
+        .filter_map(|entry| match entry {
+            AnimatedFrame::Ready(atlas) => Some(atlas.bytes),
+            AnimatedFrame::Cooling(_) => None,
+        })
+        .sum()
+}
+
+/// 按内存预算做 LRU 淘汰：只淘汰最近两帧没被画到的条目，屏上正在播的不会互踢。
+fn trim_animated(frame: u64) {
+    ANIMATED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let mut total = animated_ready_bytes(&cache);
+        if total <= ANIMATED_BUDGET_BYTES {
+            return;
+        }
+        let mut aged: Vec<(AnimatedKey, u64, usize)> = cache
+            .iter()
+            .filter_map(|(key, entry)| match entry {
+                AnimatedFrame::Ready(atlas) if atlas.used + 2 < frame => {
+                    Some((*key, atlas.used, atlas.bytes))
+                }
+                _ => None,
+            })
+            .collect();
+        aged.sort_by_key(|(_, used, _)| *used);
+        for (key, _, bytes) in aged {
+            if total <= ANIMATED_BUDGET_BYTES {
+                break;
+            }
+            if cache.remove(&key).is_some() {
+                total = total.saturating_sub(bytes);
+            }
+        }
+    });
+}
+
+/// 解码整段动态头像并排进图集（在解码线程里跑）。
+fn decode_animated(path: &Path, side: u32) -> Option<AnimatedDecoded> {
+    let native = crate::tdlib::media::avatar_video::decode(path, side)?;
+    let frames = native.rgba.len() / (side as usize * side as usize * 4);
+    if frames == 0 {
+        return None;
+    }
+    let durations_ms = if native.durations_ms.len() == frames {
+        native.durations_ms
+    } else {
+        vec![40; frames]
+    };
+    let cols = (frames as f64).sqrt().ceil().max(1.0) as u32;
+    let rows = (frames as u32).div_ceil(cols.max(1));
+    let row_bytes = side as usize * 4;
+    let atlas_width = cols as usize * row_bytes;
+    let frame_bytes = side as usize * side as usize * 4;
+    let mut rgba = vec![0u8; atlas_width * rows as usize * side as usize];
+    for index in 0..frames {
+        let col = index % cols as usize;
+        let row = index / cols as usize;
+        let src = &native.rgba[index * frame_bytes..(index + 1) * frame_bytes];
+        for line in 0..side as usize {
+            let dst_at = (row * side as usize + line) * atlas_width + col * row_bytes;
+            let src_at = line * row_bytes;
+            rgba[dst_at..dst_at + row_bytes].copy_from_slice(&src[src_at..src_at + row_bytes]);
+        }
+    }
+    let total_ms = durations_ms.iter().map(|ms| f64::from(*ms)).sum();
+    if std::env::var_os("TD_TRACE").is_some() {
+        eprintln!(
+            "[avatar-anim] decoded frames={frames} side={side} total_ms={total_ms:.0} first_durations={:?}",
+            &durations_ms.iter().take(6).collect::<Vec<_>>()
+        );
+    }
+    Some(AnimatedDecoded {
+        side,
+        cols,
+        rows,
+        durations_ms,
+        total_ms,
+        rgba,
+    })
 }
 
 /// 是否为大圆头像（资料页 hero / 编辑资料头像）：首帧同步解码只对这类头像生效。
@@ -992,4 +1509,9 @@ pub fn reset() {
     STALE.with(|stale| stale.borrow_mut().clear());
     PHOTO_FULL.with(|aliases| aliases.borrow_mut().clear());
     DECODING.with(|decoding| decoding.borrow_mut().clear());
+    // 动态头像的帧图集同样是「当前客户端会话内」的纹理：客户端重建后清掉。
+    ANIMATED.with(|cache| cache.borrow_mut().clear());
+    ANIMATED_PENDING.with(|slot| *slot.borrow_mut() = None);
+    ANIMATED_READY.with(|ready| ready.borrow_mut().clear());
+    ANIMATION_SNAPSHOTS.with(|snapshots| snapshots.borrow_mut().clear());
 }

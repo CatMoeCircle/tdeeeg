@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::membership::SupergroupInfo;
 use super::models::{
-    chat_from_json, ChatItem, ChatKind, MessageSenderId, SecretChatInfo, UserInfo,
+    chat_from_json, AvatarAnimation, ChatItem, ChatKind, MessageSenderId, SecretChatInfo, UserInfo,
 };
 
 #[derive(Default)]
@@ -123,6 +123,21 @@ fn apply_list_position(
         }
         _ => {}
     }
+}
+
+/// 把动态头像句柄补到会话已有的静态头像上（不改静态档位 / 本地路径）。
+fn set_photo_animation(item: &mut ChatItem, animation: Option<&AvatarAnimation>) -> bool {
+    let Some(photo) = item.photo.as_mut() else {
+        return false;
+    };
+    if photo.animation.as_ref() == animation {
+        return false;
+    }
+    photo.animation = animation.cloned();
+    if photo.animation.is_some() {
+        photo.has_animation = true;
+    }
+    true
 }
 
 fn apply_source_flags(item: &mut ChatItem, flags: PositionSourceFlags) {
@@ -438,16 +453,22 @@ impl ChatStore {
             }
         }
         let sender_ids = self.by_sender.get(&user.id).cloned().unwrap_or_default();
+        // 群组预览里的「最后一条发送者」小头像也来自 users 表：用户的动态头像
+        // 补到 full info 后要一起刷新，否则列表主头像在动、预览小头像仍是静图。
+        let sender_photo = user.photo.clone();
         for id in sender_ids.iter().copied() {
             let Some(item) = self.items.get_mut(&id) else {
                 continue;
             };
-            if item.last_sender_id == user.id
-                && !item.outgoing
-                && item.sender.as_deref() != Some(display.as_str())
-            {
-                item.sender = Some(display.clone());
-                changed = true;
+            if item.last_sender_id == user.id && !item.outgoing {
+                if item.sender.as_deref() != Some(display.as_str()) {
+                    item.sender = Some(display.clone());
+                    changed = true;
+                }
+                if item.sender_photo.as_ref() != sender_photo.as_ref() {
+                    item.sender_photo = sender_photo.clone();
+                    changed = true;
+                }
             }
         }
         for id in sender_ids {
@@ -601,6 +622,43 @@ impl ChatStore {
                 changed = true;
             }
             item.supergroup_meta_applied = true;
+        }
+        if changed {
+            self.bump();
+        }
+    }
+
+    /// 超级群 full info 带回的动态头像句柄 → 所有指向它的会话行。
+    ///
+    /// 会话行的 `chat.photo` 是 `chatPhotoInfo`，只有 `has_animation` 布尔；
+    /// 视频文件只在 full info 的 `chatPhoto` 里，所以拿到后补到同一张静态头像上。
+    pub fn apply_supergroup_animation(
+        &mut self,
+        supergroup_id: i64,
+        animation: Option<AvatarAnimation>,
+    ) {
+        let mut changed = false;
+        for item in self.items.values_mut() {
+            if item.supergroup_id == Some(supergroup_id) {
+                changed |= set_photo_animation(item, animation.as_ref());
+            }
+        }
+        if changed {
+            self.bump();
+        }
+    }
+
+    /// 普通群 full info 带回的动态头像句柄 → 会话行。
+    pub fn apply_basic_group_animation(
+        &mut self,
+        basic_group_id: i64,
+        animation: Option<AvatarAnimation>,
+    ) {
+        let mut changed = false;
+        for item in self.items.values_mut() {
+            if item.basic_group_id == Some(basic_group_id) {
+                changed |= set_photo_animation(item, animation.as_ref());
+            }
         }
         if changed {
             self.bump();
@@ -929,13 +987,19 @@ impl ChatStore {
                 ) else {
                     return false;
                 };
-                let photo = photo
+                let mut photo = photo
                     .is_null()
                     .then_some(None)
                     .unwrap_or_else(|| crate::store::models::AvatarPhoto::from_json(photo, 160));
                 let Some(item) = self.items.get_mut(&id) else {
                     return false;
                 };
+                // 同一张静态头像的重复 update（例如文件下载状态变化）保留已补上的视频句柄；
+                // 换了头像则丢掉旧视频，等新 full info 回来再补，绝不能把上一个人的动画
+                // 叠到新头像上。
+                if let (Some(old), Some(new)) = (item.photo.as_ref(), photo.as_mut()) {
+                    new.adopt_animation_from(old);
+                }
                 item.photo = photo;
                 self.bump();
                 true
