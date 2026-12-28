@@ -741,12 +741,12 @@ pub(super) fn row_with_gutter(
             Align::Max
         };
         let draw_bubble = |ui: &mut Ui| {
-            let bubble = measured_bubble(ui, bubble_max, cache_key, true, content, |ui, width| {
-                bubble_block(ui, msg, width, None, opts.comments_allowed, opts);
+            let layout = measured_bubble(ui, bubble_max, cache_key, true, content, |ui, width| {
+                bubble_block(ui, msg, width, None, opts.comments_allowed, opts)
             });
-            motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
+            motion::note_bubble_rect(ui.ctx(), msg.id, layout.row);
             if summarizable {
-                summary::outside_button(ui, msg, bubble);
+                summary::outside_button(ui, msg, layout.row);
             }
         };
         if selection_gutter > 0.0 {
@@ -779,21 +779,19 @@ pub(super) fn row_with_gutter(
                 slot
             });
             let cache_key = bubble_cache_key(ui, msg, opts, group_start);
-            let bubble =
+            let layout =
                 measured_bubble(ui, bubble_max, cache_key, false, Align::Min, |ui, width| {
                     let sender_name = sender_header(msg, opts, group_start);
-                    bubble_block(ui, msg, width, sender_name, opts.comments_allowed, opts);
+                    bubble_block(ui, msg, width, sender_name, opts.comments_allowed, opts)
                 });
-            motion::note_bubble_rect(ui.ctx(), msg.id, bubble);
+            motion::note_bubble_rect(ui.ctx(), msg.id, layout.row);
             if summarizable {
-                summary::outside_button(ui, msg, bubble);
+                summary::outside_button(ui, msg, layout.row);
             }
             if let Some(slot) = slot {
-                // 头像贴气泡底。
-                // 列宽每行都占住，气泡左缘才不会随分组位置跳动。
-                // 贴整行内容的底：内联键盘排在气泡下方、也属于这一行，web 的头像列
-                // 是 flex 兄弟节点 + `self-end`，对齐的是整列底（含键盘）而不是气泡底。
-                let bottom = ui.min_rect().bottom().max(bubble.bottom());
+                // 头像贴气泡底：内联键盘排在气泡下方，行高仍包含它，但头像只
+                // 对齐气泡本体（消息气泡底边，不含键盘）。
+                let bottom = layout.body.bottom();
                 let avatar_rect = egui::Rect::from_min_size(
                     egui::pos2(slot.left(), (bottom - AVATAR).max(slot.top())),
                     egui::Vec2::splat(AVATAR),
@@ -905,6 +903,13 @@ fn align_gui_rect(rect: egui::Rect) -> egui::Rect {
 ///   不会被 `w-full` 式的行撑到 `BUBBLE_MAX`；
 /// - 正式绘制时 `max_width` 已经是最终气泡外宽，内部行用 `ui.available_width()`
 ///   拿到的就是气泡内容宽度。
+struct MeasuredBubble {
+    /// 整行内容矩形（含气泡下方的内联键盘），用于推进布局和既有动效 / 按钮锚点。
+    row: egui::Rect,
+    /// 气泡本体矩形（不含气泡外的键盘），供头像贴底对齐。
+    body: egui::Rect,
+}
+
 fn measured_bubble(
     ui: &mut Ui,
     max_width: f32,
@@ -913,8 +918,8 @@ fn measured_bubble(
     // 气泡内容在列内的水平对齐：出站带内联键盘的消息用 `Align::Max`，
     // 让「气泡窄、键盘宽」时气泡仍然贴右（列容器）。
     content_align: Align,
-    mut add: impl FnMut(&mut Ui, f32),
-) -> egui::Rect {
+    mut add: impl FnMut(&mut Ui, f32) -> egui::Rect,
+) -> MeasuredBubble {
     let avail = ui.available_rect_before_wrap();
 
     // 1) 探测：不可见 Ui 只跑一次布局。
@@ -942,7 +947,7 @@ fn measured_bubble(
                         .sizing_pass()
                         .invisible(),
                 );
-                add(&mut probe, max_width);
+                let _ = add(&mut probe, max_width);
                 probe.min_rect().width()
             };
             ui.ctx().data_mut(|data| data.insert_temp(probe_key, width));
@@ -963,15 +968,15 @@ fn measured_bubble(
         ),
         egui::vec2(width, 0.0),
     );
-    let used = {
+    let (used, bubble) = {
         let mut real = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("msg-bubble", cache_key))
                 .max_rect(rect)
                 .layout(Layout::top_down(content_align)),
         );
-        add(&mut real, width);
-        real.min_rect()
+        let bubble = add(&mut real, width);
+        (real.min_rect(), bubble)
     };
 
     // 推进父 Ui 光标，占掉这一行的高度。
@@ -987,7 +992,10 @@ fn measured_bubble(
         ),
     );
     ui.advance_cursor_after_rect(advance);
-    used
+    MeasuredBubble {
+        row: used,
+        body: bubble,
+    }
 }
 
 /// 气泡宽度探测的缓存签名：内容变化（编辑 / 加回应 / 换相册）时换 key，避免用到旧宽度。
@@ -1349,10 +1357,10 @@ fn album_row(
             Align::Max
         };
         let draw_bubble = |ui: &mut Ui| {
-            let bubble = measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
-                album_bubble_block(ui, album, width, None, opts);
+            let layout = measured_bubble(ui, BUBBLE_MAX, album_key, true, content, |ui, width| {
+                album_bubble_block(ui, album, width, None, opts)
             });
-            motion::note_bubble_rect(ui.ctx(), first.id, bubble);
+            motion::note_bubble_rect(ui.ctx(), first.id, layout.row);
         };
         if selection_gutter > 0.0 {
             let width = (ui.available_width() - selection_gutter).max(1.0);
@@ -1382,14 +1390,14 @@ fn album_row(
                 slot
             });
             let name = sender_header(first, opts, group_start);
-            let bubble =
+            let layout =
                 measured_bubble(ui, BUBBLE_MAX, album_key, false, Align::Min, |ui, width| {
-                    album_bubble_block(ui, album, width, name, opts);
+                    album_bubble_block(ui, album, width, name, opts)
                 });
-            motion::note_bubble_rect(ui.ctx(), first.id, bubble);
+            motion::note_bubble_rect(ui.ctx(), first.id, layout.row);
             if let Some(slot) = slot {
-                // 同 `row`：贴整行内容底（含相册下方的内联键盘）。
-                let bottom = ui.min_rect().bottom().max(bubble.bottom());
+                // 同 `row`：头像贴相册气泡底，键盘向下排开不参与头像对齐。
+                let bottom = layout.body.bottom();
                 let avatar_rect = egui::Rect::from_min_size(
                     egui::pos2(slot.left(), (bottom - AVATAR).max(slot.top())),
                     egui::Vec2::splat(AVATAR),
@@ -1685,15 +1693,13 @@ fn bubble_block(
         // 单条媒体（无说明文字）也套气泡：和相册 / 带说明文字的媒体一致，
         // 发送者名 / 引用块 / 转发条才有气泡底可依附。
         // 媒体贴着气泡内缘（左右上下各 2pt），时间等状态行压在图上。
-        Shape::Media => {
-            media_bubble_block(ui, msg, max, sender_name, comments_allowed, opts);
-            ui.min_rect()
-        }
+        Shape::Media => media_bubble_block(ui, msg, max, sender_name, comments_allowed, opts),
         Shape::FullWidth | Shape::Standalone => {
             content_column(ui, max, msg, comments_allowed, None, false, opts);
             draw_inline_translation(ui, msg.id);
+            let bubble = ui.min_rect();
             inline_keyboard(ui, msg);
-            ui.min_rect()
+            bubble
         }
         // 带说明文字的媒体：媒体本体贴到气泡左右边缘（圆角只切顶部），
         // 说明 / 时间 / 发送者名等文字各自保留 8pt 内缩。这样媒体上缘与气泡
