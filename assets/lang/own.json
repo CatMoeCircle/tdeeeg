@@ -2507,6 +2507,30 @@
     "zh-CN": "动态 #{}",
     "zh-TW": "動態 #{}"
   },
+  "own.message.forwarded_story": {
+    "en": "Forwarded Story",
+    "ru": "Пересланная история",
+    "zh-CN": "已转发的动态",
+    "zh-TW": "已轉發的動態"
+  },
+  "own.message.story_expired": {
+    "en": "Story expired",
+    "ru": "История истекла",
+    "zh-CN": "动态已过期",
+    "zh-TW": "動態已過期"
+  },
+  "own.message.story_unavailable": {
+    "en": "Story unavailable",
+    "ru": "История недоступна",
+    "zh-CN": "动态不可用",
+    "zh-TW": "動態不可用"
+  },
+  "own.message.story_loading": {
+    "en": "Loading story…",
+    "ru": "Загрузка истории…",
+    "zh-CN": "动态加载中…",
+    "zh-TW": "動態載入中…"
+  },
   "own.message.attach_media": {
     "en": "Attach Media",
     "ru": "Дополнительные медиафайлы",

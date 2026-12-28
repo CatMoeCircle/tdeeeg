@@ -15,7 +15,7 @@
 use super::*;
 
 use crate::store::models::ChatKind;
-use crate::store::stories::{StoryItem, StoryKind};
+use crate::store::stories::{StoryCardEntry, StoryCardState, StoryItem, StoryKind};
 use crate::tdlib::api::td_api as td;
 use crate::tdlib::media::playback::{MediaSession, SessionKind};
 use crate::tdlib::media::types::PlayerEvent;
@@ -403,12 +403,22 @@ impl App {
 
     /// 打开某会话的活跃故事（聊天列表头像环 / 「更多动态」横条 / 标题栏叠加共用）。
     pub(crate) fn open_stories_for_chat(&mut self, chat_id: i64) {
+        self.open_stories_for_chat_at(chat_id, None, None);
+    }
+
+    /// 打开某会话的故事并定位到指定条目（`None` = 第一条，保持原有圆环打开行为）。
+    fn open_stories_for_chat_at(
+        &mut self,
+        chat_id: i64,
+        target_story_id: Option<i32>,
+        fallback: Option<&crate::store::message::StoryPublisher>,
+    ) {
         let items = self.story_store.items(chat_id);
         if items.is_empty() {
             crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.no_stories_in_this_chat_yet"));
             return;
         }
-        let (title, accent, photo, is_bot, is_group) = match self.chats.get(chat_id) {
+        let (mut title, mut accent, mut photo, is_bot, is_group) = match self.chats.get(chat_id) {
             Some(chat) => (
                 chat.title.clone(),
                 chat.accent,
@@ -427,6 +437,19 @@ impl App {
                 )
             }
         };
+        if title.trim().is_empty() {
+            if let Some(fallback) = fallback {
+                title = fallback.title.clone();
+                accent = fallback.accent;
+                if fallback.photo.is_some() || photo.is_none() {
+                    photo = fallback.photo.clone();
+                }
+            }
+        } else if photo.is_none() {
+            if let Some(fallback) = fallback {
+                photo = fallback.photo.clone();
+            }
+        }
         let is_self = self.story_store.self_chat_id() == Some(chat_id);
         // 公开用户名是「复制链接」的唯一输入：私聊从 users 表取，取不到就保持 None，
         // 播放器据此不渲染该菜单项（V1：入口可见性由数据层判定）。
@@ -443,7 +466,10 @@ impl App {
             is_channel_or_group: is_group,
             username,
         };
-        self.story_viewer.open(poster, items, 0);
+        let index = target_story_id
+            .and_then(|story_id| items.iter().position(|item| item.story_id == story_id))
+            .unwrap_or(0);
+        self.story_viewer.open(poster, items, index);
         self.mark_viewer_current_viewed();
     }
 
@@ -1134,6 +1160,7 @@ impl App {
             }
         }
         self.request_missing_story_details();
+        self.request_missing_message_stories();
     }
 
     /// 圆环已经画出来、但条目还只是 storyInfo 占位时补一次完整 story。
@@ -1156,6 +1183,384 @@ impl App {
                     td::get_story(chat_id, story_id, false),
                 );
             }
+        }
+    }
+
+    /// 当前消息窗口里的 `messageStory`：按 (poster_chat_id, story_id) 只发一次 getStory。
+    ///
+    /// 结果写进 `story_cards` 缓存，并把状态 / 内容回填到所有已加载的同名消息快照；
+    /// 失败 / 过期同样落状态，下一帧不会再次排队。
+    fn request_missing_message_stories(&mut self) {
+        let mut missing: Vec<(i64, i32)> = Vec::new();
+        let mut sync: Vec<(i64, i32)> = Vec::new();
+        {
+            let cached = &self.story_cards;
+            let mut visit = |message: &MessageView| {
+                let Some(story) = crate::store::message::story_message_of(&message.content) else {
+                    return;
+                };
+                let key = (story.poster_chat_id, story.story_id);
+                if cached.contains_key(&key) {
+                    if story.state == StoryCardState::Idle && !sync.contains(&key) {
+                        sync.push(key);
+                    }
+                } else if story.state == StoryCardState::Idle && !missing.contains(&key) {
+                    missing.push(key);
+                }
+            };
+            for message in &self.messages {
+                visit(message);
+            }
+            for message in &self.pinned.messages {
+                visit(message);
+            }
+            if let Some(latest) = self.pinned.latest.as_ref() {
+                visit(latest);
+            }
+            if let Some(thread) = self.thread.as_ref() {
+                visit(&thread.root);
+                for comment in &thread.comments {
+                    visit(comment);
+                }
+            }
+        }
+        for (poster_chat_id, story_id) in sync {
+            self.apply_story_card_to_messages(poster_chat_id, story_id);
+        }
+        for (poster_chat_id, story_id) in missing {
+            if poster_chat_id == 0 || story_id <= 0 {
+                self.story_cards.insert(
+                    (poster_chat_id, story_id),
+                    StoryCardEntry {
+                        state: StoryCardState::Failed,
+                        item: None,
+                    },
+                );
+                self.apply_story_card_to_messages(poster_chat_id, story_id);
+                continue;
+            }
+            self.story_cards.insert(
+                (poster_chat_id, story_id),
+                StoryCardEntry {
+                    state: StoryCardState::Loading,
+                    item: None,
+                },
+            );
+            let key = story_request_key("story_card", poster_chat_id, story_id);
+            let pushed = self.queue.push(
+                key.clone(),
+                Priority::Normal,
+                td::get_story(poster_chat_id, story_id, false),
+            );
+            if !pushed && !self.queue.contains(&key) {
+                eprintln!(
+                    "[story] 消息卡片 getStory 入队被拒 poster={poster_chat_id} story={story_id}"
+                );
+                self.story_cards.insert(
+                    (poster_chat_id, story_id),
+                    StoryCardEntry {
+                        state: StoryCardState::Failed,
+                        item: None,
+                    },
+                );
+            }
+            self.apply_story_card_to_messages(poster_chat_id, story_id);
+        }
+    }
+
+    /// 把 `story_cards` 里的缓存结果回填到所有已加载的消息快照。
+    fn apply_story_card_to_messages(&mut self, poster_chat_id: i64, story_id: i32) {
+        // H11：缓存借用期间还要改消息列表；复制的是小结构（状态 + 封面句柄），
+        // 避免为了绕开借用整份移动缓存。
+        let Some(entry) = self
+            .story_cards
+            .get(&(poster_chat_id, story_id))
+            .cloned()
+        else {
+            return;
+        };
+        let publisher = self.story_publisher_for_chat(poster_chat_id);
+        let apply = |message: &mut MessageView| {
+            let crate::store::message::MessageContent::Media(media) = &mut message.content else {
+                return;
+            };
+            let matches = media.story.as_ref().is_some_and(|story| {
+                story.poster_chat_id == poster_chat_id && story.story_id == story_id
+            });
+            if !matches {
+                return;
+            }
+            media.apply_story_card_entry(&entry);
+            if let Some(publisher) = publisher.as_ref() {
+                if let Some(story) = media.story.as_mut() {
+                    story.publisher = publisher.clone();
+                }
+            }
+        };
+        for message in &mut self.messages {
+            apply(message);
+        }
+        for message in &mut self.pinned.messages {
+            apply(message);
+        }
+        if let Some(latest) = self.pinned.latest.as_mut() {
+            apply(latest);
+        }
+        if let Some(thread) = self.thread.as_mut() {
+            apply(&mut thread.root);
+            for comment in &mut thread.comments {
+                apply(comment);
+            }
+        }
+        for message in self.profile_viewer_messages.values_mut() {
+            apply(message);
+        }
+    }
+
+    /// 故事发布者（poster_chat_id）的展示信息：优先 users 表（私聊），其次 chats 表。
+    fn story_publisher_for_chat(
+        &self,
+        chat_id: i64,
+    ) -> Option<crate::store::message::StoryPublisher> {
+        let chat = self
+            .chats
+            .get(chat_id)
+            .or_else(|| self.archived_chats.iter().find(|chat| chat.id == chat_id));
+        if let Some(chat) = chat {
+            if let Some(user) = chat.user_id.and_then(|user_id| self.users.get(&user_id)) {
+                return Some(crate::store::message::StoryPublisher {
+                    title: user.display(),
+                    accent: user.accent,
+                    photo: user.photo.clone(),
+                    deleted: user.deleted,
+                });
+            }
+            if !chat.title.trim().is_empty() || chat.photo.is_some() {
+                return Some(crate::store::message::StoryPublisher {
+                    title: chat.title.clone(),
+                    accent: chat.accent,
+                    photo: chat.photo.clone(),
+                    deleted: false,
+                });
+            }
+        }
+        if let Some(user) = self.users.get(&chat_id) {
+            return Some(crate::store::message::StoryPublisher {
+                title: user.display(),
+                accent: user.accent,
+                photo: user.photo.clone(),
+                deleted: user.deleted,
+            });
+        }
+        None
+    }
+
+    /// `story_card:` 请求回包：解析完整 story，落缓存并回填消息卡片。
+    pub(crate) fn on_story_card_response(&mut self, extra: &str, story: &Value) {
+        let Some((chat_id, story_id)) = story_ids_from_extra(extra) else {
+            eprintln!("[story] 消息卡片回包 extra 形状不对：{extra}");
+            return;
+        };
+        let mut item = crate::store::stories::StoryItem::from_json(story);
+        if let Some(item) = item.as_mut() {
+            if item.poster_chat_id == 0 {
+                item.poster_chat_id = chat_id;
+            }
+            if item.story_id == 0 {
+                item.story_id = story_id;
+            }
+        }
+        let expired = story
+            .get("is_expired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || item.as_ref().is_some_and(|item| item.is_expired);
+        let entry = if expired {
+            eprintln!("[story] 消息卡片故事已过期 poster={chat_id} story={story_id}");
+            StoryCardEntry {
+                state: StoryCardState::Expired,
+                item: None,
+            }
+        } else if let Some(item) = item {
+            if item.kind == StoryKind::Unsupported {
+                eprintln!(
+                    "[story] 消息卡片故事内容不可用 poster={chat_id} story={story_id}"
+                );
+                StoryCardEntry {
+                    state: StoryCardState::Failed,
+                    item: None,
+                }
+            } else {
+                StoryCardEntry {
+                    state: StoryCardState::Ready,
+                    item: Some(item),
+                }
+            }
+        } else {
+            eprintln!("[story] 消息卡片故事解析为空 poster={chat_id} story={story_id}");
+            StoryCardEntry {
+                state: StoryCardState::Failed,
+                item: None,
+            }
+        };
+        self.story_cards.insert((chat_id, story_id), entry);
+        self.apply_story_card_to_messages(chat_id, story_id);
+        // 发布者信息可能还没回填（新消息 + 回包同帧）：让下一帧元信息补全重跑一次。
+        self.messages_meta_dirty = true;
+    }
+
+    /// `story_card:` 请求失败：过期 / 不可用落状态，不自动重试（避免每帧重复排队）。
+    pub(crate) fn on_story_card_error(&mut self, extra: &str, code: i64, message: &str) {
+        let Some((chat_id, story_id)) = story_ids_from_extra(extra) else {
+            eprintln!("[story] 消息卡片错误 extra 形状不对：{extra}");
+            return;
+        };
+        let lower = message.to_ascii_lowercase();
+        let expired = code == 404
+            || lower.contains("expired")
+            || lower.contains("not found")
+            || lower.contains("not_found");
+        eprintln!(
+            "[story] 消息卡片 getStory 失败 poster={chat_id} story={story_id} code={code}: {message}"
+        );
+        let state = if expired {
+            StoryCardState::Expired
+        } else {
+            StoryCardState::Failed
+        };
+        self.story_cards.insert(
+            (chat_id, story_id),
+            StoryCardEntry {
+                state,
+                item: None,
+            },
+        );
+        self.apply_story_card_to_messages(chat_id, story_id);
+    }
+
+    /// `story_card:` 请求超时：收敛为 Failed，避免卡片永远停在加载骨架。
+    pub(crate) fn on_story_card_timeout(&mut self, key: &str) {
+        let Some((chat_id, story_id)) = story_ids_from_extra(key) else {
+            return;
+        };
+        eprintln!("[story] 消息卡片 getStory 超时 {key}");
+        self.story_cards.insert(
+            (chat_id, story_id),
+            StoryCardEntry {
+                state: StoryCardState::Failed,
+                item: None,
+            },
+        );
+        self.apply_story_card_to_messages(chat_id, story_id);
+    }
+
+    /// 点击故事消息卡片：加载中给提示，过期 / 不可用 toast + 日志，成功则合入
+    /// `story_store` 并走现有 `story_viewer` 打开流程定位到该条。
+    pub(crate) fn open_story_from_message(
+        &mut self,
+        message_id: u64,
+        poster_chat_id: i64,
+        story_id: i32,
+    ) {
+        let key = (poster_chat_id, story_id);
+        let state = self
+            .story_cards
+            .get(&key)
+            .map(|entry| entry.state)
+            .unwrap_or(StoryCardState::Idle);
+        match state {
+            StoryCardState::Idle => {
+                self.story_cards.insert(
+                    key,
+                    StoryCardEntry {
+                        state: StoryCardState::Loading,
+                        item: None,
+                    },
+                );
+                let queue_key = story_request_key("story_card", poster_chat_id, story_id);
+                let pushed = self.queue.push(
+                    queue_key.clone(),
+                    Priority::High,
+                    td::get_story(poster_chat_id, story_id, false),
+                );
+                if !pushed && !self.queue.contains(&queue_key) {
+                    self.story_cards.insert(
+                        key,
+                        StoryCardEntry {
+                            state: StoryCardState::Failed,
+                            item: None,
+                        },
+                    );
+                    self.apply_story_card_to_messages(poster_chat_id, story_id);
+                    eprintln!(
+                        "[story] 打开消息卡片失败：getStory 入队被拒 message={message_id} poster={poster_chat_id} story={story_id}"
+                    );
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.message.story_unavailable",
+                    ));
+                    return;
+                }
+                self.apply_story_card_to_messages(poster_chat_id, story_id);
+                eprintln!(
+                    "[story] 点击消息卡片：故事加载中 message={message_id} poster={poster_chat_id} story={story_id}"
+                );
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.message.story_loading",
+                ));
+                return;
+            }
+            StoryCardState::Loading => {
+                eprintln!(
+                    "[story] 点击消息卡片：故事加载中 message={message_id} poster={poster_chat_id} story={story_id}"
+                );
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.message.story_loading",
+                ));
+                return;
+            }
+            StoryCardState::Expired => {
+                eprintln!(
+                    "[story] 打开消息卡片被拒绝：故事已过期 message={message_id} poster={poster_chat_id} story={story_id}"
+                );
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.message.story_expired",
+                ));
+                return;
+            }
+            StoryCardState::Failed => {
+                eprintln!(
+                    "[story] 打开消息卡片被拒绝：故事不可用 message={message_id} poster={poster_chat_id} story={story_id}"
+                );
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.message.story_unavailable",
+                ));
+                return;
+            }
+            StoryCardState::Ready => {}
+        }
+        let Some(item) = self
+            .story_cards
+            .get(&key)
+            .and_then(|entry| entry.item.clone())
+        else {
+            eprintln!(
+                "[story] 打开消息卡片被拒绝：缺少完整故事 message={message_id} poster={poster_chat_id} story={story_id}"
+            );
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.message.story_unavailable",
+            ));
+            return;
+        };
+        let fallback = self.story_publisher_for_chat(poster_chat_id);
+        self.story_store.apply_story_item(item);
+        self.open_stories_for_chat_at(poster_chat_id, Some(story_id), fallback.as_ref());
+        if !self.story_viewer.open {
+            eprintln!(
+                "[story] 打开消息卡片失败：播放器未打开 message={message_id} poster={poster_chat_id} story={story_id}"
+            );
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.message.story_unavailable",
+            ));
         }
     }
 

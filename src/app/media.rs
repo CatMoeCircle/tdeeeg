@@ -385,6 +385,24 @@ impl App {
         let Some(message) = self.viewer_message(message_id as i64) else {
             return;
         };
+        // 故事消息：走故事查看器，不占用图片 / 视频查看器。
+        if let MessageContent::Media(media) = &message.content {
+            if media.media == MediaType::Story {
+                if let Some(story) = media.story.as_ref() {
+                    self.open_story_from_message(
+                        message_id,
+                        story.poster_chat_id,
+                        story.story_id,
+                    );
+                } else {
+                    eprintln!("[story] 消息 {message_id} 缺少 story 字段，无法打开");
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.message.story_unavailable",
+                    ));
+                }
+                return;
+            }
+        }
         // 图片走独立的图片查看器（缩放/平移/上一张/下一张），不占用 GStreamer 会话。
         if matches!(&message.content, MessageContent::Media(media) if media.media == MediaType::Photo)
         {
@@ -1348,6 +1366,13 @@ impl App {
                             self.media_frame_texture.is_some()
                         );
                     }
+                }
+                crate::ui::pages::message::media::MediaUiEvent::OpenStory {
+                    message_id,
+                    poster_chat_id,
+                    story_id,
+                } => {
+                    self.open_story_from_message(message_id, poster_chat_id, story_id);
                 }
                 crate::ui::pages::message::media::MediaUiEvent::OpenRichPhoto {
                     message_id,

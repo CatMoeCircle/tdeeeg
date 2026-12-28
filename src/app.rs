@@ -623,6 +623,8 @@ struct AccountProjection {
     profile_synced: bool,
     /// 故事（Stories）状态随账户走：切回来时不丢圆环，也不串到别的账户。
     story_store: crate::store::stories::StoryStore,
+    /// 消息卡片（messageStory）按 (poster_chat_id, story_id) 缓存的 getStory 结果。
+    story_cards: HashMap<(i64, i32), crate::store::stories::StoryCardEntry>,
     story_lists_requested: bool,
     story_self_requested: bool,
 }
@@ -683,6 +685,7 @@ impl AccountProjection {
             debug_open_chat: None,
             profile_synced: false,
             story_store: crate::store::stories::StoryStore::default(),
+            story_cards: HashMap::new(),
             story_lists_requested: false,
             story_self_requested: false,
         }
@@ -808,6 +811,9 @@ pub struct App {
     story_lists_requested: bool,
     /// 已为自己的私聊发过 createPrivateChat（标题栏自己的圆环）。
     story_self_requested: bool,
+    /// 消息里的故事卡片：按 (poster_chat_id, story_id) 缓存拉取状态 / 结果，
+    /// 同一 story 只请求一次，并供新加载的历史消息直接回填。
+    story_cards: HashMap<(i64, i32), crate::store::stories::StoryCardEntry>,
     /// 会话列表元信息补全：已排过 getSupergroup（或已回填过）的超级群 id。
     /// TDLib 的 chat 对象不带认证 / 论坛 / 频道私信字段，列表徽标靠它补齐。
     requested_chat_supergroups: HashSet<i64>,

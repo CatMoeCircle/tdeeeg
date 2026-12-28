@@ -88,6 +88,7 @@ impl App {
             debug_open_chat: self.debug_open_chat.take(),
             profile_synced: std::mem::take(&mut self.profile_synced),
             story_store: std::mem::take(&mut self.story_store),
+            story_cards: std::mem::take(&mut self.story_cards),
             story_lists_requested: std::mem::take(&mut self.story_lists_requested),
             story_self_requested: std::mem::take(&mut self.story_self_requested),
         }
@@ -144,6 +145,7 @@ impl App {
         self.debug_open_chat = projection.debug_open_chat;
         self.profile_synced = projection.profile_synced;
         self.story_store = projection.story_store;
+        self.story_cards = projection.story_cards;
         self.story_lists_requested = projection.story_lists_requested;
         self.story_self_requested = projection.story_self_requested;
         // 快照版本必须跟着 store 版本走：否则沿用上一个账户的版本号，本帧不会重建快照。
@@ -276,6 +278,7 @@ impl App {
         // 故事（Stories）同样是按账号的：旧账户的圆环 / 播放器 / 已看记录
         // 不能留在新账户上，重新连接后再走 loadActiveStories 播种。
         self.story_store.reset();
+        self.story_cards.clear();
         self.story_viewer.close();
         self.story_media = None;
         self.story_opened = None;

@@ -51,6 +51,7 @@ pub mod service_photo;
 pub mod service_wallpaper;
 pub mod skeleton;
 pub mod sticker;
+pub mod story;
 pub mod stranger;
 pub mod summary;
 pub mod text;

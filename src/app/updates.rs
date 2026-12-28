@@ -742,6 +742,12 @@ impl App {
                 eprintln!("[tdlib] getStory 失败 {code} ({extra}): {message}");
                 return;
             }
+            // 消息卡片 getStory 失败（已过期 / 无权限）：落 Expired / Failed 状态并回填占位，
+            // 不自动重试（同一 story 只请求一次）。
+            if extra.starts_with("story_card:") {
+                self.on_story_card_error(&extra, code, &message);
+                return;
+            }
             // getChatActiveStories 失败（无动态 / 无权限）：圆环本来就不该出现。
             if extra.starts_with("story_active:") || extra == "story_self_chat" {
                 return;
@@ -1108,6 +1114,13 @@ impl App {
             self.story_store.apply_story(story);
             // 播放器正停在这条上时把内容换进去（打开时拿到的只是占位）。
             self.refresh_viewer_story(story);
+            return;
+        }
+        if extra.starts_with("story_card:") {
+            // 消息卡片按需拉取的完整 story：只回填消息卡片缓存，不动圆环播放列表；
+            // 用户点击卡片时才把完整 story 合入 story_store。
+            let story = update.get("story").unwrap_or(&update);
+            self.on_story_card_response(&extra, story);
             return;
         }
         // 播放器动作回包（复制链接 / 回复 / 反应 / 分享 / 观看者）：请求 key 见
@@ -2541,6 +2554,7 @@ impl App {
                 // 不重建整条消息，避免已有的发送状态 / 头像 / 引用信息丢失。
                 let chat_id = update.get("chat_id").and_then(Value::as_i64);
                 let message_id = update.get("message_id").and_then(Value::as_i64);
+                let mut story_content = false;
                 if chat_id == self.selected_chat {
                     if let (Some(message_id), Some(content)) = (
                         message_id,
@@ -2551,10 +2565,18 @@ impl App {
                         {
                             view.content = crate::store::message::content_from_json(content);
                             view.text = crate::store::models::content_text(content);
+                            story_content =
+                                crate::store::message::story_message_of(&view.content).is_some();
                         }
                         // 语音 / 圆视频的识别结果随内容推回来（recognizeSpeech 只回 Ok）。
                         self.note_speech_recognition(message_id, content);
                     }
+                }
+                if story_content {
+                    if let Some(message_id) = message_id {
+                        self.resolved_meta_ids.remove(&message_id);
+                    }
+                    self.messages_meta_dirty = true;
                 }
                 // 评论线程：讨论组里的评论被编辑（别人在别的客户端改字）也要当场刷新。
                 if let (Some(chat_id), Some(message_id), Some(content)) = (

@@ -133,6 +133,31 @@ pub struct StoryItem {
     pub reaction_count: i32,
     /// 演示占位色：主题内置头像渐变下标 0..7（真实链路没有像素时也画它垫底）
     pub gradient: u8,
+    /// TDLib 侧标记的故事是否已过期（getStory 回包可能带该字段；老版本缺失按 false）。
+    pub is_expired: bool,
+}
+
+/// 消息里 `messageStory` 卡片的拉取状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StoryCardState {
+    /// 尚未请求 getStory（正常会立刻进入 Loading）。
+    #[default]
+    Idle,
+    /// 已发 getStory，等待回包。
+    Loading,
+    /// 回包成功，卡片有封面 / 时长。
+    Ready,
+    /// 故事已过期（服务端 is_expired 或 getStory 返回过期 / 不存在）。
+    Expired,
+    /// 拉取失败或内容不可用。
+    Failed,
+}
+
+/// `messageStory` 按 (poster_chat_id, story_id) 缓存的一条结果。
+#[derive(Debug, Clone, Default)]
+pub struct StoryCardEntry {
+    pub state: StoryCardState,
+    pub item: Option<StoryItem>,
 }
 
 /// 照片故事的全部尺寸档（小→大、按 file_id 去重）。
@@ -252,6 +277,10 @@ impl StoryItem {
             view_count: int_field_at(value, "/interaction_info/view_count") as i32,
             reaction_count: int_field_at(value, "/interaction_info/reaction_count") as i32,
             gradient: story_id.rem_euclid(7) as u8,
+            is_expired: value
+                .get("is_expired")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
     }
 
@@ -278,6 +307,7 @@ impl StoryItem {
             view_count: 0,
             reaction_count: 0,
             gradient: tile.gradient,
+            is_expired: false,
         }
     }
 }
@@ -733,6 +763,14 @@ impl StoryStore {
         let Some(item) = StoryItem::from_json(story) else {
             return;
         };
+        self.apply_story_item(item);
+    }
+
+    /// 打开单条消息里的转发故事（messageStory）：用已经解析好的完整 story 并入播放列表。
+    ///
+    /// 与 [Self::apply_story] 共用同一套「同 id 替换占位 / 没有就追加」逻辑；
+    /// 消息卡片在拉取阶段已经解析出 [StoryItem]，点击时直接合入，不再重复解析 JSON。
+    pub fn apply_story_item(&mut self, item: StoryItem) {
         let chat_id = item.poster_chat_id;
         let entry = self.entries.entry(chat_id).or_default();
         entry.chat_id = chat_id;
@@ -1100,6 +1138,7 @@ fn demo_items(seed: DemoStoryChat, now: i64) -> Vec<StoryItem> {
                 video: None,
                 animation: false,
                 gradient: ((seed.chat_id as usize + index * 3) % 7) as u8,
+                is_expired: false,
             }
         })
         .collect()

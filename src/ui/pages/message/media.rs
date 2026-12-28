@@ -71,6 +71,12 @@ pub enum MediaUiEvent {
     Open {
         message_id: u64,
     },
+    /// 故事消息卡片：打开故事查看器并定位到对应故事。
+    OpenStory {
+        message_id: u64,
+        poster_chat_id: i64,
+        story_id: i32,
+    },
     /// 富文本块里的图片：`message_id` 定位消息，`file_id` 定位是哪一张
     /// （图片查看器的播放列表由 App 从该消息的富文本块里现场收集）。
     OpenRichPhoto {
@@ -157,6 +163,26 @@ pub(crate) fn emit_open(ctx: &egui::Context, message_id: u64) {
             .get_temp::<Vec<MediaUiEvent>>(egui::Id::unique("tdeeeg-media-events"))
             .unwrap_or_default();
         events.push(MediaUiEvent::Open { message_id });
+        data.insert_temp(egui::Id::unique("tdeeeg-media-events"), events);
+    });
+}
+
+/// 故事消息卡片点击：让 App 把完整 story 合入 story_store 后打开故事查看器。
+pub(crate) fn emit_open_story(
+    ctx: &egui::Context,
+    message_id: u64,
+    poster_chat_id: i64,
+    story_id: i32,
+) {
+    ctx.data_mut(|data| {
+        let mut events = data
+            .get_temp::<Vec<MediaUiEvent>>(egui::Id::unique("tdeeeg-media-events"))
+            .unwrap_or_default();
+        events.push(MediaUiEvent::OpenStory {
+            message_id,
+            poster_chat_id,
+            story_id,
+        });
         data.insert_temp(egui::Id::unique("tdeeeg-media-events"), events);
     });
 }
@@ -250,6 +276,10 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
     let MessageContent::Media(media) = &msg.content else {
         return false;
     };
+    // 故事消息走独立卡片（转发标题行 + 发布者 + 9:16 封面），不再按普通媒体格绘制。
+    if media.media == MediaType::Story {
+        return super::story::draw(ui, msg, media);
+    }
     // 气泡上限与当前可用宽度取小，窄窗口下不横向溢出；小图不放大（fit_size 里 min 1.0）。
     let max_w = ui
         .available_width()
@@ -812,17 +842,8 @@ fn paint_tile(ui: &Ui, tile: Tile<'_>) -> super::media_cache::Preview {
                 );
             }
         }
-        MediaType::Story => {
-            if rect.width() >= 44.0 && rect.height() >= 28.0 {
-                badge(
-                    ui,
-                    rect.left_top() + vec2(6.0, 6.0),
-                    Align2::LEFT_TOP,
-                    &crate::i18n::tr("Story", "故事"),
-                    compact,
-                );
-            }
-        }
+        // 故事卡片由 ui::pages::message::story 单独绘制，这里不再画占位角标。
+        MediaType::Story => {}
         MediaType::Paid => {
             if rect.width() >= 60.0 && rect.height() >= 28.0 {
                 badge(
@@ -991,7 +1012,7 @@ fn paint_preview_error(ui: &Ui, rect: Rect, radii: CornerRadius, compact: bool) 
 ///
 /// 骨架节奏与 `sticker::paint_placeholder` 保持一致；不能复用它的等边方形，
 /// 否则 16:9 视频会只亮中间一块。
-fn paint_media_skeleton(ui: &Ui, rect: Rect, radii: CornerRadius) {
+pub(super) fn paint_media_skeleton(ui: &Ui, rect: Rect, radii: CornerRadius) {
     if !ui.is_rect_visible(rect) || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
@@ -1271,7 +1292,7 @@ fn chip_click_action(downloading: bool) -> ChipClick {
     }
 }
 
-fn badge(ui: &Ui, anchor: Pos2, align: Align2, text: &str, compact: bool) -> Rect {
+pub(super) fn badge(ui: &Ui, anchor: Pos2, align: Align2, text: &str, compact: bool) -> Rect {
     let color = scrim_text();
     let size = if compact { 9.0 } else { 10.0 };
     let galley = ui
@@ -1675,6 +1696,9 @@ pub(super) fn natural_width(msg: &MessageView, max_w: f32, factor: f32) -> Optio
     let MessageContent::Media(media) = &msg.content else {
         return None;
     };
+    if media.media == MediaType::Story {
+        return Some(super::story::card_width(max_w, factor));
+    }
     let max_w = max_w.min(MEDIA_MAX_W * factor).max(48.0);
     let max_w = if media.media == MediaType::Animation {
         max_w.min(GIF_MAX_W)
