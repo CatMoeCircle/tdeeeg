@@ -1618,6 +1618,9 @@ impl App {
         let mut reply_targets: HashSet<i64> = HashSet::new();
         let mut sender_users: HashSet<i64> = HashSet::new();
         let mut sender_chats: HashSet<i64> = HashSet::new();
+        // 故事消息卡片发布者（story_poster_chat_id）单独收一份：它可能是当前会话列表里
+        // 还没加载的会话，需要和发送者一样补 getChat 并回填标题 / 头像。
+        let mut story_chats: HashSet<i64> = HashSet::new();
         // 回应里的自定义 emoji：药丸图标是本端画的，没缓存就先排队下载。
         let mut reaction_custom_emojis: Vec<i64> = Vec::new();
         // 「为此聊天设置了新壁纸」卡片的按钮要读对方 `userFullInfo.set_chat_background`，
@@ -1653,6 +1656,12 @@ impl App {
             if let crate::store::message::MessageContent::Contact(contact) = &message.content {
                 if contact.user_id > 0 {
                     sender_users.insert(contact.user_id);
+                }
+            }
+            if let Some(story) = crate::store::message::story_message_of(&message.content) {
+                if story.poster_chat_id != 0 {
+                    sender_chats.insert(story.poster_chat_id);
+                    story_chats.insert(story.poster_chat_id);
                 }
             }
             // 名称行附加后缀 / 转发来源头像所需实体，无论消息是否出站 / 在收藏夹里。
@@ -1765,6 +1774,48 @@ impl App {
                 );
             }
         }
+        let story_publishers: HashMap<i64, crate::store::message::StoryPublisher> = story_chats
+            .iter()
+            .filter_map(|id| {
+                let chat = self
+                    .chats
+                    .get(*id)
+                    .or_else(|| self.archived_chats.iter().find(|chat| chat.id == *id));
+                let user = chat
+                    .and_then(|chat| chat.user_id)
+                    .and_then(|user_id| self.users.get(&user_id));
+                match (chat, user) {
+                    (Some(_), Some(user)) => Some((
+                        *id,
+                        crate::store::message::StoryPublisher {
+                            title: user.display(),
+                            accent: user.accent,
+                            photo: user.photo.clone(),
+                            deleted: user.deleted,
+                        },
+                    )),
+                    (Some(chat), None) => Some((
+                        *id,
+                        crate::store::message::StoryPublisher {
+                            title: chat.title.clone(),
+                            accent: chat.accent,
+                            photo: chat.photo.clone(),
+                            deleted: false,
+                        },
+                    )),
+                    (None, Some(user)) => Some((
+                        *id,
+                        crate::store::message::StoryPublisher {
+                            title: user.display(),
+                            accent: user.accent,
+                            photo: user.photo.clone(),
+                            deleted: user.deleted,
+                        },
+                    )),
+                    (None, None) => None,
+                }
+            })
+            .collect();
         let mut missing_users: Vec<i64> = Vec::new();
         let mut missing_chats: Vec<i64> = Vec::new();
         let mut missing_replies: Vec<(i64, i64)> = Vec::new();
@@ -1851,6 +1902,26 @@ impl App {
                         contact.background_emoji = *background_emoji;
                     } else if !missing_users.contains(&contact.user_id) {
                         missing_users.push(contact.user_id);
+                    }
+                }
+            }
+            // 故事消息卡片：回填缓存里的拉取状态 / 完整 story，并补发布者头像与名字。
+            let story_key = match &message.content {
+                crate::store::message::MessageContent::Media(media) => media
+                    .story
+                    .as_ref()
+                    .map(|story| (story.poster_chat_id, story.story_id)),
+                _ => None,
+            };
+            if let Some((poster_chat_id, story_id)) = story_key {
+                if let crate::store::message::MessageContent::Media(media) = &mut message.content {
+                    if let Some(entry) = self.story_cards.get(&(poster_chat_id, story_id)) {
+                        media.apply_story_card_entry(entry);
+                    }
+                    if let Some(story) = media.story.as_mut() {
+                        if let Some(publisher) = story_publishers.get(&poster_chat_id) {
+                            story.publisher = publisher.clone();
+                        }
                     }
                 }
             }

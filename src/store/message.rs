@@ -433,6 +433,42 @@ pub struct MediaContent {
     pub mime_type: String,
     /// 秘密聊天：一律整文件下载，不留缓存。
     pub secret: bool,
+    /// `messageStory` 的故事引用与拉取结果；其它媒体类型恒为 None。
+    pub story: Option<StoryMessage>,
+}
+
+/// `messageStory` 的发布者展示信息（App 从 chats / users 表回填）。
+#[derive(Debug, Clone, Default)]
+pub struct StoryPublisher {
+    pub title: String,
+    pub accent: u8,
+    pub photo: Option<super::models::AvatarPhoto>,
+    pub deleted: bool,
+}
+
+/// `messageStory` 消息卡片所需的全部数据。
+#[derive(Debug, Clone, Default)]
+pub struct StoryMessage {
+    /// TDLib `messageStory.story_poster_chat_id`
+    pub poster_chat_id: i64,
+    /// TDLib `messageStory.story_id`
+    pub story_id: i32,
+    /// TDLib `messageStory.via_mention`：因被 @ 提及而自动转发
+    pub via_mention: bool,
+    /// getStory 拉取状态（按 story 缓存后回填到消息）。
+    pub state: crate::store::stories::StoryCardState,
+    /// getStory 回包解析出的完整故事（Ready 时才有）。
+    pub item: Option<crate::store::stories::StoryItem>,
+    /// 发布者头像 / 名字 / 配色（App 从 chats / users 表补全）。
+    pub publisher: StoryPublisher,
+}
+
+/// 从消息内容取 `messageStory` 卡片数据；其它内容返回 None。
+pub fn story_message_of(content: &MessageContent) -> Option<&StoryMessage> {
+    match content {
+        MessageContent::Media(media) => media.story.as_ref(),
+        _ => None,
+    }
 }
 
 impl Default for MediaContent {
@@ -457,7 +493,34 @@ impl Default for MediaContent {
             supports_streaming: false,
             mime_type: String::new(),
             secret: false,
+            story: None,
         }
+    }
+}
+
+impl MediaContent {
+    /// 把按 story 缓存的拉取结果应用到消息内容上。
+    ///
+    /// 只改 `messageStory`：其它媒体类型没有 `story` 字段，调用后原样返回。
+    /// 同时把封面 / 时长同步到媒体字段，供沿用同一套媒体数据读取方的路径使用。
+    pub fn apply_story_card_entry(&mut self, entry: &crate::store::stories::StoryCardEntry) {
+        let Some(story) = self.story.as_mut() else {
+            return;
+        };
+        story.state = entry.state;
+        // H11：消息快照要跨帧独立持有故事结果，而缓存还要继续给其它消息用；
+        // StoryItem 是小结构（封面 / 时长 / 视频文件 id），按值复制到消息里。
+        story.item = entry.item.clone();
+        if let Some(item) = story.item.as_ref() {
+            self.photo = item.photo.clone();
+            self.duration = item.duration.round() as i32;
+        } else {
+            self.photo = None;
+            self.duration = 0;
+        }
+        // 故事卡片固定 9:16；即使内容还没到也先给一个可解释的比例。
+        self.width = 720;
+        self.height = 1280;
     }
 }
 
@@ -2015,6 +2078,35 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                 "messagePaidMedia" => MediaType::Paid,
                 _ => MediaType::Photo,
             };
+            // messageStory 的 TDLib schema 只有 story_poster_chat_id / story_id / via_mention；
+            // 部分数据源会在 content 里附带嵌套 story 对象，按实际 JSON 结构有就解析。
+            let story = if kind == "messageStory" {
+                let poster_chat_id = int_at("/story_poster_chat_id");
+                let story_id = int_at("/story_id") as i32;
+                let via_mention = bool_at("/via_mention");
+                let nested = content.get("story").filter(|story| !story.is_null());
+                let item = nested.and_then(crate::store::stories::StoryItem::from_json);
+                let expired = bool_at("/story/is_expired")
+                    || bool_at("/is_expired")
+                    || item.as_ref().is_some_and(|item| item.is_expired);
+                let state = if expired {
+                    crate::store::stories::StoryCardState::Expired
+                } else if item.is_some() {
+                    crate::store::stories::StoryCardState::Ready
+                } else {
+                    crate::store::stories::StoryCardState::Idle
+                };
+                Some(StoryMessage {
+                    poster_chat_id,
+                    story_id,
+                    via_mention,
+                    state,
+                    item,
+                    publisher: StoryPublisher::default(),
+                })
+            } else {
+                None
+            };
             // 宽高：图片在 photo.sizes 里，视频/动图在自身 width/height
             let mut width = int_at("/video/width") as i32;
             let mut height = int_at("/video/height") as i32;
@@ -2053,7 +2145,7 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                 .pointer("/video/video")
                 .or_else(|| content.pointer("/animation/animation"))
                 .unwrap_or(&Value::Null);
-            MessageContent::Media(MediaContent {
+            let mut media_content = MediaContent {
                 media,
                 photo,
                 photo_full,
@@ -2100,7 +2192,19 @@ fn content_from_json_legacy(content: &Value) -> MessageContent {
                 },
                 // 秘密聊天由调用方（store 层）覆盖；默认 false。
                 secret: false,
-            })
+                story: None,
+            };
+            if let Some(story) = story {
+                if let Some(item) = story.item.as_ref() {
+                    media_content.photo = item.photo.clone();
+                    media_content.duration = item.duration.round() as i32;
+                }
+                // 故事卡片固定 9:16，不依赖回包里的宽高。
+                media_content.width = 720;
+                media_content.height = 1280;
+                media_content.story = Some(story);
+            }
+            MessageContent::Media(media_content)
         }
         "messageSticker" => {
             let mut item = sticker_item(content.get("sticker").unwrap_or(&Value::Null));

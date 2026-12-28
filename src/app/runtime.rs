@@ -610,6 +610,8 @@ impl App {
                 self.note_profile_request_timeout(&key);
             } else if key.starts_with("pinned_") {
                 self.fail_pinned_request(&key);
+            } else if key.starts_with("story_card:") {
+                self.on_story_card_timeout(&key);
             } else if key.starts_with("gsearch_") {
                 self.fail_global_search(&key);
             } else if key.starts_with("p0_search:") {
