@@ -324,7 +324,7 @@ impl App {
     /// 视频播完：下一条（进度条不再按固定时长走，推进由 EOS 驱动）。
     fn advance_story_after_video(&mut self) {
         self.story_media = None;
-        if !self.story_viewer.advance() {
+        if self.story_viewer.items.len() <= 1 || !self.story_viewer.advance() {
             self.story_viewer.close();
             return;
         }
@@ -415,11 +415,34 @@ impl App {
         target_story_id: Option<i32>,
         fallback: Option<&crate::store::message::StoryPublisher>,
     ) {
-        let items = self.story_store.items(chat_id);
+        let mut items = self.story_store.items(chat_id);
         if items.is_empty() {
             crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.no_stories_in_this_chat_yet"));
             return;
         }
+        let poster = self.story_poster_for(chat_id, fallback);
+        // 贴纸区域 / 转帖来源的标题与头像：统一在打开播放器前回填。
+        let area_ids: Vec<i64> = items
+            .iter()
+            .flat_map(|item| item.area_chat_ids())
+            .collect();
+        let area_targets = self.story_area_targets(&area_ids);
+        for item in &mut items {
+            item.fill_area_targets(&area_targets);
+        }
+        let index = target_story_id
+            .and_then(|story_id| items.iter().position(|item| item.story_id == story_id))
+            .unwrap_or(0);
+        self.story_viewer.open(poster, items, index);
+        self.mark_viewer_current_viewed();
+    }
+
+    /// 构造播放器的发布者信息（会话表优先，取不到时用消息卡片带来的兜底）。
+    fn story_poster_for(
+        &mut self,
+        chat_id: i64,
+        fallback: Option<&crate::store::message::StoryPublisher>,
+    ) -> StoryPoster {
         let (mut title, mut accent, mut photo, is_bot, is_group) = match self.chats.get(chat_id) {
             Some(chat) => (
                 chat.title.clone(),
@@ -468,11 +491,62 @@ impl App {
             is_channel_or_group: is_group,
             username,
         };
-        let index = target_story_id
-            .and_then(|story_id| items.iter().position(|item| item.story_id == story_id))
-            .unwrap_or(0);
-        self.story_viewer.open(poster, items, index);
-        self.mark_viewer_current_viewed();
+        poster
+    }
+
+    /// 某会话在贴纸区域 / 转帖来源里的展示信息：优先用户表，其次会话表。
+    fn story_chat_target(&self, chat_id: i64) -> Option<crate::store::stories::StoryAreaTarget> {
+        let chat = self
+            .chats
+            .get(chat_id)
+            .or_else(|| self.archived_chats.iter().find(|chat| chat.id == chat_id));
+        if let Some(chat) = chat {
+            if let Some(user) = chat
+                .user_id
+                .and_then(|user_id| self.users.get(&user_id))
+            {
+                return Some(crate::store::stories::StoryAreaTarget {
+                    title: user.display(),
+                    accent: user.accent,
+                    photo: user.photo.clone(),
+                    is_channel: false,
+                });
+            }
+            if !chat.title.trim().is_empty() || chat.photo.is_some() {
+                return Some(crate::store::stories::StoryAreaTarget {
+                    title: chat.title.clone(),
+                    accent: chat.accent,
+                    photo: chat.photo.clone(),
+                    is_channel: chat.kind == ChatKind::Channel,
+                });
+            }
+        }
+        if let Some(user) = self.users.get(&chat_id) {
+            return Some(crate::store::stories::StoryAreaTarget {
+                title: user.display(),
+                accent: user.accent,
+                photo: user.photo.clone(),
+                is_channel: false,
+            });
+        }
+        None
+    }
+
+    /// 批量解析区域目标会话的展示信息。
+    fn story_area_targets(
+        &self,
+        ids: &[i64],
+    ) -> HashMap<i64, crate::store::stories::StoryAreaTarget> {
+        let mut targets = HashMap::new();
+        for id in ids {
+            if *id == 0 || targets.contains_key(id) {
+                continue;
+            }
+            if let Some(target) = self.story_chat_target(*id) {
+                targets.insert(*id, target);
+            }
+        }
+        targets
     }
 
     /// 资料页 hero 环 / 「故事」标签网格点击：用资料页自己的动态列表打开播放器。
@@ -530,7 +604,7 @@ impl App {
     /// 播放器是打开那一刻的快照：从圆环点开时手里只有 storyInfo（没有封面 / 文案），
     /// 之后 getStory 回来必须换进当前列表，否则永远是空封面。
     pub(crate) fn refresh_viewer_story(&mut self, story: &serde_json::Value) {
-        let Some(item) = crate::store::stories::StoryItem::from_json(story) else {
+        let Some(mut item) = crate::store::stories::StoryItem::from_json(story) else {
             return;
         };
         if !self.story_viewer.open {
@@ -540,17 +614,24 @@ impl App {
         if poster != 0 && item.poster_chat_id != 0 && item.poster_chat_id != poster {
             return;
         }
-        let Some(slot) = self
+        let Some(slot_index) = self
             .story_viewer
             .items
-            .iter_mut()
-            .find(|existing| existing.story_id == item.story_id)
+            .iter()
+            .position(|existing| existing.story_id == item.story_id)
         else {
             return;
         };
         // 占位条目没有内容；已经有内容的（资料页格子转来的）不被覆盖。
-        if slot.kind == StoryKind::Unsupported && slot.photo.is_none() {
-            *slot = item;
+        let placeholder = {
+            let slot = &self.story_viewer.items[slot_index];
+            slot.kind == StoryKind::Unsupported && slot.photo.is_none()
+        };
+        if placeholder {
+            let ids = item.area_chat_ids();
+            let targets = self.story_area_targets(&ids);
+            item.fill_area_targets(&targets);
+            self.story_viewer.items[slot_index] = item;
         }
     }
 
@@ -579,6 +660,9 @@ impl App {
                 self.stop_story_media();
             }
             Action::Viewed { chat_id, story_id } => {
+                if std::env::var_os("TD_TRACE").is_some() {
+                    eprintln!("[story] 查看条目 chat={chat_id} story={story_id}");
+                }
                 if chat_id != 0 {
                     self.story_store.mark_viewed(chat_id, story_id);
                 }
@@ -594,6 +678,23 @@ impl App {
             }
             Action::CopyLink { story_id } => self.copy_story_link(story_id),
             Action::Delete(story_id) => self.delete_current_story(story_id),
+            Action::OpenLink { url } => {
+                let url = url.trim().to_owned();
+                if !url.is_empty() {
+                    self.open_link(ctx, &url);
+                }
+            }
+            Action::OpenArea { chat_id, message_id } => {
+                self.open_story_area(chat_id, message_id);
+            }
+            Action::OpenAreaLink { url } => {
+                let url = url.trim().to_owned();
+                if !url.is_empty() {
+                    self.story_viewer.close();
+                    self.stop_story_media();
+                    self.open_link(ctx, &url);
+                }
+            }
             Action::Reply { story_id, text } => self.send_story_reply(story_id, text),
             Action::React { story_id, emoji } => self.set_story_reaction(story_id, emoji),
             Action::Share { story_id } => self.open_share_story_dialog(story_id),
@@ -709,6 +810,7 @@ impl App {
                 "{}：{message}",
                 crate::i18n::tr_owned("own.appdata.failed_to_reply")
             ));
+            return;
         }
     }
 
@@ -1038,6 +1140,23 @@ impl App {
         crate::ui::components::toast::success(crate::i18n::tr_owned("own.common.deleted"));
     }
 
+    /// 点击故事区域贴纸（消息链接）：关闭播放器并跳到目标会话的具体消息。
+    pub(crate) fn open_story_area(&mut self, chat_id: i64, message_id: i64) {
+        if chat_id == 0 {
+            eprintln!("[story] 区域贴纸跳转被拒绝：目标会话为空");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.story.target_unavailable",
+            ));
+            return;
+        }
+        eprintln!(
+            "[story] 点击区域贴纸：跳转会话 chat={chat_id} message={message_id}"
+        );
+        self.story_viewer.close();
+        self.stop_story_media();
+        self.open_chat_jump_to_message(chat_id, message_id.max(0));
+    }
+
     /// 每帧把故事状态发布成 UI 线程局部快照（标题栏叠加 / 列表横条 / 行头像环读它）。
     fn publish_story_snapshot(&mut self) {
         use crate::ui::components::story_ring::{StoryChip, StorySnapshot};
@@ -1282,6 +1401,12 @@ impl App {
             return;
         };
         let publisher = self.story_publisher_for_chat(poster_chat_id);
+        let target_ids: Vec<i64> = entry
+            .item
+            .as_ref()
+            .map(|item| item.area_chat_ids())
+            .unwrap_or_default();
+        let targets = self.story_area_targets(&target_ids);
         let apply = |message: &mut MessageView| {
             let crate::store::message::MessageContent::Media(media) = &mut message.content else {
                 return;
@@ -1293,9 +1418,12 @@ impl App {
                 return;
             }
             media.apply_story_card_entry(&entry);
-            if let Some(publisher) = publisher.as_ref() {
-                if let Some(story) = media.story.as_mut() {
+            if let Some(story) = media.story.as_mut() {
+                if let Some(publisher) = publisher.as_ref() {
                     story.publisher = publisher.clone();
+                }
+                if let Some(item) = story.item.as_mut() {
+                    item.fill_area_targets(&targets);
                 }
             }
         };
@@ -1456,8 +1584,8 @@ impl App {
         self.apply_story_card_to_messages(chat_id, story_id);
     }
 
-    /// 点击故事消息卡片：加载中给提示，过期 / 不可用 toast + 日志，成功则合入
-    /// `story_store` 并走现有 `story_viewer` 打开流程定位到该条。
+    /// 点击故事消息卡片：打开单条故事查看器并定位到该条。区域贴纸的跳转由卡片
+    /// 命中区域后单独发事件，不在这里按整张卡片处理。
     pub(crate) fn open_story_from_message(
         &mut self,
         message_id: u64,
@@ -1554,8 +1682,17 @@ impl App {
             return;
         };
         let fallback = self.story_publisher_for_chat(poster_chat_id);
+        let chat_id = item.poster_chat_id;
+        let poster = self.story_poster_for(chat_id, fallback.as_ref());
+        let mut viewer_item = item.clone();
         self.story_store.apply_story_item(item);
-        self.open_stories_for_chat_at(poster_chat_id, Some(story_id), fallback.as_ref());
+        // 只把触发卡片的这一条交给播放器：不按会话取整份 story_store，
+        // 也不补拉 / 同步同发布者的其它故事，避免出现左右切条。
+        let area_ids = viewer_item.area_chat_ids();
+        let area_targets = self.story_area_targets(&area_ids);
+        viewer_item.fill_area_targets(&area_targets);
+        self.story_viewer.open(poster, vec![viewer_item], 0);
+        self.mark_viewer_current_viewed();
         if !self.story_viewer.open {
             eprintln!(
                 "[story] 打开消息卡片失败：播放器未打开 message={message_id} poster={poster_chat_id} story={story_id}"

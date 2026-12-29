@@ -2531,6 +2531,24 @@
     "zh-CN": "动态加载中…",
     "zh-TW": "動態載入中…"
   },
+  "own.story.saving": {
+    "en": "Saving…",
+    "ru": "Сохранение…",
+    "zh-CN": "正在保存…",
+    "zh-TW": "正在儲存…"
+  },
+  "own.story.target_unavailable": {
+    "en": "This link can't be opened",
+    "ru": "Не удалось открыть ссылку",
+    "zh-CN": "无法打开这个链接",
+    "zh-TW": "無法開啟這個連結"
+  },
+  "own.story.action_failed": {
+    "en": "Action failed",
+    "ru": "Не удалось выполнить действие",
+    "zh-CN": "操作失败",
+    "zh-TW": "操作失敗"
+  },
   "own.message.attach_media": {
     "en": "Attach Media",
     "ru": "Дополнительные медиафайлы",

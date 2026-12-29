@@ -389,11 +389,7 @@ impl App {
         if let MessageContent::Media(media) = &message.content {
             if media.media == MediaType::Story {
                 if let Some(story) = media.story.as_ref() {
-                    self.open_story_from_message(
-                        message_id,
-                        story.poster_chat_id,
-                        story.story_id,
-                    );
+                    self.open_story_from_message(message_id, story.poster_chat_id, story.story_id);
                 } else {
                     eprintln!("[story] 消息 {message_id} 缺少 story 字段，无法打开");
                     crate::ui::components::toast::error(crate::i18n::tr_owned(

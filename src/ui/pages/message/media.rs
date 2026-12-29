@@ -66,7 +66,7 @@ pub(super) fn download_ui_state(ctx: &egui::Context) -> Option<std::sync::Arc<Do
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaUiEvent {
     Open {
         message_id: u64,
@@ -174,15 +174,23 @@ pub(crate) fn emit_open_story(
     poster_chat_id: i64,
     story_id: i32,
 ) {
+    push_media_event(
+        ctx,
+        MediaUiEvent::OpenStory {
+            message_id,
+            poster_chat_id,
+            story_id,
+        },
+    );
+}
+
+/// 把媒体事件写进 egui 临时队列（App 每帧 `take_events` 消费）。
+fn push_media_event(ctx: &egui::Context, event: MediaUiEvent) {
     ctx.data_mut(|data| {
         let mut events = data
             .get_temp::<Vec<MediaUiEvent>>(egui::Id::unique("tdeeeg-media-events"))
             .unwrap_or_default();
-        events.push(MediaUiEvent::OpenStory {
-            message_id,
-            poster_chat_id,
-            story_id,
-        });
+        events.push(event);
         data.insert_temp(egui::Id::unique("tdeeeg-media-events"), events);
     });
 }

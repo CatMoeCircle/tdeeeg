@@ -120,6 +120,19 @@ pub enum Action {
     CloseViewers,
     /// 关闭分享弹窗。
     CloseShare,
+    /// 打开链接（区域外链 / 文案信息里的链接实体）。
+    OpenLink {
+        url: String,
+    },
+    /// 点击故事区域贴纸（指向某条消息）：跳到对应会话并定位消息。
+    OpenArea {
+        chat_id: i64,
+        message_id: i64,
+    },
+    /// 点击故事区域贴纸（外链）：打开链接。
+    OpenAreaLink {
+        url: String,
+    },
 }
 
 /// 一张解码后的媒体贴图缓存。
@@ -216,6 +229,8 @@ pub struct ViewerSession {
     pub paused: bool,
     pub muted: bool,
     pub menu_open: bool,
+    /// 右键菜单的打开位置（None = 从右上角「更多」按钮下方展开）。
+    pub menu_at: Option<Pos2>,
     pub caption_expanded: bool,
     pub reply_text: String,
     pub live_reply: String,
@@ -246,6 +261,7 @@ impl ViewerSession {
         self.progress = 0.0;
         self.paused = false;
         self.menu_open = false;
+        self.menu_at = None;
         self.caption_expanded = false;
         self.reply_text.clear();
         self.live_reply.clear();
@@ -264,6 +280,7 @@ impl ViewerSession {
         self.last_tick = None;
         self.drag = None;
         self.menu_open = false;
+        self.menu_at = None;
         self.suspended = false;
         self.viewers = None;
         self.share = None;
@@ -285,6 +302,7 @@ impl ViewerSession {
         self.share = None;
         self.suspended = false;
         self.caption_expanded = false;
+        self.menu_at = None;
         self.reply_text.clear();
         self.live_reply.clear();
         self.last_tick = Some(Instant::now());
@@ -361,27 +379,32 @@ pub fn show(
     // 回复输入框聚焦时不抢方向键 / 空格 / M（否则打不了字），Esc 仍可关闭。
     let text_focused = ui.memory(|memory| memory.focused().is_some());
     if !text_focused {
+        let can_switch = session.items.len() > 1;
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
             || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Space))
         {
-            if session.advance() {
+            if can_switch {
+                if session.advance() {
+                    if let Some(item) = session.current() {
+                        actions.push(Action::Viewed {
+                            chat_id: session.poster.chat_id,
+                            story_id: item.story_id,
+                        });
+                    }
+                } else {
+                    actions.push(Action::Close);
+                }
+            }
+        }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
+            if can_switch {
+                session.rewind();
                 if let Some(item) = session.current() {
                     actions.push(Action::Viewed {
                         chat_id: session.poster.chat_id,
                         story_id: item.story_id,
                     });
                 }
-            } else {
-                actions.push(Action::Close);
-            }
-        }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
-            session.rewind();
-            if let Some(item) = session.current() {
-                actions.push(Action::Viewed {
-                    chat_id: session.poster.chat_id,
-                    story_id: item.story_id,
-                });
             }
         }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::M)) {
@@ -405,7 +428,7 @@ pub fn show(
         }
         if session.progress >= 1.0 && !streaming_video {
             session.progress = 1.0;
-            if session.advance() {
+            if session.items.len() > 1 && session.advance() {
                 if let Some(item) = session.current() {
                     actions.push(Action::Viewed {
                         chat_id: session.poster.chat_id,
@@ -462,11 +485,32 @@ pub fn show(
     } else {
         None
     };
-    let menu_rect = more_menu_rect(
+    // 右键查看器内容：在指针位置打开同一套故事操作菜单。
+    let touch_in_frame = crate::ui::components::touch::touch_in_frame(ui.ctx());
+    let secondary_pos = ui.input(|input| {
+        (!touch_in_frame && input.pointer.secondary_clicked())
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+    });
+    if let Some(pos) = secondary_pos {
+        if phone.contains(pos) && !modal_open {
+            session.menu_open = true;
+            session.menu_at = Some(pos);
+        }
+    }
+    let menu_rect = story_menu_rect(
         phone,
         more_rect,
-        more_menu_items(session, &current, &poster).len(),
+        session.menu_at,
+        story_menu_items(session, &current, &poster).len(),
     );
+    let source_bottom_inset = caption_bottom_inset(ui, phone, &current, session.caption_expanded);
+    let mut area_hits =
+        crate::ui::pages::message::story::story_area_hits(phone, &current, source_bottom_inset);
+    // 上一帧文案层的真实矩形：展开后可能超过固定 120pt，手势避让以它为准。
+    let caption_rect = ui
+        .ctx()
+        .data(|data| data.get_temp::<Rect>(egui::Id::unique("story-viewer-caption-rect")));
 
     // ── 指针手势───────────────────
     let pointer = ui.input(|input| {
@@ -483,15 +527,19 @@ pub fn show(
             // 打开「更多」菜单时，点菜单外先关菜单，不再当作媒体手势。
             if session.menu_open && !menu_rect.contains(origin) {
                 session.menu_open = false;
+                session.menu_at = None;
             }
             if phone.contains(origin) {
                 // 顶部按钮区 / 底部文案层 / 菜单内部都不算媒体手势（这些元素
                 // 的点击都 @click.stop，只有媒体区负责切换与按住暂停）。
                 let top_bar = origin.y < phone.top() + 60.0;
-                let caption_zone =
-                    !current.caption.trim().is_empty() && origin.y > phone.bottom() - 120.0;
+                let caption_zone = !current.caption.trim().is_empty()
+                    && caption_rect
+                        .map(|rect| rect.contains(origin))
+                        .unwrap_or(origin.y > phone.bottom() - 120.0);
                 let in_menu = session.menu_open && menu_rect.contains(origin);
-                if !top_bar && !caption_zone && !in_menu {
+                let in_area = area_hits.iter().any(|hit| hit.rect.contains(origin));
+                if !top_bar && !caption_zone && !in_menu && !in_area {
                     session.drag = Some(DragState {
                         start: origin,
                         started: Instant::now(),
@@ -499,6 +547,11 @@ pub fn show(
                     });
                 }
             }
+        }
+    } else if let Some(pos) = secondary_pos {
+        if !phone.contains(pos) {
+            session.menu_open = false;
+            session.menu_at = None;
         }
     }
     if let Some(drag) = session.drag.as_mut() {
@@ -519,17 +572,20 @@ pub fn show(
             } else if dy > SWIPE_CLOSE && dy.abs() > dx.abs() {
                 actions.push(Action::Close);
             } else if dx.abs() <= HOLD_SLOP && dy.abs() <= HOLD_SLOP && quick {
-                let relative = (end.x - phone.left()) / phone.width().max(1.0);
-                if relative < 0.35 {
-                    session.rewind();
-                } else if !session.advance() {
-                    actions.push(Action::Close);
-                }
-                if let Some(item) = session.current() {
-                    actions.push(Action::Viewed {
-                        chat_id: session.poster.chat_id,
-                        story_id: item.story_id,
-                    });
+                // 单条播放器没有可切换的相邻故事，左右点按不翻页也不关闭。
+                if session.items.len() > 1 {
+                    let relative = (end.x - phone.left()) / phone.width().max(1.0);
+                    if relative < 0.35 {
+                        session.rewind();
+                    } else if !session.advance() {
+                        actions.push(Action::Close);
+                    }
+                    if let Some(item) = session.current() {
+                        actions.push(Action::Viewed {
+                            chat_id: session.poster.chat_id,
+                            story_id: item.story_id,
+                        });
+                    }
                 }
             }
         }
@@ -537,6 +593,7 @@ pub fn show(
 
     // ── 绘制 ─────────────────────────────────────────────────────────
     let mut clicked_close = false;
+    let mut area_clicked = false;
     egui::Area::new(egui::Id::unique("tdeeeg-story-viewer"))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
@@ -564,6 +621,47 @@ pub fn show(
                 egui::Id::unique("story-viewer-phone"),
                 Sense::click(),
             );
+            // 故事区域贴纸 / 来源胶囊：绘制；区域点击在绘制后按指针位置单独处理。
+            if current.kind != StoryKind::Live && current.kind != StoryKind::Unsupported {
+                area_hits = crate::ui::pages::message::story::paint_story_areas(
+                    ui,
+                    media_rect,
+                    &current,
+                    source_bottom_inset,
+                );
+            }
+            // 区域贴纸的点击：命中消息 / 外链区域后发动作，不让它落到背景关闭或切条。
+            if released && !modal_open {
+                if let Some(pos) = latest {
+                    let top_bar = pos.y < phone.top() + 60.0;
+                    let caption_zone = !current.caption.trim().is_empty()
+                        && caption_rect
+                            .map(|rect| rect.contains(pos))
+                            .unwrap_or(pos.y > phone.bottom() - 120.0);
+                    if !top_bar && !caption_zone {
+                        if let Some(hit) = area_hits.iter().rev().find(|hit| hit.rect.contains(pos))
+                        {
+                            area_clicked = true;
+                            match &hit.target {
+                                crate::ui::pages::message::story::StoryAreaTargetKind::Message {
+                                    chat_id,
+                                    message_id,
+                                } => {
+                                    actions.push(Action::OpenArea {
+                                        chat_id: *chat_id,
+                                        message_id: *message_id,
+                                    });
+                                }
+                                crate::ui::pages::message::story::StoryAreaTargetKind::Link {
+                                    url,
+                                } => {
+                                    actions.push(Action::OpenAreaLink { url: url.clone() });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // 顶部分段进度条。
             paint_progress_bar(ui, phone, session);
@@ -666,6 +764,7 @@ pub fn show(
             );
             if more_resp.clicked() {
                 session.menu_open = !session.menu_open;
+                session.menu_at = None;
             }
 
             // 媒体内容：照片/视频封面；直播与不支持内容画占位说明（款分支）。
@@ -695,7 +794,7 @@ pub fn show(
 
             // 底部文案：渐变 + 13pt 白字 + 两行折叠 + 显示更多。
             if !current.caption.trim().is_empty() {
-                paint_caption(ui, phone, session, &current);
+                paint_caption(ui, phone, session, &current, &mut actions);
             }
 
             // 导航箭头（仅 items.length > 1；桌面 left/right 24）。
@@ -740,7 +839,7 @@ pub fn show(
                 }
             }
 
-            // 关闭按钮（absolute top-3/4 left-3/4，36 圆、白 10% 底）。
+            // 关闭按钮（36 圆、白 10% 底）。
             // 贴的是安全区左上角：Android 状态栏透明，按屏幕顶边摆会压住系统图标。
             let close = close_rect(safe);
             let close_resp = ui.interact(
@@ -784,7 +883,7 @@ pub fn show(
             }
         });
 
-    if clicked_close {
+    if clicked_close && !area_clicked {
         actions.push(Action::Close);
     }
     // 弹窗画在播放器之后（同一 Order，后登记的在上）：遮罩盖住整窗，
@@ -834,9 +933,11 @@ fn paint_viewers_dialog(ctx: &egui::Context, state: &mut ViewersState) -> Option
             if limited {
                 // 免费用户看过期故事：只有反应数、没有名单。
                 ui.label(
-                    egui::RichText::new(crate::i18n::tr_owned("own.overlays.only_the_reaction_count_is_visible_not_the_list_of_users"))
-                        .size(12.0)
-                        .color(theme::text_faint()),
+                    egui::RichText::new(crate::i18n::tr_owned(
+                        "own.overlays.only_the_reaction_count_is_visible_not_the_list_of_users",
+                    ))
+                    .size(12.0)
+                    .color(theme::text_faint()),
                 );
             }
             if rows.is_empty() && !loading {
@@ -983,9 +1084,11 @@ fn paint_share_dialog(ctx: &egui::Context, state: &mut ShareState) -> Option<Act
                     }
                     if shown == 0 {
                         ui.label(
-                            egui::RichText::new(crate::i18n::tr_owned("own.appdata.no_chats_available"))
-                                .size(13.0)
-                                .color(theme::text_faint()),
+                            egui::RichText::new(crate::i18n::tr_owned(
+                                "own.appdata.no_chats_available",
+                            ))
+                            .size(13.0)
+                            .color(theme::text_faint()),
                         );
                     }
                 });
@@ -1380,49 +1483,287 @@ fn paint_progress_bar(ui: &Ui, phone: Rect, session: &ViewerSession) {
     }
 }
 
-fn paint_caption(ui: &mut Ui, phone: Rect, session: &mut ViewerSession, item: &StoryItem) {
+/// 文案每个字符上的叠加样式（由 `caption.entities` 逐字符展开）。
+#[derive(Clone, Default, PartialEq)]
+struct CaptionCharStyle {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    code: bool,
+    brand: bool,
+    link: Option<String>,
+}
+
+/// 文案里的一段可点击链接（字符区间，左闭右开）。
+struct CaptionLink {
+    lo: usize,
+    hi: usize,
+    url: String,
+}
+
+/// UTF-16 偏移 + 长度 → 字符下标区间（TDLib 实体按 UTF-16 计）。
+fn utf16_range_to_chars(text: &str, offset: i32, length: i32) -> Option<(usize, usize)> {
+    if offset < 0 || length <= 0 {
+        return None;
+    }
+    let start = offset as usize;
+    let end = start + length as usize;
+    let mut utf16 = 0usize;
+    let mut char_idx = 0usize;
+    let mut lo: Option<usize> = None;
+    let mut hi: Option<usize> = None;
+    for ch in text.chars() {
+        if utf16 == start && lo.is_none() {
+            lo = Some(char_idx);
+        }
+        if utf16 == end && hi.is_none() {
+            hi = Some(char_idx);
+        }
+        utf16 += ch.len_utf16();
+        char_idx += 1;
+    }
+    if utf16 == start && lo.is_none() {
+        lo = Some(char_idx);
+    }
+    if utf16 == end && hi.is_none() {
+        hi = Some(char_idx);
+    }
+    match (lo, hi) {
+        (Some(lo), Some(hi)) if hi > lo => Some((lo, hi)),
+        _ => None,
+    }
+}
+
+/// 把带实体的文案排成 LayoutJob（粗斜体 / 下划线 / 删除线 / 代码 / 链接色），
+/// 同时返回可点击链接的字符区间。`max_rows == 0` 表示不限行数。
+fn caption_layout(
+    text: &str,
+    entities: &[crate::store::message::TextEntity],
+    max_text_w: f32,
+    max_rows: usize,
+) -> (egui::text::LayoutJob, Vec<CaptionLink>) {
+    let mut job = egui::text::LayoutJob::default();
+    let mut links: Vec<CaptionLink> = Vec::new();
+    let char_count = text.chars().count();
+    if char_count == 0 {
+        job.wrap.max_width = max_text_w.max(1.0);
+        return (job, links);
+    }
+    let byte_at: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let mut styles = vec![CaptionCharStyle::default(); char_count];
+    for entity in entities {
+        let Some((lo, hi)) = utf16_range_to_chars(text, entity.offset, entity.length) else {
+            continue;
+        };
+        let slice = || {
+            text.get(byte_at[lo]..byte_at[hi])
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let mut flags = CaptionCharStyle::default();
+        let mut link: Option<String> = None;
+        match entity.kind.as_str() {
+            "textEntityTypeBold" => flags.bold = true,
+            "textEntityTypeItalic" => flags.italic = true,
+            "textEntityTypeUnderline" => flags.underline = true,
+            "textEntityTypeStrikethrough" => flags.strike = true,
+            "textEntityTypeCode" => flags.code = true,
+            "textEntityTypeMention" => {
+                flags.brand = true;
+                let value = slice();
+                if !value.trim().is_empty() {
+                    link = Some(value.trim().to_owned());
+                }
+            }
+            "textEntityTypeMentionName" => {
+                flags.brand = true;
+                if entity.user_id > 0 {
+                    link = Some(format!("tg://user?id={}", entity.user_id));
+                }
+            }
+            "textEntityTypeHashtag" | "textEntityTypeCashtag" | "textEntityTypeBotCommand" => {
+                flags.brand = true
+            }
+            "textEntityTypeTextUrl" => {
+                flags.brand = true;
+                let url = entity.url.trim();
+                if !url.is_empty() {
+                    link = Some(url.to_owned());
+                }
+            }
+            "textEntityTypeUrl" => {
+                flags.brand = true;
+                let url = slice();
+                let url = url.trim();
+                if !url.is_empty() {
+                    link = Some(url.to_owned());
+                }
+            }
+            "textEntityTypeEmailAddress" => {
+                flags.brand = true;
+                link = Some(format!("mailto:{}", slice()));
+            }
+            "textEntityTypePhoneNumber" => {
+                flags.brand = true;
+                link = Some(slice());
+            }
+            _ => {}
+        }
+        for slot in &mut styles[lo..hi] {
+            slot.bold |= flags.bold;
+            slot.italic |= flags.italic;
+            slot.underline |= flags.underline;
+            slot.strike |= flags.strike;
+            slot.code |= flags.code;
+            slot.brand |= flags.brand;
+            if slot.link.is_none() {
+                slot.link = link.clone();
+            }
+        }
+    }
+    let base_link_color = theme::link();
+    let mut index = 0usize;
+    while index < char_count {
+        let style = styles[index].clone();
+        let mut end = index + 1;
+        while end < char_count && styles[end] == style {
+            end += 1;
+        }
+        let color = if style.brand || style.link.is_some() {
+            base_link_color
+        } else {
+            Color32::WHITE
+        };
+        let font_id = if style.code {
+            FontId::monospace(12.0)
+        } else if style.bold {
+            theme::bold_font(13.0)
+        } else {
+            FontId::proportional(13.0)
+        };
+        let mut format = egui::TextFormat {
+            font_id,
+            color,
+            italics: style.italic,
+            ..Default::default()
+        };
+        if style.underline {
+            format.underline = Stroke::new(1.0, color);
+        }
+        if style.strike {
+            format.strikethrough = Stroke::new(1.0, color);
+        }
+        job.append(&text[byte_at[index]..byte_at[end]], 0.0, format);
+        if let Some(url) = style.link.as_ref() {
+            match links.last_mut() {
+                Some(last) if last.hi == index && last.url == *url => last.hi = end,
+                _ => links.push(CaptionLink {
+                    lo: index,
+                    hi: end,
+                    url: url.clone(),
+                }),
+            }
+        }
+        index = end;
+    }
+    job.wrap.max_width = max_text_w.max(1.0);
+    job.wrap.max_rows = if max_rows == 0 { usize::MAX } else { max_rows };
+    if max_rows > 0 {
+        job.wrap.overflow_character = Some('…');
+    }
+    (job, links)
+}
+
+/// 给展开后的文案里的链接按行注册热区，点击后打开对应链接。
+fn register_caption_links(
+    ui: &Ui,
+    origin: Pos2,
+    galley: &egui::Galley,
+    links: &[CaptionLink],
+    actions: &mut Vec<Action>,
+) {
+    if links.is_empty() {
+        return;
+    }
+    let mut char_cursor = 0usize;
+    for (row_idx, placed) in galley.rows.iter().enumerate() {
+        let row_start = char_cursor;
+        let row_chars = placed.row.glyphs.len();
+        char_cursor = row_start + row_chars + usize::from(placed.ends_with_newline);
+        let row_end = row_start + row_chars;
+        for link in links {
+            let from = link.lo.max(row_start);
+            let to = link.hi.min(row_end);
+            if from >= to {
+                continue;
+            }
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            for glyph in placed
+                .row
+                .glyphs
+                .get((from - row_start)..(to - row_start))
+                .unwrap_or_default()
+            {
+                min_x = min_x.min(glyph.pos.x);
+                max_x = max_x.max(glyph.pos.x + glyph.advance_width);
+            }
+            if !min_x.is_finite() || max_x <= min_x {
+                continue;
+            }
+            let rect = Rect::from_min_max(
+                origin + Vec2::new(min_x, placed.pos.y),
+                origin + Vec2::new(max_x, placed.pos.y + placed.row.size.y),
+            );
+            let resp = ui
+                .interact(
+                    rect,
+                    egui::Id::unique(("story-viewer-caption-link", link.lo, row_idx)),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.clicked() {
+                actions.push(Action::OpenLink {
+                    url: link.url.clone(),
+                });
+            }
+        }
+    }
+}
+
+fn paint_caption(
+    ui: &mut Ui,
+    phone: Rect,
+    session: &mut ViewerSession,
+    item: &StoryItem,
+    actions: &mut Vec<Action>,
+) {
     let max_text_w = phone.width() - 24.0;
-    let color = Color32::WHITE;
-    let font = FontId::proportional(13.0);
-    let mut job = egui::text::LayoutJob::single_section(
-        item.caption.clone(),
-        egui::TextFormat {
-            font_id: font.clone(),
-            color,
-            ..Default::default()
-        },
-    );
-    job.wrap.max_width = max_text_w;
-    job.wrap.max_rows = if session.caption_expanded {
-        usize::MAX
-    } else {
-        2
-    };
-    let galley = ui.painter().layout_job(job);
-    // 是否溢出：重排一次不限行数比较高度。
-    let mut full_job = egui::text::LayoutJob::single_section(
-        item.caption.clone(),
-        egui::TextFormat {
-            font_id: font,
-            color,
-            ..Default::default()
-        },
-    );
-    full_job.wrap.max_width = max_text_w;
-    full_job.wrap.max_rows = usize::MAX;
+    let (full_job, _) = caption_layout(&item.caption, &item.caption_entities, max_text_w, 0);
     let full = ui.painter().layout_job(full_job);
-    let overflow = full.size().y > galley.size().y + 2.0;
+    let overflow = full.rows.len() > 2;
+    let (job, links) = caption_layout(
+        &item.caption,
+        &item.caption_entities,
+        max_text_w,
+        if session.caption_expanded { 0 } else { 2 },
+    );
+    let galley = ui.painter().layout_job(job);
     let text_h = galley.size().y;
-    let btn_h = if overflow && !session.caption_expanded {
-        18.0
-    } else {
-        0.0
-    };
+    let btn_h = if overflow { 18.0 } else { 0.0 };
     let gradient_h = 32.0 + text_h + btn_h + 12.0;
     let gradient = Rect::from_min_max(
         Pos2::new(phone.left(), phone.bottom() - gradient_h),
         phone.right_bottom(),
     );
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(egui::Id::unique("story-viewer-caption-rect"), gradient);
+    });
     paint_vertical_gradient(
         ui,
         gradient,
@@ -1430,9 +1771,10 @@ fn paint_caption(ui: &mut Ui, phone: Rect, session: &mut ViewerSession, item: &S
         Color32::from_black_alpha(184),
     );
     let text_pos = Pos2::new(phone.left() + 12.0, phone.bottom() - 12.0 - btn_h - text_h);
-    ui.painter().galley(text_pos, galley, color);
-    // 整块文案层点击也能展开 / 收起；先登记它
-    // 「显示更多」按钮后登记才能在按钮矩形上胜出（否则一次点击会切换两次）。
+    ui.painter()
+        .galley(text_pos, galley.clone(), Color32::WHITE);
+    // 整块文案层点击也能展开 / 收起；先登记它，
+    // 链接与「显示更多 / 收起」按钮后登记才能在各自矩形上胜出。
     let caption_resp = ui.interact(
         gradient,
         egui::Id::unique("story-viewer-caption"),
@@ -1440,6 +1782,9 @@ fn paint_caption(ui: &mut Ui, phone: Rect, session: &mut ViewerSession, item: &S
     );
     if caption_resp.clicked() && overflow {
         session.caption_expanded = !session.caption_expanded;
+    }
+    if session.caption_expanded && overflow {
+        register_caption_links(ui, text_pos, &galley, &links, actions);
     }
     if btn_h > 0.0 {
         let btn_rect = Rect::from_min_size(
@@ -1451,17 +1796,42 @@ fn paint_caption(ui: &mut Ui, phone: Rect, session: &mut ViewerSession, item: &S
             egui::Id::unique("story-viewer-caption-more"),
             Sense::click(),
         );
+        let label = if session.caption_expanded {
+            crate::i18n::tr_owned("own.common.collapse")
+        } else {
+            crate::i18n::tr_owned("StarMySubscriptionsExpand")
+        };
         ui.painter().text(
             btn_rect.left_top(),
             Align2::LEFT_TOP,
-            crate::i18n::tr_owned("StarMySubscriptionsExpand"),
+            label,
             FontId::proportional(12.0),
             Color32::from_white_alpha(217),
         );
         if resp.clicked() {
-            session.caption_expanded = true;
+            session.caption_expanded = !session.caption_expanded;
         }
     }
+}
+
+/// 来源胶囊的底部安全区：有文案时让到文案渐变层上方，避免压住底部内容。
+fn caption_bottom_inset(ui: &Ui, phone: Rect, item: &StoryItem, caption_expanded: bool) -> f32 {
+    let base = 20.0;
+    if item.caption.trim().is_empty() {
+        return base;
+    }
+    let max_text_w = phone.width() - 24.0;
+    let (full_job, _) = caption_layout(&item.caption, &item.caption_entities, max_text_w, 0);
+    let overflow = ui.painter().layout_job(full_job).rows.len() > 2;
+    let (job, _) = caption_layout(
+        &item.caption,
+        &item.caption_entities,
+        max_text_w,
+        if caption_expanded { 0 } else { 2 },
+    );
+    let text_h = ui.painter().layout_job(job).size().y;
+    let btn_h = if overflow { 18.0 } else { 0.0 };
+    (32.0 + text_h + btn_h + 12.0 + 6.0).max(base)
 }
 
 /// 竖直渐变（顶部透明 → 底部黑 72%）；一条 mesh，避免逐条 rect 的接缝。
@@ -1823,57 +2193,142 @@ fn paint_round_icon_button(
     }
 }
 
-// ── 更多菜单（onMoreClick 的 ContextMenu 精简版）──────────────
+// ── 故事操作菜单（「更多」按钮与查看器内容右键共用同一套项）──────
 
-/// 菜单里的一项：key / 文案 / 是否可点。
+/// 菜单里的一项：key / 文案 / 图标 / 是否可点 / 是否危险动作。
+struct StoryMenuItem {
+    key: &'static str,
+    label: String,
+    icon: Icon,
+    enabled: bool,
+    danger: bool,
+}
+
+/// 当前故事可用的操作列表。
 ///
-/// 「复制链接」只在有公开用户名时出现（V1：入口可见性 = 数据层判定）。
-/// **不渲染**而不是禁用：没有用户名就根本拼不出链接。
-fn more_menu_items(
+/// 入口可见性由数据层状态判定（V1）：「复制链接」只在有公开用户名时出现；
+/// 「复制文案」只在有文案时出现；「保存到主页」只对可切换的频道 / 群故事出现；
+/// 「删除」只在 `can_be_deleted` 为真时出现。
+fn story_menu_items(
     session: &ViewerSession,
     current: &StoryItem,
     poster: &StoryPoster,
-) -> Vec<(&'static str, String, bool)> {
-    let mut items: Vec<(&'static str, String, bool)> = Vec::with_capacity(6);
-    items.push(("copy-caption", crate::i18n::tr_owned("own.overlays.copy_caption"), true));
+) -> Vec<StoryMenuItem> {
+    let mut items: Vec<StoryMenuItem> = Vec::with_capacity(10);
+    if !current.caption.trim().is_empty() {
+        items.push(StoryMenuItem {
+            key: "copy-caption",
+            label: crate::i18n::tr_owned("own.overlays.copy_caption"),
+            icon: Icon::Copy,
+            enabled: true,
+            danger: false,
+        });
+    }
     if poster
         .username
         .as_deref()
         .is_some_and(|username| !username.is_empty())
     {
-        items.push(("copy-link", crate::i18n::tr_owned("FragmentUsernameCopy"), true));
+        items.push(StoryMenuItem {
+            key: "copy-link",
+            label: crate::i18n::tr_owned("FragmentUsernameCopy"),
+            icon: Icon::Link2,
+            enabled: true,
+            danger: false,
+        });
+    }
+    if current.can_be_forwarded {
+        items.push(StoryMenuItem {
+            key: "share",
+            label: crate::i18n::tr_owned("Forward"),
+            icon: Icon::Share2,
+            enabled: true,
+            danger: false,
+        });
+    }
+    if current.can_be_deleted {
+        items.push(StoryMenuItem {
+            key: "delete",
+            label: crate::i18n::tr_owned("Delete"),
+            icon: Icon::Trash2,
+            enabled: true,
+            danger: true,
+        });
+    }
+    if current.kind == StoryKind::Video && !current.animation {
+        items.push(StoryMenuItem {
+            key: "mute",
+            label: if session.muted {
+                crate::i18n::tr_owned("PlayerAudioUnmute")
+            } else {
+                crate::i18n::tr_owned("Mute")
+            },
+            icon: if session.muted {
+                Icon::VolumeX
+            } else {
+                Icon::Volume2
+            },
+            enabled: true,
+            danger: false,
+        });
+    }
+    // 隐身模式仅对私聊发布者的故事有意义（频道 / 群故事没有这个入口）。
+    if !poster.is_channel_or_group {
+        items.push(StoryMenuItem {
+            key: "stealth",
+            label: crate::i18n::tr_owned("PremiumStoriesStealth"),
+            icon: Icon::EyeOff,
+            enabled: false,
+            danger: false,
+        });
     }
     // 观看者名单：只有自己发的故事能看名单（别人的故事拿不到 interactions）。
     if poster.is_self && current.kind != StoryKind::Live {
-        items.push(("viewers", crate::i18n::tr_owned("own.overlays.viewers"), true));
+        items.push(StoryMenuItem {
+            key: "viewers",
+            label: crate::i18n::tr_owned("own.overlays.viewers"),
+            icon: Icon::Eye,
+            enabled: true,
+            danger: false,
+        });
     }
-    items.push((
-        "mute",
-        if session.muted {
-            crate::i18n::tr_owned("PlayerAudioUnmute")
-        } else {
-            crate::i18n::tr_owned("Mute")
-        },
-        current.kind == StoryKind::Video && !current.animation,
-    ));
-    items.push(("stealth", crate::i18n::tr_owned("PremiumStoriesStealth"), false));
-    items.push(("close", crate::i18n::tr_owned("Close"), true));
+    items.push(StoryMenuItem {
+        key: "close",
+        label: crate::i18n::tr_owned("Close"),
+        icon: Icon::Close,
+        enabled: true,
+        danger: false,
+    });
     items
 }
 
-/// 「更多」菜单的矩形（顶栏 more 按钮下方 6pt、右对齐手机框内 10pt）。
+/// 菜单矩形：`origin` 为 Some 时贴右键指针打开，否则挂在顶栏「更多」按钮下方。
 ///
 /// 手势判定与绘制共用同一份几何，避免「看起来在菜单里、实际被当成媒体点击」。
-fn more_menu_rect(phone: Rect, anchor: Rect, rows: usize) -> Rect {
-    const WIDTH: f32 = 190.0;
+fn story_menu_rect(phone: Rect, anchor: Rect, origin: Option<Pos2>, rows: usize) -> Rect {
+    const WIDTH: f32 = 210.0;
     const ROW_H: f32 = 36.0;
-    Rect::from_min_size(
-        Pos2::new(
-            (phone.right() - 10.0 - WIDTH).max(phone.left() + 10.0),
-            anchor.bottom() + 6.0,
+    let height = ROW_H * rows as f32 + 12.0;
+    match origin {
+        Some(pos) => {
+            let mut left = pos.x + 4.0;
+            let mut top = pos.y + 4.0;
+            if left + WIDTH > phone.right() - 4.0 {
+                left = (pos.x - WIDTH - 4.0).max(phone.left() + 4.0);
+            }
+            if top + height > phone.bottom() - 4.0 {
+                top = (phone.bottom() - 4.0 - height).max(phone.top() + 4.0);
+            }
+            Rect::from_min_size(Pos2::new(left, top), Vec2::new(WIDTH, height))
+        }
+        None => Rect::from_min_size(
+            Pos2::new(
+                (phone.right() - 10.0 - WIDTH).max(phone.left() + 10.0),
+                anchor.bottom() + 6.0,
+            ),
+            Vec2::new(WIDTH, height),
         ),
-        Vec2::new(WIDTH, ROW_H * rows as f32 + 12.0),
-    )
+    }
 }
 
 fn paint_more_menu(
@@ -1886,8 +2341,8 @@ fn paint_more_menu(
     actions: &mut Vec<Action>,
 ) {
     let row_h = 36.0;
-    let items = more_menu_items(session, current, poster);
-    let menu = more_menu_rect(phone, anchor, items.len());
+    let items = story_menu_items(session, current, poster);
+    let menu = story_menu_rect(phone, anchor, session.menu_at, items.len());
     ui.painter()
         .add(theme::glass_shadow().as_shape(menu, egui::CornerRadius::same(10)));
     ui.painter().rect_filled(
@@ -1895,36 +2350,30 @@ fn paint_more_menu(
         10.0,
         Color32::from_rgba_unmultiplied(0x24, 0x24, 0x24, 250),
     );
-    let icons_for = |key: &str| match key {
-        "copy-caption" => Icon::Copy,
-        "copy-link" => Icon::Link2,
-        "viewers" => Icon::Eye,
-        "mute" => Icon::Volume2,
-        "stealth" => Icon::EyeOff,
-        _ => Icon::Close,
-    };
-    for (index, (key, label, enabled)) in items.iter().enumerate() {
+    for (index, entry) in items.iter().enumerate() {
         let rect = Rect::from_min_size(
             Pos2::new(menu.left() + 6.0, menu.top() + 6.0 + index as f32 * row_h),
             Vec2::new(menu.width() - 12.0, row_h),
         );
         let resp = ui.interact(
             rect,
-            egui::Id::unique(("story-viewer-menu", key)),
+            egui::Id::unique(("story-viewer-menu", entry.key)),
             Sense::click(),
         );
-        if resp.hovered() && *enabled {
+        if resp.hovered() && entry.enabled {
             ui.painter()
                 .rect_filled(rect, 8.0, Color32::from_white_alpha(20));
         }
-        let color = if *enabled {
-            Color32::from_white_alpha(235)
-        } else {
+        let color = if !entry.enabled {
             Color32::from_white_alpha(90)
+        } else if entry.danger {
+            Color32::from_rgb(0xF0, 0x6A, 0x6A)
+        } else {
+            Color32::from_white_alpha(235)
         };
         icons::paint(
             ui,
-            icons_for(key),
+            entry.icon,
             Rect::from_center_size(
                 Pos2::new(rect.left() + 16.0, rect.center().y),
                 Vec2::splat(16.0),
@@ -1934,21 +2383,26 @@ fn paint_more_menu(
         ui.painter().text(
             Pos2::new(rect.left() + 32.0, rect.center().y),
             Align2::LEFT_CENTER,
-            label.as_str(),
+            entry.label.as_str(),
             FontId::proportional(13.0),
             color,
         );
-        if resp.clicked() && *enabled {
+        if resp.clicked() && entry.enabled {
             session.menu_open = false;
-            match *key {
+            session.menu_at = None;
+            match entry.key {
                 "copy-caption" => actions.push(Action::CopyCaption(current.caption.clone())),
                 "copy-link" => actions.push(Action::CopyLink {
                     story_id: current.story_id,
                 }),
+                "share" => actions.push(Action::Share {
+                    story_id: current.story_id,
+                }),
+                "delete" => actions.push(Action::Delete(current.story_id)),
+                "mute" => actions.push(Action::ToggleMute),
                 "viewers" => actions.push(Action::Viewers {
                     story_id: current.story_id,
                 }),
-                "mute" => actions.push(Action::ToggleMute),
                 "close" => actions.push(Action::Close),
                 _ => {}
             }
