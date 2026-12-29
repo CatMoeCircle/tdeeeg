@@ -4,6 +4,7 @@ precision highp float;
 
 uniform sampler2D u_star_texture;
 uniform sampler2D u_flecks_texture;
+uniform mat4 u_world;
 uniform vec3 u_gradient_color_1;
 uniform vec3 u_gradient_color_2;
 uniform float u_x_offset;

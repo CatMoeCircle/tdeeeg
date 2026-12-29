@@ -205,7 +205,7 @@ impl Renderer {
         let uniforms_sparkle = effect_uniforms(gl, program_sparkle);
         let uniforms_copy = copy_uniforms(gl, program_copy);
 
-        Ok(Self {
+        let renderer = Self {
             program_diamond,
             program_sparkle,
             program_copy,
@@ -234,7 +234,15 @@ impl Renderer {
             previous_pitch: 0.0,
             has_previous: false,
             last_time: None,
-        })
+        };
+        let gl_version = gl.version();
+        if gl_version.is_embedded {
+            eprintln!(
+                "[diamond] OpenGL ES {}.{} GLSL ES 300 初始化成功",
+                gl_version.major, gl_version.minor
+            );
+        }
+        Ok(renderer)
     }
 
     // ── 钻石数学 ──

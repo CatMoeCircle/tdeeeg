@@ -5,6 +5,8 @@
 
 use glow::HasContext;
 
+use crate::ui::components::glsl_compat;
+
 use super::render::Renderer;
 use super::{FRAME_FLOATS, LIGHTS};
 
@@ -49,8 +51,12 @@ pub(super) unsafe fn build_program(
     fragment_source: &str,
     label: &str,
 ) -> Result<glow::Program, String> {
-    let vertex = compile_shader(gl, glow::VERTEX_SHADER, vertex_source, label)?;
-    let fragment = compile_shader(gl, glow::FRAGMENT_SHADER, fragment_source, label)?;
+    let vertex_source = glsl_compat::source_for_context(gl, vertex_source)
+        .map_err(|error| format!("diamond {label} vertex shader: {error}"))?;
+    let fragment_source = glsl_compat::source_for_context(gl, fragment_source)
+        .map_err(|error| format!("diamond {label} fragment shader: {error}"))?;
+    let vertex = compile_shader(gl, glow::VERTEX_SHADER, &vertex_source, label)?;
+    let fragment = compile_shader(gl, glow::FRAGMENT_SHADER, &fragment_source, label)?;
     let program = match gl.create_program() {
         Ok(program) => program,
         Err(e) => {

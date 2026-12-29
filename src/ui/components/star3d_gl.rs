@@ -1,7 +1,8 @@
 //!
 //! 模型、材质（assets/star/，Apache-2.0，见 THIRD_PARTY.md）与逐像素光照来自 star3d：star.binobj、start_texture.png、
-//! flecks.png；WGSL 公式手工翻译为桌面 GLSL 330 core。2× 离屏纹理 + 线性缩小
-//! 替代 wgpu 的 4× MSAA，深度测试、预乘 Alpha 和 egui 状态恢复保持一致。
+//! flecks.png；WGSL 公式手工翻译为桌面 GLSL 330 core，Android GLES 3.0+ 编译前
+//! 由 `components::glsl_compat` 转为 GLSL ES 300。2× 离屏纹理 + 线性缩小替代 wgpu
+//! 的 4× MSAA，深度测试、预乘 Alpha 和 egui 状态恢复保持一致。
 
 use std::cell::RefCell;
 use std::num::NonZeroU32;
@@ -10,6 +11,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use eframe::egui;
 use egui_glow::CallbackFn;
 use glow::HasContext;
+
+use crate::ui::components::glsl_compat;
 
 const FIELD_OF_VIEW: f32 = 53.13;
 const NEAR_PLANE: f32 = 1.0;
@@ -198,7 +201,7 @@ impl Renderer {
             opacity: gl.get_uniform_location(copy_program, "u_opacity"),
         };
 
-        Ok(Self {
+        let renderer = Self {
             star_program,
             copy_program,
             star_uniforms,
@@ -210,7 +213,15 @@ impl Renderer {
             star_texture,
             flecks_texture,
             targets: None,
-        })
+        };
+        let gl_version = gl.version();
+        if gl_version.is_embedded {
+            eprintln!(
+                "[star3d] OpenGL ES {}.{} GLSL ES 300 初始化成功",
+                gl_version.major, gl_version.minor
+            );
+        }
+        Ok(renderer)
     }
 
     unsafe fn ensure_targets(
@@ -478,8 +489,12 @@ unsafe fn build_program(
     fragment_source: &str,
     label: &str,
 ) -> Result<glow::Program, String> {
-    let vertex = compile_shader(gl, glow::VERTEX_SHADER, vertex_source, label)?;
-    let fragment = compile_shader(gl, glow::FRAGMENT_SHADER, fragment_source, label)?;
+    let vertex_source = glsl_compat::source_for_context(gl, vertex_source)
+        .map_err(|error| format!("star {label} vertex shader: {error}"))?;
+    let fragment_source = glsl_compat::source_for_context(gl, fragment_source)
+        .map_err(|error| format!("star {label} fragment shader: {error}"))?;
+    let vertex = compile_shader(gl, glow::VERTEX_SHADER, &vertex_source, label)?;
+    let fragment = compile_shader(gl, glow::FRAGMENT_SHADER, &fragment_source, label)?;
     let program = match gl.create_program() {
         Ok(program) => program,
         Err(error) => {

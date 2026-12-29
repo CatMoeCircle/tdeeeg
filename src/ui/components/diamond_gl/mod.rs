@@ -1,7 +1,8 @@
 //! 3D 钻石渲染器（纯 Rust / glow）。
 //!
-//! WebGL2 GLSL ES 300 → 桌面 GLSL 330 core 只做语法适配，
-//! 保留 uniform 名 / 属性名 / 算法 / 三遍管线：
+//! WebGL2 GLSL ES 300 → 桌面 GLSL 330 core 只做语法适配；Android GLES 3.0+
+//! 在编译前再切回 GLSL ES 300（见 `components::glsl_compat`），保留
+//! uniform 名 / 属性名 / 算法 / 三遍管线：
 //!
 //! 1. 主体：MSAA 离屏目标 + 深度测试 + 背面剔除（凸体不开深度也能看，但保留原顺序）；
 //! 2. 闪光：8 个锚点实例化的星芒 / 光晕，预乘 alpha 混合叠加；

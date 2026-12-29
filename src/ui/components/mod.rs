@@ -21,6 +21,7 @@ pub mod emoji;
 pub mod folder_bar;
 pub mod folder_icons;
 pub mod gift;
+pub(crate) mod glsl_compat;
 pub mod gram_receive;
 /// 未接翻译键的汇总面板：只在 debug 构建编译。
 #[cfg(debug_assertions)]

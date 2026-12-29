@@ -1048,7 +1048,13 @@ pub(crate) fn compile_program(
                 if let Ok(f) = f {
                     unsafe { gl.delete_shader(f) };
                 }
-                last = "shader 编译失败".to_owned();
+                // 编译错误详情不能丢：Android 上只报「shader 编译失败」时无从定位。
+                last = match (v, f) {
+                    (Err(v), Err(f)) => format!("shader 编译失败；顶点：{v}；片元：{f}"),
+                    (Err(v), Ok(_)) => format!("shader 编译失败；顶点：{v}"),
+                    (Ok(_), Err(f)) => format!("shader 编译失败；片元：{f}"),
+                    (Ok(_), Ok(_)) => "shader 编译失败".to_owned(),
+                };
                 continue;
             }
         };
