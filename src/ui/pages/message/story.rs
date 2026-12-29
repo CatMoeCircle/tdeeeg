@@ -488,8 +488,8 @@ pub fn draw(ui: &mut Ui, msg: &MessageView, media: &MediaContent) -> bool {
     ui.ctx()
         .data_mut(|data| data.insert_temp(super::media_rect_id(msg.id), cover_rect));
 
-    // 消息卡片只显示封面；区域贴纸不在卡片外露。点击顶部「已转发的动态」来源文字
-    // 才进入故事查看器，封面本身不承担打开动作。
+    // 消息卡片两个独立点击区：顶部「转发自」标题行 + 发布者行一起跳转发布者主页；
+    // 下方 9:16 封面才打开故事查看器（点击职责对调，见改动记录）。
     let header_rect = Rect::from_min_max(
         rect.left_top(),
         Pos2::new(
@@ -497,14 +497,28 @@ pub fn draw(ui: &mut Ui, msg: &MessageView, media: &MediaContent) -> bool {
             rect.top() + TOP_PAD + HEADER_H + HEADER_GAP + AVATAR + 4.0,
         ),
     );
-    let response = ui
+    let header_response = ui
         .interact(
             header_rect,
+            egui::Id::unique(("msg-story-open-chat", msg.id)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if header_response.clicked() {
+        super::emit_message_event(
+            ui.ctx(),
+            super::MessageUiEvent::OpenChat(story.poster_chat_id),
+        );
+    }
+
+    let cover_response = ui
+        .interact(
+            cover_rect,
             egui::Id::unique(("msg-story-open", msg.id)),
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked() {
+    if cover_response.clicked() {
         let frame = ui.ctx().cumulative_frame_nr();
         let guard = egui::Id::unique(("msg-story-click", msg.id));
         if ui.ctx().data(|data| data.get_temp::<u64>(guard)) != Some(frame) {
