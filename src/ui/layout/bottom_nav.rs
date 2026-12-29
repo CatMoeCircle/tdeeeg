@@ -405,48 +405,64 @@ impl MobilePager {
         let now = ctx.input(|i| i.time);
         self.advance_anim(now);
         let mut commit = None;
-        ctx.input(|input| {
-            for event in &input.events {
-                let egui::Event::Touch { id, phase, pos, .. } = event else {
-                    continue;
-                };
-                match phase {
-                    egui::TouchPhase::Start => {
-                        if self.touch.is_none() && page_rect.contains(*pos) {
-                            self.anim = None;
-                            // 速度窗口从按下这一刻重新开始，上一段手势的采样不能混进来。
-                            self.velocity.reset(now, *pos);
-                            self.touch = Some(PagerTouch {
-                                id: *id,
-                                start: *pos,
-                                started_at: now,
-                                axis: Axis::Undecided,
-                                ignored: false,
-                                from: active,
-                                target: active,
-                                t: 0.0,
-                                dir: 0.0,
-                            });
-                        }
+        // 必须先离开 `ctx.input` 的闭包再查屏障：`Context::input` 持有 egui 全局写锁，
+        // 闭包内再调用 `ctx.data_mut` / `layer_id_at` 会在 Android 首个触摸事件里自锁死。
+        let touches: Vec<(egui::TouchId, egui::TouchPhase, Pos2)> = ctx.input(|input| {
+            input
+                .events
+                .iter()
+                .filter_map(|event| {
+                    let egui::Event::Touch { id, phase, pos, .. } = event else {
+                        return None;
+                    };
+                    Some((*id, *phase, *pos))
+                })
+                .collect()
+        });
+        for (id, phase, pos) in touches {
+            match phase {
+                egui::TouchPhase::Start => {
+                    let blocked = crate::ui::components::touch::pointer_blocked_for_layer(
+                        ctx,
+                        pos,
+                        egui::LayerId::background(),
+                        None,
+                    ) || !crate::ui::components::touch::layer_owns_point(
+                        ctx,
+                        pos,
+                        egui::LayerId::background(),
+                    );
+                    if self.touch.is_none() && page_rect.contains(pos) && !blocked {
+                        self.anim = None;
+                        // 速度窗口从按下这一刻重新开始，上一段手势的采样不能混进来。
+                        self.velocity.reset(now, pos);
+                        self.touch = Some(PagerTouch {
+                            id,
+                            start: pos,
+                            started_at: now,
+                            axis: Axis::Undecided,
+                            ignored: false,
+                            from: active,
+                            target: active,
+                            t: 0.0,
+                            dir: 0.0,
+                        });
                     }
-                    egui::TouchPhase::Move => {
-                        if self.touch.is_some_and(|t| t.id == *id) {
-                            self.velocity.add(now, *pos);
-                            self.move_touch(*id, *pos, page_rect.width(), chat_folders);
-                        }
+                }
+                egui::TouchPhase::Move => {
+                    if self.touch.is_some_and(|t| t.id == id) {
+                        self.velocity.add(now, pos);
+                        self.move_touch(id, pos, page_rect.width(), chat_folders);
                     }
-                    egui::TouchPhase::End | egui::TouchPhase::Cancel => {
-                        if let Some(target) =
-                            self.end_touch(*id, *phase, *pos, now, page_rect.width(), chat_folders)
-                        {
-                            commit = Some(target);
-                        }
+                }
+                egui::TouchPhase::End | egui::TouchPhase::Cancel => {
+                    if let Some(target) =
+                        self.end_touch(id, phase, pos, now, page_rect.width(), chat_folders)
+                    {
+                        commit = Some(target);
                     }
                 }
             }
-        });
-        if self.anim.is_some() || self.is_dragging() {
-            ctx.request_repaint();
         }
         commit
     }
@@ -694,4 +710,35 @@ fn nested_allows_page_switch(chat_folders: Option<(usize, usize)>, dx: f32) -> b
         return true;
     }
     active >= count.saturating_sub(1) && dx < 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn touch_event_does_not_reenter_context_input_lock() {
+        let ctx = egui::Context::default();
+        let pos = egui::pos2(180.0, 420.0);
+        let _ = ctx.begin_pass(egui::RawInput {
+            events: vec![egui::Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: egui::TouchId(0),
+                phase: egui::TouchPhase::Start,
+                pos,
+                force: None,
+            }],
+            ..Default::default()
+        });
+        let mut pager = MobilePager::default();
+        let _ = pager.update_with_nested(
+            &ctx,
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(360.0, 720.0)),
+            BottomNavRoute::Chats,
+            None,
+        );
+        let mut output = ctx.end_pass();
+        output.textures_delta.clear();
+    }
+
 }

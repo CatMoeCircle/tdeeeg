@@ -655,62 +655,74 @@ fn advance_touch(ctx: &Context, now: f64) {
     // 按下：只有第一根手指决定这次手势归谁。
     if let Some((touch_id, origin)) = touch_start {
         if store.touch_id.is_none() {
-            let active_touch = store
-                .selection
-                .as_ref()
-                .filter(|selection| selection.mode == Mode::Touch)
-                .cloned();
-            if let Some(selection) = active_touch {
-                let picked = pick_handle(&store, origin);
-                let in_body = selection_claims_body(ctx, &selection, origin);
-                if picked.is_some() || in_body {
-                    let grab = picked.and_then(|handle| {
-                        let cursor = with_bodies(ctx, |bodies| {
-                            let (start_cursor, end_cursor) = ordered_cursors_in(bodies, &selection);
-                            if handle == Handle::Start {
-                                start_cursor
-                            } else {
-                                end_cursor
-                            }
+            // 起手在浮层屏障 / 更高 Area 上时，这次按压归上层：背后滚到浮层下的正文
+            // 既不能新开长按选词，也不能在已有选区时被当成拖手柄 / 扩选。
+            let blocked = crate::ui::components::touch::pointer_blocked_for_layer(
+                ctx,
+                origin,
+                egui::LayerId::background(),
+                None,
+            ) || !crate::ui::components::touch::layer_owns_point(
+                ctx,
+                origin,
+                egui::LayerId::background(),
+            );
+            if !blocked {
+                let active_touch = store
+                    .selection
+                    .as_ref()
+                    .filter(|selection| selection.mode == Mode::Touch)
+                    .cloned();
+                if let Some(selection) = active_touch {
+                    let picked = pick_handle(&store, origin);
+                    let in_body = selection_claims_body(ctx, &selection, origin);
+                    if picked.is_some() || in_body {
+                        let grab = picked.and_then(|handle| {
+                            let cursor = with_bodies(ctx, |bodies| {
+                                let (start_cursor, end_cursor) =
+                                    ordered_cursors_in(bodies, &selection);
+                                if handle == Handle::Start {
+                                    start_cursor
+                                } else {
+                                    end_cursor
+                                }
+                            });
+                            cursor_center(ctx, cursor).map(|center| origin - center)
                         });
-                        cursor_center(ctx, cursor).map(|center| origin - center)
-                    });
-                    if let Some(current) = store.selection.as_mut() {
-                        current.handle = picked;
-                    }
-                    // 手柄拖动的抓取偏移在按下瞬间固定：之后用 pointer - offset 命中字符，
-                    // 手柄圆心在正文下方 11pt 也不会把目标光标拽到下一行 / 整段末尾；
+                        if let Some(current) = store.selection.as_mut() {
+                            current.handle = picked;
+                        }
+                        // 手柄拖动的抓取偏移在按下瞬间固定：之后用 pointer - offset 命中字符，
+                        // 手柄圆心在正文下方 11pt 也不会把目标光标拽到下一行 / 整段末尾；
 
-                    store.handle_grab = grab;
-                    store.drag_origin = Some(origin);
-                    store.touch_id = Some(touch_id);
-                    store.long_press_tap = false;
-                }
-                store.touch = None;
-            } else if let Some(cursor) = text_body_at(ctx, origin) {
-                // 起点被盖在正文之上的可点击控件（输入框吞点击底带 / TextEdit）接管：
-                // 这次按压归它，背后滚到输入条下的正文不能被长按选词。
-                // 链接实体还由正文自己走长按菜单；0.5s 就选词会抢在约 0.8s 的
-                // 长按触发前把动作吞掉，所以按下帧就明确让位。
-                let claimed =
-                    crate::ui::components::touch::click_widget_owns_press(ctx, origin, None)
-                        || super::text::link_menu_hit_at(ctx, origin);
-                if claimed {
+                        store.handle_grab = grab;
+                        store.drag_origin = Some(origin);
+                        store.touch_id = Some(touch_id);
+                        store.long_press_tap = false;
+                    }
                     store.touch = None;
-                    store.touch_id = None;
                 } else {
-                    store.selection = None;
-                    store.handle_hits = None;
-                    store.handle_grab = None;
-                    store.drag_origin = None;
-                    store.long_press_tap = false;
-                    store.touch = Some(TouchWait {
-                        message_id: cursor.message_id,
-                        origin,
-                        start: now,
-                        cancelled: false,
-                    });
-                    store.touch_id = Some(touch_id);
+                    // 新开选词：起点若被正文上的按钮 / 链接 / 输入条子控件接管，
+                    // 这些控件先做自己的事，不能 0.5s 后被长按选词抢走。
+                    let claimed =
+                        crate::ui::components::touch::click_widget_owns_press(ctx, origin, None)
+                            || super::text::link_menu_hit_at(ctx, origin);
+                    if !claimed {
+                        if let Some(cursor) = text_body_at(ctx, origin) {
+                            store.selection = None;
+                            store.handle_hits = None;
+                            store.handle_grab = None;
+                            store.drag_origin = None;
+                            store.long_press_tap = false;
+                            store.touch = Some(TouchWait {
+                                message_id: cursor.message_id,
+                                origin,
+                                start: now,
+                                cancelled: false,
+                            });
+                            store.touch_id = Some(touch_id);
+                        }
+                    }
                 }
             }
         }

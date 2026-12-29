@@ -351,6 +351,7 @@ fn release(state: &mut State, pos: Pos2) {
 pub(super) fn prepare(
     ctx: &Context,
     field_id: Id,
+    layer_id: egui::LayerId,
     session_key: i64,
     field_rect: Rect,
     pill_rect: Rect,
@@ -358,6 +359,8 @@ pub(super) fn prepare(
     emoji_picker_open: bool,
 ) -> Prepared {
     let now = ctx.input(|input| input.time);
+    let hit_zone = field_id.with("composer_hit");
+    crate::ui::components::touch::note_hit_target(ctx, hit_zone, pill_rect, layer_id);
     let mut state = snapshot(ctx);
     if state.session_key != Some(session_key) {
         clear_selection(&mut state);
@@ -453,7 +456,16 @@ pub(super) fn prepare(
         state.pointer = Some(pos);
     }
 
-    let pressed_pos = touch_start.map(|(_, pos)| pos).or(mouse_press);
+    // 起点被上层浮层（Area / 菜单 / 弹窗 / 同层屏障）盖住时，这次按压归上层，
+    // 不能让输入框的原生触控状态机在背后抢格式钮 / 选区手柄，也不能清掉它的选区。
+    let pressed_pos = touch_start
+        .map(|(_, pos)| pos)
+        .or(mouse_press)
+        .filter(|pos| {
+            crate::ui::components::touch::raw_pointer_available(
+                ctx, *pos, hit_zone, hit_zone, layer_id,
+            )
+        });
     let touch_id = touch_start.map(|(id, _)| id);
     if let Some(pos) = pressed_pos {
         state.pending_tap = None;

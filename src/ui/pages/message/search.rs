@@ -131,6 +131,8 @@ pub struct SearchUiState {
     pub jump_date: Option<JumpDateState>,
     /// 搜索条 + 结果卡片在上一帧占的矩形：指针落在里面时消息列表不再吃滚轮 / 拖拽。
     pub overlay_rect: Option<Rect>,
+    /// 上一帧结果卡片实际占的矩形：下一帧在最上方补一块点击 / 拖动屏障。
+    results_block_rect: Option<Rect>,
     /// 点了消息区空白处后只收起结果卡片，搜索条 / 查询还在；再点搜索或输入框展开。
     pub results_collapsed: bool,
     focus_pending: bool,
@@ -150,6 +152,7 @@ impl SearchUiState {
         self.members_selected = None;
         self.jump_date = None;
         self.overlay_rect = None;
+        self.results_block_rect = None;
         self.results_collapsed = false;
         self.invalidate_results();
     }
@@ -169,17 +172,20 @@ impl SearchUiState {
         self.members_selected = None;
         self.jump_date = None;
         self.overlay_rect = None;
+        self.results_block_rect = None;
         self.results_collapsed = false;
     }
 
     /// 收起结果卡片（搜索条与查询保留，下次点搜索 / 点输入框再展开）。
     pub fn collapse_results(&mut self) {
         self.results_collapsed = true;
+        self.results_block_rect = None;
     }
 
     /// 展开结果卡片；焦点仍交给输入框，方便接着改关键词。
     pub fn expand_results(&mut self) {
         self.results_collapsed = false;
+        self.results_block_rect = None;
         self.focus_pending = true;
     }
 
@@ -473,6 +479,12 @@ pub fn bar(ui: &mut Ui, state: &mut SearchUiState, opts: BarOptions) -> SearchAc
     }
     let full = ui.available_rect_before_wrap();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(full.width().max(1.0), BAR_H), Sense::hover());
+    // 搜索条压在整个消息区上面：整条先挡住下层点击 / 拖动，输入框 / 按钮随后注册在屏障之上。
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
+        rect,
+        ui.scope_id().with("chat_search_bar_block"),
+    );
     // 指针落在搜索条 / 结果卡片上时消息列表不再接管滚轮与拖拽（见 message_view）。
     // 结果面板没展开（收起态）时只记搜索条这一段。
     state.overlay_rect = Some(rect);
@@ -499,7 +511,8 @@ pub fn bar(ui: &mut Ui, state: &mut SearchUiState, opts: BarOptions) -> SearchAc
     let prev_rect = take_control(&mut right, cy);
     // 命中计数「3/12」：贴着字段右侧、在上一 / 下一左边；没有结果时不占位。
     let counter_rect = (!state.hits.is_empty() && state.mode != SearchMode::Members).then(|| {
-        let rect = Rect::from_center_size(egui::pos2(right - 21.0, cy), Vec2::new(42.0, CONTROL_SIDE));
+        let rect =
+            Rect::from_center_size(egui::pos2(right - 21.0, cy), Vec2::new(42.0, CONTROL_SIDE));
         right = rect.left() - 4.0;
         rect
     });
@@ -511,11 +524,14 @@ pub fn bar(ui: &mut Ui, state: &mut SearchUiState, opts: BarOptions) -> SearchAc
         egui::pos2(field_left, cy - FIELD_H * 0.5),
         egui::pos2(field_right, cy + FIELD_H * 0.5),
     );
-    let clear_rect = state
-        .has_clear_action()
-        .then(|| Rect::from_center_size(egui::pos2(field_rect.right() - 12.0, cy), Vec2::splat(24.0)));
+    let clear_rect = state.has_clear_action().then(|| {
+        Rect::from_center_size(egui::pos2(field_rect.right() - 12.0, cy), Vec2::splat(24.0))
+    });
     let edit_rect = match clear_rect {
-        Some(clear) => Rect::from_min_max(field_rect.min, egui::pos2(clear.left() - 2.0, field_rect.max.y)),
+        Some(clear) => Rect::from_min_max(
+            field_rect.min,
+            egui::pos2(clear.left() - 2.0, field_rect.max.y),
+        ),
         None => field_rect,
     };
 
@@ -591,9 +607,7 @@ pub fn bar(ui: &mut Ui, state: &mut SearchUiState, opts: BarOptions) -> SearchAc
 
     let hint = match state.mode {
         SearchMode::Members => crate::i18n::tr("SearchMembers", "Search members"),
-        SearchMode::Text => {
-            crate::i18n::tr("AvatarPreviewSearchMessages", "Search messages")
-        }
+        SearchMode::Text => crate::i18n::tr("AvatarPreviewSearchMessages", "Search messages"),
         SearchMode::TextByMember => crate::i18n::tr("Search", "Search"),
     };
     let output = {
@@ -778,6 +792,15 @@ pub fn results(ui: &mut Ui, state: &mut SearchUiState, max_height: f32) -> Searc
     if !state.open {
         return SearchAction::None;
     }
+    // 结果卡片有自己的圆角 / 内边距 / 加载态：用上一帧量到的实际卡片矩形整块封口，
+    // 注册在卡片内容之前（卡片里的行按钮仍压在它之上）。
+    if let Some(rect) = state.results_block_rect.take() {
+        let _ = crate::ui::components::touch::block_rect(
+            ui,
+            rect,
+            ui.scope_id().with("chat_search_results_block"),
+        );
+    }
     if state.mode == SearchMode::Members {
         return member_results(ui, state, max_height);
     }
@@ -808,6 +831,7 @@ pub fn results(ui: &mut Ui, state: &mut SearchUiState, max_height: f32) -> Searc
                     theme::text_muted(),
                 );
             });
+            state.results_block_rect = Some(card.response.rect);
             extend_overlay(state, card.response.rect);
         }
         return SearchAction::None;
@@ -849,6 +873,7 @@ pub fn results(ui: &mut Ui, state: &mut SearchUiState, max_height: f32) -> Searc
                 }
             });
     });
+    state.results_block_rect = Some(card.response.rect);
     extend_overlay(state, card.response.rect);
     // 点中的那一行同时成为「当前结果」：否则上一 / 下一仍从旧位置出发，跳到的消息
     // 与高亮行对不上。
@@ -983,6 +1008,7 @@ fn member_results(ui: &mut Ui, state: &mut SearchUiState, max_height: f32) -> Se
                 }
             });
     });
+    state.results_block_rect = Some(card.response.rect);
     extend_overlay(state, card.response.rect);
     if let Some(index) = clicked_member {
         if state.select_member(index) {
@@ -1203,7 +1229,10 @@ impl JumpDateState {
 pub enum JumpDateAction {
     None,
     /// 选中了某一天（unix 为该日本地 00:00）。
-    Picked { chat_id: i64, unix_time: i64 },
+    Picked {
+        chat_id: i64,
+        unix_time: i64,
+    },
     Cancelled,
 }
 

@@ -802,6 +802,12 @@ pub(super) fn row_with_gutter(
                     ui.scope_id().with(("message-avatar", msg.id)),
                     egui::Sense::click(),
                 );
+                crate::ui::components::touch::note_hit_target(
+                    ui.ctx(),
+                    avatar_response.id,
+                    avatar_response.interact_rect,
+                    ui.layer_id(),
+                );
                 // 只有分组末行画头像：
                 // 连续同一个人发多条时，头像出现在气泡列最下面那一条，和发送者名一头一尾。
                 if group_end {
@@ -834,13 +840,25 @@ pub(super) fn row_with_gutter(
                                 sender_id: msg.sender_id,
                             },
                         );
-                    } else if ui.input(|input| {
-                        input.pointer.secondary_clicked()
-                            && input
+                    } else if ui
+                        .input(|input| {
+                            input
                                 .pointer
-                                .interact_pos()
-                                .is_some_and(|pos| avatar_rect.expand(2.0).contains(pos))
-                    }) && msg.sender_id != 0
+                                .secondary_clicked()
+                                .then(|| input.pointer.interact_pos())
+                                .flatten()
+                        })
+                        .is_some_and(|pos| {
+                            avatar_rect.expand(2.0).contains(pos)
+                                && crate::ui::components::touch::raw_pointer_available(
+                                    ui.ctx(),
+                                    pos,
+                                    avatar_response.id,
+                                    avatar_response.id,
+                                    ui.layer_id(),
+                                )
+                        })
+                        && msg.sender_id != 0
                     {
                         emit_message_event(
                             ui.ctx(),
@@ -1126,6 +1144,12 @@ fn secondary_click_pos(ui: &Ui, rect: egui::Rect) -> Option<egui::Pos2> {
 
 fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<egui::Pos2> {
     let ctx = ui.ctx();
+    crate::ui::components::touch::note_hit_target(
+        ctx,
+        response.id,
+        response.interact_rect,
+        response.layer_id,
+    );
     // 这次点击已经由正文里的可跳转实体消费（右击 / 长按链接弹实体菜单，
     // 右击 @用户名 / 日期执行原动作）：不能再弹消息右键菜单。
     if text::entity_consumed_click(ctx) || poll::consumed_option_menu(ctx) {
@@ -1142,9 +1166,7 @@ fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<e
     let over_row = response.hovered()
         || pointer_pos.is_some_and(|pos| {
             rect.contains(pos)
-                && ctx
-                    .layer_id_at(pos)
-                    .is_none_or(|layer| layer == response.layer_id)
+                && crate::ui::components::touch::layer_owns_point(ctx, pos, response.layer_id)
         });
     if !over_row {
         return None;
@@ -1157,7 +1179,11 @@ fn context_pos(ui: &Ui, rect: egui::Rect, response: &egui::Response) -> Option<e
         }
         return crate::ui::components::touch::tap_in_rect(ctx, rect, response.layer_id);
     }
-    secondary_click_pos(ui, rect)?;
+    let pos = secondary_click_pos(ui, rect)?;
+    if !crate::ui::components::touch::surface_owns_pointer(ctx, pos, response.id, response.layer_id)
+    {
+        return None;
+    }
     Some(pointer_pos.unwrap_or_else(|| rect.center()))
 }
 
@@ -1408,6 +1434,12 @@ fn album_row(
                     ui.scope_id().with(("message-avatar", first.id)),
                     egui::Sense::click(),
                 );
+                crate::ui::components::touch::note_hit_target(
+                    ui.ctx(),
+                    avatar_response.id,
+                    avatar_response.interact_rect,
+                    ui.layer_id(),
+                );
                 note_avatar_rect(ui.ctx(), first.id, avatar_rect);
                 if first.sender_deleted {
                     // 发送者已注销 / 空账户：消息行头像画幽灵图标
@@ -1435,13 +1467,25 @@ fn album_row(
                             sender_id: first.sender_id,
                         },
                     );
-                } else if ui.input(|input| {
-                    input.pointer.secondary_clicked()
-                        && input
+                } else if ui
+                    .input(|input| {
+                        input
                             .pointer
-                            .interact_pos()
-                            .is_some_and(|pos| avatar_rect.expand(2.0).contains(pos))
-                }) && first.sender_id != 0
+                            .secondary_clicked()
+                            .then(|| input.pointer.interact_pos())
+                            .flatten()
+                    })
+                    .is_some_and(|pos| {
+                        avatar_rect.expand(2.0).contains(pos)
+                            && crate::ui::components::touch::raw_pointer_available(
+                                ui.ctx(),
+                                pos,
+                                avatar_response.id,
+                                avatar_response.id,
+                                ui.layer_id(),
+                            )
+                    })
+                    && first.sender_id != 0
                 {
                     emit_message_event(
                         ui.ctx(),

@@ -550,7 +550,8 @@ fn secondary_click_position(ui: &Ui, rect: Rect) -> Option<Pos2> {
     let (clicked, position) = ui.input(|input| {
         (
             input.pointer.button_clicked(egui::PointerButton::Secondary),
-            input.pointer.latest_pos(),
+            // 用交互坐标：触控/无悬停事件（latest_pos 为空）时也要能落在右键的格子上。
+            input.pointer.interact_pos(),
         )
     });
     let position = position?;
@@ -581,6 +582,7 @@ fn draw_sticker_menu(ui: &mut Ui, state: &mut PickerState) {
         .inner_margin(egui::Margin::same(MENU_PADDING as i8));
     let mut open = true;
     let mut choice = None;
+    super::paint::show_popup_catcher(ui.ctx(), popup_id.with("outside_catcher"));
     egui::Popup::new(
         popup_id,
         ui.ctx().clone(),

@@ -278,6 +278,21 @@ pub fn profile_page_with_state(
     // 停靠后的昵称上面，看起来像「多出来的一块把效果盖掉了」。
     profile_top_fade(ui, page, view, settings, progress);
 
+    // 顶部栏与吸顶标签栏都浮在滚动内容之上：先登记整区不可穿透面，
+    // 再画返回 / 身份列 / 更多与标签按钮（子控件压在屏障之上）。
+    // 不这样做时点在栏内空白处会落到滚到后面的资料卡按钮 / 链接上。
+    if progress > 0.001 {
+        let top_bar_block = egui::Rect::from_min_max(
+            page.min,
+            egui::pos2(page.right(), view.top() + PROFILE_BAR_H),
+        );
+        let _ = crate::ui::components::touch::block_rect(
+            ui,
+            top_bar_block,
+            ui.scope_id().with("profile_top_bar_block"),
+        );
+    }
+
     // 吸顶判断：内联标签栏滚到固定停靠点（顶部栏下沿 + 容器 py-2）后交给吸顶层。
     // 阈值与吸顶条位置用同一个固定停靠点、不随 progress 滑动：滚动早期吸顶条
     // 会出现得比内联条还早，两条同时被用户看到（重复分类栏）。
@@ -296,6 +311,11 @@ pub fn profile_page_with_state(
         let bar_area = Rect::from_min_size(
             Pos2::new(strip.left() + 16.0, strip.top() + TAB_BAR_PAD_Y),
             Vec2::new((strip.width() - 32.0).max(1.0), bar_h),
+        );
+        let _ = crate::ui::components::touch::block_rect(
+            ui,
+            strip,
+            ui.scope_id().with("profile_sticky_tab_block"),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar_area));
         let (click2, _) = folder_bar::chat_bar(

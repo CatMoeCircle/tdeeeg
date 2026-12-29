@@ -926,10 +926,10 @@ pub fn show(
         crate::ui::card_top_corners(ui.ctx()),
         theme::message_top_glass_tint(),
     );
-    ui.interact(
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
         header_band,
         ui.scope_id().with("chat_header_band_block"),
-        Sense::click(),
     );
     let info = HeaderInfo {
         title: data.title,
@@ -1028,9 +1028,14 @@ pub fn show(
         let top = ui.available_rect_before_wrap().top();
         let left = ui.max_rect().left() + 8.0;
         let right = ui.max_rect().right() - 8.0;
-        ui.allocate_rect(
-            egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, top + 40.0)),
-            Sense::hover(),
+        let band = egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, top + 40.0));
+        ui.allocate_rect(band, Sense::hover());
+        // 话题栏浮在消息列表之上：整条 (含圆角外沿) 必须先挡住点击 / 拖动，
+        // 再由话题栏自己的按钮和标签压在屏障之上。
+        let _ = crate::ui::components::touch::block_rect(
+            ui,
+            band,
+            ui.scope_id().with("chat_topic_top_block"),
         );
         let island =
             egui::Rect::from_min_max(egui::pos2(left, top + 4.0), egui::pos2(right, top + 36.0));
@@ -1083,10 +1088,10 @@ pub fn show(
     // 上一帧的置顶卡矩形：半透明卡片下能看到气泡，但点击应落在卡片上。
     if let Some(previous_card) = data.previous_top_card {
         if previous_card.width() > 1.0 {
-            ui.interact(
+            let _ = crate::ui::components::touch::block_rect(
+                ui,
                 previous_card,
                 ui.scope_id().with("chat_top_card_block"),
-                Sense::click(),
             );
         }
     }
@@ -1244,10 +1249,10 @@ pub fn show(
                 .max_rect(band)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        band_ui.interact(
+        let _ = crate::ui::components::touch::block_rect(
+            &band_ui,
             band,
             band_ui.scope_id().with("chat_bottom_band_block"),
-            Sense::click(),
         );
         let ui = &mut band_ui;
         // 底部话题栏：输入条上面一条 32pt island。
@@ -1632,6 +1637,13 @@ fn topic_rail(ui: &mut Ui, rect: Rect, vertical: bool, data: &MessageViewData<'_
         egui::Stroke::new(1.0, theme::divider()),
         egui::StrokeKind::Inside,
     );
+    // 整条话题栏先占一块点击 / 拖动屏障：标签之间的空白、圆角边缘也不能
+    // 透到下面的消息实体；切换钮 / 标签在屏障之后注册，仍可正常点击。
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
+        rect,
+        ui.scope_id().with("chat_topic_rail_block"),
+    );
     // 切换按钮：竖排占顶部 72x32，横排占最左 40x32。
     let button = if vertical {
         egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 32.0))
@@ -1740,10 +1752,10 @@ fn topic_sidebar(
         );
     }
     // 先登记整块热区，拦住下层消息区的点击。
-    ui.interact(
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
         rect,
         ui.scope_id().with("topic_sidebar_block"),
-        Sense::click(),
     );
     // 整页模式内容贴边（行自己留内距）；宽屏侧栏再缩 8pt，行胶囊才不贴面板边。
     let inner = if page { rect } else { rect.shrink(8.0) };

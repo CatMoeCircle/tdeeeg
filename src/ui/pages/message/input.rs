@@ -928,6 +928,7 @@ pub fn bar_with_context(
     let touch_prepared = composer_touch::prepare(
         ui.ctx(),
         field_id,
+        ui.layer_id(),
         context.session_key,
         field_rect,
         pill,
@@ -961,6 +962,10 @@ pub fn bar_with_context(
     // 判断「开始拖动/点选」，它对右键按下同样为真，于是右击会把光标挪到点击处、
     // 顺手清掉选区——表现为「右击后选中的文字没了，格式菜单也拿不到区间」。
     // 只有右击落在输入框上才算：否则在消息区右击也会弹出格式菜单。
+    // 输入条本身装在底部浮层带里，先登记这块原始指针热区，再按上层屏障 / Area 归属过滤：
+    // 弹窗、菜单或别的浮层盖住输入框时，右键不能隔着它们打开输入格式菜单。
+    let format_zone = field_id.with("format_menu_hit");
+    crate::ui::components::touch::note_hit_target(ui.ctx(), format_zone, pill, ui.layer_id());
     let right_click = if context.formatting {
         ui.input(|input| {
             input
@@ -969,7 +974,16 @@ pub fn bar_with_context(
                 .then(|| input.pointer.interact_pos())
         })
         .flatten()
-        .filter(|pos| pill.contains(*pos))
+        .filter(|pos| {
+            pill.contains(*pos)
+                && crate::ui::components::touch::raw_pointer_available(
+                    ui.ctx(),
+                    *pos,
+                    format_zone,
+                    format_zone,
+                    ui.layer_id(),
+                )
+        })
     } else {
         None
     };

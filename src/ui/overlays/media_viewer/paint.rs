@@ -9,16 +9,16 @@ use super::gesture::{
 use super::immersive::draw_immersive_controls;
 use super::state::{
     ui_hold, zoom_after_scroll, Action, AlbumMediaKind, ImageAction, ImageAlbum, ImageSwitch,
-    ImageTouch, ImageTouchAxis, ImageView, ImageViewerState, PendingImageSwitch, View,
-    ViewerState, IDLE_TIMEOUT, MIN_ZOOM,
+    ImageTouch, ImageTouchAxis, ImageView, ImageViewerState, PendingImageSwitch, View, ViewerState,
+    IDLE_TIMEOUT, MIN_ZOOM,
 };
 use super::toolbar::{
     circle_button, circle_button_sized, draw_controls, format_rate, stage_button,
 };
+use crate::theme;
 use crate::ui::components::page_swipe::{
     self, ease_out_quint, Axis, VelocityTracker, TOUCH_SLOP_PX,
 };
-use crate::theme;
 use crate::ui::components::{avatars, icons, widgets};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
@@ -42,11 +42,10 @@ fn draw_gpu_video(ui: &Ui, rect: Rect) {
                 crate::tdlib::media::android_surface::report_paint_error(&error);
             }
         });
-        ui.painter()
-            .add(egui::Shape::Callback(egui::PaintCallback {
-                rect,
-                callback: Arc::new(callback),
-            }));
+        ui.painter().add(egui::Shape::Callback(egui::PaintCallback {
+            rect,
+            callback: Arc::new(callback),
+        }));
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -294,8 +293,7 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                             }
                             let controls = match view.style {
                                 crate::settings::appearance::VideoPlayerStyle::Classic => {
-                                    let width =
-                                        (screen.width() * 0.92).min(400.0).max(240.0);
+                                    let width = (screen.width() * 0.92).min(400.0).max(240.0);
                                     Rect::from_min_size(
                                         egui::pos2(
                                             screen.center().x - width * 0.5,
@@ -325,9 +323,7 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                                 ));
                             }
                         }
-                        let waiting = !view.hdr_frame_ready
-                            || view.loading
-                            || view.buffering < 100;
+                        let waiting = !view.hdr_frame_ready || view.loading || view.buffering < 100;
                         if waiting {
                             occluders.push(Rect::from_center_size(
                                 screen.center() + Vec2::new(0.0, 5.0),
@@ -395,6 +391,12 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                                 .or_else(|| input.pointer.latest_pos()),
                         )
                     });
+                    crate::ui::components::touch::note_hit_target(
+                        ui.ctx(),
+                        response.id,
+                        response.interact_rect,
+                        response.layer_id,
+                    );
                     let allow_start = !state.key_hold.is_busy();
                     let on_stage = view.error.is_none()
                         && origin.is_some_and(|origin| {
@@ -566,18 +568,21 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
                 } else {
                     view.load_percent
                 };
-                let label =
-                    match percent {
-                        Some(percent) if percent < 100 => crate::i18n::tr_owned("own.overlays.buffering")
-                            .replacen("{}", &percent.clamp(0, 100).to_string(), 1),
-                        // seek/卡顿的等待：下载百分比可能已经 100%（整体下完但目标
-                        // 位置还没就绪），不要写成「正在解码」误导用户。
-                        _ if view.loading => crate::i18n::tr_owned("own.overlays.buffering_2").to_owned(),
-                        // 文件已下载完但首帧还没解出来：不要继续显示 100%，
-                        // 否则看起来像「卡在 100%」。
-                        Some(_) => crate::i18n::tr_owned("own.overlays.decoding").to_owned(),
-                        None => crate::i18n::tr("Loading", "Loading").to_owned(),
-                    };
+                let label = match percent {
+                    Some(percent) if percent < 100 => crate::i18n::tr_owned(
+                        "own.overlays.buffering",
+                    )
+                    .replacen("{}", &percent.clamp(0, 100).to_string(), 1),
+                    // seek/卡顿的等待：下载百分比可能已经 100%（整体下完但目标
+                    // 位置还没就绪），不要写成「正在解码」误导用户。
+                    _ if view.loading => {
+                        crate::i18n::tr_owned("own.overlays.buffering_2").to_owned()
+                    }
+                    // 文件已下载完但首帧还没解出来：不要继续显示 100%，
+                    // 否则看起来像「卡在 100%」。
+                    Some(_) => crate::i18n::tr_owned("own.overlays.decoding").to_owned(),
+                    None => crate::i18n::tr("Loading", "Loading").to_owned(),
+                };
                 ui.painter().text(
                     center + Vec2::new(0.0, 26.0),
                     Align2::CENTER_CENTER,
@@ -592,43 +597,43 @@ pub fn show(ui: &mut Ui, view: &View, state: &mut ViewerState) -> Vec<Action> {
             if view.subtitle_image.is_none() && !view.subtitle_is_ass {
                 if let Some(subtitle) = view
                     .subtitle_text
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-            {
-                let lines: Vec<&str> = subtitle
-                    .lines()
-                    .filter(|line| !line.trim().is_empty())
-                    .collect();
-                let line_height = 26.0;
-                let bottom = chrome.bottom() - 96.0;
-                let font = FontId::proportional(20.0);
-                for (index, line) in lines.iter().enumerate() {
-                    let y = bottom - line_height * (lines.len() - 1 - index) as f32;
-                    let center = egui::pos2(stage.center().x, y);
-                    // 画面明暗不定：先描一圈暗边再画白字，任何底色都看得清。
-                    for offset in [
-                        Vec2::new(-1.5, 0.0),
-                        Vec2::new(1.5, 0.0),
-                        Vec2::new(0.0, -1.5),
-                        Vec2::new(0.0, 1.5),
-                    ] {
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                {
+                    let lines: Vec<&str> = subtitle
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .collect();
+                    let line_height = 26.0;
+                    let bottom = chrome.bottom() - 96.0;
+                    let font = FontId::proportional(20.0);
+                    for (index, line) in lines.iter().enumerate() {
+                        let y = bottom - line_height * (lines.len() - 1 - index) as f32;
+                        let center = egui::pos2(stage.center().x, y);
+                        // 画面明暗不定：先描一圈暗边再画白字，任何底色都看得清。
+                        for offset in [
+                            Vec2::new(-1.5, 0.0),
+                            Vec2::new(1.5, 0.0),
+                            Vec2::new(0.0, -1.5),
+                            Vec2::new(0.0, 1.5),
+                        ] {
+                            ui.painter().text(
+                                center + offset,
+                                Align2::CENTER_CENTER,
+                                *line,
+                                font.clone(),
+                                Color32::from_black_alpha(210),
+                            );
+                        }
                         ui.painter().text(
-                            center + offset,
+                            center,
                             Align2::CENTER_CENTER,
                             *line,
                             font.clone(),
-                            Color32::from_black_alpha(210),
+                            Color32::WHITE,
                         );
                     }
-                    ui.painter().text(
-                        center,
-                        Align2::CENTER_CENTER,
-                        *line,
-                        font.clone(),
-                        Color32::WHITE,
-                    );
-                }
                 }
             }
 
@@ -1167,8 +1172,7 @@ const DISMISS_COMMIT_DISTANCE: f32 = 120.0;
 const DISMISS_FLING_VELOCITY: f32 = 1_000.0;
 
 fn album_strip_allowed(view: &ImageView<'_>, screen: Rect) -> bool {
-    view.album.is_some()
-        && !(cfg!(target_os = "android") && screen.width() > screen.height())
+    view.album.is_some() && !(cfg!(target_os = "android") && screen.width() > screen.height())
 }
 
 fn album_strip_band(screen: Rect, chrome: Rect) -> Rect {
@@ -1214,11 +1218,7 @@ fn step_target(view: &ImageView<'_>, direction: i8) -> Option<usize> {
     (target != view.index).then_some(target)
 }
 
-fn prepare_step_switch(
-    state: &mut ImageViewerState,
-    view: &ImageView<'_>,
-    direction: i8,
-) -> bool {
+fn prepare_step_switch(state: &mut ImageViewerState, view: &ImageView<'_>, direction: i8) -> bool {
     if state.dismiss_motion.is_some() || state.pending_switch.is_some() {
         return false;
     }
@@ -1309,12 +1309,8 @@ fn advance_image_state(
                     strip_start,
                 } => {
                     state.page_offset = new_page_start;
-                    state.page_motion = Some(Motion::new(
-                        new_page_start,
-                        0.0,
-                        now,
-                        duration.max(0.001),
-                    ));
+                    state.page_motion =
+                        Some(Motion::new(new_page_start, 0.0, now, duration.max(0.001)));
                     strip_start
                 }
                 ImageSwitch::Step {
@@ -1323,12 +1319,7 @@ fn advance_image_state(
                 } => {
                     let start = direction as f32 * stage.width();
                     state.page_offset = start;
-                    state.page_motion = Some(Motion::new(
-                        start,
-                        0.0,
-                        now,
-                        duration.max(0.001),
-                    ));
+                    state.page_motion = Some(Motion::new(start, 0.0, now, duration.max(0.001)));
                     0.0
                 }
                 ImageSwitch::Fade {
@@ -1337,12 +1328,7 @@ fn advance_image_state(
                 } => {
                     state.page_offset = 0.0;
                     state.image_fade = 0.0;
-                    state.fade_motion = Some(Motion::new(
-                        0.0,
-                        1.0,
-                        now,
-                        duration.max(0.001),
-                    ));
+                    state.fade_motion = Some(Motion::new(0.0, 1.0, now, duration.max(0.001)));
                     strip_start
                 }
             };
@@ -1350,8 +1336,7 @@ fn advance_image_state(
                 start_album_motion(state, view, pending.from_message_id, strip_start, now);
             }
         } else if state.page_offset.abs() > 0.5 {
-            let duration =
-                page_swipe::settle_seconds(state.page_offset.abs(), stage.width(), 0.0);
+            let duration = page_swipe::settle_seconds(state.page_offset.abs(), stage.width(), 0.0);
             state.page_motion = Some(Motion::new(state.page_offset, 0.0, now, duration));
         }
     }
@@ -1407,11 +1392,7 @@ fn advance_image_state(
     if let Some(mut motion) = state.album_presence_motion {
         state.album_presence = motion.sample(now);
         if motion.done() {
-            state.album_presence = if state.album_visible_target {
-                1.0
-            } else {
-                0.0
-            };
+            state.album_presence = if state.album_visible_target { 1.0 } else { 0.0 };
             state.album_presence_motion = None;
         }
     }
@@ -1456,9 +1437,7 @@ fn raw_touches(ctx: &egui::Context) -> Vec<RawTouch> {
             .events
             .iter()
             .filter_map(|event| match event {
-                egui::Event::Touch {
-                    id, phase, pos, ..
-                } => Some(RawTouch {
+                egui::Event::Touch { id, phase, pos, .. } => Some(RawTouch {
                     id: *id,
                     phase: *phase,
                     pos: *pos,
@@ -1549,21 +1528,19 @@ fn finish_dismiss_touch(
     let height = height.max(1.0);
     let offset = state.dismiss_offset;
     let direction = offset.signum();
-    let fast = velocity.y.abs() >= DISMISS_FLING_VELOCITY
-        && velocity.y * direction > 0.0;
+    let fast = velocity.y.abs() >= DISMISS_FLING_VELOCITY && velocity.y * direction > 0.0;
     let commit = phase == TouchPhase::End
         && direction != 0.0
         && (offset.abs() >= DISMISS_COMMIT_DISTANCE || fast);
     if commit {
         let target = direction * height * 0.68;
         let remaining = (target - offset).abs();
-        let duration = page_swipe::settle_seconds(remaining, height, velocity.y)
-            .clamp(0.12, 0.34);
+        let duration = page_swipe::settle_seconds(remaining, height, velocity.y).clamp(0.12, 0.34);
         state.dismiss_motion = Some(Motion::new(offset, target, now, duration));
         state.close_after_dismiss = true;
     } else {
-        let duration = page_swipe::settle_seconds(offset.abs(), height, velocity.y)
-            .clamp(0.10, 0.32);
+        let duration =
+            page_swipe::settle_seconds(offset.abs(), height, velocity.y).clamp(0.10, 0.32);
         if offset.abs() > 0.5 {
             state.dismiss_motion = Some(Motion::new(offset, 0.0, now, duration));
         } else {
@@ -1603,10 +1580,8 @@ fn process_image_touch(
         Pos2::new(screen.right(), (chrome.top() + 56.0).min(screen.bottom())),
     );
     let (previous, next) = image_nav_buttons(chrome);
-    let retry = Rect::from_center_size(
-        stage.center() + Vec2::new(0.0, 20.0),
-        Vec2::new(92.0, 34.0),
-    );
+    let retry =
+        Rect::from_center_size(stage.center() + Vec2::new(0.0, 20.0), Vec2::new(92.0, 34.0));
     let ui_visible = state.ui_visible;
     let blocked = |pos: Pos2| {
         if !ui_visible {
@@ -1663,12 +1638,7 @@ fn process_image_touch(
                 );
                 let base = fit_inside(stage, size);
                 state.zoom = zoom;
-                state.offset = clamp_pan_offset(
-                    stage,
-                    base,
-                    zoom,
-                    offset + info.translation_delta,
-                );
+                state.offset = clamp_pan_offset(stage, base, zoom, offset + info.translation_delta);
             }
         }
         state.touch();
@@ -1766,8 +1736,7 @@ fn process_image_touch(
                         let limit = stage.height() * 0.62;
                         let damped = if dy.abs() > limit {
                             let sign = dy.signum();
-                            sign * (limit
-                                + rubber_band(dy.abs() - limit, stage.height() * 0.28))
+                            sign * (limit + rubber_band(dy.abs() - limit, stage.height() * 0.28))
                         } else {
                             dy
                         };
@@ -1822,13 +1791,9 @@ fn process_image_touch(
                         now,
                         actions,
                     ),
-                    ImageTouchAxis::Dismiss => finish_dismiss_touch(
-                        state,
-                        stage.height(),
-                        velocity,
-                        sample.phase,
-                        now,
-                    ),
+                    ImageTouchAxis::Dismiss => {
+                        finish_dismiss_touch(state, stage.height(), velocity, sample.phase, now)
+                    }
                     ImageTouchAxis::Pan => {
                         if sample.phase == TouchPhase::End
                             && velocity.length() > 180.0
@@ -1887,12 +1852,7 @@ fn page_image_rect(
     )
 }
 
-fn paint_image_texture(
-    ui: &Ui,
-    texture: &egui::TextureHandle,
-    rect: Rect,
-    alpha: f32,
-) {
+fn paint_image_texture(ui: &Ui, texture: &egui::TextureHandle, rect: Rect, alpha: f32) {
     let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
     ui.painter().image(
         texture.id(),
@@ -1912,11 +1872,7 @@ fn album_layout_for_state(
     let Some(album) = view.album.as_ref() else {
         return Vec::new();
     };
-    let aspects: Vec<f32> = album
-        .items
-        .iter()
-        .map(|item| item.aspect_ratio)
-        .collect();
+    let aspects: Vec<f32> = album.items.iter().map(|item| item.aspect_ratio).collect();
     let fallback = album.current.min(aspects.len().saturating_sub(1));
     let current = album_position(album, view.message_id).unwrap_or(fallback);
 
@@ -2132,14 +2088,7 @@ pub fn show_image(
                 chrome.bottom() - 16.0
             };
             let caption = if state.ui_visible {
-                CaptionCard::layout(
-                    ui,
-                    stage,
-                    view.caption,
-                    caption_bottom,
-                    CAPTION_MAX_W,
-                    true,
-                )
+                CaptionCard::layout(ui, stage, view.caption, caption_bottom, CAPTION_MAX_W, true)
             } else {
                 None
             };
@@ -2210,8 +2159,9 @@ pub fn show_image(
                                 },
                             )
                         });
-                        let over_caption =
-                            caption.as_ref().is_some_and(|card| card.card.contains(pointer));
+                        let over_caption = caption
+                            .as_ref()
+                            .is_some_and(|card| card.card.contains(pointer));
                         let over_strip = strip_allowed
                             && state.album_presence > 0.05
                             && strip_band.contains(pointer);
@@ -2272,8 +2222,7 @@ pub fn show_image(
 
                 let zoomed = zoomed_rect(stage, size, state.zoom, state.offset);
                 let image = Rect::from_center_size(
-                    zoomed.center()
-                        + Vec2::new(state.page_offset, state.dismiss_offset),
+                    zoomed.center() + Vec2::new(state.page_offset, state.dismiss_offset),
                     zoomed.size() * dismiss_scale,
                 );
                 paint_image_texture(ui, texture, image, state.image_fade);
@@ -2350,19 +2299,18 @@ pub fn show_image(
                         .interact_pointer_pos()
                         .filter(|pos| stage.contains(*pos))
                         .unwrap_or(image.center());
-                    let (to_zoom, to_offset) =
-                        if state.zoom > MIN_ZOOM + 0.001 {
-                            (MIN_ZOOM, Vec2::ZERO)
-                        } else {
-                            zoom_around(
-                                stage,
-                                size,
-                                state.zoom,
-                                state.offset,
-                                DOUBLE_TAP_ZOOM,
-                                anchor,
-                            )
-                        };
+                    let (to_zoom, to_offset) = if state.zoom > MIN_ZOOM + 0.001 {
+                        (MIN_ZOOM, Vec2::ZERO)
+                    } else {
+                        zoom_around(
+                            stage,
+                            size,
+                            state.zoom,
+                            state.offset,
+                            DOUBLE_TAP_ZOOM,
+                            anchor,
+                        )
+                    };
                     state.zoom_motion = Some(ZoomMotion::new(
                         state.zoom,
                         to_zoom,
@@ -2489,15 +2437,7 @@ pub fn show_image(
                 let _ = caption;
             }
 
-            paint_album_strip(
-                ui,
-                view,
-                state,
-                stage,
-                strip_band,
-                now,
-                &mut actions,
-            );
+            paint_album_strip(ui, view, state, stage, strip_band, now, &mut actions);
         });
     if state.is_animating() {
         ctx.request_repaint();

@@ -30,6 +30,19 @@ use super::model::{
 };
 use super::skin::draw_skin_popover;
 
+/// 右键菜单打开期间的整屏命中面：菜单条目在上层照常命中，菜单外点击被这里接住，
+/// 只关闭菜单，不落到下一层面板或页面上。登记顺序必须先于菜单 Area。
+pub(super) fn show_popup_catcher(ctx: &egui::Context, id: Id) {
+    let viewport = ctx.viewport_rect();
+    egui::Area::new(id)
+        .fixed_pos(viewport.min)
+        .constrain(false)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            ui.allocate_exact_size(viewport.size(), Sense::click());
+        });
+}
+
 /// Render inline. Actions are returned in occurrence order.
 pub fn show(ui: &mut Ui, state: &mut PickerState, options: &PickerOptions<'_>) -> Vec<Action> {
     let width = options
@@ -83,25 +96,37 @@ pub fn show_overlay(
         }
         placed
     };
+    let id = Id::unique(("emoji-picker-overlay", state.host));
+    // 面板打开期间用同层整屏命中面接住外部按压：点外面只关面板，
+    // 不再同时触发后面的会话行 / 消息按钮（无色透明，不改现有外观）。
+    // 先登记命中面，再登记面板：两者同一 Foreground 栈时面板在上，
+    // 面板自己的按钮、贴纸右键菜单和肤色弹层都保持原命中优先级。
+    egui::Area::new(id.with("outside_catcher"))
+        .fixed_pos(viewport.min)
+        .constrain(false)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            ui.allocate_exact_size(viewport.size(), Sense::click());
+        });
+
     let mut actions = Vec::new();
     let pointer = ctx.input(|input| input.pointer.clone());
     if pointer.any_pressed() && state.last_panel_rect.is_some() {
-        let pos = pointer.latest_pos().unwrap_or(Pos2::ZERO);
-        let inside_panel = placed.rect.contains(pos);
-        let inside_skin = state
-            .skin_popover_rect
-            .is_some_and(|rect| rect.contains(pos));
-        // 触发按钮本身不算「点空白」：点表情钮是开关，交给输入条派发 toggle，
-        // 否则这里先 Close、同帧输入条又把它重新打开（看起来关不掉）。
-        let on_anchor = state
-            .anchor
-            .is_some_and(|anchor| anchor.expand(10.0).contains(pos));
-        if !inside_panel && !inside_skin && !on_anchor {
-            actions.push(Action::Close);
+        // 触屏点在 press 帧没有最新悬停位置（latest_pos 为 None），必须用本次
+        // 交互坐标；否则面板内点分类/搜索也会被当成「点外面」而关闭。
+        if let Some(pos) = pointer.interact_pos() {
+            let inside_panel = placed.rect.contains(pos);
+            let inside_skin = state
+                .skin_popover_rect
+                .is_some_and(|rect| rect.contains(pos));
+            // 命中面已经接住外部点击（包括触发按钮本身）：这里只负责关面板，
+            // 触发按钮不会同帧再次派发 toggle。
+            if !inside_panel && !inside_skin {
+                actions.push(Action::Close);
+            }
         }
     }
 
-    let id = Id::unique(("emoji-picker-overlay", state.host));
     let area = egui::Area::new(id)
         .fixed_pos(placed.rect.min)
         // 位置已经由 placement / 移动端抽屉自己夹在视口内；关掉 Area 的首次 sizing-pass
@@ -647,7 +672,10 @@ fn draw_search(ui: &mut Ui, state: &mut PickerState, options: &PickerOptions<'_>
             .margin(egui::Margin::ZERO)
             .align(Align2::LEFT_CENTER)
             .desired_width(edit_rect.width())
-            .hint_text(crate::i18n::tr("emojiPanel.search", "own.common.search_emoji")),
+            .hint_text(crate::i18n::tr(
+                "emojiPanel.search",
+                "own.common.search_emoji",
+            )),
     );
     if response.changed() {
         state.generation = state.generation.wrapping_add(1).max(1);

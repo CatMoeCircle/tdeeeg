@@ -108,6 +108,21 @@ impl FolderSwipe {
             };
             match phase {
                 egui::TouchPhase::Start => {
+                    // 起手落在上层壳层屏障（页头 / 标题行 / 底栏）或更高 Area 浮层上时，
+                    // 不建立分组滑动手势，避免在浮层上横滑却切走背后的分组。
+                    let blocked = crate::ui::components::touch::pointer_blocked_for_layer(
+                        ctx,
+                        pos,
+                        egui::LayerId::background(),
+                        None,
+                    ) || !crate::ui::components::touch::layer_owns_point(
+                        ctx,
+                        pos,
+                        egui::LayerId::background(),
+                    );
+                    if blocked {
+                        continue;
+                    }
                     self.start_touch(id, pos, now, list_rect, header_bottom, active, count);
                 }
                 egui::TouchPhase::Move => {

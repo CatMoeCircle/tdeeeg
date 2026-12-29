@@ -114,6 +114,16 @@ fn vertical_gesture_start_in(ctx: &egui::Context, rect: Rect) -> Option<Pos2> {
     })
 }
 
+/// 当前触摸手势的起点（不管方向是否已经锁定）。
+fn active_gesture_start(ctx: &egui::Context) -> Option<Pos2> {
+    advance_frame(ctx);
+    ctx.data(|data| {
+        data.get_temp::<Gesture>(gesture_id())
+            .filter(|gesture| gesture.active)
+            .map(|gesture| gesture.start)
+    })
+}
+
 /// 创建一个启用触控拖拽的纵向滚动区（仍用传入的 `id_salt` 标识）。
 pub fn vertical(id_salt: impl egui::AsIdSalt) -> ScrollArea {
     ScrollArea::vertical()
@@ -140,6 +150,12 @@ pub fn prepare_excluding(
 ) {
     let ctx = ui.ctx();
     let rect = ui.available_rect_before_wrap();
+    // 登记滚动区自己的原始触控热区：后面判「起手是否被屏障盖住」时要区分
+    // 盖在滚动区上的浮层屏障、与滚动区内部的祖先屏障（如搜索结果卡）。
+    let zone = ui
+        .make_persistent_id(egui::IdSalt::new(&id_salt))
+        .with("drag_zone");
+    crate::ui::components::touch::note_hit_target(ctx, zone, rect, ui.layer_id());
     let Some(start) = vertical_gesture_start_in(ctx, rect) else {
         return;
     };
@@ -158,16 +174,30 @@ pub fn claim_vertical_drag(ui: &Ui, id_salt: impl egui::AsIdSalt) {
 fn claim_drag(ui: &Ui, id_salt: impl egui::AsIdSalt) {
     let ctx = ui.ctx();
     let rect = ui.available_rect_before_wrap();
-    // 上层浮层（Area / 模态）盖住落点时，不应滚动背后的页面。
+    let scroll_id = ui.make_persistent_id(IdSalt::new(&id_salt));
+    let zone = scroll_id.with("drag_zone");
+    crate::ui::components::touch::note_hit_target(ctx, zone, rect, ui.layer_id());
+    // 起手点必须真的落在这个滚动表面上：
+    // - 起手在页头 / 置顶卡 / 底栏等同层整区屏障内时不接管（否则原始 Touch 仲裁会
+    //   绕过 egui 的拖拽命中，手指在顶栏上竖滑仍滚走背后的消息）；
+    // - 上层 Area / 模态盖住起点时同样不接管。用按下的起点而不是当前指针，
+    //   否则滑动过程中指针划过别的浮层就会把正在进行的滚动打断。
+    let point = active_gesture_start(ctx)
+        .or_else(|| ctx.input(|input| input.pointer.interact_pos()))
+        .unwrap_or(rect.center());
+    if crate::ui::components::touch::pointer_blocked_for_layer(
+        ctx,
+        point,
+        ui.layer_id(),
+        Some(zone),
+    ) {
+        return;
+    }
     if ctx
-        .layer_id_at(
-            ctx.input(|input| input.pointer.interact_pos())
-                .unwrap_or(rect.center()),
-        )
+        .layer_id_at(point)
         .is_some_and(|layer| layer != ui.layer_id())
     {
         return;
     }
-    let scroll_id = ui.make_persistent_id(IdSalt::new(id_salt));
     ctx.set_dragged_id(scroll_id.with("area"));
 }

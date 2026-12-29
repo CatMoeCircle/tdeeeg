@@ -918,17 +918,28 @@ pub fn show(
     // 页头区域不接收列表的点击（否则会误点到底下被盖住的行）。
     // 没有展开条时列表行可以滚到标题行背后，所以拦截区要连同标题行一起盖住；
     // 展开条显示时保留原 header_rect（展开条头像的点击先于拦截区注册，不能被抢走）。
-    let header_block = if title_h > 0.0 && story_h <= 0.5 {
+    let header_block = if story_h <= 0.5 {
         // 状态栏留白 + 标题行 + 搜索 / 分组页头整块拦截，避免点空白时误触滚到后面的会话行。
         Rect::from_min_max(panel.min, header_rect.max)
     } else {
         header_rect
     };
-    ui.interact(
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
         header_block,
         ui.scope_id().with("chat_list_header_block"),
-        egui::Sense::click(),
     );
+    // 展开故事条后页头玻璃从 story 条下方起；标题行虽然不带毛玻璃，
+    // 但同样是压在列表上的壳层，空白处不能落到底下。
+    if title_h > 0.0 && story_h > 0.5 {
+        let title_band =
+            Rect::from_min_max(panel.min, egui::pos2(panel.right(), title_rect.bottom()));
+        let _ = crate::ui::components::touch::block_rect(
+            ui,
+            title_band,
+            ui.scope_id().with("chat_list_title_band_block"),
+        );
+    }
 
     // 3a) 下放的原顶部栏行（状态 emoji / TDEEEG / 故事堆叠 / 更多菜单）：
     // 画在毛玻璃之后，文字和可点击区保持清晰；点击动作并入列表宿主动作。
@@ -1196,7 +1207,11 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         if !ctx.route_is_chats {
             crate::ui::centered_hint(
                 ui,
-                crate::i18n::tr_owned("own.ui.the_page_hasn_t_been_migrated_yet").replacen("{}", ctx.route_title, 1),
+                crate::i18n::tr_owned("own.ui.the_page_hasn_t_been_migrated_yet").replacen(
+                    "{}",
+                    ctx.route_title,
+                    1,
+                ),
             );
             return;
         }

@@ -355,6 +355,7 @@ fn draw_saved_menu(ui: &mut Ui, state: &mut PickerState, gif: &GifContract, id: 
         crate::i18n::tr("SaveToGIFs", "SaveToGIFs")
     };
     let mut activated = false;
+    super::paint::show_popup_catcher(ui.ctx(), popup_id.with("outside_catcher"));
     let shown = egui::Popup::new(
         popup_id,
         ui.ctx().clone(),

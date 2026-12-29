@@ -265,10 +265,10 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
     // 页头所在浮层带：带内空白处挡掉消息点击（胶囊下能看到气泡，但不该点中）。
     let header_band =
         egui::Rect::from_min_max(pane.min, egui::pos2(pane.right(), pane.top() + top_inset));
-    ui.interact(
+    let _ = crate::ui::components::touch::block_rect(
+        ui,
         header_band,
         ui.scope_id().with("thread_header_band_block"),
-        Sense::click(),
     );
 
     // ---------------------------------------------------------------- 页头胶囊
@@ -364,10 +364,10 @@ pub fn show(ui: &mut Ui, state: &mut ThreadState<'_>, data: &ThreadData<'_>) -> 
             .max_rect(band)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    band_ui.interact(
+    let _ = crate::ui::components::touch::block_rect(
+        &band_ui,
         band,
         band_ui.scope_id().with("thread_bottom_band_block"),
-        Sense::click(),
     );
     let outcome = input::bar_with_context(
         &mut band_ui,

@@ -1479,11 +1479,18 @@ fn paint_spoiler_runs(
                         egui::Sense::click(),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                crate::ui::components::touch::note_hit_target(
+                    ui.ctx(),
+                    hit.id,
+                    hit.interact_rect,
+                    ui.layer_id(),
+                );
                 if hit.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 // 正文上还压着选词拖拽层（Sense::drag），egui 会把被它盖住的
-                // click 命中吞掉；与 link_hover 同一处理：按全局指针位置 + 层判定。
+                // click 命中吞掉；与 link_hover 同一处理：原始指针回退必须先确认
+                // 这次点击没有被上层屏障 / 别的控件接管。
                 let click_pos = ui.ctx().input(|input| {
                     input
                         .pointer
@@ -1493,10 +1500,13 @@ fn paint_spoiler_runs(
                 });
                 let pointer_hit = click_pos.is_some_and(|pos| {
                     rect.expand(1.0).contains(pos)
-                        && ui
-                            .ctx()
-                            .layer_id_at(pos)
-                            .is_none_or(|layer| layer == ui.layer_id())
+                        && crate::ui::components::touch::raw_pointer_available(
+                            ui.ctx(),
+                            pos,
+                            hit.id,
+                            hit.id,
+                            ui.layer_id(),
+                        )
                 });
                 if hit.clicked() || pointer_hit {
                     crate::ui::components::spoiler::reveal(ui.ctx(), spoiler_id, now);
@@ -1682,9 +1692,15 @@ fn link_hover(
             } else {
                 resp
             };
+            crate::ui::components::touch::note_hit_target(
+                ui.ctx(),
+                resp.id,
+                resp.interact_rect,
+                ui.layer_id(),
+            );
             // 鼠标左键 / 触控轻点按全局指针位置判定：正文上方还压着选词拖拽层
             // （`Sense::drag`），egui 0.38 的命中测试会把被拖拽层盖住的 click 命中吞成
-            // None；指针在本链接矩形内、且最上层不是别的浮层时算命中。
+            // None；指针在本链接矩形内、且没有被别的命中面 / 上层屏障接管时才算命中。
             // 键盘 / 无障碍的激活仍走 `Response::clicked()`。
             let primary_pos = ui.ctx().input(|input| {
                 input
@@ -1695,10 +1711,13 @@ fn link_hover(
             });
             let primary_hit = primary_pos.is_some_and(|pos| {
                 rect.expand(1.0).contains(pos)
-                    && ui
-                        .ctx()
-                        .layer_id_at(pos)
-                        .is_none_or(|layer| layer == ui.layer_id())
+                    && crate::ui::components::touch::raw_pointer_available(
+                        ui.ctx(),
+                        pos,
+                        resp.id,
+                        resp.id,
+                        ui.layer_id(),
+                    )
             });
             // 鼠标右键与触控长按只在 URL / 文本 URL 上弹菜单；其他实体保持原动作。
             if matches!(link.target, EntityTarget::Link(_)) {
@@ -1709,10 +1728,13 @@ fn link_hover(
                 });
                 let secondary_hit = mouse_secondary_pos.is_some_and(|pos| {
                     rect.expand(1.0).contains(pos)
-                        && ui
-                            .ctx()
-                            .layer_id_at(pos)
-                            .is_none_or(|layer| layer == ui.layer_id())
+                        && crate::ui::components::touch::raw_pointer_available(
+                            ui.ctx(),
+                            pos,
+                            resp.id,
+                            resp.id,
+                            ui.layer_id(),
+                        )
                 });
                 if secondary_hit {
                     let EntityTarget::Link(url) = &link.target else {
@@ -1746,10 +1768,13 @@ fn link_hover(
                 });
                 let secondary_hit = secondary_pos.is_some_and(|pos| {
                     rect.expand(1.0).contains(pos)
-                        && ui
-                            .ctx()
-                            .layer_id_at(pos)
-                            .is_none_or(|layer| layer == ui.layer_id())
+                        && crate::ui::components::touch::raw_pointer_available(
+                            ui.ctx(),
+                            pos,
+                            resp.id,
+                            resp.id,
+                            ui.layer_id(),
+                        )
                 });
                 if secondary_hit {
                     note_entity_click(ui);
