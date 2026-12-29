@@ -1,4 +1,4 @@
-//! Android 系统字体：启动只挑一个中文字体，其余字体按「缺什么字符」逐个懒加载。
+//! Android 系统字体：启动选正文与可用字重，其余字体按「缺什么字符」逐个懒加载。
 //!
 //! 背景：
 //! - `fontdb` 在 Android 上不认识系统字体目录；把整个 `/system/fonts` 扫一遍
@@ -9,13 +9,14 @@
 //!   于是 provider 对任何缺字都返回 `None`，正文里的符号 / 生僻字全部落成 `.notdef` 方框。
 //!
 //! 这里按需回退：
-//! 1. 启动时只 mmap 候选字体文件、解析表目录与 `name` 表，选出一个中文字体面；
+//! 1. 启动时 mmap 候选字体文件，解析表目录、`name` 与 `fvar`，选出正文和
+//!    Medium / Bold 字体面；可变字体通过 `wght` 轴派生真实字重；
 //! 2. 不把全部字体装进 `FontDefinitions` / epaint：只有主字体链里**真的缺某个字符**时，
 //!    epaint 才会调本模块的 [`LazyFontProvider::font_for`]；
 //! 3. `font_for` 按候选顺序一次 mmap 一个字体文件，用 `ttf-parser` 检查 cmap 里是否
 //!    有这个字符的字形，命中才把该字体面交给 epaint；没命中的映射立即释放；
 //! 4. 字体字节不复制进堆：`FontData::from_blob(Arc<Mmap>, index)` 直接共享文件映射，
-//!    物理内存由内核按页懒加载。缓存只保留「字符 → 字体面」和真正被用到的字体面，
+//!    物理内存由内核按页懒加载。缓存按「字符 + 目标字重」保留命中的字体面，
 //!    且 `file → face` 的目录列表本身也是第一次缺字时才扫描。
 //!
 //! 本模块在非 Android 平台也会编译（只用标准库 + memmap2 + ttf-parser），
@@ -27,8 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use eframe::egui::{
-    FallbackRequest, FontData, FontFamily, FontInsert, FontProvider, FontPriority,
-    InsertFontFamily,
+    epaint::text::VariationCoords, FallbackRequest, FontData, FontFamily, FontInsert, FontPriority,
+    FontProvider, InsertFontFamily,
 };
 use memmap2::Mmap;
 use ttf_parser::{Face, GlyphId};
@@ -64,6 +65,39 @@ struct FaceKey {
     path: PathBuf,
     index: u32,
 }
+
+/// Android 字体族需要支持的正文 / 字重目标。
+///
+/// egui 的 `FontId` 没有 `wght` 轴，界面用独立的具名字体族表达字重；
+/// 这里同时用于启动时挑字重面和缺字 fallback，避免两者口径漂移。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum WeightTarget {
+    Regular,
+    Medium,
+    Bold,
+}
+
+impl WeightTarget {
+    fn css_weight(self) -> u16 {
+        match self {
+            Self::Regular => 400,
+            Self::Medium => 500,
+            Self::Bold => 700,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Regular => "regular",
+            Self::Medium => "medium",
+            Self::Bold => "bold",
+        }
+    }
+}
+
+const WGHT_TAG: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"wght");
+const ITAL_TAG: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"ital");
+const SLNT_TAG: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"slnt");
 
 struct OutlineProbe;
 
@@ -115,12 +149,7 @@ fn file_name_lower(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-fn collect_dir(
-    dir: &Path,
-    depth: usize,
-    out: &mut Vec<PathBuf>,
-    seen: &mut HashSet<PathBuf>,
-) {
+fn collect_dir(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>) {
     if depth > MAX_SCAN_DEPTH {
         return;
     }
@@ -195,9 +224,7 @@ fn fallback_score(path: &Path) -> u8 {
 /// 启动挑中文主字体时的文件顺序：先看最可能包含完整简体中文字形的文件名。
 fn primary_score(path: &Path) -> u8 {
     let name = file_name_lower(path);
-    if name.contains("notosanscjk")
-        || name.contains("notosanssc")
-        || name.contains("sourcehansans")
+    if name.contains("notosanscjk") || name.contains("notosanssc") || name.contains("sourcehansans")
     {
         return 0;
     }
@@ -226,12 +253,14 @@ fn family_names(face: &Face<'_>) -> Vec<String> {
     for name in face.names() {
         if name.name_id != ttf_parser::name_id::FAMILY
             && name.name_id != ttf_parser::name_id::TYPOGRAPHIC_FAMILY
+            && name.name_id != ttf_parser::name_id::WWS_FAMILY
         {
             continue;
         }
         if let Some(text) = name.to_string() {
-            if !text.is_empty() && !names.contains(&text) {
-                names.push(text);
+            let text = text.trim();
+            if !text.is_empty() && !names.iter().any(|name| name == text) {
+                names.push(text.to_owned());
             }
         }
     }
@@ -240,21 +269,142 @@ fn family_names(face: &Face<'_>) -> Vec<String> {
 
 fn preferred_rank(names: &[String], preferred: &[&str]) -> Option<usize> {
     preferred.iter().position(|candidate| {
+        let candidate = normalized_family_name(candidate);
         names
             .iter()
-            .any(|name| name.eq_ignore_ascii_case(candidate))
+            .any(|name| normalized_family_name(name) == candidate)
     })
 }
 
-fn pick_cjk_font_in(dirs: &[PathBuf], preferred: &[&str]) -> Option<(String, FontData)> {
+/// 一个候选字体面的轻量元数据；扫描时只解析表头，未选中的 mmap 会立刻释放。
+#[derive(Clone, Debug)]
+struct FaceInfo {
+    key: FaceKey,
+    names: Vec<String>,
+    upright: bool,
+    weight: u16,
+    wght: Option<(f32, f32)>,
+    has_cjk: bool,
+    path_score: u8,
+}
+
+impl FaceInfo {
+    fn family_name(&self) -> String {
+        self.names
+            .first()
+            .cloned()
+            .unwrap_or_else(|| file_name_lower(&self.key.path))
+    }
+
+    fn supports_weight(&self, target: WeightTarget) -> bool {
+        let target = f32::from(target.css_weight());
+        self.wght
+            .is_some_and(|(min, max)| min <= target && target <= max)
+    }
+}
+
+fn wght_range(face: &Face<'_>) -> Option<(f32, f32)> {
+    face.variation_axes()
+        .into_iter()
+        .find(|axis| axis.tag == WGHT_TAG)
+        .map(|axis| (axis.min_value, axis.max_value))
+}
+
+fn axis_default(face: &Face<'_>, tag: ttf_parser::Tag) -> Option<f32> {
+    face.variation_axes()
+        .into_iter()
+        .find(|axis| axis.tag == tag)
+        .map(|axis| axis.def_value)
+}
+
+fn is_upright(face: &Face<'_>) -> bool {
+    if face.is_italic() || face.is_oblique() || face.italic_angle() != 0.0 {
+        return false;
+    }
+    if axis_default(face, ITAL_TAG).is_some_and(|value| value >= 0.5) {
+        return false;
+    }
+    !axis_default(face, SLNT_TAG).is_some_and(|value| value.abs() >= 1.0)
+}
+
+fn static_weight(face: &Face<'_>) -> u16 {
+    let weight = face.weight().to_number();
+    if face.is_bold() && weight < 600 {
+        700
+    } else {
+        weight
+    }
+}
+
+fn face_info(path: &Path, path_score: u8, index: u32, face: &Face<'_>) -> FaceInfo {
+    let names = family_names(face);
+    FaceInfo {
+        key: FaceKey {
+            path: path.to_path_buf(),
+            index,
+        },
+        names,
+        upright: is_upright(face),
+        weight: static_weight(face),
+        wght: wght_range(face),
+        has_cjk: has_cjk_glyphs(face),
+        path_score,
+    }
+}
+
+fn has_cjk_glyphs(face: &Face<'_>) -> bool {
+    ['中', '文', '字', '体', '你', '好']
+        .into_iter()
+        .all(|c| glyph_supported(face, c))
+}
+
+fn primary_rank(info: &FaceInfo, preferred: &[&str]) -> Option<(u16, usize)> {
+    if !info.upright || !info.has_cjk {
+        return None;
+    }
+    let rank = preferred_rank(&info.names, preferred).unwrap_or(usize::MAX);
+    Some((target_distance(info, WeightTarget::Regular), rank))
+}
+
+fn target_matches(info: &FaceInfo, target: WeightTarget) -> bool {
+    match target {
+        WeightTarget::Regular => info.weight.abs_diff(400) <= 50,
+        WeightTarget::Medium => info.weight.abs_diff(500) <= 50,
+        WeightTarget::Bold => (600..=900).contains(&info.weight),
+    }
+}
+
+fn target_is_exact(info: &FaceInfo, target: WeightTarget) -> bool {
+    info.weight.abs_diff(target.css_weight()) <= 25
+}
+
+fn target_distance(info: &FaceInfo, target: WeightTarget) -> u16 {
+    if info.supports_weight(target) {
+        return 0;
+    }
+    let wanted = target.css_weight();
+    match target {
+        WeightTarget::Bold if info.weight >= 600 => info.weight.abs_diff(700),
+        _ => info.weight.abs_diff(wanted),
+    }
+}
+
+fn source_rank(info: &FaceInfo, target: WeightTarget) -> u8 {
+    let exact = target_is_exact(info, target);
+    let variable = info.supports_weight(target);
+    if exact && !variable {
+        0
+    } else if variable {
+        1
+    } else {
+        2
+    }
+}
+
+fn collect_cjk_faces(dirs: &[PathBuf]) -> Vec<FaceInfo> {
     let mut files = collect_font_files(dirs);
     sort_files(&mut files, primary_score);
-    let probe = '中';
-
-    // 最高优先级（rank）的候选；同一 rank 只看第一个。只保留胜出文件的 mmap，
-    // 失败 / 落选的映射在作用域结束时释放。
-    let mut best: Option<(usize, String, FaceKey, Arc<Mmap>)> = None;
-    let mut best_has_cjk: Option<(String, FaceKey, Arc<Mmap>)> = None;
+    let mut faces = Vec::new();
 
     for path in files {
         let Ok(file) = File::open(&path) else {
@@ -265,7 +415,6 @@ fn pick_cjk_font_in(dirs: &[PathBuf], preferred: &[&str]) -> Option<(String, Fon
         let Ok(mmap) = (unsafe { Mmap::map(&file) }) else {
             continue;
         };
-        let mmap = Arc::new(mmap);
         let face_count = ttf_parser::fonts_in_collection(&mmap)
             .unwrap_or(1)
             .min(MAX_FACES_PER_FILE);
@@ -273,65 +422,179 @@ fn pick_cjk_font_in(dirs: &[PathBuf], preferred: &[&str]) -> Option<(String, Fon
             let Ok(face) = Face::parse(&mmap, index) else {
                 continue;
             };
-            if !glyph_supported(&face, probe) {
-                continue;
-            }
-            let names = family_names(&face);
-            let family = names
-                .first()
-                .cloned()
-                .unwrap_or_else(|| file_name_lower(&path));
-            let key = FaceKey {
-                path: path.clone(),
-                index,
-            };
-            match preferred_rank(&names, preferred) {
-                Some(rank) => {
-                    if best.as_ref().is_none_or(|(best_rank, ..)| rank < *best_rank) {
-                        best = Some((rank, family, key, Arc::clone(&mmap)));
-                        // Android 上 PREFERRED_FAMILIES 前几项（微软雅黑 / 苹方）不存在；
-                        // 命中 Noto Sans CJK SC（rank 4）就可以停止，不必把几百个字体
-                        // 的 name 表都解析一遍。
-                        if rank <= 4 {
-                            break;
-                        }
-                    }
-                }
-                None => {
-                    if best_has_cjk.is_none() {
-                        best_has_cjk = Some((family, key, Arc::clone(&mmap)));
-                    }
-                }
+            let info = face_info(&path, primary_score(&path), index, &face);
+            if info.upright && info.has_cjk {
+                faces.push(info);
             }
         }
-        if best.as_ref().is_some_and(|(rank, ..)| *rank <= 4) {
+    }
+    faces
+}
+
+fn pick_primary_face(faces: &[FaceInfo], preferred: &[&str]) -> Option<FaceInfo> {
+    // 主字体必须是 upright、含中文字形的 Regular；不能在找到第一个普通字体时
+    // 就停：某些 ROM 的 Bold 文件名排在 Regular 前面，且 MiSansVF 不一定在
+    // preferred 列表里。
+    let mut best: Option<(u16, usize, u8, u32, FaceInfo)> = None;
+    for info in faces {
+        if let Some((distance, rank)) = primary_rank(info, preferred) {
+            let replace =
+                best.as_ref()
+                    .is_none_or(|(best_distance, best_rank, best_path, best_index, _)| {
+                        (distance, rank, info.path_score, info.key.index)
+                            < (*best_distance, *best_rank, *best_path, *best_index)
+                    });
+            if replace {
+                best = Some((
+                    distance,
+                    rank,
+                    info.path_score,
+                    info.key.index,
+                    info.clone(),
+                ));
+            }
+        }
+    }
+    let primary = best?.4;
+    let _ = PRIMARY_FACE.set(primary.key.clone());
+    Some(primary)
+}
+
+fn target_candidates(
+    faces: &[FaceInfo],
+    primary: &FaceInfo,
+    preferred: &[&str],
+    target: WeightTarget,
+) -> Vec<usize> {
+    let mut candidates: Vec<(u8, u8, u8, u16, u8, u32, usize)> = faces
+        .iter()
+        .enumerate()
+        .filter_map(|(index, info)| {
+            let acceptable = target_matches(info, target);
+            let variable = info.supports_weight(target);
+            if !acceptable && !variable {
+                return None;
+            }
+            let family_rank = u8::from(!same_family(info, primary));
+            let preferred_rank = preferred_rank(&info.names, preferred)
+                .map_or(u8::MAX, |rank| u8::try_from(rank).unwrap_or(u8::MAX));
+            let source_rank = source_rank(info, target);
+            Some((
+                family_rank,
+                preferred_rank,
+                source_rank,
+                target_distance(info, target),
+                info.path_score,
+                info.key.index,
+                index,
+            ))
+        })
+        .collect();
+    candidates.sort_unstable();
+    candidates
+        .into_iter()
+        .map(|candidate| candidate.6)
+        .collect()
+}
+
+fn same_family(a: &FaceInfo, b: &FaceInfo) -> bool {
+    a.names.iter().any(|left| {
+        b.names
+            .iter()
+            .any(|right| normalized_family_name(left) == normalized_family_name(right))
+    })
+}
+
+fn normalized_family_name(name: &str) -> String {
+    let mut name = name.trim().to_ascii_lowercase();
+    loop {
+        let mut stripped_any = false;
+        for suffix in [
+            " regular",
+            " book",
+            " normal",
+            " medium",
+            " semibold",
+            " demibold",
+            " bold",
+            " extrabold",
+            " black",
+            " light",
+            " italic",
+            " oblique",
+        ] {
+            if let Some(stripped) = name.strip_suffix(suffix) {
+                name = stripped.trim_end().to_owned();
+                stripped_any = true;
+                break;
+            }
+        }
+        if !stripped_any {
             break;
         }
     }
+    name
+}
 
-    let chosen = if let Some((_, family, key, mmap)) = best {
-        Some((family, key, mmap))
-    } else {
-        best_has_cjk
-    };
-    let (family, key, mmap) = chosen?;
-    let _ = PRIMARY_FACE.set(key.clone());
-    // Android 系统字体（Noto Sans CJK / MiSans / OEM 字体）的垂直度量差异很大：
-    // Noto Sans CJK SC 的 hhea ascent 是 1.16em、行高 1.448em，而桌面基准
-    // 微软雅黑 UI 是 1.0156em / 1.27em。全站大量文字按雅黑 UI 的度量手写了
-    // 行顶偏移（`center.y - 8` 等）和两行块高度，直接用 Noto 的度量会让
-    // 字形在行框里整体下沉 0.11em（13pt 约 1.5pt），居中容器里也偏低。
-    // 文字尺寸 / 字形不变，只把整张字体面的行度量归一到桌面基准，这样
-    // `widgets::text` 的固定行顶、egui Label 的行高和按 galley 居中的分组栏
-    // 在 Android 上与桌面按同一套度量排版。失败则退回原始字体，不会丢字。
-    let data = normalized_font_data(&key).unwrap_or_else(|| {
+fn font_data_for(key: &FaceKey, target: WeightTarget, variable: bool) -> Option<FontData> {
+    let mut data = normalized_font_data(key).or_else(|| {
+        let file = File::open(&key.path).ok()?;
+        let mmap = unsafe { Mmap::map(&file) }.ok()?;
         eprintln!(
             "[theme] 安卓字体垂直度量归一失败，沿用原始度量：{}",
             key.path.display()
         );
-        FontData::from_blob(mmap, key.index)
-    });
-    Some((family, data))
+        Some(FontData::from_blob(Arc::new(mmap), key.index))
+    })?;
+    if variable {
+        data.tweak.coords = VariationCoords::new([(b"wght", f32::from(target.css_weight()))]);
+    }
+    Some(data)
+}
+
+/// 启动时选出的正文与字重面。
+pub struct PickedFonts {
+    pub family: String,
+    pub regular: FontData,
+    pub medium: Option<(String, FontData)>,
+    pub bold: Option<(String, FontData)>,
+}
+
+fn select_weight_fonts(
+    faces: &[FaceInfo],
+    preferred: &[&str],
+    primary: &FaceInfo,
+) -> (Option<(String, FontData)>, Option<(String, FontData)>) {
+    let build = |target: WeightTarget| {
+        for index in target_candidates(faces, primary, preferred, target) {
+            let info = &faces[index];
+            let variable = target != WeightTarget::Regular && info.supports_weight(target);
+            if let Some(data) = font_data_for(&info.key, target, variable) {
+                return Some((info.family_name(), data));
+            }
+        }
+        None
+    };
+    (build(WeightTarget::Medium), build(WeightTarget::Bold))
+}
+
+/// Android 启动时一次扫描：选出正文主字体，并尽量补齐 Medium / Bold 字重面。
+pub fn pick_fonts(preferred: &[&str]) -> Option<PickedFonts> {
+    let dirs: Vec<PathBuf> = SYSTEM_FONT_DIRS.iter().map(PathBuf::from).collect();
+    let faces = collect_cjk_faces(&dirs);
+    let primary = pick_primary_face(&faces, preferred)?;
+    let regular = font_data_for(
+        &primary.key,
+        WeightTarget::Regular,
+        primary.supports_weight(WeightTarget::Regular),
+    )?;
+    let (medium, bold) = select_weight_fonts(&faces, preferred, &primary);
+    Some(PickedFonts {
+        family: primary.family_name(),
+        regular,
+        medium,
+        bold,
+    })
 }
 
 /// 桌面基准字体 Microsoft YaHei UI 的 hhea 垂直度量（2080 / -521 @ 2048）。
@@ -428,18 +691,26 @@ fn table_range(data: &[u8], face: usize, tag: &[u8; 4]) -> Option<(usize, usize)
 /// 退到第一个含「中」字形的面。只保留选中的那一个字体文件的 mmap。
 pub fn pick_cjk_font(preferred: &[&str]) -> Option<(String, FontData)> {
     let dirs: Vec<PathBuf> = SYSTEM_FONT_DIRS.iter().map(PathBuf::from).collect();
-    pick_cjk_font_in(&dirs, preferred)
+    let faces = collect_cjk_faces(&dirs);
+    let primary = pick_primary_face(&faces, preferred)?;
+    let family = primary.family_name();
+    let data = font_data_for(
+        &primary.key,
+        WeightTarget::Regular,
+        primary.supports_weight(WeightTarget::Regular),
+    )?;
+    Some((family, data))
 }
 
 struct ProviderState {
     /// 第一次缺字时才建立的字体文件列表（只存路径）。
     files: Option<Vec<PathBuf>>,
-    /// 字符 → 命中的字体面（`None` = 扫过全部字体也没有，避免反复扫）。
-    chars: HashMap<char, Option<FaceKey>>,
+    /// 字符 + 目标字重 → 命中的字体面（`None` = 扫过全部字体也没有）。
+    chars: HashMap<(char, WeightTarget), Option<FaceKey>>,
     /// 真正被交给 epaint 的字体面；只有这些 mmap 会长期驻留。
-    fonts: HashMap<FaceKey, FontData>,
+    fonts: HashMap<(FaceKey, WeightTarget), FontData>,
     /// 已加载字体面的使用顺序：新缺字先在这些已映射字体里找，通常能立刻命中。
-    loaded_order: Vec<FaceKey>,
+    loaded_order: Vec<(FaceKey, WeightTarget)>,
 }
 
 /// 按字符懒加载的 Android 系统字体 provider。
@@ -468,11 +739,17 @@ impl LazyFontProvider {
 
     fn insert_for(
         key: &FaceKey,
-        fonts: &HashMap<FaceKey, FontData>,
+        target: WeightTarget,
+        fonts: &HashMap<(FaceKey, WeightTarget), FontData>,
         family: &FontFamily,
     ) -> Option<FontInsert> {
-        let data = fonts.get(key)?.clone();
-        let name = format!("android:{}:{}", key.path.to_string_lossy(), key.index);
+        let data = fonts.get(&(key.clone(), target))?.clone();
+        let name = format!(
+            "android:{}:{}:{}",
+            key.path.to_string_lossy(),
+            key.index,
+            target.label()
+        );
         Some(FontInsert::new(
             &name,
             data,
@@ -484,28 +761,40 @@ impl LazyFontProvider {
     }
 
     fn find_in_loaded(
-        fonts: &HashMap<FaceKey, FontData>,
-        loaded_order: &[FaceKey],
+        fonts: &HashMap<(FaceKey, WeightTarget), FontData>,
+        loaded_order: &[(FaceKey, WeightTarget)],
         c: char,
-    ) -> Option<FaceKey> {
-        for key in loaded_order {
-            let Some(data) = fonts.get(key) else {
+        target: WeightTarget,
+    ) -> Option<(FaceKey, WeightTarget)> {
+        for loaded in loaded_order {
+            let Some(data) = fonts.get(loaded) else {
                 continue;
             };
             let Ok(face) = Face::parse(data.bytes(), data.index) else {
                 continue;
             };
-            if glyph_supported(&face, c) {
-                return Some(key.clone());
+            if loaded.1 == target && glyph_supported(&face, c) {
+                return Some(loaded.clone());
             }
         }
         None
     }
 }
 
+fn requested_weight(family: &FontFamily) -> WeightTarget {
+    match family {
+        FontFamily::Name(name) if name.as_ref() == "ui-medium" => WeightTarget::Medium,
+        FontFamily::Name(name) if name.as_ref() == "ui-bold" || name.as_ref() == "ui-mono-bold" => {
+            WeightTarget::Bold
+        }
+        _ => WeightTarget::Regular,
+    }
+}
+
 impl FontProvider for LazyFontProvider {
     fn font_for(&self, request: &FallbackRequest<'_>) -> Option<FontInsert> {
         let c = request.cluster.chars().next()?;
+        let target = requested_weight(request.family);
         // 只给正文 / 命名正文族（ui-medium / ui-bold / ui-mono…）兜底；
         // telegram-symbols / sparkle 这种私有图标族缺字就让调用方走既有降级，
         // 不能从系统字体里随便捞一个同码点的字形污染图标。
@@ -520,16 +809,19 @@ impl FontProvider for LazyFontProvider {
             Err(poisoned) => poisoned.into_inner(),
         };
 
-        if let Some(cached) = state.chars.get(&c).cloned() {
-            return cached.and_then(|key| Self::insert_for(&key, &state.fonts, request.family));
+        let cache_key = (c, target);
+        if let Some(cached) = state.chars.get(&cache_key).cloned() {
+            return cached
+                .and_then(|key| Self::insert_for(&key, target, &state.fonts, request.family));
         }
 
         // 先查已经加载过的备用字体面（已 mmap，命中通常是一次 cmap 查询）。
-        if let Some(key) = Self::find_in_loaded(&state.fonts, &state.loaded_order, c) {
-            state.chars.insert(c, Some(key.clone()));
-            return Self::insert_for(&key, &state.fonts, request.family);
+        if let Some(loaded) = Self::find_in_loaded(&state.fonts, &state.loaded_order, c, target) {
+            state.chars.insert(cache_key, Some(loaded.0.clone()));
+            return Self::insert_for(&loaded.0, loaded.1, &state.fonts, request.family);
         }
 
+        let mut fallback: Option<(FaceKey, WeightTarget, bool)> = None;
         // 分开借用字段：扫描过程中要往 fonts / loaded_order 里插入。
         let ProviderState {
             files,
@@ -547,7 +839,7 @@ impl FontProvider for LazyFontProvider {
             *files = Some(collected);
         }
 
-        let mut found: Option<FaceKey> = None;
+        let mut found: Option<(FaceKey, WeightTarget)> = None;
         if let Some(paths) = files.as_ref() {
             for path in paths {
                 let Ok(file) = File::open(path) else {
@@ -566,19 +858,39 @@ impl FontProvider for LazyFontProvider {
                         path: path.clone(),
                         index,
                     };
-                    if PRIMARY_FACE.get() == Some(&key) || fonts.contains_key(&key) {
+                    if PRIMARY_FACE.get() == Some(&key)
+                        || fonts.contains_key(&(key.clone(), target))
+                    {
                         continue;
                     }
                     let Ok(face) = Face::parse(&mmap, index) else {
                         continue;
                     };
-                    if glyph_supported(&face, c) {
-                        // 只有命中时才把文件映射包进 FontData 长期持有。
-                        let data = FontData::from_blob(Arc::new(mmap), index);
-                        fonts.insert(key.clone(), data);
-                        loaded_order.push(key.clone());
-                        found = Some(key);
+                    if !glyph_supported(&face, c) {
+                        continue;
+                    }
+                    let info = face_info(path, fallback_score(path), index, &face);
+                    if !info.upright {
+                        continue;
+                    }
+                    let variable = info.supports_weight(target);
+                    if target_matches(&info, target) || variable {
+                        let loaded = (key, target);
+                        if fonts.contains_key(&loaded) {
+                            continue;
+                        }
+                        let mut data = FontData::from_blob(Arc::new(mmap), index);
+                        if variable {
+                            data.tweak.coords =
+                                VariationCoords::new([(b"wght", f32::from(target.css_weight()))]);
+                        }
+                        fonts.insert(loaded.clone(), data);
+                        loaded_order.push(loaded.clone());
+                        found = Some(loaded);
                         break;
+                    }
+                    if fallback.is_none() {
+                        fallback = Some((key, target, variable));
                     }
                 }
                 if found.is_some() {
@@ -587,12 +899,196 @@ impl FontProvider for LazyFontProvider {
             }
         }
 
-        chars.insert(c, found.clone());
-        found.and_then(|key| Self::insert_for(&key, fonts, request.family))
+        if found.is_none() {
+            if let Some((key, target, variable)) = fallback {
+                let file = File::open(&key.path).ok()?;
+                let mmap = unsafe { Mmap::map(&file) }.ok()?;
+                let face = Face::parse(&mmap, key.index).ok()?;
+                if glyph_supported(&face, c) {
+                    let mut data = FontData::from_blob(Arc::new(mmap), key.index);
+                    if variable {
+                        data.tweak.coords =
+                            VariationCoords::new([(b"wght", f32::from(target.css_weight()))]);
+                    }
+                    let loaded = (key, target);
+                    fonts.insert(loaded.clone(), data);
+                    loaded_order.push(loaded.clone());
+                    found = Some(loaded);
+                }
+            }
+        }
+
+        chars.insert(cache_key, found.as_ref().map(|(key, _)| key.clone()));
+        found.and_then(|(key, target)| Self::insert_for(&key, target, fonts, request.family))
     }
 }
 
 /// 给当前 egui 上下文注册 Android 按需系统字体 provider。
 pub fn font_provider() -> Arc<dyn FontProvider> {
     Arc::new(LazyFontProvider::android())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn windows_font(name: &str) -> Option<PathBuf> {
+        let path = PathBuf::from(std::env::var_os("WINDIR")?)
+            .join("Fonts")
+            .join(name);
+        path.is_file().then_some(path)
+    }
+
+    #[test]
+    fn family_name_strips_style_suffix() {
+        assert_eq!(
+            normalized_family_name("Noto Sans CJK SC Bold"),
+            "noto sans cjk sc"
+        );
+        assert_eq!(
+            normalized_family_name("Noto Sans CJK SC SemiBold"),
+            "noto sans cjk sc"
+        );
+        assert_eq!(
+            normalized_family_name("Noto Sans CJK SC"),
+            "noto sans cjk sc"
+        );
+    }
+
+    #[test]
+    fn variable_font_supplies_medium_and_bold() {
+        let Some(path) = windows_font("NotoSansSC-VF.ttf") else {
+            return;
+        };
+        let file = File::open(&path).expect("打开测试字体");
+        let mmap = unsafe { Mmap::map(&file) }.expect("映射测试字体");
+        let face = Face::parse(&mmap, 0).expect("解析测试字体");
+        let info = face_info(&path, 0, 0, &face);
+        assert!(info.has_cjk);
+        assert!(info.upright);
+        assert!(info.supports_weight(WeightTarget::Regular));
+        assert!(info.supports_weight(WeightTarget::Medium));
+        assert!(info.supports_weight(WeightTarget::Bold));
+        let regular = font_data_for(&info.key, WeightTarget::Regular, true).expect("常规面");
+        let medium = font_data_for(&info.key, WeightTarget::Medium, true).expect("中等面");
+        let bold = font_data_for(&info.key, WeightTarget::Bold, true).expect("粗体面");
+        let coords = |data: &FontData| {
+            data.tweak
+                .coords
+                .as_ref()
+                .iter()
+                .find(|(tag, _)| tag.to_be_bytes() == *b"wght")
+                .map(|(_, value)| *value)
+        };
+        assert_eq!(coords(&regular), Some(400.0));
+        assert_eq!(coords(&medium), Some(500.0));
+        assert_eq!(coords(&bold), Some(700.0));
+    }
+
+    #[test]
+    fn static_bold_font_is_preferred_for_bold_target() {
+        let Some(regular_path) = windows_font("Deng.ttf") else {
+            return;
+        };
+        let Some(bold_path) = windows_font("Dengb.ttf") else {
+            return;
+        };
+        let regular = File::open(regular_path).expect("打开常规字体");
+        let bold = File::open(bold_path).expect("打开粗体字体");
+        let regular_mmap = unsafe { Mmap::map(&regular) }.expect("映射常规字体");
+        let bold_mmap = unsafe { Mmap::map(&bold) }.expect("映射粗体字体");
+        let regular_face = Face::parse(&regular_mmap, 0).expect("解析常规字体");
+        let bold_face = Face::parse(&bold_mmap, 0).expect("解析粗体字体");
+        let regular_info = face_info(Path::new("Deng.ttf"), 0, 0, &regular_face);
+        let bold_info = face_info(Path::new("Dengb.ttf"), 0, 0, &bold_face);
+        let candidates = target_candidates(
+            &[regular_info.clone(), bold_info.clone()],
+            &regular_info,
+            &["DengXian"],
+            WeightTarget::Bold,
+        );
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0], 1);
+        assert!(target_matches(&bold_info, WeightTarget::Bold));
+    }
+
+    #[test]
+    fn provider_cache_is_partitioned_by_weight() {
+        let Some(path) = windows_font("NotoSansSC-VF.ttf") else {
+            return;
+        };
+        let provider = LazyFontProvider::new(vec![path.parent().expect("字体目录").to_path_buf()]);
+        let bold_family = FontFamily::Name("ui-bold".into());
+        let regular_request = FallbackRequest {
+            cluster: "中",
+            family: &FontFamily::Proportional,
+        };
+        let bold_request = FallbackRequest {
+            cluster: "中",
+            family: &bold_family,
+        };
+        let regular = provider.font_for(&regular_request).expect("常规回退");
+        let bold = provider.font_for(&bold_request).expect("粗体回退");
+        assert_ne!(regular.name, bold.name);
+        let state = provider.state.lock().expect("锁状态");
+        assert_eq!(state.chars.len(), 2);
+        assert!(state.chars.contains_key(&('中', WeightTarget::Regular)));
+        assert!(state.chars.contains_key(&('中', WeightTarget::Bold)));
+    }
+
+    #[test]
+    fn variable_weights_rasterize_different_cjk_glyphs() {
+        use eframe::egui::{
+            epaint::text::{FontDefinitions, FontId, Fonts, TextOptions},
+            Color32, FontFamily,
+        };
+
+        let Some(path) = windows_font("NotoSansSC-VF.ttf") else {
+            return;
+        };
+        let file = File::open(&path).expect("打开测试字体");
+        let mmap = unsafe { Mmap::map(&file) }.expect("映射测试字体");
+        let face = Face::parse(&mmap, 0).expect("解析测试字体");
+        let info = face_info(&path, 0, 0, &face);
+
+        let mut definitions = FontDefinitions::empty();
+        let mut families = Vec::new();
+        for (name, target) in [
+            ("regular", WeightTarget::Regular),
+            ("medium", WeightTarget::Medium),
+            ("bold", WeightTarget::Bold),
+        ] {
+            definitions.font_data.insert(
+                name.to_owned(),
+                Arc::new(font_data_for(&info.key, target, true).expect("构造字重面")),
+            );
+            families.push((name, FontFamily::Name(name.into())));
+        }
+        for (name, family) in &families {
+            definitions
+                .families
+                .insert(family.clone(), vec![(*name).to_owned()]);
+        }
+
+        let mut fonts = Fonts::new(TextOptions::default(), definitions);
+        let mut signatures = Vec::new();
+        for (_, family) in &families {
+            let galley = fonts.with_pixels_per_point(1.0).layout_no_wrap(
+                "粗体".to_owned(),
+                FontId::new(32.0, family.clone()),
+                Color32::WHITE,
+            );
+            let glyph = galley.rows[0].row.glyphs.first().expect("排版后应有字形");
+            assert!(!glyph.uv_rect.is_nothing());
+            signatures.push((
+                glyph.uv_rect.min,
+                glyph.uv_rect.max,
+                glyph.uv_rect.size,
+                glyph.advance_width,
+            ));
+        }
+        assert_ne!(signatures[0], signatures[1]);
+        assert_ne!(signatures[0], signatures[2]);
+        assert_ne!(signatures[1], signatures[2]);
+    }
 }

@@ -1311,10 +1311,26 @@ pub fn install_system_font() {
 /// `FontProvider` 按字符懒加载，启动时不再扫描 / 加载整目录字体。
 #[cfg(target_os = "android")]
 fn install_android_platform_fonts(fonts: &mut FontDefinitions) {
-    match crate::android_fonts::pick_cjk_font(&PREFERRED_FAMILIES) {
-        Some((family, data)) => {
-            eprintln!("[theme] 中文字体：{family}");
-            attach_cjk(fonts, data);
+    match crate::android_fonts::pick_fonts(&PREFERRED_FAMILIES) {
+        Some(picked) => {
+            eprintln!("[theme] 中文字体：{}", picked.family);
+            attach_cjk(fonts, picked.regular);
+            for (key, weight, picked) in [
+                (MEDIUM_FAMILY, "Medium", picked.medium),
+                (BOLD_FAMILY, "Bold", picked.bold),
+            ] {
+                match picked {
+                    Some((family, data)) => {
+                        eprintln!("[theme] 字重面 {key}：{family}（{weight}）");
+                        fonts.font_data.insert(key.to_owned(), Arc::new(data));
+                        fonts.families.insert(
+                            FontFamily::Name(key.into()),
+                            vec![key.to_owned(), CJK_FONT_NAME.to_owned()],
+                        );
+                    }
+                    None => eprintln!("[theme] 系统没有 {weight} 字重面，{key} 退回常规"),
+                }
+            }
         }
         None => eprintln!("[theme] 没找到含中文字形的系统字体，中文会缺字"),
     }
