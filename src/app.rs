@@ -1078,6 +1078,10 @@ pub struct App {
     account_menu_open: bool,
     /// 下载管理器悬浮面板（DownloadsModule，左下角）。
     downloads_open: bool,
+    /// 手机单栏下载详情页的本地 UI 状态（搜索 / 分组 / 选中动画）。
+    downloads_page: ui::pages::downloads_page::DownloadsPageState,
+    /// 上一次渲染下载页的布局形态；窄屏重新打开时重置页面筛选。
+    downloads_page_was_mobile: bool,
     /// 下载行右键菜单（复用全局 context_menu）。
     downloads_menu: ui::overlays::downloads::DownloadMenu,
     emoji_picker: Option<ui::overlays::emoji_picker::PickerState>,

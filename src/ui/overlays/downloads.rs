@@ -22,15 +22,16 @@ use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::widgets;
 
 const PANEL_WIDTH: f32 = 384.0;
-const PANEL_HEIGHT: f32 = 420.0;
+const PANEL_HEIGHT: f32 = 460.0;
 /// 面板可拖到的最小尺寸（样有下限，避免拖成一条线）。
 const PANEL_MIN_WIDTH: f32 = 288.0;
-const PANEL_MIN_HEIGHT: f32 = 280.0;
+const PANEL_MIN_HEIGHT: f32 = 320.0;
 /// 右下角缩放热区边长（resize 把手 16px）。
 const GRIP_SIZE: f32 = 16.0;
 const PANEL_LEFT: f32 = 80.0;
 const PANEL_BOTTOM: f32 = 16.0;
 const HEADER_HEIGHT: f32 = 60.0;
+const SEARCH_HEIGHT: f32 = 44.0;
 const CHIPS_HEIGHT: f32 = 38.0;
 const ROW_HEIGHT: f32 = 74.0;
 const ROW_PAD: f32 = 16.0;
@@ -363,19 +364,21 @@ pub enum DownloadAction {
     DismissUpload(i32),
 }
 
-/// 文件类型：filter chips 与行内图标/配色都按它走（由扩展名推断）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FileKind {
+/// 下载分组：顶部单选分组栏、行内图标/配色与移动端页面共用同一份语义。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DownloadGroup {
+    #[default]
+    All,
     Image,
     Video,
     Audio,
     File,
 }
 
-impl FileKind {
-    const ALL: [Self; 4] = [Self::Image, Self::Video, Self::Audio, Self::File];
+impl DownloadGroup {
+    pub const ALL: [Self; 5] = [Self::All, Self::Image, Self::Video, Self::Audio, Self::File];
 
-    fn of(name: &str) -> Self {
+    pub fn of(name: &str) -> Self {
         let extension = Path::new(name)
             .extension()
             .and_then(|extension| extension.to_str())
@@ -388,6 +391,74 @@ impl FileKind {
             "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ts" => Self::Video,
             "mp3" | "m4a" | "aac" | "ogg" | "wav" | "flac" | "opus" => Self::Audio,
             _ => Self::File,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "AllTopicsShort",
+            Self::Image => "AttachPhoto",
+            Self::Video => "AttachVideo",
+            Self::Audio => "AttachMusic",
+            Self::File => "FilesDataUsage",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::All => Icon::LayoutGrid,
+            Self::Image => Icon::Image,
+            Self::Video => Icon::Video,
+            Self::Audio => Icon::Music,
+            Self::File => Icon::FileText,
+        }
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|group| *group == self)
+            .unwrap_or_default()
+    }
+
+    pub fn matches_file_name(self, name: &str) -> bool {
+        self == Self::All || self == Self::of(name)
+    }
+
+    fn matches(self, item: &DownloadItem) -> bool {
+        self.matches_file_name(&item.file_name)
+    }
+
+    fn matches_query(self, item: &DownloadItem, query: &str) -> bool {
+        if !self.matches(item) {
+            return false;
+        }
+        let query = query.trim().to_lowercase();
+        query.is_empty() || item.file_name.to_lowercase().contains(&query)
+    }
+
+}
+
+/// 行内类型徽标只表示真实文件类型，因此「全部」不是行类型。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileKind {
+    Image,
+    Video,
+    Audio,
+    File,
+}
+
+impl FileKind {
+    fn of(name: &str) -> Self {
+        match DownloadGroup::of(name) {
+            DownloadGroup::Image => Self::Image,
+            DownloadGroup::Video => Self::Video,
+            DownloadGroup::Audio => Self::Audio,
+            DownloadGroup::All | DownloadGroup::File => Self::File,
         }
     }
 
@@ -406,15 +477,6 @@ impl FileKind {
             Self::Video => Icon::Video,
             Self::Audio => Icon::Music,
             Self::File => Icon::FileText,
-        }
-    }
-
-    fn bit(self) -> u8 {
-        match self {
-            Self::Image => 1,
-            Self::Video => 2,
-            Self::Audio => 4,
-            Self::File => 8,
         }
     }
 
@@ -458,10 +520,12 @@ impl FileKind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct PanelState {
-    /// 每个 FileKind::bit 一位，默认全选。
-    filters: u8,
+    /// 顶部单选分组，默认「全部」。
+    group: DownloadGroup,
+    /// 按文件名搜索下载与上传记录。
+    query: String,
     menu_open: bool,
     /// 用户拖拽后的面板尺寸（localStorage 记忆）。
     size: Vec2,
@@ -470,7 +534,8 @@ struct PanelState {
 impl Default for PanelState {
     fn default() -> Self {
         Self {
-            filters: 0b1111,
+            group: DownloadGroup::All,
+            query: String::new(),
             menu_open: false,
             size: Vec2::new(PANEL_WIDTH, PANEL_HEIGHT),
         }
@@ -588,8 +653,11 @@ fn detail_line(item: &DownloadItem, now: f64, missing: bool) -> String {
                 .replace("{downloaded}", &downloaded)
                 .replace("{size}", &size)
         }
-        DownloadStatus::Failed => crate::i18n::tr_owned("own.legacy.attempt_failed")
-            .replacen("{}", &item.attempts.max(1).to_string(), 1),
+        DownloadStatus::Failed => crate::i18n::tr_owned("own.legacy.attempt_failed").replacen(
+            "{}",
+            &item.attempts.max(1).to_string(),
+            1,
+        ),
         // 文件是否还在由调用方按 [cached_file_exists] 的判定走上面的 missing 分支；
         // 这里只管大小，不再各自 stat 一次。
         DownloadStatus::Completed => format_size(item.size),
@@ -752,6 +820,73 @@ fn round_icon_button(ui: &mut Ui, rect: Rect, id: egui::Id, icon: Icon, tint: Co
         color,
     );
     response.clicked()
+}
+
+fn search_field(ui: &mut Ui, rect: Rect, query: &mut String) {
+    let radius = rect.height() * 0.5;
+    widgets::top_bar_shadow(ui, rect, radius);
+    ui.painter()
+        .rect_filled(rect, radius, theme::glass_surface());
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, theme::list_selected_border()),
+        egui::StrokeKind::Inside,
+    );
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + 14.0 + 7.0, rect.center().y),
+        Vec2::splat(14.0),
+    );
+    icons::paint(ui, Icon::Search, icon_rect, theme::text_faint());
+
+    let has_query = !query.is_empty();
+    let clear_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - 14.0, rect.center().y),
+        Vec2::splat(24.0),
+    );
+    let clear_clicked = if has_query {
+        let response = ui.interact(
+            clear_rect,
+            ui.scope_id().with("download_search_clear"),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ui.painter()
+                .circle_filled(clear_rect.center(), 12.0, theme::hover_bg());
+        }
+        icons::paint(ui, Icon::Close, clear_rect.shrink(6.0), theme::text_muted());
+        response.clicked()
+    } else {
+        false
+    };
+    let edit_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + 36.0, rect.top() + 2.0),
+        Pos2::new(
+            rect.right() - if has_query { 34.0 } else { 12.0 },
+            rect.bottom() - 2.0,
+        ),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(edit_rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.add(
+        egui::TextEdit::singleline(query)
+            .id_salt("downloads_search_input")
+            .frame(egui::Frame::NONE)
+            .hint_text(
+                egui::RichText::new(crate::i18n::tr_owned("Search")).color(theme::text_faint()),
+            )
+            .font(FontId::proportional(12.0))
+            .desired_width(edit_rect.width()),
+    );
+    if clear_clicked {
+        query.clear();
+    }
+    if has_query && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        query.clear();
+    }
 }
 
 fn menu_item(
@@ -1096,9 +1231,9 @@ fn empty_state(ui: &mut Ui, height: f32, filtered: bool) {
     let center = rect.center();
     let icon_rect = Rect::from_center_size(center - Vec2::new(0.0, 40.0), Vec2::splat(64.0));
     icons::paint(ui, Icon::Download, icon_rect, theme::text_faint());
-    // 原文保持中文常量，绘制时统一走 tr_owned（避免翻译两次）。
+    // 原文保持 key / 中文常量，绘制时统一走 tr_owned（避免翻译两次）。
     let title = if filtered {
-        "没有符合条件的下载"
+        "own.downloads.no_matching"
     } else {
         "own.common.no_download_tasks"
     };
@@ -1401,7 +1536,7 @@ impl DownloadMenu {
     }
 
     /// 每帧渲染菜单，并把菜单项动作转成 DownloadAction。
-    fn take_action(&mut self, ctx: &egui::Context) -> Option<DownloadAction> {
+    pub(crate) fn take_action(&mut self, ctx: &egui::Context) -> Option<DownloadAction> {
         let _ = self.menu.show(ctx);
         if let Some(action) = self.menu.take_action() {
             action();
@@ -1413,6 +1548,194 @@ impl DownloadMenu {
         self.menu.close();
         self.pending.borrow_mut().take();
     }
+}
+
+/// 顶部下载分组栏：复用对话列表 / 资料页同一套 `folder_bar::chat_bar`。
+///
+/// 桌面弹窗仍保留紧凑的 filter chips；移动端详情页直接用这个函数，避免复制
+/// 分组栏的胶囊、横向滚动与选中态逻辑。返回点击后的新分组。
+pub(crate) fn group_tabs(
+    ui: &mut Ui,
+    group: DownloadGroup,
+    style: crate::settings::FolderStyle,
+    highlight: crate::ui::components::folder_bar::Highlight,
+    host: &'static str,
+) -> Option<DownloadGroup> {
+    let labels: Vec<String> = DownloadGroup::ALL
+        .iter()
+        .map(|group| crate::i18n::tr_owned(group.label()))
+        .collect();
+    let tabs: Vec<crate::ui::components::folder_bar::Tab<'_>> = DownloadGroup::ALL
+        .iter()
+        .zip(labels.iter())
+        .map(|(group, label)| crate::ui::components::folder_bar::Tab {
+            label: label.as_str(),
+            icon: group.icon(),
+            badge: None,
+        })
+        .collect();
+    crate::ui::components::folder_bar::chat_bar(
+        ui,
+        &tabs,
+        group.index(),
+        style,
+        true,
+        highlight,
+        host,
+        crate::ui::components::folder_bar::Width::Full,
+    )
+    .0
+    .map(DownloadGroup::from_index)
+}
+
+/// 共享下载列表：按分组与搜索词过滤下载，再按状态输出上传 / 下载 / 暂停 /
+/// 失败 / 已完成分区。桌面弹窗与移动端详情页共用这一份，避免两处筛选口径漂移。
+///
+/// 上传同样服从分组与搜索词：选中「视频」或输入文件名时，只展示匹配的上传。
+/// 返回值表示当前是否画出了空态。
+pub(crate) fn render_sections(
+    ui: &mut Ui,
+    snapshot: &DownloadsSnapshot,
+    now: f64,
+    group: DownloadGroup,
+    query: &str,
+    menu: &mut DownloadMenu,
+    actions: &mut Vec<DownloadAction>,
+    min_empty_height: f32,
+) -> bool {
+    let visible: Vec<&DownloadItem> = snapshot
+        .items
+        .iter()
+        .filter(|item| group.matches_query(item, query))
+        .collect();
+    let visible_uploads: Vec<&DownloadItem> = snapshot
+        .uploads
+        .iter()
+        .filter(|item| group.matches_query(item, query))
+        .collect();
+    let uploading: Vec<&DownloadItem> = visible_uploads
+        .iter()
+        .copied()
+        .filter(|item| item.status == DownloadStatus::Uploading)
+        .collect();
+    let uploaded: Vec<&DownloadItem> = visible_uploads
+        .iter()
+        .copied()
+        .filter(|item| item.status == DownloadStatus::Uploaded)
+        .collect();
+    let downloading: Vec<&DownloadItem> = visible
+        .iter()
+        .copied()
+        .filter(|item| {
+            matches!(
+                item.status,
+                DownloadStatus::Pending | DownloadStatus::Active
+            )
+        })
+        .collect();
+    let paused: Vec<&DownloadItem> = visible
+        .iter()
+        .copied()
+        .filter(|item| item.status == DownloadStatus::Paused)
+        .collect();
+    let failed: Vec<&DownloadItem> = visible
+        .iter()
+        .copied()
+        .filter(|item| item.status == DownloadStatus::Failed)
+        .collect();
+    let completed: Vec<&DownloadItem> = visible
+        .iter()
+        .copied()
+        .filter(|item| item.status == DownloadStatus::Completed)
+        .collect();
+
+    let has_any = !uploading.is_empty()
+        || !uploaded.is_empty()
+        || !downloading.is_empty()
+        || !paused.is_empty()
+        || !failed.is_empty()
+        || !completed.is_empty();
+    if !has_any {
+        let filtered = group != DownloadGroup::All
+            || !query.trim().is_empty()
+            || !snapshot.items.is_empty()
+            || !snapshot.uploads.is_empty();
+        empty_state(ui, min_empty_height, filtered);
+        return true;
+    }
+
+    let mut section_gap = false;
+    if !uploading.is_empty() {
+        section_header(ui, "own.common.uploading", Some(uploading.len()));
+        section_gap = true;
+        for item in uploading {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    if !uploaded.is_empty() {
+        if section_gap {
+            ui.add_space(4.0);
+        }
+        section_header(ui, "own.common.uploaded", Some(uploaded.len()));
+        section_gap = true;
+        for item in uploaded {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    if !downloading.is_empty() || !paused.is_empty() || !failed.is_empty() || !completed.is_empty()
+    {
+        ui.add_space(6.0);
+    }
+    if !downloading.is_empty() {
+        section_header(ui, "Downloading", None);
+        section_gap = true;
+        for item in downloading {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    if !paused.is_empty() {
+        if section_gap {
+            ui.add_space(4.0);
+        }
+        section_header(ui, "own.common.paused", Some(paused.len()));
+        section_gap = true;
+        for item in paused {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    if !failed.is_empty() {
+        if section_gap {
+            ui.add_space(4.0);
+        }
+        section_header(ui, "own.overlays.failed", None);
+        section_gap = true;
+        for item in failed {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    if !completed.is_empty() {
+        if section_gap {
+            ui.add_space(4.0);
+        }
+        section_header(ui, "own.common.completed", Some(completed.len()));
+        for item in completed {
+            if let Some(action) = download_row(ui, item, now, menu) {
+                actions.push(action);
+            }
+        }
+    }
+    ui.add_space(6.0);
+    false
 }
 
 /// 左下角悬浮面板。返回本帧动作与关闭请求。
@@ -1429,9 +1752,9 @@ pub fn panel(
         .unwrap_or_default();
 
     let screen = ctx.content_rect();
-    // 尺寸记忆：默认 384x420，用户拖过后用记忆值，并夹在当前窗口内。
+    // 尺寸记忆：默认 384x460，用户拖过后用记忆值，并夹在当前窗口内。
     let max_width = (screen.width() - PANEL_LEFT - 24.0).max(288.0);
-    let max_height = (screen.height() - 120.0).max(280.0);
+    let max_height = (screen.height() - 120.0).max(PANEL_MIN_HEIGHT);
     let width = state.size.x.clamp(PANEL_MIN_WIDTH, max_width);
     let height = state.size.y.clamp(PANEL_MIN_HEIGHT, max_height);
     let left = screen.left() + PANEL_LEFT;
@@ -1470,7 +1793,7 @@ pub fn panel(
                     widgets::text(
                         ui,
                         Pos2::new(header.left() + ROW_PAD, header.top() + 12.0),
-                        "下载管理器",
+                        "own.downloads.manager",
                         14.0,
                         theme::text_primary(),
                     );
@@ -1483,14 +1806,10 @@ pub fn panel(
                     // 标题行：有上传先报上传，否则报下载，最后才是空闲。
                     let subtitle = match (uploading, active) {
                         (0, 0) => crate::i18n::tr_owned("own.overlays.idle"),
-                        (0, active) => {
-                            crate::i18n::tr_owned("own.legacy.active_downloading")
-                                .replace("{active}", &active.to_string())
-                        }
-                        (uploading, 0) => {
-                            crate::i18n::tr_owned("own.legacy.uploading_uploading")
-                                .replace("{uploading}", &uploading.to_string())
-                        }
+                        (0, active) => crate::i18n::tr_owned("own.legacy.active_downloading")
+                            .replace("{active}", &active.to_string()),
+                        (uploading, 0) => crate::i18n::tr_owned("own.legacy.uploading_uploading")
+                            .replace("{uploading}", &uploading.to_string()),
                         (uploading, active) => crate::i18n::tr_owned(
                             "own.legacy.uploading_uploading_active_downloading",
                         )
@@ -1536,24 +1855,36 @@ pub fn panel(
                         Stroke::new(1.0, theme::divider()),
                     );
 
-                    // 类型 filter chips
-                    let chips = Rect::from_min_size(
+                    // 搜索框：按文件名过滤下载 / 上传；位于分组栏上方，和移动页保持一致。
+                    let search_area = Rect::from_min_size(
                         Pos2::new(header.left(), header.bottom()),
+                        Vec2::new(width, SEARCH_HEIGHT),
+                    );
+                    ui.allocate_rect(search_area, Sense::hover());
+                    let search_rect = Rect::from_min_max(
+                        Pos2::new(search_area.left() + 12.0, search_area.top() + 4.0),
+                        Pos2::new(search_area.right() - 12.0, search_area.bottom() - 4.0),
+                    );
+                    search_field(ui, search_rect, &mut state.query);
+
+                    // 类型单选分组（与移动端共用同一枚举与选中语义）。
+                    let chips = Rect::from_min_size(
+                        Pos2::new(header.left(), search_area.bottom()),
                         Vec2::new(width, CHIPS_HEIGHT),
                     );
                     ui.allocate_rect(chips, Sense::hover());
                     let mut x = chips.left() + 12.0;
-                    for kind in FileKind::ALL {
+                    for kind in DownloadGroup::ALL {
                         let label = crate::i18n::tr_owned(kind.label());
                         let chip_w = text_width(ui, &label, 11.0) + 16.0;
                         let chip_rect = Rect::from_min_size(
                             Pos2::new(x, chips.center().y - 11.0),
                             Vec2::new(chip_w, 22.0),
                         );
-                        let selected = state.filters & kind.bit() != 0;
+                        let selected = state.group == kind;
                         let response = ui.interact(
                             chip_rect,
-                            egui::Id::unique("downloads_panel").with(("dl_chip", kind.bit())),
+                            egui::Id::unique("downloads_panel").with(("dl_group", kind.index())),
                             Sense::click(),
                         );
                         let (bg, fg, border) = chip_palette(selected);
@@ -1572,7 +1903,7 @@ pub fn panel(
                             fg,
                         );
                         if response.clicked() {
-                            state.filters ^= kind.bit();
+                            state.group = kind;
                         }
                         x += chip_w + 6.0;
                     }
@@ -1605,144 +1936,16 @@ pub fn panel(
                                 )
                                 .show(ui, |ui| {
                                     ui.set_width(width);
-                                    let visible: Vec<&DownloadItem> = snapshot
-                                        .items
-                                        .iter()
-                                        .filter(|item| state.filters & item.kind().bit() != 0)
-                                        .collect();
-                                    // 上传分区在下载之上（DownloadsModule 的 uploadStore 分支）：
-                                    // 上传不受下载的类型 filter 影响——它是「我刚发出去的东西」，
-                                    // 被 Photos 之类的筛选藏掉会让用户以为没在传。
-                                    let uploading: Vec<&DownloadItem> = snapshot
-                                        .uploads
-                                        .iter()
-                                        .filter(|item| item.status == DownloadStatus::Uploading)
-                                        .collect();
-                                    let uploaded: Vec<&DownloadItem> = snapshot
-                                        .uploads
-                                        .iter()
-                                        .filter(|item| item.status == DownloadStatus::Uploaded)
-                                        .collect();
-                                    let mut section_gap = false;
-                                    if !uploading.is_empty() {
-                                        section_header(ui, "正在上传", Some(uploading.len()));
-                                        section_gap = true;
-                                        for item in uploading {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    if !uploaded.is_empty() {
-                                        if section_gap {
-                                            ui.add_space(4.0);
-                                        }
-                                        section_header(
-                                            ui,
-                                            "own.common.uploaded",
-                                            Some(uploaded.len()),
-                                        );
-                                        section_gap = true;
-                                        for item in uploaded {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    if visible.is_empty() && snapshot.uploads.is_empty() {
-                                        empty_state(
-                                            ui,
-                                            list_rect.height(),
-                                            !snapshot.items.is_empty(),
-                                        );
-                                        return;
-                                    }
-                                    let downloading: Vec<&DownloadItem> = visible
-                                        .iter()
-                                        .copied()
-                                        .filter(|item| {
-                                            matches!(
-                                                item.status,
-                                                DownloadStatus::Pending | DownloadStatus::Active
-                                            )
-                                        })
-                                        .collect();
-                                    let paused: Vec<&DownloadItem> = visible
-                                        .iter()
-                                        .copied()
-                                        .filter(|item| item.status == DownloadStatus::Paused)
-                                        .collect();
-                                    let failed: Vec<&DownloadItem> = visible
-                                        .iter()
-                                        .copied()
-                                        .filter(|item| item.status == DownloadStatus::Failed)
-                                        .collect();
-                                    let completed: Vec<&DownloadItem> = visible
-                                        .iter()
-                                        .copied()
-                                        .filter(|item| item.status == DownloadStatus::Completed)
-                                        .collect();
-
-                                    ui.add_space(6.0);
-                                    if !downloading.is_empty() {
-                                        section_header(ui, "Downloading", None);
-                                        section_gap = true;
-                                        for item in downloading {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    if !paused.is_empty() {
-                                        if section_gap {
-                                            ui.add_space(4.0);
-                                        }
-                                        section_header(
-                                            ui,
-                                            "own.common.paused",
-                                            Some(paused.len()),
-                                        );
-                                        section_gap = true;
-                                        for item in paused {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    if !failed.is_empty() {
-                                        if section_gap {
-                                            ui.add_space(4.0);
-                                        }
-                                        section_header(ui, "own.overlays.failed", None);
-                                        section_gap = true;
-                                        for item in failed {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    if !completed.is_empty() {
-                                        if section_gap {
-                                            ui.add_space(4.0);
-                                        }
-                                        section_header(
-                                            ui,
-                                            "own.common.completed",
-                                            Some(completed.len()),
-                                        );
-                                        for item in completed {
-                                            if let Some(action) = download_row(ui, item, now, menu)
-                                            {
-                                                actions.push(action);
-                                            }
-                                        }
-                                    }
-                                    ui.add_space(6.0);
+                                    render_sections(
+                                        ui,
+                                        snapshot,
+                                        now,
+                                        state.group,
+                                        &state.query,
+                                        menu,
+                                        &mut actions,
+                                        list_rect.height(),
+                                    );
                                 });
                         },
                     );
@@ -1812,7 +2015,8 @@ pub fn panel(
                                 false,
                                 true,
                             ) {
-                                state.filters = 0b1111;
+                                state.group = DownloadGroup::All;
+                                state.query.clear();
                                 state.menu_open = false;
                             }
                             let (divider, _) =
@@ -1929,3 +2133,61 @@ pub fn open_path(path: &Path) -> Result<(), String> {
         .map(|_| ())
         .map_err(|error| format!("无法打开文件：{error}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(file_name: &str) -> DownloadItem {
+        DownloadItem {
+            file_id: 1,
+            status: DownloadStatus::Completed,
+            file_name: file_name.to_owned(),
+            size: 1,
+            downloaded: 1,
+            speed: 0.0,
+            path: None,
+            attempts: 0,
+            ready_at: 0.0,
+            is_upload: false,
+            chat_title: String::new(),
+        }
+    }
+
+    #[test]
+    fn download_groups_cover_all_and_each_file_kind() {
+        assert_eq!(DownloadGroup::ALL.len(), 5);
+        assert_eq!(DownloadGroup::ALL[0], DownloadGroup::All);
+        assert_eq!(DownloadGroup::of("photo.JPG"), DownloadGroup::Image);
+        assert_eq!(DownloadGroup::of("clip.mp4"), DownloadGroup::Video);
+        assert_eq!(DownloadGroup::of("song.flac"), DownloadGroup::Audio);
+        assert_eq!(DownloadGroup::of("report.pdf"), DownloadGroup::File);
+        for (index, group) in DownloadGroup::ALL.into_iter().enumerate() {
+            assert_eq!(DownloadGroup::from_index(index), group);
+            assert_eq!(group.index(), index);
+        }
+    }
+
+    #[test]
+    fn download_group_filter_is_single_select_with_search() {
+        let photo = item("sunset.jpg");
+        let video = item("SUNSET-clip.mp4");
+        assert!(DownloadGroup::All.matches_query(&photo, ""));
+        assert!(DownloadGroup::Image.matches_query(&photo, "sunset"));
+        assert!(!DownloadGroup::Image.matches_query(&video, ""));
+        assert!(DownloadGroup::All.matches_query(&video, "sunset"));
+        assert!(!DownloadGroup::All.matches_query(&video, "holiday"));
+    }
+
+    #[test]
+    fn upload_filter_uses_the_same_group_and_query_rules() {
+        let mut upload = item("clip.mp4");
+        upload.is_upload = true;
+        upload.status = DownloadStatus::Uploading;
+        assert!(DownloadGroup::Video.matches_query(&upload, "CLIP"));
+        assert!(!DownloadGroup::Image.matches_query(&upload, "clip"));
+        assert!(!DownloadGroup::Video.matches_query(&upload, "other"));
+    }
+}
+
+

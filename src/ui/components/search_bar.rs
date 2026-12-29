@@ -373,3 +373,104 @@ pub fn bar(
 
     action
 }
+
+/// 独立筛选搜索框：视觉复用对话列表搜索栏，但始终可直接输入、不带新建会话按钮。
+/// 有内容时右端显示清除按钮，返回本帧文本是否变化。
+pub fn filter_field(
+    ui: &mut Ui,
+    query: &mut String,
+    style: FolderStyle,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+) -> bool {
+    let width = ui.available_width();
+    let (row, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
+    let bar = Rect::from_min_size(row.min, Vec2::new(width, BAR_H));
+    let radius = BAR_H * 0.5;
+    crate::ui::components::widgets::top_bar_shadow(ui, bar, radius);
+    ui.painter()
+        .rect_filled(bar, radius, theme::glass_surface());
+    ui.painter().rect_stroke(
+        bar,
+        radius,
+        egui::Stroke::new(1.0, theme::list_selected_border()),
+        egui::StrokeKind::Inside,
+    );
+
+    icons::paint(
+        ui,
+        Icon::Search,
+        Rect::from_center_size(
+            Pos2::new(bar.left() + 17.0, bar.center().y),
+            Vec2::splat(14.0),
+        ),
+        theme::text_faint(),
+    );
+    let clear_size = 24.0;
+    let clear_rect = Rect::from_center_size(
+        Pos2::new(
+            bar.right() - 4.0 - clear_size * 0.5,
+            bar.center().y,
+        ),
+        Vec2::splat(clear_size),
+    );
+    let has_query = !query.is_empty();
+    let clear_resp = has_query.then(|| {
+        ui.interact(
+            clear_rect,
+            ui.scope_id().with("filter_search_clear"),
+            Sense::click(),
+        )
+    });
+    if clear_resp.as_ref().is_some_and(|response| response.hovered()) {
+        ui.painter()
+            .circle_filled(clear_rect.center(), clear_size * 0.5, theme::hover_bg());
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if has_query {
+        icons::paint(
+            ui,
+            Icon::Close,
+            clear_rect.shrink(4.0),
+            theme::text_muted(),
+        );
+    }
+
+    let (pad_left, pad_right) = if style == FolderStyle::Soft {
+        (32.0, 32.0)
+    } else {
+        (28.0, 32.0)
+    };
+    let edit_rect = Rect::from_min_max(
+        Pos2::new(bar.left() + pad_left, bar.top() + 2.0),
+        Pos2::new(bar.right() - pad_right, bar.bottom() - 2.0),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(edit_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let edit_response = child.add(
+        egui::TextEdit::singleline(query)
+            .id_salt(id_salt)
+            .frame(egui::Frame::NONE)
+            .hint_text(
+                egui::RichText::new(crate::i18n::tr_owned("Search"))
+                    .color(theme::text_faint()),
+            )
+            .font(egui::FontId::proportional(12.0))
+            .desired_width(edit_rect.width()),
+    );
+    let mut changed = edit_response.changed();
+    if clear_resp.is_some_and(|response| response.clicked()) {
+        query.clear();
+        edit_response.request_focus();
+        changed = true;
+    }
+    if has_query
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        query.clear();
+        changed = true;
+    }
+    changed
+}

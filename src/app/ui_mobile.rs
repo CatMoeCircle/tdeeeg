@@ -65,6 +65,45 @@ impl App {
         }
     }
 
+    /// 桌面宽窗的下载管理器是浮层；窄窗会切到独立页面，需要与普通页面一样双向滑动。
+    pub(crate) fn toggle_downloads(&mut self, ctx: &egui::Context) {
+        if self.downloads_open {
+            self.close_downloads(ctx);
+            return;
+        }
+        if self.narrow_layout(ctx) {
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                |app| {
+                    app.downloads_open = true;
+                    app.downloads_menu.close();
+                    app.downloads_page_was_mobile = false;
+                },
+            );
+        } else {
+            self.downloads_open = true;
+            self.downloads_menu.close();
+            self.downloads_page_was_mobile = false;
+        }
+    }
+
+    /// 关闭下载管理器：窄屏独立页走返回动画，宽屏浮层立即关闭。
+    pub(crate) fn close_downloads(&mut self, ctx: &egui::Context) {
+        let close = |app: &mut Self| {
+            app.downloads_open = false;
+            app.downloads_menu.close();
+            app.downloads_page_was_mobile = false;
+        };
+        if self.narrow_layout(ctx) {
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                close,
+            );
+        } else {
+            close(self);
+        }
+    }
+
     /// 把当前内容页的绘制整体平移 `offset`，用于桌面页面转场。
     ///
     /// 只移动实时新页；输入命中仍落在屏幕矩形内，因此调用方会在转场期间额外吞掉点击。
@@ -193,6 +232,59 @@ impl App {
             backdrop::set_content_card(ui.ctx(), card);
         }
     }
+
+    /// 手机单栏下载详情页：绘制独立页面并分发返回 / 设置 / 下载行动作。
+    pub(crate) fn downloads_page(&mut self, ui: &mut Ui) {
+        let was_mobile = self.downloads_page_was_mobile;
+        self.downloads_page_was_mobile = true;
+        if !was_mobile {
+            self.downloads_page.reset();
+        }
+        let snapshot = download_snapshot(&self.queue);
+        let actions = {
+            let mut state = std::mem::take(&mut self.downloads_page);
+            let actions = crate::ui::pages::downloads_page::show(
+                ui,
+                &mut state,
+                crate::ui::pages::downloads_page::DownloadsPageData {
+                    snapshot: &snapshot,
+                    now: self.clock,
+                    settings: &self.settings,
+                    menu: &mut self.downloads_menu,
+                },
+            );
+            self.downloads_page = state;
+            actions
+        };
+        let mut downloads = Vec::new();
+        for action in actions {
+            match action {
+                crate::ui::pages::downloads_page::DownloadsPageAction::Back => {
+                    self.close_downloads(ui.ctx());
+                }
+                crate::ui::pages::downloads_page::DownloadsPageAction::OpenSettings => {
+                    self.downloads_open = false;
+                    self.downloads_menu.close();
+                    self.downloads_page_was_mobile = false;
+                    self.route = Route::Settings;
+                    self.settings_page = SettingsPage::Storage;
+                    self.close_profile();
+                    self.mobile_pager.clear();
+                    self.account_menu_open = false;
+                    self.draft_leave_chat();
+                    self.set_selected_chat(None);
+                    self.messages.clear();
+                }
+                crate::ui::pages::downloads_page::DownloadsPageAction::Download(action) => {
+                    downloads.push(action);
+                }
+            }
+        }
+        if !downloads.is_empty() {
+            self.handle_download_actions(downloads);
+        }
+    }
+
     /// 当前底部导航应该高亮的一级页。
     pub(crate) fn mobile_active_tab(&self) -> BottomNavRoute {
         match self.route {
@@ -280,6 +372,7 @@ impl App {
     pub(crate) fn switch_to_mobile_profile_root_from_detail(&mut self) {
         self.downloads_open = false;
         self.downloads_menu.close();
+        self.downloads_page_was_mobile = false;
         self.save_reading_position();
         self.draft_leave_chat();
         self.set_selected_chat(None);
@@ -521,6 +614,21 @@ fn mobile_page_content_rect(page: BottomNavRoute, rect: Rect) -> Rect {
         Pos2::new(rect.left() + CHAT_SIDE_MARGIN, rect.top()),
         Pos2::new(rect.right() - CHAT_SIDE_MARGIN, rect.bottom()),
     )
+}
+
+pub(super) fn download_snapshot(
+    queue: &crate::tdlib::queue::RequestQueue,
+) -> crate::ui::overlays::downloads::DownloadsSnapshot {
+    #[cfg(debug_assertions)]
+    {
+        crate::ui::overlays::downloads::debug_demo_snapshot().unwrap_or_else(|| {
+            crate::ui::overlays::downloads::DownloadsSnapshot::from_value(&queue.snapshot())
+        })
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        crate::ui::overlays::downloads::DownloadsSnapshot::from_value(&queue.snapshot())
+    }
 }
 
 fn paint_vertical_fade(ui: &Ui, rect: Rect, color: eframe::egui::Color32) {

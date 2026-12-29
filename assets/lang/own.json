@@ -665,6 +665,18 @@
     "zh-CN": "该文件已被删除",
     "zh-TW": "該檔案已被刪除"
   },
+  "own.downloads.manager": {
+    "en": "Download manager",
+    "ru": "Диспетчер загрузок",
+    "zh-CN": "下载管理器",
+    "zh-TW": "下載管理器"
+  },
+  "own.downloads.no_matching": {
+    "en": "No matching downloads",
+    "ru": "Нет подходящих загрузок",
+    "zh-CN": "没有符合条件的下载",
+    "zh-TW": "沒有符合條件的下載"
+  },
   "own.legacy.0_turned_off_content_protection": {
     "en": "{0} turned off content protection",
     "ru": "{0} отключил(а) защиту контента",
@@ -4667,6 +4679,12 @@
     "zh-CN": "金额",
     "zh-TW": "金額"
   },
+  "own.common.all": {
+    "en": "All",
+    "ru": "Все",
+    "zh-CN": "全部",
+    "zh-TW": "全部"
+  },
   "own.common.liquid_glass": {
     "en": "Liquid glass",
     "ru": "Жидкое стекло",
@@ -6880,6 +6898,12 @@
     "ru": "Загружено",
     "zh-CN": "已上传",
     "zh-TW": "已上傳"
+  },
+  "own.common.uploading": {
+    "en": "Uploading",
+    "ru": "Загрузка",
+    "zh-CN": "正在上传",
+    "zh-TW": "正在上傳"
   },
   "own.common.use": {
     "en": "Use",

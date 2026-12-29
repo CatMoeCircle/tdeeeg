@@ -308,6 +308,8 @@ impl App {
             reveal_key: None,
             account_menu_open: false,
             downloads_open: std::env::var_os("TD_DOWNLOADS").is_some(),
+            downloads_page: ui::pages::downloads_page::DownloadsPageState::default(),
+            downloads_page_was_mobile: false,
             downloads_menu: ui::overlays::downloads::DownloadMenu::default(),
             emoji_picker: None,
             emoji_picker_closed_this_frame: false,

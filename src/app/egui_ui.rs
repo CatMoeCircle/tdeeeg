@@ -911,6 +911,8 @@ impl App {
             {
                 // 归档二级页：复用会话列表左栏组件（自带返回页头），不占底部导航。
                 self.with_page_offset(ui, card, live_offset, |app, ui| app.left_panel(ui, true));
+            } else if self.downloads_open && narrow_detail {
+                self.with_page_offset(ui, card, live_offset, |app, ui| app.downloads_page(ui));
             } else if narrow_detail {
                 self.with_page_offset(ui, card, live_offset, |app, ui| {
                     app.right_pane(ui, true, true)
@@ -1016,18 +1018,8 @@ impl App {
         self.community_frame(ui);
 
         // 下载管理器：左下角悬浮面板，盖在当前页面之上
-        if self.downloads_open {
-            #[cfg(debug_assertions)]
-            let snapshot =
-                crate::ui::overlays::downloads::debug_demo_snapshot().unwrap_or_else(|| {
-                    crate::ui::overlays::downloads::DownloadsSnapshot::from_value(
-                        &self.queue.snapshot(),
-                    )
-                });
-            #[cfg(not(debug_assertions))]
-            let snapshot = crate::ui::overlays::downloads::DownloadsSnapshot::from_value(
-                &self.queue.snapshot(),
-            );
+        if self.downloads_open && !(narrow && narrow_detail) {
+            let snapshot = super::ui_mobile::download_snapshot(&self.queue);
             let outcome = crate::ui::overlays::downloads::panel(
                 ui,
                 &snapshot,
@@ -1037,6 +1029,9 @@ impl App {
             if outcome.close {
                 self.downloads_open = false;
                 self.downloads_menu.close();
+            }
+            if self.downloads_open {
+                self.downloads_page_was_mobile = false;
             }
             self.handle_download_actions(outcome.actions);
         }

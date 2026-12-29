@@ -708,10 +708,7 @@ impl App {
             }
             BackTarget::AuthAccountMenu => self.login_page.account_menu_open = false,
             BackTarget::AuthAddAccount => self.close_add_account(),
-            BackTarget::Downloads => {
-                self.downloads_open = false;
-                self.downloads_menu.close();
-            }
+            BackTarget::Downloads => self.close_downloads(ctx),
             BackTarget::CommunityOverlay => {
                 let _ = crate::app::community::close_back_layer();
             }

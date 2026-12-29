@@ -72,10 +72,7 @@ impl App {
                     // 「更多」菜单的开合状态由标题栏里的浮层组件自己维护，业务层无需处理。
                 }
                 TitleBarAction::ToggleDownloads => {
-                    self.downloads_open = !self.downloads_open;
-                    if !self.downloads_open {
-                        self.downloads_menu.close();
-                    }
+                    self.toggle_downloads(ui.ctx());
                 }
                 TitleBarAction::ToggleTheme { origin } => self.toggle_theme(ui.ctx(), origin),
                 TitleBarAction::SetClickZones(zones) => {
@@ -153,10 +150,7 @@ impl App {
                     }
                 }
                 SideNavAction::ToggleDownloads => {
-                    self.downloads_open = !self.downloads_open;
-                    if !self.downloads_open {
-                        self.downloads_menu.close();
-                    }
+                    self.toggle_downloads(ui.ctx());
                 }
                 SideNavAction::OpenAccountMenu => self.account_menu_open = true,
             }

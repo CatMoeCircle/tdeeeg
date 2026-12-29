@@ -3,6 +3,7 @@
 pub mod chat_list;
 pub mod chat_list_host;
 pub mod contacts;
+pub mod downloads_page;
 pub mod login;
 pub mod login_code;
 pub mod login_email;
