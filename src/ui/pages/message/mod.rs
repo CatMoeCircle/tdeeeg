@@ -498,6 +498,10 @@ pub enum MessageUiEvent {
         message_id: i64,
         reaction: crate::data::emoji::EmojiRef,
     },
+    /// 点击未读 @ / 回应提示：把这条消息标为已读（TDLib `viewMessages(force_read=true)`）。
+    MarkRead {
+        message_id: i64,
+    },
     AddReaction {
         message_id: i64,
         anchor: egui::Rect,
@@ -1037,6 +1041,14 @@ fn align_cache_key(msg: &MessageView) -> u64 {
     msg.album_id.hash(&mut hasher);
     msg.reactions.len().hash(&mut hasher);
     msg.reactions_are_tags.hash(&mut hasher);
+    msg.contains_unread_mention.hash(&mut hasher);
+    msg.unread_reactions.len().hash(&mut hasher);
+    for reaction in &msg.unread_reactions {
+        reaction.emoji.hash(&mut hasher);
+        reaction.custom_emoji_id.hash(&mut hasher);
+        reaction.paid.hash(&mut hasher);
+        reaction.count.hash(&mut hasher);
+    }
     // 计数 / 选中态会改药丸宽度（数字位数、选中底色），形态没变也要换 key：
     // 别的客户端点回应后 `updateMessageInteractionInfo` 只改计数，不重算就会沿用旧宽度。
     for reaction in &msg.reactions {
@@ -1624,7 +1636,7 @@ fn album_bubble_content(
         // 媒体内容的顺序：说明文字 → 回应 → 时间。
         // 回应在时间上方，时间按「末行放得下就贴末行、放不下才另起一行」落位。
         let mut reactions_row = None;
-        if !first.reactions.is_empty() {
+        if reactions::has_activity(first) {
             indented(ui, text_pad, |ui| {
                 reactions_row = reactions_bar(ui, first);
             });
@@ -2091,7 +2103,7 @@ fn media_bubble_content(
         // 媒体内容的顺序：说明文字 → 回应 → 时间。
         // 回应在时间上方，时间按「末行放得下就贴末行、放不下才另起一行」落位。
         let mut reactions_row = None;
-        if !msg.reactions.is_empty() {
+        if reactions::has_activity(msg) {
             indented(ui, text_pad, |ui| {
                 reactions_row = reactions_bar(ui, msg);
             });
@@ -2659,7 +2671,7 @@ fn content_column(
         // 回应条先画：有回应时时间落在「回应那一行」的右下角（放不下才另起一行），
         // 回应条先画，时间随回应行落到右下角，避免贴在正文或链接末字后面。
         let mut reactions_row = None;
-        if !msg.reactions.is_empty() {
+        if reactions::has_activity(msg) {
             if rich {
                 // 富文本气泡本身没有水平内边距（媒体块出血），回应条是普通内容行，
                 // 和块级文本一样内缩 [rich::PAD_X]，否则药丸会压在气泡圆角上。

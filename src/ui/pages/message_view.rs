@@ -272,6 +272,9 @@ pub struct MessageScrollOutcome {
     /// 已读上报只能用它：`message_rects` 里还有上下各 400pt 的预绘行、跳转定位
     /// 多画的行、`full_frames` 兜底时的整段历史——都被「画」了但用户没看到。
     pub visible_max_id: Option<i64>,
+    /// 同一可见区里最小的消息 id；配合 `visible_max_id` 上报全部可见消息，
+    /// 让隐藏在最大值之前的未读 @ / 回应也按 TDLib 语义即时清除。
+    pub visible_min_id: Option<i64>,
     pub scroll_to_bottom_clicked: bool,
     /// 缓动途中用户用滚轮 / 拖动 / 滚动条接管了位置。
     pub scroll_interrupted: bool,
@@ -290,6 +293,7 @@ impl Default for MessageScrollOutcome {
             at_bottom: false,
             visible_anchor: None,
             visible_max_id: None,
+            visible_min_id: None,
             scroll_to_bottom_clicked: false,
             scroll_interrupted: false,
         }
@@ -848,7 +852,9 @@ pub fn show(
             scroll.inner_rect.bottom() - bottom_inset,
         ),
     );
-    let visible_max_id = state.rows.highest_visible_id(viewport);
+    let visible_bounds = state.rows.visible_bounds(viewport);
+    let visible_max_id = visible_bounds.map(|(_, max)| max);
+    let visible_min_id = visible_bounds.map(|(min, _)| min);
     let mut scroll_out = MessageScrollOutcome {
         offset,
         max_scroll,
@@ -860,6 +866,7 @@ pub fn show(
         at_bottom,
         visible_anchor,
         visible_max_id,
+        visible_min_id,
         scroll_to_bottom_clicked: false,
         scroll_interrupted,
     };

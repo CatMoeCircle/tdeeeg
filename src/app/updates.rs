@@ -240,6 +240,112 @@ fn chat_id_from_json(update: &Value) -> Option<i64> {
 }
 
 impl App {
+    /// 一条消息的未读 @ 提及已读：同时更新当前会话、置顶栏与评论线程中的副本。
+    fn apply_message_mention_read(&mut self, update: &Value) {
+        let (Some(chat_id), Some(message_id)) = (
+            update.get("chat_id").and_then(crate::store::models::int_of),
+            update
+                .get("message_id")
+                .and_then(crate::store::models::int_of),
+        ) else {
+            return;
+        };
+        self.chats.apply(update, &self.users);
+        if self.selected_chat == Some(chat_id) {
+            for message in self
+                .messages
+                .iter_mut()
+                .filter(|message| message.id == message_id)
+            {
+                message.contains_unread_mention = false;
+            }
+            for message in self
+                .pinned
+                .messages
+                .iter_mut()
+                .chain(self.pinned.latest.iter_mut())
+                .filter(|message| message.id == message_id)
+            {
+                message.contains_unread_mention = false;
+            }
+        }
+        if let Some(thread) = self.thread.as_mut() {
+            if thread.root.id == message_id && thread.channel_id == chat_id {
+                thread.root.contains_unread_mention = false;
+            }
+            if thread.discussion_chat_id == chat_id {
+                for comment in thread
+                    .comments
+                    .iter_mut()
+                    .filter(|message| message.id == message_id)
+                {
+                    comment.contains_unread_mention = false;
+                }
+            }
+        }
+    }
+
+    /// `updateMessageUnreadReactions`：同步消息上剩余的未读回应，并补齐回应者资料。
+    fn apply_message_unread_reactions(&mut self, update: &Value) {
+        let (Some(chat_id), Some(message_id)) = (
+            update.get("chat_id").and_then(crate::store::models::int_of),
+            update
+                .get("message_id")
+                .and_then(crate::store::models::int_of),
+        ) else {
+            return;
+        };
+        let reactions = crate::store::message::unread_reactions_from_tdlib_json(
+            update.get("unread_reactions"),
+            &self.users,
+        );
+        self.chats.apply(update, &self.users);
+        if self.selected_chat == Some(chat_id) {
+            for message in self
+                .messages
+                .iter_mut()
+                .filter(|message| message.id == message_id)
+            {
+                message.unread_reactions = reactions.clone();
+            }
+            for message in self
+                .pinned
+                .messages
+                .iter_mut()
+                .chain(self.pinned.latest.iter_mut())
+                .filter(|message| message.id == message_id)
+            {
+                message.unread_reactions = reactions.clone();
+            }
+        }
+        if let Some(thread) = self.thread.as_mut() {
+            if thread.root.id == message_id && thread.channel_id == chat_id {
+                thread.root.unread_reactions = reactions.clone();
+            }
+            if thread.discussion_chat_id == chat_id {
+                for comment in thread
+                    .comments
+                    .iter_mut()
+                    .filter(|message| message.id == message_id)
+                {
+                    comment.unread_reactions = reactions.clone();
+                }
+            }
+        }
+        for reaction in &reactions {
+            if let Some(emoji_id) = reaction.custom_emoji_id {
+                self.ensure_custom_emojis([emoji_id]);
+            }
+            for id in reaction.recent_senders.iter().copied() {
+                if id > 0 && self.user_needs_fetch(id) {
+                    self.request_user(id, "message_user");
+                } else if id < 0 {
+                    self.request_sender_chat(id);
+                }
+            }
+        }
+    }
+
     /// 把 `secretChat` 对象的加密状态落进 ChatStore（按 secret chat id 对号）。
     ///
     /// 两个来源共用：`getSecretChat` 回包（资料页密钥卡 + 底栏状态）与
@@ -424,6 +530,12 @@ impl App {
         }
         if kind == "updateMessageInteractionInfo" {
             self.handle_message_interaction_info(&update);
+        } else if kind == "updateMessageMentionRead" {
+            self.apply_message_mention_read(&update);
+            return;
+        } else if kind == "updateMessageUnreadReactions" {
+            self.apply_message_unread_reactions(&update);
+            return;
         }
 
         if kind == "error" {
@@ -3022,6 +3134,8 @@ impl App {
             // 但分发列表漏了它，导致群头像永远停在第一次拿到的图。
             | "updateChatPhoto"
             | "updateChatUnreadCount"
+            | "updateChatUnreadMentionCount"
+            | "updateChatUnreadReactionCount"
             | "updateChatReadInbox"
             | "updateChatReadOutbox"
             | "updateChatIsMarkedAsUnread"

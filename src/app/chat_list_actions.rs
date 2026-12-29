@@ -103,11 +103,19 @@ impl App {
             self.demo_update_chat(chat_id, |cached| {
                 if read {
                     cached.unread = 0;
+                    cached.unread_mention_count = 0;
+                    cached.unread_reaction_count = 0;
                     cached.marked_as_unread = false;
                 } else {
                     cached.marked_as_unread = true;
                 }
             });
+            if read && self.selected_chat == Some(chat_id) {
+                for message in &mut self.messages {
+                    message.contains_unread_mention = false;
+                    message.unread_reactions.clear();
+                }
+            }
             return;
         }
 
@@ -130,6 +138,86 @@ impl App {
                 td::toggle_chat_is_marked_as_unread(chat_id, true)
                     .with_extra(&format!("chat_menu:unread:{chat_id}")),
             );
+        }
+        if read {
+            self.request_read_chat_mentions_reactions(
+                chat_id,
+                item.unread_mention_count,
+                item.unread_reaction_count,
+            );
+        }
+    }
+
+    /// 清除会话中的未读 @ 提及 / 回应。TDLib 分别提供 `readAllChatMentions` 与
+    /// `readAllChatReactions`；两者回包仍走通用请求队列并释放各自的去重槽。
+    pub(crate) fn request_read_chat_mentions_reactions(
+        &mut self,
+        chat_id: i64,
+        mention_count: i32,
+        reaction_count: i32,
+    ) {
+        self.request_read_chat_prompt(chat_id, mention_count > 0, reaction_count > 0);
+    }
+
+    /// 按用户点击的提示只清除 @ 或回应中的一项。TDLib 的
+    /// `readAllChatMentions` / `readAllChatReactions` 各自回包走通用请求队列。
+    pub(crate) fn request_read_chat_prompt(
+        &mut self,
+        chat_id: i64,
+        read_mentions: bool,
+        read_reactions: bool,
+    ) {
+        if !read_mentions && !read_reactions {
+            return;
+        }
+        if self.mock {
+            self.demo_update_chat(chat_id, |cached| {
+                if read_mentions {
+                    cached.unread_mention_count = 0;
+                }
+                if read_reactions {
+                    cached.unread_reaction_count = 0;
+                }
+            });
+            if self.selected_chat == Some(chat_id) {
+                for message in &mut self.messages {
+                    if read_mentions {
+                        message.contains_unread_mention = false;
+                    }
+                    if read_reactions {
+                        message.unread_reactions.clear();
+                    }
+                }
+            }
+            return;
+        }
+        if read_mentions {
+            let key = format!("p0_read_chat_mentions:{chat_id}");
+            if !self.queue.push(
+                key.clone(),
+                Priority::High,
+                td::read_all_chat_mentions(chat_id),
+            ) && !self.queue.contains(&key)
+            {
+                eprintln!("[read] 无法入队 readAllChatMentions chat={chat_id}");
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_queue_the_request",
+                ));
+            }
+        }
+        if read_reactions {
+            let key = format!("p0_read_chat_reactions:{chat_id}");
+            if !self.queue.push(
+                key.clone(),
+                Priority::High,
+                td::read_all_chat_reactions(chat_id),
+            ) && !self.queue.contains(&key)
+            {
+                eprintln!("[read] 无法入队 readAllChatReactions chat={chat_id}");
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_queue_the_request",
+                ));
+            }
         }
     }
 

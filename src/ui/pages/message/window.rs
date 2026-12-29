@@ -1462,6 +1462,11 @@ impl RowWindow {
         highest_visible_id_in(&self.message_rects, viewport)
     }
 
+    /// 本帧真正落在 `viewport` 里的最小 / 最大消息 id。
+    pub fn visible_bounds(&self, viewport: Rect) -> Option<(i64, i64)> {
+        visible_bounds_in(&self.message_rects, viewport)
+    }
+
     /// 把消息列表切成「行单元」：单条消息 / 连续同 album_id 的相册。
     fn build_units(
         &mut self,
@@ -1565,11 +1570,19 @@ fn neighbor_stamp(prev: Option<&MessageView>, next: Option<&MessageView>) -> u64
 ///
 /// 只认与视口相交的行：预绘缓冲、跳转定位多画的行、整段兜底绘制都不算「看到了」。
 fn highest_visible_id_in(rects: &[(i64, Rect)], viewport: Rect) -> Option<i64> {
+    visible_bounds_in(rects, viewport).map(|(_, max)| max)
+}
+
+fn visible_bounds_in(rects: &[(i64, Rect)], viewport: Rect) -> Option<(i64, i64)> {
     rects
         .iter()
         .filter(|(_, rect)| rect.intersects(viewport))
-        .map(|(id, _)| *id)
-        .max()
+        .fold(None, |bounds, (id, _)| {
+            Some(match bounds {
+                Some((min, max)) => (min.min(*id), max.max(*id)),
+                None => (*id, *id),
+            })
+        })
 }
 
 /// 消息列表「形状」指纹：只有它变了才重建行单元（含逐行失效签名）。
@@ -1630,9 +1643,33 @@ fn shape_fingerprint(
         message.guest_bot_sender.hash(&mut hasher);
         message.album_id.hash(&mut hasher);
         message.reactions.len().hash(&mut hasher);
+        message.contains_unread_mention.hash(&mut hasher);
+        message.unread_reactions.len().hash(&mut hasher);
         message.reply_to.is_some().hash(&mut hasher);
         message.forward.is_some().hash(&mut hasher);
         message.inline_keyboard.len().hash(&mut hasher);
+    }
+    // 未读 @ / 回应提示会改变回应行（可能新增一行），且对应消息不保证落在
+    // 抽样步长上：逐条哈希这两项，保证任何位置的提示变化都能触发重排。
+    for message in messages {
+        message.contains_unread_mention.hash(&mut hasher);
+        message.unread_reactions.len().hash(&mut hasher);
+        for reaction in &message.unread_reactions {
+            reaction.emoji.hash(&mut hasher);
+            reaction.custom_emoji_id.hash(&mut hasher);
+            reaction.paid.hash(&mut hasher);
+            reaction.count.hash(&mut hasher);
+        }
+    }
+    // 相册说明由组内任意成员承载：说明文字 / 归属变化会改整行高度，且正文在
+    // `content` 里而不是 `msg.text`（媒体 / 文件预览只是类型占位）。相册成员不能
+    // 依赖抽样步长，否则非首条 caption 的编辑会漏掉行高缓存重建。
+    for message in messages {
+        if album_group_id(message) != 0 {
+            message.id.hash(&mut hasher);
+            message.content.edit_text().hash(&mut hasher);
+            message.edited.hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
@@ -1672,6 +1709,8 @@ fn unit_signature(
         // 表现为回应区被裁掉或底部留白不对。
         message.reactions.len().hash(&mut hasher);
         message.reactions_are_tags.hash(&mut hasher);
+        message.contains_unread_mention.hash(&mut hasher);
+        message.unread_reactions.len().hash(&mut hasher);
         for reaction in &message.reactions {
             reaction.count.hash(&mut hasher);
             reaction.chosen.hash(&mut hasher);
@@ -1680,6 +1719,12 @@ fn unit_signature(
             reaction.paid.hash(&mut hasher);
             reaction.custom_emoji_id.hash(&mut hasher);
             reaction.emoji.hash(&mut hasher);
+        }
+        for reaction in &message.unread_reactions {
+            reaction.emoji.hash(&mut hasher);
+            reaction.custom_emoji_id.hash(&mut hasher);
+            reaction.paid.hash(&mut hasher);
+            reaction.count.hash(&mut hasher);
         }
         message.reply_to.is_some().hash(&mut hasher);
         message
@@ -1806,4 +1851,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cache_fingerprints_track_unread_prompts() {
+        let before = vec![MessageView {
+            id: 1,
+            ..MessageView::default()
+        }];
+        let mut after = before.clone();
+        after[0].contains_unread_mention = true;
+
+        let opts = RowOpts::default();
+        assert_ne!(
+            shape_fingerprint(&before, opts, None, 0, 0),
+            shape_fingerprint(&after, opts, None, 0, 0)
+        );
+        assert_ne!(
+            unit_signature(
+                &before,
+                0,
+                before.len(),
+                true,
+                false,
+                false,
+                opts,
+                0,
+                &[],
+                0
+            ),
+            unit_signature(&after, 0, after.len(), true, false, false, opts, 0, &[], 0)
+        );
+    }
+
+    #[test]
+    fn visible_bounds_include_every_visible_message_id() {
+        let rects = vec![
+            (1, Rect::from_min_max(pos2(0.0, 0.0), pos2(10.0, 10.0))),
+            (2, Rect::from_min_max(pos2(0.0, 12.0), pos2(10.0, 22.0))),
+            (3, Rect::from_min_max(pos2(0.0, 24.0), pos2(10.0, 34.0))),
+        ];
+        let viewport = Rect::from_min_max(pos2(0.0, 11.0), pos2(10.0, 25.0));
+        assert_eq!(visible_bounds_in(&rects, viewport), Some((2, 3)));
+        assert_eq!(visible_bounds_in(&rects, Rect::NOTHING), None);
+    }
 }

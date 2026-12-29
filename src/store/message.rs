@@ -272,6 +272,74 @@ pub fn shift_entities(entities: &[TextEntity], old: &str, new: &str) -> Vec<Text
         .collect()
 }
 
+#[cfg(test)]
+mod unread_prompt_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn unread_reactions_parse_types_and_sender() {
+        let users = HashMap::new();
+        let parsed = unread_reactions_from_tdlib_json(
+            Some(&json!([
+                {
+                    "@type": "unreadReaction",
+                    "type": {"@type": "reactionTypeEmoji", "emoji": "👍"},
+                    "sender_id": {"@type": "messageSenderUser", "user_id": 42},
+                    "is_big": false
+                },
+                {
+                    "@type": "unreadReaction",
+                    "type": {"@type": "reactionTypeCustomEmoji", "custom_emoji_id": "9001"},
+                    "sender_id": {"@type": "messageSenderChat", "chat_id": 100123},
+                    "is_big": true
+                },
+                {
+                    "@type": "unreadReaction",
+                    "type": {"@type": "reactionTypePaid"},
+                    "sender_id": {"@type": "messageSenderUser", "user_id": 7},
+                    "is_big": true
+                }
+            ])),
+            &users,
+        );
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].emoji, "👍");
+        assert_eq!(parsed[0].count, 1);
+        assert_eq!(parsed[0].recent_senders, vec![42]);
+        assert_eq!(parsed[1].custom_emoji_id, Some(9001));
+        assert_eq!(parsed[1].recent_senders, vec![-100123]);
+        assert_eq!(parsed[2].emoji, "⭐");
+        assert!(parsed[2].paid);
+    }
+
+    #[test]
+    fn message_parses_unread_mention_and_reactions() {
+        let value = json!({
+            "id": 77,
+            "chat_id": 9,
+            "date": 1,
+            "is_outgoing": false,
+            "sender_id": {"@type": "messageSenderUser", "user_id": 5},
+            "contains_unread_mention": true,
+            "unread_reactions": [{
+                "@type": "unreadReaction",
+                "type": {"@type": "reactionTypeEmoji", "emoji": "🔥"},
+                "sender_id": {"@type": "messageSenderUser", "user_id": 8},
+                "is_big": false
+            }],
+            "content": {
+                "@type": "messageText",
+                "text": {"@type": "formattedText", "text": "hi", "entities": []}
+            }
+        });
+        let message = message_from_json(&value, &HashMap::new());
+        assert!(message.contains_unread_mention);
+        assert_eq!(message.unread_reactions.len(), 1);
+        assert_eq!(message.unread_reactions[0].emoji, "🔥");
+    }
+}
+
 /// 把日期实体覆盖的正文替换成按 `formatting_type` 算出的显示文本，并同步其它实体的偏移。
 ///
 /// TDLib 的语义：`formatting_type` 非 null 时正文只是占位符，显示文本要按 `unix_time` +
@@ -3505,6 +3573,63 @@ fn reactions_of(message: &Value, users: &HashMap<i64, UserInfo>) -> Vec<Reaction
     )
 }
 
+/// `message.unread_reactions` → 未读回应列表。
+///
+/// TDLib 的 `unreadReaction` 描述单条尚未读的回应；这里固定 `count = 1`，
+/// 只用于消息上的未读高亮与回应者头像，不能与完整 `reactions` 合并成计数。
+fn unread_reactions_of(message: &Value, users: &HashMap<i64, UserInfo>) -> Vec<Reaction> {
+    unread_reactions_from_tdlib_json(message.get("unread_reactions"), users)
+}
+
+/// TDLib `unreadReaction` 数组 → 视图对象。
+///
+/// 每条未读回应单独保留（`count = 1`），供消息页高亮对应回应药丸并展示回应者头像。
+pub(crate) fn unread_reactions_from_tdlib_json(
+    value: Option<&Value>,
+    users: &HashMap<i64, UserInfo>,
+) -> Vec<Reaction> {
+    let Some(list) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut reactions = list
+        .iter()
+        .filter_map(|value| {
+            let kind = value.pointer("/type/@type").and_then(Value::as_str)?;
+            let (emoji, custom_emoji_id) = match kind {
+                "reactionTypeEmoji" => (
+                    value
+                        .pointer("/type/emoji")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    None,
+                ),
+                "reactionTypeCustomEmoji" => (String::new(), custom_emoji_id(value)),
+                "reactionTypePaid" => ("⭐".to_owned(), None),
+                _ => return None,
+            };
+            if emoji.is_empty() && custom_emoji_id.is_none() {
+                return None;
+            }
+            let recent_senders = value
+                .get("sender_id")
+                .and_then(sender_id_of)
+                .into_iter()
+                .collect();
+            Some(Reaction {
+                emoji,
+                custom_emoji_id,
+                count: 1,
+                recent_senders,
+                paid: kind == "reactionTypePaid",
+                ..Default::default()
+            })
+        })
+        .collect::<Vec<_>>();
+    attach_reaction_senders(&mut reactions, users);
+    reactions
+}
+
 /// TDLib 的 `messageReaction` 数组 → 视图对象，顺带把回应者名字 / 配色填好。
 ///
 /// 头像行要显示回应者的名字 / 配色：趁手里有 users 表一次填好，渲染时就不用再查
@@ -4047,6 +4172,11 @@ fn message_from_json_legacy(
         reply_to: reply_preview_of(message),
         forward,
         reactions: reactions_of(message, users),
+        contains_unread_mention: message
+            .get("contains_unread_mention")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        unread_reactions: unread_reactions_of(message, users),
         reactions_are_tags: message
             .pointer("/interaction_info/reactions/are_tags")
             .or_else(|| message.pointer("/reactions/are_tags"))

@@ -2,8 +2,8 @@
 
 use super::context_menu::{ChatMenuRequest, CHAT_MENU_REQUEST};
 use super::metrics::{
-    badge_width, galley_w, layout_single, layout_single_weighted, paint_text, paint_text_weighted,
-    unread_text, AVATAR, ROW_PAD,
+    badge_width, galley_w, galley_w_weighted, layout_single, layout_single_weighted, paint_text,
+    paint_text_weighted, unread_text, AVATAR, ROW_PAD,
 };
 use super::*;
 use crate::settings::Settings;
@@ -14,6 +14,24 @@ use crate::ui::components::tg_icons;
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
+use std::cell::RefCell;
+
+/// 会话行未读提示的点击类型（与搜索 / 右键菜单一样只向宿主上报动作）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatReadPrompt {
+    Mentions,
+    Reactions,
+}
+
+thread_local! {
+    static CHAT_READ_PROMPT_REQUEST: RefCell<Option<(i64, ChatReadPrompt)>> =
+        const { RefCell::new(None) };
+}
+
+/// 取走本帧会话行上「标为已读」提示的点击请求。
+pub fn take_read_prompt_request() -> Option<(i64, ChatReadPrompt)> {
+    CHAT_READ_PROMPT_REQUEST.with(|pending| pending.borrow_mut().take())
+}
 
 /// 会话行标题后的徽标（对齐 名称行的标识顺序）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -243,6 +261,129 @@ pub fn paint_avatar_unread(
         Vec2::new(width, 18.0),
     );
     paint_unread_badge(ui, rect, unread, muted, plus99);
+}
+
+const PROMPT_CHIP_H: f32 = 18.0;
+const PROMPT_ICON: f32 = 11.0;
+const PROMPT_PAD_X: f32 = 5.0;
+const PROMPT_COUNT_GAP: f32 = 3.0;
+const PROMPT_CHIP_GAP: f32 = 4.0;
+
+fn prompt_chip_width(ui: &Ui, count: i32, plus99: bool) -> f32 {
+    PROMPT_PAD_X * 2.0
+        + PROMPT_ICON
+        + PROMPT_COUNT_GAP
+        + galley_w_weighted(
+            ui,
+            &unread_text(count, plus99),
+            10.0,
+            theme::TextWeight::Bold,
+        )
+}
+
+fn paint_prompt_chip(
+    ui: &Ui,
+    rect: Rect,
+    icon: Icon,
+    count: i32,
+    plus99: bool,
+    muted: bool,
+    hovered: bool,
+) {
+    let fill = if muted {
+        if hovered {
+            theme::blend(theme::BADGE_GRAY, theme::text_primary(), 0.12)
+        } else {
+            theme::BADGE_GRAY
+        }
+    } else if hovered {
+        theme::brand_hover()
+    } else {
+        theme::badge()
+    };
+    ui.painter().rect_filled(rect, rect.height() * 0.5, fill);
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(
+            rect.left() + PROMPT_PAD_X + PROMPT_ICON * 0.5,
+            rect.center().y,
+        ),
+        Vec2::splat(PROMPT_ICON),
+    );
+    icons::paint(ui, icon, icon_rect, Color32::WHITE);
+    let label = unread_text(count, plus99);
+    let g = layout_single_weighted(
+        ui,
+        &label,
+        10.0,
+        Color32::WHITE,
+        f32::INFINITY,
+        theme::TextWeight::Bold,
+    );
+    ui.painter().galley(
+        Pos2::new(
+            rect.left() + PROMPT_PAD_X + PROMPT_ICON + PROMPT_COUNT_GAP,
+            rect.center().y - g.size().y * 0.5,
+        ),
+        g,
+        Color32::WHITE,
+    );
+}
+
+fn chat_prompt_response(
+    ui: &Ui,
+    rect: Rect,
+    item: &ChatItem,
+    prompt: ChatReadPrompt,
+    label: &str,
+) -> Response {
+    let response = ui
+        .interact(
+            rect.expand(2.0),
+            ui.scope_id()
+                .with(("chat_row_prompt", item.id, prompt as u8)),
+            Sense::click(),
+        )
+        .on_hover_text(label);
+    crate::ui::components::touch::note_hit_target(
+        ui.ctx(),
+        response.id,
+        response.interact_rect,
+        ui.layer_id(),
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if response.clicked() {
+        CHAT_READ_PROMPT_REQUEST.with(|pending| {
+            *pending.borrow_mut() = Some((item.id, prompt));
+        });
+    }
+    response
+}
+
+/// 头像栏 / 头像右下角的 @ 与回应提示（折叠为头像栏时仍能看到）。
+pub fn paint_avatar_prompts(ui: &Ui, avatar: Rect, item: &ChatItem) {
+    let mut right = avatar.right() - 1.0;
+    let mut paint = |icon: Icon, muted: bool| {
+        let rect = Rect::from_min_size(
+            Pos2::new(right - 15.0, avatar.top() - 1.0),
+            Vec2::splat(15.0),
+        );
+        right -= 17.0;
+        let fill = if muted {
+            theme::BADGE_GRAY
+        } else {
+            theme::badge()
+        };
+        ui.painter().circle_filled(rect.center(), 7.5, fill);
+        icons::paint(ui, icon, rect.shrink(3.0), Color32::WHITE);
+    };
+    if item.unread_mention_count > 0 {
+        paint(Icon::AtSign, item.muted);
+    }
+    if item.unread_reaction_count > 0 {
+        paint(Icon::Smile, item.muted);
+    }
 }
 
 /// 一条完整会话行（普通模式列表项）。
@@ -491,21 +632,43 @@ pub fn chat_row(
     let preview_y = line_top + 25.0;
     let preview_w_all = content_right - content_left;
 
+    // 未读 @ / 回应提示固定放预览行右端，两个提示 + 消息角标一起预留正文宽度。
+    let mention_w = if item.unread_mention_count > 0 {
+        prompt_chip_width(ui, item.unread_mention_count, settings.unread_99_plus)
+    } else {
+        0.0
+    };
+    let reaction_w = if item.unread_reaction_count > 0 {
+        prompt_chip_width(ui, item.unread_reaction_count, settings.unread_99_plus)
+    } else {
+        0.0
+    };
+    let prompts_w = if mention_w > 0.0 && reaction_w > 0.0 {
+        mention_w + PROMPT_CHIP_GAP + reaction_w
+    } else {
+        mention_w + reaction_w
+    };
     // 未读角标宽度要算两次（预览行留白 + 角标本体）：算一次共用，滚动时每行少两次量测。
     let unread_badge_w = if item.unread > 0 {
         badge_width(ui, item.unread, settings.unread_99_plus)
     } else {
         0.0
     };
-    let preview_max = if item.unread > 0 {
-        (preview_w_all - (unread_badge_w + 8.0)).max(24.0)
+    let badge_on_left = badge_on_left_for(settings, item.muted);
+    let unread_right_w = if item.unread > 0 && !badge_on_left {
+        unread_badge_w.max(18.0) + 8.0
     } else {
-        preview_w_all.max(24.0)
+        0.0
     };
+    let prompts_reserve = if prompts_w > 0.0 {
+        prompts_w + 8.0
+    } else {
+        0.0
+    };
+    let preview_max = (preview_w_all - unread_right_w - prompts_reserve).max(24.0);
 
     // 未读角标在预览行的哪一侧（设置 → 外观 → 聊天列表 → 未读消息图标显示在左边）。
     // 「仅静音会话」打开时只对静音会话生效：非静音会话仍按默认放右侧。
-    let badge_on_left = badge_on_left_for(settings, item.muted);
     if item.unread > 0 {
         let bw = unread_badge_w.max(18.0);
         let left = if badge_on_left {
@@ -516,6 +679,48 @@ pub fn chat_row(
         let brect = Rect::from_min_size(Pos2::new(left, line_top + 24.0), Vec2::new(bw, 18.0));
         // 角标本体与头像栏共用一份画法（见 paint_unread_badge）。
         paint_unread_badge(ui, brect, item.unread, item.muted, settings.unread_99_plus);
+    }
+
+    // 未读 @ / 回应提示：只读、可点，点击后由 App 调 TDLib 标为已读。
+    if prompts_w > 0.0 {
+        let prompts_right = if unread_right_w > 0.0 {
+            content_right - unread_right_w
+        } else {
+            content_right
+        };
+        let mut x = prompts_right - prompts_w;
+        let chip_rect = |left: f32, width: f32| {
+            Rect::from_min_size(Pos2::new(left, preview_y), Vec2::new(width, PROMPT_CHIP_H))
+        };
+        if item.unread_mention_count > 0 {
+            let rect = chip_rect(x, mention_w);
+            let label = crate::i18n::tr("MarkAsRead", "标为已读");
+            let response = chat_prompt_response(ui, rect, item, ChatReadPrompt::Mentions, &label);
+            paint_prompt_chip(
+                ui,
+                rect,
+                Icon::AtSign,
+                item.unread_mention_count,
+                settings.unread_99_plus,
+                item.muted,
+                response.hovered(),
+            );
+            x += mention_w + PROMPT_CHIP_GAP;
+        }
+        if item.unread_reaction_count > 0 {
+            let rect = chip_rect(x, reaction_w);
+            let label = crate::i18n::tr("MarkAsRead", "标为已读");
+            let response = chat_prompt_response(ui, rect, item, ChatReadPrompt::Reactions, &label);
+            paint_prompt_chip(
+                ui,
+                rect,
+                Icon::Smile,
+                item.unread_reaction_count,
+                settings.unread_99_plus,
+                item.muted,
+                response.hovered(),
+            );
+        }
     }
 
     // 列表行没有「手动标记未读」蓝点，这里不画。

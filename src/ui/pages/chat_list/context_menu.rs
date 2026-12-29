@@ -172,7 +172,10 @@ pub fn chat_menu_items(chat: &ChatItem, input: &ChatListMenuInput<'_>) -> Vec<Ch
     // 文案与图标按当前是否已读切换。快捷方式 / 公共服务通知 / MTProto 代理
     // 这类特殊列表位置不提供标记入口（V1：入口可见性 = 权限判定）。
     if !chat.has_position_source {
-        let unread = chat.unread > 0 || chat.marked_as_unread;
+        let unread = chat.unread > 0
+            || chat.marked_as_unread
+            || chat.unread_mention_count > 0
+            || chat.unread_reaction_count > 0;
         items.push(menu_item(
             if unread {
                 ChatMenuEntry::MarkRead

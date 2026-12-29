@@ -342,6 +342,11 @@ pub struct ChatListHostOutput {
 pub enum ChatListHostAction {
     /// 打开会话（列表行 / 头像栏）。
     OpenChat(i64),
+    /// 点击会话行的未读 @ / 回应提示：清除对应未读态。
+    ReadChatPrompt {
+        chat_id: i64,
+        prompt: chat_list::ChatReadPrompt,
+    },
     /// 搜索结果里跳到消息。
     OpenMessage(i64, i64),
     /// 搜索栏：进入搜索态。
@@ -1341,6 +1346,9 @@ fn page(args: PageArgs<'_, '_>) -> ChatListPageOutput {
         // 滚到底时最后一个会话能停在手势条上方；首屏 / 滚动中的行本身仍画到屏幕底边。
         ui.add_space(crate::ui::bottom_scroll_pad(ui));
     });
+    if let Some((chat_id, prompt)) = chat_list::take_read_prompt_request() {
+        actions.push(ChatListHostAction::ReadChatPrompt { chat_id, prompt });
+    }
     let scroll_y = out.state.clamped_offset().y;
     let max_scroll = (out.content_size.y - out.inner_rect.height()).max(0.0);
     // 到底再拉一批：是否真的再排一页由 App
@@ -1510,6 +1518,7 @@ pub fn avatar_rail(
                 settings.unread_99_plus,
                 2.0,
             );
+            chat_list::paint_avatar_prompts(ui, avatar, item);
             if response.clicked() {
                 clicked = Some(id);
             }

@@ -1336,13 +1336,13 @@ impl App {
                 let _ = self.request_older_messages();
             }
             // —— 滚动已读上报——
-            // 只按「真正落在视口里、且在输入条上方」的消息推进：几何由 message_view
-            // 按输入条上沿裁好（scroll.visible_max_id），这里只负责时机——窗口真的在
-            // 前台、没有在跳转 / 定位、视口稳定 200ms。
+            // 只按「真正落在视口里、且在输入条上方」的消息上报：几何由 message_view
+            // 按输入条上沿裁好（visible_min_id ..= visible_max_id），这里只负责时机——
+            // 窗口真的在前台、没有在跳转 / 定位、视口稳定 200ms。
             //
             // 多画的行、full_frames 兜底时的整段历史）交给 viewMessages：消息还没
-            // 滚到输入条上方就被标成已读；而且发完把 view_pending 清空，下一帧又
-            // 判成「集合变了」，于是每 200ms 重报一次同一批 id。
+            // 滚到输入条上方就被标成已读。可见集合变化后才重新计时，发送后保留
+            // `view_pending`，同一视口不会每 200ms 重报。
             if !initial_pending && !self.mock {
                 if let Some(chat_id) = self.selected_chat {
                     let front = ui.ctx().input(|input| {
@@ -1355,24 +1355,34 @@ impl App {
                         || self.history.slice_jump.is_some()
                         || scroll_motion_active;
                     if front && !settling {
-                        // 只记最高可见 id：TDLib 的 last_read_inbox 只前进，视口里
-                        // 露出的更旧消息不需要再报，也保证上报的 id 不倒退。
-                        if let Some(id) = scroll.visible_max_id {
-                            if should_advance_read(
-                                self.message_detail.view_pending.first().copied(),
-                                id,
-                            ) {
-                                self.message_detail.view_pending = vec![id];
+                        // 上报全部可见消息：`viewMessages` 不仅推进收件箱边界，
+                        // 还会清除每个传入消息的 `contains_unread_mention` /
+                        // `unread_reactions`；只传最大值会漏掉同屏更早的未读提示。
+                        if let (Some(min_id), Some(max_id)) =
+                            (scroll.visible_min_id, scroll.visible_max_id)
+                        {
+                            let mut ids: Vec<i64> = self
+                                .messages
+                                .iter()
+                                .filter(|message| message.id >= min_id && message.id <= max_id)
+                                .map(|message| message.id)
+                                .collect();
+                            if !ids.contains(&max_id) {
+                                ids.push(max_id);
+                            }
+                            ids.sort_unstable();
+                            ids.dedup();
+                            if !ids.is_empty() && self.message_detail.view_pending != ids {
+                                self.message_detail.view_pending = ids;
                                 self.message_detail.view_pending_at = Some(self.clock);
                             }
                         }
                         // 防抖：视口稳定 200 ms 才发（滚动途中不追着发请求）。
                         if let Some(pending_at) = self.message_detail.view_pending_at {
                             if self.clock - pending_at >= 0.2 {
-                                // 发完保留最高 id：下一帧「候选 == 已报值」就不会再排一次，
+                                // 发完保留当前集合：下一帧「候选 == 已报值」就不会再排一次，
                                 // 不再周期性重报（切会话时 reset_message_detail 会清掉）。
                                 self.message_detail.view_pending_at = None;
-                                // view_messages 要吃所有权；这里最多一个元素，直接复制。
                                 let ids = self.message_detail.view_pending.clone();
                                 self.send(
                                     crate::tdlib::api::td_api::view_messages(chat_id, ids, false)
@@ -2568,7 +2578,10 @@ impl App {
         let mut state = ChatMenuState::new(ChatMenuKind::from_chat(item, is_channel), chat_id);
         state.pinned = item.pinned;
         state.muted = item.muted;
-        state.has_unread = item.unread > 0 || item.marked_as_unread;
+        state.has_unread = item.unread > 0
+            || item.marked_as_unread
+            || item.unread_mention_count > 0
+            || item.unread_reaction_count > 0;
         let supergroup_creator = item
             .supergroup_id
             .and_then(|id| self.membership.supergroup(id))
@@ -2818,13 +2831,4 @@ fn older_prefetch_margin(viewport_height: f32) -> f32 {
 /// 「快到顶部」的余量区 [`older_prefetch_margin`]。
 fn wants_older(offset: f32, viewport_height: f32, sentinel_visible: bool) -> bool {
     sentinel_visible || offset <= older_prefetch_margin(viewport_height)
-}
-
-/// 已读推进判定：只有「最高可见 id 比已报的更大」才更新待报值。
-///
-/// 视口里露出更旧的消息（上翻历史 / 跳回旧位置）不推进、也不重发：TDLib 的
-/// `last_read_inbox_message_id` 本身只前进，倒退的 id 没有任何意义，
-/// 而重复上报同一批 id 会让视图每 200 ms 往 TDLib 发一次请求。
-fn should_advance_read(previous: Option<i64>, candidate: i64) -> bool {
-    candidate > 0 && previous.is_none_or(|previous| candidate > previous)
 }

@@ -1168,6 +1168,12 @@ pub struct ChatItem {
     pub title: String,
     pub last_message: String,
     pub unread: i32,
+    /// 未读 @ 提及 / 回复数（TDLib `chat.unread_mention_count`）。
+    ///
+    /// 与 `unread` 独立：即使消息总数已读，未读提及仍可能需要醒目标记。
+    pub unread_mention_count: i32,
+    /// 含未读回应的消息数（TDLib `chat.unread_reaction_count`）。
+    pub unread_reaction_count: i32,
     /// TDLib `is_marked_as_unread`：手动标记未读（与 unread_count 独立）。
     pub marked_as_unread: bool,
     pub has_position_source: bool,
@@ -1588,6 +1594,13 @@ pub struct MessageView {
     /// 不能用消息本身的 sender_id（那是转发者自己）。
     pub forward_user_id: i64,
     pub reactions: Vec<Reaction>,
+    /// TDLib `message.contains_unread_mention`：当前用户在这条消息里被 @ 提及或回复，且尚未读。
+    pub contains_unread_mention: bool,
+    /// TDLib `message.unread_reactions`：这条消息上尚未读的回应（含发起者）。
+    ///
+    /// 与 `reactions` 分开保存：后者是完整公开回应列表，这里是尚未清除的提醒，
+    /// 两者可能因为频道匿名回应 / 多端同步而暂时不一致。
+    pub unread_reactions: Vec<Reaction>,
     /// 这些「回应」其实是话题标签（TDLib `messageReactions.are_tags`）。
     ///
     /// 标签模式下换一套完全不同的外观（`ReactionTag`：右侧带旗形尖端的
@@ -1742,6 +1755,16 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
             .get("unread_count")
             .and_then(Value::as_i64)
             .unwrap_or(0) as i32,
+        unread_mention_count: chat
+            .get("unread_mention_count")
+            .and_then(int_of)
+            .unwrap_or(0)
+            .max(0) as i32,
+        unread_reaction_count: chat
+            .get("unread_reaction_count")
+            .and_then(int_of)
+            .unwrap_or(0)
+            .max(0) as i32,
         marked_as_unread: chat
             .get("is_marked_as_unread")
             .and_then(Value::as_bool)
@@ -2775,6 +2798,28 @@ mod tests {
             file_id: 8,
             ..Default::default()
         }));
+    }
+}
+
+#[cfg(test)]
+mod unread_prompt_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chat_parses_unread_mention_and_reaction_counts() {
+        let chat = json!({
+            "id": 101,
+            "title": "Team",
+            "type": {"@type": "chatTypeBasicGroup", "basic_group_id": 7},
+            "unread_count": 2,
+            "unread_mention_count": "3",
+            "unread_reaction_count": 4,
+            "positions": []
+        });
+        let item = chat_from_json(&chat).expect("chat should parse");
+        assert_eq!(item.unread_mention_count, 3);
+        assert_eq!(item.unread_reaction_count, 4);
     }
 }
 

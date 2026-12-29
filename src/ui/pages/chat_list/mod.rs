@@ -30,7 +30,8 @@ pub use folder_bar::{folder_tabs, search_bar};
 pub use metrics::{ARCHIVE_ROW_H, ROW_H};
 pub use row::{
     archive_row, archive_row_ex, avatar_radius_for, chat_row, empty_hint, paint_avatar,
-    paint_avatar_unread, row_avatar_rect,
+    paint_avatar_prompts, paint_avatar_unread, row_avatar_rect, take_read_prompt_request,
+    ChatReadPrompt,
 };
 pub use scroll_switch::{
     scroll_switch_popup, ScrollFolderSwitch, ScrollSwitchUpdate, ScrollSwitchVisual,

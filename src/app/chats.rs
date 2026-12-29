@@ -1463,28 +1463,37 @@ impl App {
         // 频道 / 群组身份的回应者用负 chat id；先把要查的实体收齐，再一次建快照。
         let mut chat_ids: HashSet<i64> = HashSet::new();
         collect_reaction_chat_ids(
-            self.messages
-                .iter()
-                .flat_map(|message| message.reactions.iter()),
+            self.messages.iter().flat_map(|message| {
+                message
+                    .reactions
+                    .iter()
+                    .chain(message.unread_reactions.iter())
+            }),
             &mut chat_ids,
         );
         collect_reaction_chat_ids(
-            self.pinned
-                .messages
-                .iter()
-                .flat_map(|message| message.reactions.iter()),
+            self.pinned.messages.iter().flat_map(|message| {
+                message
+                    .reactions
+                    .iter()
+                    .chain(message.unread_reactions.iter())
+            }),
             &mut chat_ids,
         );
         if let Some(latest) = self.pinned.latest.as_ref() {
             collect_reaction_chat_ids(latest.reactions.iter(), &mut chat_ids);
+            collect_reaction_chat_ids(latest.unread_reactions.iter(), &mut chat_ids);
         }
         if let Some(thread) = self.thread.as_ref() {
             collect_reaction_chat_ids(thread.root.reactions.iter(), &mut chat_ids);
+            collect_reaction_chat_ids(thread.root.unread_reactions.iter(), &mut chat_ids);
             collect_reaction_chat_ids(
-                thread
-                    .comments
-                    .iter()
-                    .flat_map(|message| message.reactions.iter()),
+                thread.comments.iter().flat_map(|message| {
+                    message
+                        .reactions
+                        .iter()
+                        .chain(message.unread_reactions.iter())
+                }),
                 &mut chat_ids,
             );
         }
@@ -1527,10 +1536,20 @@ impl App {
                 users,
                 chats,
             );
+            crate::store::message::attach_reaction_senders_with_chats(
+                &mut message.unread_reactions,
+                users,
+                chats,
+            );
         }
         for message in &mut self.pinned.messages {
             crate::store::message::attach_reaction_senders_with_chats(
                 &mut message.reactions,
+                users,
+                chats,
+            );
+            crate::store::message::attach_reaction_senders_with_chats(
+                &mut message.unread_reactions,
                 users,
                 chats,
             );
@@ -1541,6 +1560,11 @@ impl App {
                 users,
                 chats,
             );
+            crate::store::message::attach_reaction_senders_with_chats(
+                &mut latest.unread_reactions,
+                users,
+                chats,
+            );
         }
         if let Some(thread) = self.thread.as_mut() {
             crate::store::message::attach_reaction_senders_with_chats(
@@ -1548,9 +1572,19 @@ impl App {
                 users,
                 chats,
             );
+            crate::store::message::attach_reaction_senders_with_chats(
+                &mut thread.root.unread_reactions,
+                users,
+                chats,
+            );
             for comment in &mut thread.comments {
                 crate::store::message::attach_reaction_senders_with_chats(
                     &mut comment.reactions,
+                    users,
+                    chats,
+                );
+                crate::store::message::attach_reaction_senders_with_chats(
+                    &mut comment.unread_reactions,
                     users,
                     chats,
                 );

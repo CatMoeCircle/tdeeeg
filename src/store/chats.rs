@@ -1352,6 +1352,62 @@ impl ChatStore {
                 self.with(id, |item| item.unread = unread);
                 true
             }
+            "updateChatUnreadMentionCount" => {
+                let (Some(id), Some(count)) = (
+                    update.get("chat_id").and_then(super::models::int_of),
+                    update
+                        .get("unread_mention_count")
+                        .and_then(super::models::int_of),
+                ) else {
+                    return false;
+                };
+                self.with(id, |item| {
+                    item.unread_mention_count = count.clamp(0, i32::MAX as i64) as i32;
+                });
+                true
+            }
+            "updateChatUnreadReactionCount" => {
+                let (Some(id), Some(count)) = (
+                    update.get("chat_id").and_then(super::models::int_of),
+                    update
+                        .get("unread_reaction_count")
+                        .and_then(super::models::int_of),
+                ) else {
+                    return false;
+                };
+                self.with(id, |item| {
+                    item.unread_reaction_count = count.clamp(0, i32::MAX as i64) as i32;
+                });
+                true
+            }
+            "updateMessageMentionRead" => {
+                let (Some(id), Some(count)) = (
+                    update.get("chat_id").and_then(super::models::int_of),
+                    update
+                        .get("unread_mention_count")
+                        .and_then(super::models::int_of),
+                ) else {
+                    return false;
+                };
+                self.with(id, |item| {
+                    item.unread_mention_count = count.clamp(0, i32::MAX as i64) as i32;
+                });
+                true
+            }
+            "updateMessageUnreadReactions" => {
+                let (Some(id), Some(count)) = (
+                    update.get("chat_id").and_then(super::models::int_of),
+                    update
+                        .get("unread_reaction_count")
+                        .and_then(super::models::int_of),
+                ) else {
+                    return false;
+                };
+                self.with(id, |item| {
+                    item.unread_reaction_count = count.clamp(0, i32::MAX as i64) as i32;
+                });
+                true
+            }
             "updateChatReadOutbox" => {
                 // 对方读到我发的第几条：消息行的双勾（`MessageView.read`）按它刷新。
                 let Some(id) = update.get("chat_id").and_then(Value::as_i64) else {
@@ -1518,6 +1574,70 @@ impl ChatStore {
         self.bump();
     }
 }
+
+#[cfg(test)]
+mod unread_prompt_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn unread_prompt_updates_reach_chat_item() {
+        let mut store = ChatStore::new();
+        let users = HashMap::new();
+        assert!(store.insert_from_json(
+            &json!({
+                "id": 9,
+                "title": "Team",
+                "type": {"@type": "chatTypeBasicGroup", "basic_group_id": 7},
+                "positions": []
+            }),
+            &users,
+        ));
+        assert!(store.apply(
+            &json!({
+                "@type": "updateChatUnreadMentionCount",
+                "chat_id": 9,
+                "unread_mention_count": "2"
+            }),
+            &users,
+        ));
+        assert!(store.apply(
+            &json!({
+                "@type": "updateChatUnreadReactionCount",
+                "chat_id": 9,
+                "unread_reaction_count": 3
+            }),
+            &users,
+        ));
+        let item = store.get(9).expect("chat should exist");
+        assert_eq!(item.unread_mention_count, 2);
+        assert_eq!(item.unread_reaction_count, 3);
+
+        assert!(store.apply(
+            &json!({
+                "@type": "updateMessageMentionRead",
+                "chat_id": 9,
+                "message_id": 11,
+                "unread_mention_count": 1
+            }),
+            &users,
+        ));
+        assert!(store.apply(
+            &json!({
+                "@type": "updateMessageUnreadReactions",
+                "chat_id": 9,
+                "message_id": 11,
+                "unread_reactions": [],
+                "unread_reaction_count": 0
+            }),
+            &users,
+        ));
+        let item = store.get(9).expect("chat should exist");
+        assert_eq!(item.unread_mention_count, 1);
+        assert_eq!(item.unread_reaction_count, 0);
+    }
+}
+
 #[cfg(test)]
 mod subtitle_chat_store_tests {
     use super::*;

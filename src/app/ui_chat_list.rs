@@ -245,6 +245,14 @@ impl App {
     fn handle_chat_list_action(&mut self, ctx: &egui::Context, action: ChatListHostAction) {
         match action {
             ChatListHostAction::OpenChat(id) => self.open_chat_from_list(id),
+            ChatListHostAction::ReadChatPrompt { chat_id, prompt } => match prompt {
+                chat_list::ChatReadPrompt::Mentions => {
+                    self.request_read_chat_prompt(chat_id, true, false);
+                }
+                chat_list::ChatReadPrompt::Reactions => {
+                    self.request_read_chat_prompt(chat_id, false, true);
+                }
+            },
             ChatListHostAction::OpenMessage(chat_id, message_id) => {
                 // 搜索结果点消息：统一走 App 层跳转（打开会话 + 按目标拉历史 + 居中高亮）。
                 self.open_chat_jump_to_message(chat_id, message_id);

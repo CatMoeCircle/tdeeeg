@@ -20,11 +20,12 @@
 //!
 //! 配色（浅色 / 深色两套，收发两套）：
 
-use eframe::egui::{self, Rect, Sense, Ui};
+use eframe::egui::{self, Color32, Rect, Sense, Ui};
 
 use crate::data::emoji::EmojiRef;
 use crate::store::message::{MessageView, Reaction};
 use crate::theme;
+use crate::ui::components::icons::{self, Icon};
 use crate::ui::pages::message::MessageUiEvent;
 
 const EVENT_QUEUE_ID: &str = "tdeeeg-message-events";
@@ -241,22 +242,179 @@ pub fn bar(ui: &mut Ui, msg: &MessageView) -> Option<egui::Rect> {
     bar_on(ui, msg, backdrop)
 }
 
+/// 消息下方是否有回应条或未读 @ / 回应提示。
+pub fn has_activity(msg: &MessageView) -> bool {
+    !msg.reactions.is_empty() || msg.contains_unread_mention || !msg.unread_reactions.is_empty()
+}
+
+fn reaction_is_unread(msg: &MessageView, reaction: &Reaction) -> bool {
+    let Some(value) = reaction_value(reaction) else {
+        return false;
+    };
+    msg.unread_reactions
+        .iter()
+        .filter_map(reaction_value)
+        .any(|unread| unread == value)
+}
+
+/// 把未读回应合成一颗只用于提示的胶囊：展示首条回应 emoji 与未读条数。
+fn unread_reaction_summary(msg: &MessageView) -> Option<Reaction> {
+    let first = msg.unread_reactions.first()?;
+    let mut summary = first.clone();
+    summary.count = msg.unread_reactions.len().min(i32::MAX as usize) as i32;
+    summary.recent_senders.clear();
+    summary.sender_names.clear();
+    summary.sender_accents.clear();
+    summary.sender_photos.clear();
+    summary.chosen = false;
+    Some(summary)
+}
+
+fn finish_unread_hint(
+    ui: &Ui,
+    response: egui::Response,
+    msg: &MessageView,
+    label_key: &'static str,
+    label_fallback: &'static str,
+) -> egui::Response {
+    let response = response.on_hover_text(crate::i18n::tr(label_key, label_fallback));
+    if !ui.is_sizing_pass() {
+        crate::ui::components::touch::note_hit_target(
+            ui.ctx(),
+            response.id,
+            response.interact_rect,
+            ui.layer_id(),
+        );
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            crate::ui::pages::message::emit_message_event(
+                ui.ctx(),
+                MessageUiEvent::MarkRead { message_id: msg.id },
+            );
+        }
+    }
+    response
+}
+
+fn paint_mention_hint(ui: &Ui, rect: Rect, hovered: bool) {
+    let fill = if hovered {
+        theme::brand_hover()
+    } else {
+        theme::badge()
+    };
+    ui.painter().rect_filled(rect, rect.height() * 0.5, fill);
+    icons::paint(ui, Icon::AtSign, rect.shrink(5.0), Color32::WHITE);
+}
+
+fn paint_unread_reaction_hint(
+    ui: &mut Ui,
+    rect: Rect,
+    summary: &Reaction,
+    value: &EmojiRef,
+    icon_w: f32,
+    hovered: bool,
+) {
+    let fill = if hovered {
+        theme::brand_hover()
+    } else {
+        theme::badge()
+    };
+    let colors = PillColors {
+        background: fill,
+        foreground: Color32::WHITE,
+        chosen_background: fill,
+        chosen_foreground: Color32::WHITE,
+    };
+    paint_pill(ui, rect, summary, value, icon_w, colors, false, fill);
+}
+
+/// 气泡内流式排布：未读 @ 提示 + 未读回应提示。
+fn unread_hints_wrapped(ui: &mut Ui, msg: &MessageView) {
+    if msg.contains_unread_mention {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(PILL_H, PILL_H), Sense::click());
+        let response = finish_unread_hint(ui, response, msg, "Mention", "提及");
+        paint_mention_hint(ui, rect, response.hovered());
+    }
+    if let Some(summary) = unread_reaction_summary(msg) {
+        let Some(value) = reaction_value(&summary) else {
+            return;
+        };
+        let icon_w = icon_slot_width(&value, false);
+        let width = pill_width(ui, &summary, icon_w);
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, PILL_H), Sense::click());
+        let response = finish_unread_hint(ui, response, msg, "Reactions", "回应");
+        paint_unread_reaction_hint(ui, rect, &summary, &value, icon_w, response.hovered());
+    }
+}
+
+/// 服务消息下方居中：未读 @ / 回应提示单独一行。
+fn centered_unread_hints(ui: &mut Ui, msg: &MessageView, avail: f32) {
+    if !msg.contains_unread_mention && msg.unread_reactions.is_empty() {
+        return;
+    }
+    let summary = unread_reaction_summary(msg);
+    let reaction = summary.as_ref().and_then(|summary| {
+        let value = reaction_value(summary)?;
+        let icon_w = icon_slot_width(&value, false);
+        Some((summary, value, icon_w, pill_width(ui, summary, icon_w)))
+    });
+    let mention_w = if msg.contains_unread_mention {
+        PILL_H
+    } else {
+        0.0
+    };
+    let reaction_w = reaction.as_ref().map(|item| item.3).unwrap_or(0.0);
+    let gap = if mention_w > 0.0 && reaction_w > 0.0 {
+        PILL_GAP
+    } else {
+        0.0
+    };
+    let total_w = mention_w + reaction_w + gap;
+    let (row, _) = ui.allocate_exact_size(egui::vec2(avail, PILL_H), Sense::hover());
+    let mut x = row.left() + (avail - total_w).max(0.0) * 0.5;
+    if msg.contains_unread_mention {
+        let rect = Rect::from_min_size(egui::pos2(x, row.top()), egui::vec2(PILL_H, PILL_H));
+        let response = ui.interact(
+            rect,
+            ui.scope_id().with(("message_unread_mention", msg.id)),
+            Sense::click(),
+        );
+        let response = finish_unread_hint(ui, response, msg, "Mention", "提及");
+        paint_mention_hint(ui, rect, response.hovered());
+        x += PILL_H + gap;
+    }
+    if let Some((summary, value, icon_w, width)) = reaction {
+        let rect = Rect::from_min_size(egui::pos2(x, row.top()), egui::vec2(width, PILL_H));
+        let response = ui.interact(
+            rect,
+            ui.scope_id().with(("message_unread_reactions", msg.id)),
+            Sense::click(),
+        );
+        let response = finish_unread_hint(ui, response, msg, "Reactions", "回应");
+        paint_unread_reaction_hint(ui, rect, &summary, &value, icon_w, response.hovered());
+    }
+}
+
 /// 与 [bar] 相同，但显式给出背后的底色（标签孔洞会用它「挖洞」）。
 ///
 /// 气泡底色在 `message::bubble_fill` 里（发送方绿底 / 对方白或深灰），回应条自己
 /// 拿不到，只能由调用方传进来——猜一个 `theme::card_bg()` 会在自己发的消息里画出
 /// 一块白斑。
 pub fn bar_on(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) -> Option<egui::Rect> {
-    if msg.reactions.is_empty() {
+    if !has_activity(msg) {
         return None;
     }
     if msg.reactions_are_tags {
-        tag_bar(ui, msg, backdrop);
-        return None;
+        let had_unread = msg.contains_unread_mention || !msg.unread_reactions.is_empty();
+        let rect = tag_bar(ui, msg, backdrop);
+        return if had_unread { Some(rect) } else { None };
     }
     ui.add_space(4.0);
     let inner = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(PILL_GAP, PILL_GAP);
+        unread_hints_wrapped(ui, msg);
         for reaction in &msg.reactions {
             let Some(value) = reaction_value(reaction) else {
                 continue;
@@ -266,7 +424,16 @@ pub fn bar_on(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) -> Option
             let width = pill_width(ui, reaction, icon_w);
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(width, PILL_H), Sense::click());
-            paint_pill(ui, rect, reaction, &value, icon_w, colors);
+            paint_pill(
+                ui,
+                rect,
+                reaction,
+                &value,
+                icon_w,
+                colors,
+                reaction_is_unread(msg, reaction),
+                backdrop,
+            );
             handle_reaction_click(ui, &response, msg, &value);
         }
     });
@@ -283,7 +450,7 @@ pub fn bar_on(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) -> Option
 /// `MessageService` 没有这一步，所以服务消息的回应无论 `IsOutgoing` 是什么
 /// 都吃全局默认（收）配色。
 pub fn bar_centered(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) {
-    if msg.reactions.is_empty() {
+    if !has_activity(msg) {
         return;
     }
     let tags = msg.reactions_are_tags;
@@ -299,13 +466,20 @@ pub fn bar_centered(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) {
         widths.push(width);
         items.push((reaction, value, icon_w, width));
     }
-    if items.is_empty() {
-        return;
-    }
     // 与文案胶囊之间 4。
     ui.add_space(SERVICE_TOP_PAD);
     let avail = SERVICE_MAX_W.min(ui.available_width());
     if !avail.is_finite() || avail <= 0.0 {
+        return;
+    }
+    let has_unread_hints = msg.contains_unread_mention || !msg.unread_reactions.is_empty();
+    if has_unread_hints {
+        centered_unread_hints(ui, msg, avail);
+        if !items.is_empty() {
+            ui.add_space(PILL_GAP);
+        }
+    }
+    if items.is_empty() {
         return;
     }
     for (row_index, (start, end, row_w)) in centered_rows(&widths, avail).into_iter().enumerate() {
@@ -332,6 +506,8 @@ pub fn bar_centered(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) {
                     value,
                     icon_w,
                     pill_colors(reaction, false),
+                    reaction_is_unread(msg, reaction),
+                    backdrop,
                 );
             }
             let response = ui.allocate_rect(rect, Sense::click());
@@ -386,6 +562,8 @@ fn paint_pill(
     value: &EmojiRef,
     icon_w: f32,
     colors: PillColors,
+    unread: bool,
+    backdrop: Color32,
 ) {
     ui.painter().rect_filled(
         rect,
@@ -393,6 +571,17 @@ fn paint_pill(
         colors.fill(reaction.chosen),
     );
     paint_pill_content(ui, rect, reaction, value, icon_w, colors);
+    if unread {
+        ui.painter().rect_stroke(
+            rect.expand(1.0),
+            egui::CornerRadius::same(PILL_RADIUS + 1),
+            egui::Stroke::new(1.5, theme::brand()),
+            egui::StrokeKind::Inside,
+        );
+        let dot = egui::pos2(rect.right() - 2.0, rect.top() + 2.0);
+        ui.painter().circle_filled(dot, 4.5, backdrop);
+        ui.painter().circle_filled(dot, 3.0, theme::brand());
+    }
 }
 
 /// 药丸的交互：悬停手型 + 点击切换回应。
@@ -412,10 +601,11 @@ fn handle_reaction_click(ui: &Ui, response: &egui::Response, msg: &MessageView, 
 /// 外观与回应药丸完全不同：高度仍 24
 /// 自定义形状：左半是 5.54 圆角的矩形，右端收成尖角），并且右端内部挖一个半径 3 的孔，
 /// 孔心距右边缘 11px。标签永远不可切换选中（点了只是查看），所以没有选中底色。
-fn tag_bar(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) {
+fn tag_bar(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) -> Rect {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(PILL_GAP, PILL_GAP);
+        unread_hints_wrapped(ui, msg);
         for reaction in &msg.reactions {
             let Some(value) = reaction_value(reaction) else {
                 continue;
@@ -429,7 +619,9 @@ fn tag_bar(ui: &mut Ui, msg: &MessageView, backdrop: egui::Color32) {
             paint_pill_content(ui, rect, reaction, &value, icon_w, colors);
             handle_reaction_click(ui, &response, msg, &value);
         }
-    });
+    })
+    .response
+    .rect
 }
 
 // ── 标签形状参数（Path 数据）────────────────────────
@@ -643,5 +835,43 @@ fn paint_avatar_row(
             }
         }
         x += AVATAR_STEP;
+    }
+}
+
+#[cfg(test)]
+mod unread_prompt_tests {
+    use super::*;
+
+    #[test]
+    fn unread_prompt_activity_tracks_tdlib_fields() {
+        let mut message = MessageView::default();
+        assert!(!has_activity(&message));
+
+        message.contains_unread_mention = true;
+        assert!(has_activity(&message));
+        message.contains_unread_mention = false;
+
+        message.unread_reactions.push(Reaction {
+            emoji: "❤".to_owned(),
+            count: 1,
+            ..Default::default()
+        });
+        assert!(has_activity(&message));
+        assert!(reaction_is_unread(
+            &message,
+            &Reaction {
+                emoji: "❤".to_owned(),
+                count: 7,
+                ..Default::default()
+            }
+        ));
+        assert!(!reaction_is_unread(
+            &message,
+            &Reaction {
+                emoji: "👍".to_owned(),
+                count: 1,
+                ..Default::default()
+            }
+        ));
     }
 }

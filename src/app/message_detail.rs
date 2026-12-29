@@ -162,6 +162,80 @@ impl App {
         self.emoji_picker = Some(state);
     }
 
+    /// 把一条带有未读 @ / 回应提示的消息标为已读。
+    ///
+    /// 不走 `readAllChat*`：用户只点了这一条消息的提示，不能顺手清掉同会话其它
+    /// 未读提及 / 回应。TDLib 的 `viewMessages(force_read=true)` 正好只清除传入
+    /// 消息上的 `contains_unread_mention` 与 `unread_reactions`。
+    pub(crate) fn mark_message_read(&mut self, message_id: i64) {
+        let chat_id = if let Some(thread) = self.thread.as_ref() {
+            if thread.root.id == message_id {
+                Some(thread.channel_id)
+            } else if thread
+                .comments
+                .iter()
+                .any(|message| message.id == message_id)
+            {
+                Some(thread.discussion_chat_id)
+            } else {
+                self.selected_chat
+            }
+        } else {
+            self.selected_chat
+        };
+        let Some(chat_id) = chat_id.filter(|chat_id| *chat_id != 0) else {
+            eprintln!("[read] 无可用的会话上下文，无法标记消息 {message_id}");
+            crate::ui::components::toast::error("当前会话不可用");
+            return;
+        };
+        if self.mock {
+            if self.selected_chat == Some(chat_id) {
+                for message in self.messages.iter_mut() {
+                    if message.id == message_id {
+                        message.contains_unread_mention = false;
+                        message.unread_reactions.clear();
+                    }
+                }
+                for message in self
+                    .pinned
+                    .messages
+                    .iter_mut()
+                    .chain(self.pinned.latest.iter_mut())
+                {
+                    if message.id == message_id {
+                        message.contains_unread_mention = false;
+                        message.unread_reactions.clear();
+                    }
+                }
+            }
+            if let Some(thread) = self.thread.as_mut() {
+                if thread.root.id == message_id && thread.channel_id == chat_id {
+                    thread.root.contains_unread_mention = false;
+                    thread.root.unread_reactions.clear();
+                }
+                if thread.discussion_chat_id == chat_id {
+                    for comment in &mut thread.comments {
+                        if comment.id == message_id {
+                            comment.contains_unread_mention = false;
+                            comment.unread_reactions.clear();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if let Err(error) = self.send_result(
+            td::view_messages(chat_id, vec![message_id], true)
+                .source(td::MessageSource::messageSourceChatHistory)
+                .with_extra(&format!("p0_read_message:{chat_id}:{message_id}")),
+        ) {
+            eprintln!("[read] 标记消息已读发送失败 chat={chat_id} message={message_id}: {error}");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.couldn_t_queue_the_request",
+            ));
+        }
+    }
+
     fn open_sender_card(&mut self, sender_id: i64, anchor: egui::Rect) {
         let is_user = sender_id > 0;
         // 用户与频道 / 群组身份的字段各取各的缓存，缺省时退回占位（点开资料页再补拉）。
@@ -397,6 +471,9 @@ impl App {
             } => {
                 self.set_message_reaction(message_id, &reaction);
                 self.record_emoji_used(&reaction);
+            }
+            crate::ui::pages::message::MessageUiEvent::MarkRead { message_id } => {
+                self.mark_message_read(message_id);
             }
             crate::ui::pages::message::MessageUiEvent::AddReaction { message_id, anchor } => {
                 self.open_reaction_picker(message_id, anchor);

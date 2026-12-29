@@ -190,6 +190,8 @@ fn coalesce_code(kind: &str) -> Option<u8> {
         "updateChatHasScheduledMessages" => 12,
         "updateChatOnlineMemberCount" => 13,
         "updateChatAvailableReactions" => 14,
+        "updateChatUnreadMentionCount" => 15,
+        "updateChatUnreadReactionCount" => 16,
         _ => return None,
     })
 }
@@ -603,7 +605,11 @@ impl App {
             if key.starts_with("draft_save:") {
                 self.draft_on_save_error(&key, "请求超时");
             } else if key.starts_with("settings:") {
-                self.handle_settings_error(&key, "own.appdata.request_timed_out_please_try_again", 408);
+                self.handle_settings_error(
+                    &key,
+                    "own.appdata.request_timed_out_please_try_again",
+                    408,
+                );
             } else if key.starts_with("count:") || key.starts_with("profile_media:") {
                 // 资料页计数 / 共享媒体超时：收敛加载态，否则标签栏为空时
                 // 「加载中…」永远不消失，页面看起来像一直没加载完。
@@ -637,6 +643,8 @@ impl App {
                 || key.starts_with("p0_community_ban:")
                 || key.starts_with("p0_report_spam:")
                 || key.starts_with("p0_delete:")
+                || key.starts_with("p0_read_chat_mentions:")
+                || key.starts_with("p0_read_chat_reactions:")
             {
                 eprintln!("[tdlib] 删除 / 管理操作超时：{key}");
                 crate::ui::components::toast::error("操作超时，请重试");
