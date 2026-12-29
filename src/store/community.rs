@@ -79,8 +79,7 @@ impl CommunityMemberStatus {
         match self {
             CommunityMemberStatus::Creator => true,
             CommunityMemberStatus::Administrator {
-                can_edit_chat_list,
-                ..
+                can_edit_chat_list, ..
             } => can_edit_chat_list,
             _ => false,
         }
@@ -178,6 +177,8 @@ pub(crate) struct Cache {
     chat_community: HashMap<i64, i64>,
     /// UI 主动要求拉取 full info 的社区 id（服务消息卡片 / 资料页入口卡发现未缓存时登记）。
     wanted: HashSet<i64>,
+    /// 名称 / 可访问状态每次变更就递增；消息行缓存用它发现服务文案需要重绘。
+    revision: u64,
 }
 
 fn cache() -> &'static RwLock<Cache> {
@@ -227,6 +228,28 @@ fn write<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// 取社区对象（克隆；调用方通常只看几个字段）。
 pub fn info(community_id: i64) -> Option<CommunityInfo> {
     read(|cache| cache.infos.get(&community_id).cloned())
+}
+
+/// 按精确社区 id 取可显示名称；缓存未命中、不可访问或名称为空白时返回 None。
+///
+/// 服务消息只能使用消息自身携带的 `community_id` 查询，不能回退到当前会话
+/// 所属社区或其它近似 id，否则历史消息会显示成另一个社区。
+pub fn name(community_id: i64) -> Option<String> {
+    if community_id <= 0 {
+        return None;
+    }
+    read(|cache| {
+        cache
+            .infos
+            .get(&community_id)
+            .map(|info| info.name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+    })
+}
+
+/// 社区名称缓存版本：每次 update / remove / clear 后变化，供消息行缓存失效。
+pub fn revision() -> u64 {
+    read(|cache| cache.revision)
 }
 
 /// 取社区全量信息。
@@ -312,6 +335,7 @@ pub fn apply_update(update: &Value) -> Option<i64> {
             // 不可访问：直接从缓存删除（不能给任何方法传这个 id）。
             cache.infos.remove(&id);
         }
+        cache.revision = cache.revision.wrapping_add(1);
     });
     Some(id)
 }
@@ -352,6 +376,18 @@ pub fn remove(community_id: i64) {
         cache
             .chat_community
             .retain(|_, owner| *owner != community_id);
+        cache.revision = cache.revision.wrapping_add(1);
+    });
+}
+
+/// 清空整个缓存（账户切换 / TDLib 重建用）。
+pub fn clear() {
+    write(|cache| {
+        cache.infos.clear();
+        cache.full.clear();
+        cache.chat_community.clear();
+        cache.wanted.clear();
+        cache.revision = cache.revision.wrapping_add(1);
     });
 }
 
@@ -471,4 +507,45 @@ fn parse_chat_photo_info(value: Option<&Value>) -> Option<AvatarPhoto> {
 fn parse_chat_photo(value: Option<&Value>) -> Option<AvatarPhoto> {
     let value = value.filter(|value| !value.is_null())?;
     AvatarPhoto::from_json(value, 160).or_else(|| AvatarPhoto::from_profile_photo(value, 160))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn community_update(id: i64, name: &str) -> Value {
+        serde_json::json!({"community": {
+            "id": id,
+            "have_access": true,
+            "name": name,
+            "photo": null,
+            "date": 0,
+            "status": {"@type": "communityMemberStatusMember"},
+            "permissions": {"can_edit_chat_list": false},
+            "are_chats_collapsed": false
+        }})
+    }
+
+    #[test]
+    fn exact_name_revision_and_account_reset() {
+        clear();
+        apply_update(&community_update(101, "Alpha"));
+        assert_eq!(name(101).as_deref(), Some("Alpha"));
+        assert_eq!(name(202), None);
+        assert_eq!(name(0), None);
+        let before = revision();
+        apply_update(&community_update(101, "Beta"));
+        assert_ne!(revision(), before);
+        assert_eq!(name(101).as_deref(), Some("Beta"));
+        clear();
+        assert_eq!(name(101), None);
+    }
+
+    #[test]
+    fn blank_name_is_empty() {
+        clear();
+        apply_update(&community_update(303, "   "));
+        assert_eq!(name(303), None);
+        clear();
+    }
 }

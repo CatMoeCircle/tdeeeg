@@ -271,6 +271,9 @@ impl App {
         // 对话背景：已安装清单 / 默认背景来自 TDLib，文档与合成贴图缓存按旧路径清空。
         crate::store::chat_background::reset_account_state();
         crate::ui::components::chat_background::reset_account_caches();
+        // 社区对象与弹窗状态都绑定当前账户；community id 可能跨账户复用，
+        // 不清理会把上一个账户的社区名称显示到新账户的服务消息里。
+        crate::app::community::reset_account_state();
         // 音乐封面缓存键含 file_id / 本地路径。
         crate::ui::pages::music_player::clear_cover_textures();
         // 地图缩略图的 file id 同样是按账号的：切账号必须清掉。

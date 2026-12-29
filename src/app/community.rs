@@ -222,6 +222,17 @@ pub(crate) fn close_back_layer() -> bool {
     })
 }
 
+/// 清空账号绑定的社区缓存与弹窗运行态；切换账户 / 重建 TDLib 时调用。
+pub(crate) fn reset_account_state() {
+    with_ui(|state| {
+        *state = CommunityUiState::default();
+    });
+    if let Ok(mut slot) = debug_open_slot().lock() {
+        *slot = None;
+    }
+    community::clear();
+}
+
 /// 打开设置弹窗（详情弹窗右上角设置钮 → 这里）。
 fn open_community_settings(community_id: i64) {
     if community_id <= 0 {
@@ -460,8 +471,7 @@ impl App {
             Err(error) => {
                 eprintln!("[community] 读取头像文件失败 {error}");
                 with_ui(|state| {
-                    state.settings.error =
-                        Some("own.community.image_read_failed".to_owned())
+                    state.settings.error = Some("own.community.image_read_failed".to_owned())
                 });
                 return;
             }

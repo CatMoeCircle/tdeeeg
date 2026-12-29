@@ -958,7 +958,11 @@ impl App {
                 let another = message.to_uppercase().contains("ANOTHER_AUTHORIZATION");
                 eprintln!(
                     "[tdlib] auth_qr 失败（{}）: {message}",
-                    if another { "own.legacy.queued" } else { "退避重试" }
+                    if another {
+                        "own.legacy.queued"
+                    } else {
+                        "退避重试"
+                    }
                 );
                 self.auth.note_qr_error(&message);
                 return;
@@ -1563,6 +1567,8 @@ impl App {
             // updateCommunityFullInfo 合并 full info（详情弹窗 / 入口卡副标题的数据源）。
             "updateCommunity" => {
                 let _ = crate::store::community::apply_update(&update);
+                // 名称可能晚于服务消息到达；唤醒 UI，让消息行按新版本重排。
+                crate::app_lifecycle::wake_ui();
             }
             "updateCommunityFullInfo" => {
                 let _ = crate::store::community::apply_full_update(&update);

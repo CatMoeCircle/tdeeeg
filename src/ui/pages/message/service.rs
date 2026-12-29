@@ -29,6 +29,7 @@ use std::sync::{Mutex, OnceLock};
 use eframe::egui::{self, Ui};
 use serde_json::Value;
 
+use crate::store::community;
 use crate::store::message::{MessageContent, MessageView, ServiceMsg};
 use crate::theme;
 use crate::ui::components::telegram_symbols::{self, Symbol};
@@ -216,6 +217,45 @@ fn format_placeholders(source: &str, args: &[String]) -> String {
         out = out.replace(&format!("{{{index}}}"), value);
     }
     out
+}
+
+/// 单遍填充模板槽位（`un*` / `{0}` 等）。
+///
+/// 每个槽位只消费一次，已经填入的名字不会被后续槽位再次替换；空名字会连同
+/// 紧邻的一侧空格一起移除，避免出现「通过  社群」或 `via  community`。
+fn fill_placeholders(source: &str, args: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    let mut used = vec![false; args.len()];
+    loop {
+        let next = args
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !used[*index])
+            .filter_map(|(index, (param, value))| {
+                rest.find(param).map(|at| (at, index, *param, *value))
+            })
+            .min_by_key(|(at, ..)| *at);
+        let Some((at, index, param, value)) = next else {
+            out.push_str(rest);
+            break;
+        };
+        used[index] = true;
+        out.push_str(&rest[..at]);
+        rest = &rest[at + param.len()..];
+        if value.is_empty() {
+            // 只吃掉槽位的一侧空格：两侧都有时只删左侧，保留「通过 社群」
+            // 这类自然分隔；若只有右侧有空格则删右侧，避免双空格或粘连。
+            if out.ends_with(' ') {
+                out.pop();
+            } else if let Some(stripped) = rest.strip_prefix(' ') {
+                rest = stripped;
+            }
+        } else {
+            out.push_str(value);
+        }
+    }
+    out.replace("**", "")
 }
 
 /// 取一条语言包资源；缺 key 直接报错（不兜底）。
@@ -1410,29 +1450,42 @@ fn service_text(
         // ── 社群（三路分支：自己 / 他人 / 发起者未知）────────────────
         "messageChatAddedToCommunity" | "messageChatRemovedFromCommunity" => {
             let added = kind == "messageChatAddedToCommunity";
-            let member = if msg.channel_post { "Channel" } else { "Group" };
-            let base = if added {
-                "CommunityServiceMessageGroupAdded"
+            let prefix = if msg.channel_post {
+                "CommunityServiceMessageChannel"
             } else {
-                "CommunityServiceMessageGroupRemoved"
+                "CommunityServiceMessageGroup"
             };
-            let _ = member;
-            let name = if outgoing && sender.is_some() {
-                format!("{base}You")
-            } else if sender.is_some() {
-                base.to_owned()
-            } else {
-                format!("{base}Unknown")
+            let name = match (added, outgoing && sender.is_some(), sender.is_some()) {
+                (true, true, _) => format!("{prefix}YouAdded"),
+                (true, false, true) => format!("{prefix}Added"),
+                (true, false, false) => format!("{prefix}AddedUnknown"),
+                (false, true, _) => format!("{prefix}YouRemoved"),
+                (false, false, true) => format!("{prefix}Removed"),
+                (false, false, false) => format!("{prefix}RemovedUnknown"),
             };
-            // 加社群带社群名 {0}；退社群没有参数。
+            let template = key(kind, &name)?;
             let community = if added {
-                str_at(data, "/community_id").unwrap_or_default()
+                community::name(svc.community_id()).unwrap_or_default()
             } else {
                 String::new()
             };
-            let template = key(kind, &name)?;
-            let filled = format_placeholders(&template, &[community]);
-            Ok(mark(with_sender(&filled)))
+            let sender_value = sender.clone().unwrap_or_default();
+            let plain_template = template.replace("**", "");
+            let filled = if !added && outgoing {
+                plain_template
+            } else if !added && sender.is_some() {
+                fill_placeholders(&plain_template, &[("{0}", sender_value.as_str())])
+            } else if outgoing && sender.is_some() {
+                fill_placeholders(&plain_template, &[("{0}", community.as_str())])
+            } else if sender.is_some() {
+                fill_placeholders(
+                    &plain_template,
+                    &[("{0}", sender_value.as_str()), ("{1}", community.as_str())],
+                )
+            } else {
+                fill_placeholders(&plain_template, &[("{0}", community.as_str())])
+            };
+            Ok(mark(filled))
         }
         // ── 过期媒体（四个固定 key）────────────────────────────────────
         "messageExpiredPhoto" => Ok(ServiceLine::text(vec![plain(key(
@@ -1474,8 +1527,13 @@ fn service_text(
                 "ActionJoinedFromCommunityUser"
             };
             let template = key(kind, name)?;
-            let filled = format_placeholders(&template, &[String::new()]);
-            Ok(mark(with_sender(&filled)))
+            let community = community::name(svc.community_id()).unwrap_or_default();
+            let sender_value = sender.clone().unwrap_or_default();
+            let filled = fill_placeholders(
+                &template,
+                &[("un1", community.as_str()), ("un2", sender_value.as_str())],
+            );
+            Ok(mark(filled))
         }
         // ── 建议生日 ──────────────────────────────────────────────────
         "messageSuggestBirthdate" => {
@@ -1959,4 +2017,98 @@ fn draw_error(ui: &mut Ui, error: &ServiceError) {
             }
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(kind: &str, outgoing: bool, sender: &str, community_id: i64) -> MessageView {
+        MessageView {
+            id: 1,
+            outgoing,
+            sender: sender.to_owned(),
+            sender_id: 7,
+            content: MessageContent::Service(ServiceMsg {
+                kind: kind.to_owned(),
+                text: String::new(),
+                data: serde_json::json!({"@type": kind, "community_id": community_id}),
+                member_names: Vec::new(),
+                checklist: None,
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn text(msg: &MessageView) -> String {
+        let MessageContent::Service(svc) = &msg.content else {
+            unreachable!()
+        };
+        service_text(msg, svc, RowOpts::default())
+            .expect("文案应成功生成")
+            .join()
+    }
+
+    fn install_join_pack() {
+        let pack = crate::i18n::LanguagePack {
+            strings: [(
+                "ActionJoinedFromCommunityUser".to_owned(),
+                "un2 通过 un1 社群加入了此群组".to_owned(),
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        crate::i18n::I18n::new().set_pack(pack);
+    }
+
+    fn community_json(id: i64, name: &str) -> serde_json::Value {
+        serde_json::json!({"community": {
+            "id": id,
+            "have_access": true,
+            "name": name,
+            "photo": null,
+            "date": 0,
+            "status": {"@type": "communityMemberStatusMember"},
+            "permissions": {"can_edit_chat_list": false},
+            "are_chats_collapsed": false
+        }})
+    }
+
+    #[test]
+    fn join_uses_message_community_and_never_sender_as_community() {
+        install_join_pack();
+        community::clear();
+        community::apply_update(&community_json(101, "正确社区"));
+        let out = text(&view("messageChatJoinFromCommunity", false, "小明", 101));
+        assert_eq!(out, "小明 通过 正确社区 社群加入了此群组");
+        assert!(!out.contains("un1") && !out.contains("un2"), "{out}");
+        community::clear();
+    }
+
+    #[test]
+    fn missing_community_name_is_blank() {
+        install_join_pack();
+        community::clear();
+        let out = text(&view("messageChatJoinFromCommunity", false, "小明", 999));
+        assert_eq!(out, "小明 通过 社群加入了此群组");
+        let added_out = text(&view("messageChatAddedToCommunity", false, "小明", 999));
+        assert!(
+            !added_out.contains("999") && !added_out.contains("{0}") && !added_out.contains("{1}"),
+            "{added_out}"
+        );
+        assert!(
+            !added_out.contains("  ") && !added_out.contains("**"),
+            "{added_out}"
+        );
+    }
+
+    #[test]
+    fn placeholder_fill_is_single_pass() {
+        let out = fill_placeholders(
+            "un2 via un1; un1 again",
+            &[("un1", "un2"), ("un2", "Alice")],
+        );
+        assert_eq!(out, "Alice via un2; un1 again");
+    }
 }

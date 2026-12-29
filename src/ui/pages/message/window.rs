@@ -458,7 +458,13 @@ impl RowWindow {
         // 摘要状态不落在 `MessageView` 上（App 每帧写进 egui 临时数据），
         // 必须显式并进指纹：摘要展开 / 结果异步回来时行高要重测。
         let summary_generation = crate::ui::pages::message::summary::fingerprint(ctx);
-        let units_key = shape_fingerprint(messages, opts, unread, summary_generation);
+        let units_key = shape_fingerprint(
+            messages,
+            opts,
+            unread,
+            summary_generation,
+            crate::store::community::revision(),
+        );
         let rebuild_units = self.units_key != Some(units_key);
         let mut previous_units = Vec::new();
         if rebuild_units {
@@ -1485,6 +1491,7 @@ impl RowWindow {
                 opts,
                 album_id,
                 summary_sigs,
+                crate::store::community::revision(),
             );
             units.push(Unit {
                 start: index,
@@ -1566,9 +1573,13 @@ fn shape_fingerprint(
     opts: RowOpts,
     unread: Option<UnreadMarker>,
     summary_generation: u64,
+    community_revision: u64,
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     summary_generation.hash(&mut hasher);
+    if messages.iter().any(message_uses_community_name) {
+        community_revision.hash(&mut hasher);
+    }
     messages.len().hash(&mut hasher);
     messages.first().map(|message| message.id).hash(&mut hasher);
     messages.last().map(|message| message.id).hash(&mut hasher);
@@ -1627,8 +1638,12 @@ fn unit_signature(
     opts: RowOpts,
     album_id: i64,
     summary_sigs: &[u64],
+    community_revision: u64,
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
+    if messages[start..end].iter().any(message_uses_community_name) {
+        community_revision.hash(&mut hasher);
+    }
     for (offset, message) in messages[start..end].iter().enumerate() {
         message.id.hash(&mut hasher);
         // 摘要激活态 / 结果长度：换摘要时只有这一行的高会变。
@@ -1686,6 +1701,18 @@ fn unit_signature(
     album_id.hash(&mut hasher);
     (end - start).hash(&mut hasher);
     hasher.finish()
+}
+
+/// 只有带社区名称的服务消息需要跟随社区缓存版本号失效。
+fn message_uses_community_name(message: &MessageView) -> bool {
+    matches!(
+        &message.content,
+        MessageContent::Service(service)
+            if matches!(
+                service.kind.as_str(),
+                "messageChatJoinFromCommunity" | "messageChatAddedToCommunity"
+            )
+    )
 }
 
 /// 没量过的高度：按内容类型给个初值。只影响滚动条比例与上方留白，不影响已画出的行。
