@@ -278,7 +278,9 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
         StrokeKind::Inside,
     );
     let inner = fr.shrink2(Vec2::new(9.0, 8.0));
-    let hint = crate::i18n::tr_owned("own.ai_settings.one_per_line_key_value_leave_blank_for_default_request_headers");
+    let hint = crate::i18n::tr_owned(
+        "own.ai_settings.one_per_line_key_value_leave_blank_for_default_request_headers",
+    );
     let response = ui
         .scope_builder(
             egui::UiBuilder::new()
@@ -304,11 +306,16 @@ fn headers_field(ui: &mut Ui, value: &mut String) -> bool {
     let (text, color) = match crate::ai::protocol::parse_custom_headers(value) {
         Err(err) => (err, RED),
         Ok(headers) if headers.is_empty() => (
-            crate::i18n::tr_owned("own.ai_settings.the_default_request_headers_already_include_an_app_source_field"),
+            crate::i18n::tr_owned(
+                "own.ai_settings.the_default_request_headers_already_include_an_app_source_field",
+            ),
             theme::text_faint(),
         ),
         Ok(headers) => (
-            crate::i18n::tr_fmt("own.ai_settings.custom_request_headers_set_headers_with_the_same_name_override_t", &[headers.len().to_string()]),
+            crate::i18n::tr_fmt(
+                "own.ai_settings.custom_request_headers_set_headers_with_the_same_name_override_t",
+                &[headers.len().to_string()],
+            ),
             theme::text_faint(),
         ),
     };
@@ -696,7 +703,10 @@ pub(super) fn provider_editor(
         ..
     } = extra;
     if providers.is_empty() {
-        ai_caption(ui, "own.ai_settings.no_providers_yet_click_add_provider_above_to_create_one");
+        ai_caption(
+            ui,
+            "own.ai_settings.no_providers_yet_click_add_provider_above_to_create_one",
+        );
         return;
     }
     let idx = (*selected_provider).min(providers.len() - 1);
@@ -721,9 +731,7 @@ pub(super) fn provider_editor(
             );
             ui.add_space(20.0);
             let key_hint = if p.has_key() {
-                crate::i18n::tr_owned(
-                    "own.settings-misc.filled_in_only_valid_for_this_session",
-                )
+                crate::i18n::tr_owned("own.settings-misc.filled_in_only_valid_for_this_session")
             } else {
                 crate::i18n::tr_owned("own.legacy.enter_an_api_key_optional")
             };
@@ -781,7 +789,7 @@ pub(super) fn provider_editor(
                     ));
                 } else {
                     p.pending = false;
-                    *note = None;
+                    *note = saved_note();
                     *changed = true;
                 }
             }
@@ -793,5 +801,22 @@ pub(super) fn provider_editor(
             "own.legacy.provider_removed_from_local_settings",
         ));
         *changed = true;
+    }
+}
+
+/// 供应商保存校验通过后的反馈内容。
+///
+/// 单独收口，避免成功 Toast 和 `pending` / `changed` 状态在后续重构中漂移。
+fn saved_note() -> Option<String> {
+    Some(crate::i18n::tr_owned("own.common.saved"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::saved_note;
+
+    #[test]
+    fn provider_save_feedback_is_non_empty() {
+        assert!(saved_note().is_some_and(|note| !note.trim().is_empty()));
     }
 }
