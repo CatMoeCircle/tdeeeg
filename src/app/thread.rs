@@ -332,7 +332,7 @@ impl App {
         for reaction in &reactions {
             for id in reaction.recent_senders.iter().copied() {
                 if id > 0 {
-                    if !self.users.contains_key(&id) {
+                    if self.user_needs_fetch(id) {
                         self.request_user(id, "message_user");
                     }
                 } else if id < 0 {

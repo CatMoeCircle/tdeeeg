@@ -341,9 +341,13 @@ impl MembershipStore {
         };
         let entry = self.supergroups.entry(id).or_default();
         entry.status = status_from_json(value.get("status"));
-        entry.member_count = super::models::int_field(value, "member_count")
-            .unwrap_or(0)
-            .clamp(0, i32::MAX as i64) as i32;
+        // TDLib 文档：supergroup.member_count 0 表示未知；不能拿 0 覆盖
+        // supergroupFullInfo 已给出的权威计数（页头副标题的数据源）。
+        if let Some(count) =
+            super::models::int_field(value, "member_count").filter(|count| *count > 0)
+        {
+            entry.member_count = count.clamp(0, i32::MAX as i64) as i32;
+        }
         entry.is_channel = bool_at(value, "is_channel");
         entry.show_message_sender = bool_at(value, "show_message_sender");
         entry.is_broadcast_group = bool_at(value, "is_broadcast_group");
@@ -372,6 +376,12 @@ impl MembershipStore {
     pub fn apply_supergroup_full(&mut self, supergroup_id: i64, value: &Value) {
         let entry = self.supergroups.entry(supergroup_id).or_default();
         entry.full_loaded = true;
+        // supergroupFullInfo.member_count 是群 / 频道成员数的权威值（0 = 未知）。
+        if let Some(count) =
+            super::models::int_field(value, "member_count").filter(|count| *count > 0)
+        {
+            entry.member_count = count.clamp(0, i32::MAX as i64) as i32;
+        }
         entry.community_id = super::models::int_field(value, "community_id").unwrap_or(0);
         entry.linked_chat_id = super::models::int_field(value, "linked_chat_id").unwrap_or(0);
         entry.direct_messages_chat_id =
@@ -394,9 +404,14 @@ impl MembershipStore {
 
     /// 进 `basicGroupFullInfo`（`getBasicGroupFullInfo` 回复 / `updateBasicGroupFullInfo`）：
     /// 普通群此前只拉 `basicGroup`，full info 里才有 Bot 命令列表，所以单独记加载态。
+    /// 普通群没有 `member_count`，`members` 数组长度是成员数的权威值（Unigram
+    /// `UpdateBasicGroup` 用 `fullInfo.Members.Count` 覆盖 `group.MemberCount`）。
     pub fn apply_basic_group_full(&mut self, basic_group_id: i64, value: &Value) {
         let entry = self.basic_groups.entry(basic_group_id).or_default();
         entry.full_loaded = true;
+        if let Some(members) = value.get("members").and_then(Value::as_array) {
+            entry.member_count = members.len().min(i32::MAX as usize) as i32;
+        }
         entry.photo_animation = value
             .get("photo")
             .filter(|photo| !photo.is_null())
@@ -428,9 +443,11 @@ impl MembershipStore {
         };
         let entry = self.basic_groups.entry(id).or_default();
         entry.status = status_from_json(value.get("status"));
-        entry.member_count = super::models::int_field(value, "member_count")
-            .unwrap_or(0)
-            .clamp(0, i32::MAX as i64) as i32;
+        if let Some(count) =
+            super::models::int_field(value, "member_count").filter(|count| *count > 0)
+        {
+            entry.member_count = count.clamp(0, i32::MAX as i64) as i32;
+        }
         entry.upgraded_to_supergroup_id =
             super::models::int_field(value, "upgraded_to_supergroup_id").unwrap_or(0);
         entry.restricted_permissions = matches!(entry.status, MemberStatus::Restricted { .. })
@@ -450,6 +467,22 @@ impl MembershipStore {
             return self.basic_groups.get(&id).map(|info| info.status);
         }
         None
+    }
+
+    /// 普通群是否处于「已退出 / 被封禁」（对齐 Unigram `ChatView.UpdateBasicGroup`：
+    /// 未升级为超级群且状态是 Left / Banned 时副标题显示 `YouLeft`）。
+    pub fn basic_group_left(&self, item: &ChatItem) -> bool {
+        if item.supergroup_id.is_some() {
+            return false;
+        }
+        let Some(info) = item
+            .basic_group_id
+            .and_then(|id| self.basic_groups.get(&id))
+        else {
+            return false;
+        };
+        info.upgraded_to_supergroup_id == 0
+            && matches!(info.status, MemberStatus::Left | MemberStatus::Banned)
     }
 
     /// 当前会话底栏状态；`None` = 正常显示输入框。
@@ -711,5 +744,117 @@ fn status_from_json(value: Option<&Value>) -> MemberStatus {
         "chatMemberStatusLeft" => MemberStatus::Left,
         "chatMemberStatusBanned" => MemberStatus::Banned,
         _ => MemberStatus::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod subtitle_membership_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn supergroup_full_member_count_is_authoritative() {
+        let mut store = MembershipStore::default();
+        // supergroup 基对象的 member_count 经常是 0（未知）
+        store.apply_supergroup(&json!({
+            "id": 7,
+            "member_count": 0,
+            "status": {"@type": "chatMemberStatusMember"}
+        }));
+        assert_eq!(store.supergroup(7).unwrap().member_count, 0);
+
+        store.apply_supergroup_full(
+            7,
+            &json!({
+                "supergroup_id": 7,
+                "member_count": 1785
+            }),
+        );
+        assert_eq!(store.supergroup(7).unwrap().member_count, 1785);
+
+        // 后续基对象仍为 0（未知）时不能清掉 full info 的权威值
+        store.apply_supergroup(&json!({
+            "id": 7,
+            "member_count": 0,
+            "status": {"@type": "chatMemberStatusMember"}
+        }));
+        assert_eq!(store.supergroup(7).unwrap().member_count, 1785);
+
+        // 基对象给出新的正数时同步
+        store.apply_supergroup(&json!({
+            "id": 7,
+            "member_count": 1786,
+            "status": {"@type": "chatMemberStatusMember"}
+        }));
+        assert_eq!(store.supergroup(7).unwrap().member_count, 1786);
+    }
+
+    #[test]
+    fn basic_group_full_members_len_is_authoritative() {
+        let mut store = MembershipStore::default();
+        store.apply_basic_group(&json!({
+            "id": 9,
+            "member_count": 3,
+            "upgraded_to_supergroup_id": 0,
+            "status": {"@type": "chatMemberStatusMember"}
+        }));
+        assert_eq!(store.basic_group(9).unwrap().member_count, 3);
+
+        store.apply_basic_group_full(
+            9,
+            &json!({
+                "members": [
+                    {"member_id": {"@type": "messageSenderUser", "user_id": 1}},
+                    {"member_id": {"@type": "messageSenderUser", "user_id": 2}},
+                    {"member_id": {"@type": "messageSenderUser", "user_id": 3}},
+                    {"member_id": {"@type": "messageSenderUser", "user_id": 4}}
+                ]
+            }),
+        );
+        assert_eq!(store.basic_group(9).unwrap().member_count, 4);
+
+        // 0（未知）的 basicGroup 基对象不能清掉权威计数
+        store.apply_basic_group(&json!({
+            "id": 9,
+            "member_count": 0,
+            "upgraded_to_supergroup_id": 0,
+            "status": {"@type": "chatMemberStatusMember"}
+        }));
+        assert_eq!(store.basic_group(9).unwrap().member_count, 4);
+    }
+
+    #[test]
+    fn basic_group_left_and_banned_flag_you_left() {
+        let mut store = MembershipStore::default();
+        let item = ChatItem {
+            basic_group_id: Some(11),
+            ..Default::default()
+        };
+        for status in ["chatMemberStatusLeft", "chatMemberStatusBanned"] {
+            store.apply_basic_group(&json!({
+                "id": 11,
+                "member_count": 12,
+                "upgraded_to_supergroup_id": 0,
+                "status": {"@type": status}
+            }));
+            assert!(store.basic_group_left(&item), "status={status}");
+        }
+        for status in ["chatMemberStatusMember", "chatMemberStatusCreator"] {
+            store.apply_basic_group(&json!({
+                "id": 11,
+                "member_count": 12,
+                "upgraded_to_supergroup_id": 0,
+                "status": {"@type": status, "is_member": true}
+            }));
+            assert!(!store.basic_group_left(&item), "status={status}");
+        }
+        // 已升级为超级群时不再走普通群 YouLeft 分支
+        store.apply_basic_group(&json!({
+            "id": 11,
+            "member_count": 12,
+            "upgraded_to_supergroup_id": 99,
+            "status": {"@type": "chatMemberStatusLeft"}
+        }));
+        assert!(!store.basic_group_left(&item));
     }
 }

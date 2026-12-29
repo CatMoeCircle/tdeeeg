@@ -396,13 +396,17 @@ impl ChatStore {
                 item.status_text = status.clone();
                 changed = true;
             }
+            let was_deleted = item.deleted;
             if item.deleted != user.deleted {
                 item.deleted = user.deleted;
                 changed = true;
             }
             // 已注销账户的 TDLib chat.title 是空串；已有数据可能已经写入了「用户 <id>」
-            // 兜底，这里必须用 HiddenName 覆盖，不能只在标题为空时更新。
-            if (user.deleted || item.title.is_empty()) && item.title != display {
+            // 兜底，这里必须用 HiddenName 覆盖，不能只在标题为空时更新。占位 user
+            // 补全后也要从已注销恢复真实标题。
+            if (user.deleted || item.title.is_empty() || (was_deleted && !user.deleted))
+                && item.title != display
+            {
                 item.title = display.clone();
                 changed = true;
             }
@@ -1254,8 +1258,7 @@ impl ChatStore {
                     position.pointer("/list/@type").and_then(Value::as_str)
                         == Some("chatListArchive")
                 });
-                let main_order =
-                    main_position.and_then(|p| super::models::int_field(p, "order"));
+                let main_order = main_position.and_then(|p| super::models::int_field(p, "order"));
                 let archive_order =
                     archive_position.and_then(|p| super::models::int_field(p, "order"));
                 let order = main_order.or(archive_order).unwrap_or(0);
@@ -1273,9 +1276,8 @@ impl ChatStore {
                         {
                             return None;
                         }
-                        let folder_id =
-                            super::models::int_at(position, "/list/chat_folder_id").unwrap_or(0)
-                                as i32;
+                        let folder_id = super::models::int_at(position, "/list/chat_folder_id")
+                            .unwrap_or(0) as i32;
                         if folder_id == 0 {
                             return None;
                         }
@@ -1429,6 +1431,22 @@ impl ChatStore {
                 self.with(id, |item| item.muted = muted);
                 true
             }
+            "updateChatOnlineMemberCount" => {
+                // TDLib 推送的当前在线成员数（0 = 未知）；群 / 频道页头副标题在 > 1 时
+                // 追加「, N online」（对齐 Unigram ChatView.Handle）。
+                let (Some(id), Some(count)) = (
+                    update.get("chat_id").and_then(Value::as_i64),
+                    update
+                        .get("online_member_count")
+                        .and_then(super::models::int_of),
+                ) else {
+                    return false;
+                };
+                self.with(id, |item| {
+                    item.online_member_count = count.clamp(0, i32::MAX as i64) as i32;
+                });
+                true
+            }
             _ => false,
         }
     }
@@ -1498,5 +1516,118 @@ impl ChatStore {
         // 任何字段写入都可能改 order / 归档状态：同步索引 + 让过滤缓存失效。
         self.reindex(id);
         self.bump();
+    }
+}
+#[cfg(test)]
+mod subtitle_chat_store_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn online_member_count_update_reaches_chat_item() {
+        let mut store = ChatStore::new();
+        let users = HashMap::new();
+        assert!(store.insert_from_json(
+            &json!({
+                "id": 9,
+                "title": "Team",
+                "type": {"@type": "chatTypeSupergroup", "supergroup_id": 7, "is_channel": false},
+                "positions": []
+            }),
+            &users,
+        ));
+        assert_eq!(store.get(9).unwrap().online_member_count, 0);
+        assert!(store.apply(
+            &json!({
+                "@type": "updateChatOnlineMemberCount",
+                "chat_id": 9,
+                "online_member_count": 24
+            }),
+            &users,
+        ));
+        assert_eq!(store.get(9).unwrap().online_member_count, 24);
+        // 0 = 未知：照常覆盖（Unigram > 1 才显示）
+        assert!(store.apply(
+            &json!({
+                "@type": "updateChatOnlineMemberCount",
+                "chat_id": 9,
+                "online_member_count": 0
+            }),
+            &users,
+        ));
+        assert_eq!(store.get(9).unwrap().online_member_count, 0);
+    }
+
+    #[test]
+    fn apply_user_refreshes_bot_dau_status_text() {
+        let mut store = ChatStore::new();
+        let users = HashMap::new();
+        assert!(store.insert_from_json(
+            &json!({
+                "id": 10,
+                "title": "Agent Bot",
+                "type": {"@type": "chatTypePrivate", "user_id": 43},
+                "positions": []
+            }),
+            &users,
+        ));
+        let bot = UserInfo::from_json(&json!({
+            "id": 43,
+            "first_name": "Agent Bot",
+            "usernames": {"active_usernames": ["helper_agent"]},
+            "type": {"@type": "userTypeBot", "active_user_count": 320}
+        }))
+        .expect("bot should parse");
+        store.apply_user(&bot);
+        let item = store.get(10).expect("chat should exist");
+        assert_eq!(item.kind, ChatKind::Bot);
+        assert_eq!(
+            item.status_text,
+            bot.status_text(crate::store::models::unix_now())
+        );
+    }
+
+    #[test]
+    fn unknown_user_placeholder_waits_for_real_bot_data() {
+        let mut store = ChatStore::new();
+        let users = HashMap::new();
+        assert!(store.insert_from_json(
+            &json!({
+                "id": 11,
+                "title": "Bot",
+                "type": {"@type": "chatTypePrivate", "user_id": 44},
+                "positions": []
+            }),
+            &users,
+        ));
+        let unknown = UserInfo::from_json(&json!({
+            "id": 44,
+            "first_name": "",
+            "status": {"@type": "userStatusEmpty"},
+            "type": {"@type": "userTypeUnknown"}
+        }))
+        .expect("unknown user should parse");
+        assert!(unknown.needs_fetch);
+        store.apply_user(&unknown);
+        let item = store.get(11).expect("chat should exist");
+        assert_eq!(item.kind, ChatKind::Private);
+        assert_eq!(item.status_text, "");
+        assert_eq!(item.title, crate::i18n::tr("HiddenName", "HiddenName"));
+
+        let bot = UserInfo::from_json(&json!({
+            "id": 44,
+            "first_name": "Bot",
+            "status": {"@type": "userStatusOffline", "was_online": 100},
+            "type": {"@type": "userTypeBot", "active_user_count": 1200}
+        }))
+        .expect("bot should parse");
+        store.apply_user(&bot);
+        let item = store.get(11).expect("chat should exist");
+        assert_eq!(item.kind, ChatKind::Bot);
+        assert_eq!(item.title, "Bot");
+        assert_eq!(
+            item.status_text,
+            crate::i18n::tr_plural_grouped("BotDAU", "{n} 位月活用户", 1200)
+        );
     }
 }

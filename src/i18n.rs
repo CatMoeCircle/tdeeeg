@@ -252,6 +252,29 @@ pub fn tr_plural(key: &str, own: &str, count: i64) -> String {
     tr_plural_with_count_text(key, own, &count.to_string())
 }
 
+/// 同 [tr_plural]，但显示数量带千分位（对齐 Unigram `Locale.Declension` 的 `N0`）。
+///
+/// 复数形态仍按原始整数选择，避免格式化后的逗号影响 CLDR 规则。
+pub fn tr_plural_grouped(key: &str, own: &str, count: i64) -> String {
+    let template = select_plural(key, &count.to_string())
+        .or_else(|| direct_translation(own))
+        .unwrap_or_else(|| own.to_string());
+    fill_plural_count(&template, &group_digits(count.max(0) as u64))
+}
+
+fn group_digits(value: u64) -> String {
+    let digits = value.to_string();
+    let bytes = digits.as_bytes();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, byte) in bytes.iter().enumerate() {
+        if index > 0 && (bytes.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(*byte as char);
+    }
+    out
+}
+
 /// 数量文本不一定是整数（例如 "1.5"）：选形和占位符都使用同一段文本。
 pub fn tr_plural_with_count_text(key: &str, own: &str, count_text: &str) -> String {
     let template = select_plural(key, count_text)

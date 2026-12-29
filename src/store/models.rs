@@ -541,9 +541,15 @@ pub struct UserInfo {
     /// `userTypeUnknown`（`assets/td_api.tl`：除 id 外没有任何资料，
     /// "must be handled like a deleted user"）。姓名 / 手机号 / 头像都不可用。
     pub deleted: bool,
+    /// TDLib `userTypeUnknown` 占位对象：显示上按已注销处理，但仍可调用一次 `getUser`
+    /// 从服务器补全。请求去重不能把它当成已加载用户，否则 bot 活跃数 / 客服状态永远拿不到。
+    pub needs_fetch: bool,
     pub first_name: String,
     pub last_name: String,
     pub username: Option<String>,
+    /// `usernames.active_usernames` 的第一项：Unigram 的 `HasActiveUsername` 用它做
+    /// 机器人类型后缀判定（`agent` / `ai` / `app` / `game` / `gay`），不看 `editable_username`。
+    pub active_username: Option<String>,
     /// 手机号（TDLib 只在联系人/自己且可见时返回；资料页 full info 接入后使用）。
     pub phone: Option<String>,
     /// 是否在通讯录里（资料页 / 搜索后续使用）。
@@ -588,6 +594,12 @@ pub struct UserInfo {
     pub has_main_web_app: bool,
     /// bot 可加入群组（`userTypeBot.can_join_groups`）
     pub can_join_groups: bool,
+    /// bot 近期活跃用户数（`userTypeBot.active_user_count`；0 = 未知）。
+    /// 页头副标题按 Unigram `LastSeenConverter.GetLabel` 优先显示 `BotDAU`。
+    pub bot_active_user_count: i32,
+    /// bot 能否读取群里所有消息（`userTypeBot.can_read_all_group_messages`）：
+    /// Unigram 非详情场景的 `BotStatusRead` / `BotStatusCantRead` 依据。
+    pub bot_can_read_all_group_messages: bool,
     /// 官方支持账号
     pub is_support: bool,
     /// `userFullInfo.bot_verification`：由认证 bot 提供的机构认证。
@@ -645,6 +657,52 @@ pub fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// TDLib 默认服务通知账号：`OptionManager` 把 `telegram_service_notifications_chat_id`
+/// 设为 `UserManager::get_service_notifications_user_id()`（777000），该合成用户的
+/// `phone_number` 是 `"42777"`。
+pub const SERVICE_NOTIFICATIONS_USER_ID: i64 = 777000;
+
+/// Telegram 官方客户端（Telegram-Android `UserObject.isService` /
+/// `ChatAvatarContainer`）按 `ServiceNotifications` 展示的固定账号：
+/// 777000（Telegram）、333000、42777（Telegram 官方电话号 / 通知账号）。
+pub const SERVICE_NOTIFICATIONS_USER_IDS: [i64; 3] = [SERVICE_NOTIFICATIONS_USER_ID, 333000, 42777];
+
+/// Telegram 官方客服账号兜底（Telegram-Android `MessagesController.isSupportUser`）。
+///
+/// 正常情况下 TDLib `user.is_support` 已足够（Unigram 只读这个字段）；这里补的是
+/// 用户资料未缓存或旧数据没带 support 标志时仍需显示的官方账号。
+pub const TELEGRAM_SUPPORT_USER_IDS: [i64; 29] = [
+    777000, 333000, 4240000, 4244000, 4245000, 4246000, 410000, 420000, 431000, 431415000, 434000,
+    4243000, 439000, 449000, 450000, 452000, 454000, 4254000, 455000, 460000, 470000, 479000,
+    796000, 482000, 490000, 496000, 497000, 498000, 4298000,
+];
+
+/// TDLib `UserManager::get_replies_bot_user_id()`：正式 DC 1271266957 / 测试 DC 708513。
+pub const REPLIES_BOT_USER_IDS: [i64; 2] = [1271266957, 708513];
+
+/// TDLib `UserManager::get_verification_codes_bot_user_id()`。
+pub const VERIFICATION_CODES_BOT_USER_ID: i64 = 489000;
+
+/// 官方服务通知账号：固定官方集合 ∪ TDLib `telegram_service_notifications_chat_id`。
+pub fn is_service_notifications_id(id: i64, configured_id: Option<i64>) -> bool {
+    id != 0 && (SERVICE_NOTIFICATIONS_USER_IDS.contains(&id) || configured_id == Some(id))
+}
+
+/// Replies bot（副标题置空）：固定 TDLib id ∪ option `replies_bot_chat_id`。
+pub fn is_replies_bot_id(id: i64, configured_id: Option<i64>) -> bool {
+    id != 0 && (REPLIES_BOT_USER_IDS.contains(&id) || configured_id == Some(id))
+}
+
+/// Verification codes bot（副标题置空）：固定 TDLib id ∪ option `verification_codes_bot_chat_id`。
+pub fn is_verification_codes_bot_id(id: i64, configured_id: Option<i64>) -> bool {
+    id != 0 && (id == VERIFICATION_CODES_BOT_USER_ID || configured_id == Some(id))
+}
+
+/// 官方客服账号（TDLib `user.is_support` ∪ Android `isSupportUser` 固定 ID 兜底）。
+pub fn is_support_account(id: i64, is_support: bool) -> bool {
+    is_support || (id != 0 && TELEGRAM_SUPPORT_USER_IDS.contains(&id))
+}
+
 impl UserInfo {
     pub fn display(&self) -> String {
         if self.deleted {
@@ -674,11 +732,14 @@ impl UserInfo {
 
     /// 是否为普通用户账号（对应TDLib /）。
     ///
-    /// bot、已注销账号、官方支持账号（`user.is_support`）都不是可以展示「在线」的
-    /// 普通用户
+    /// bot、已注销账号、官方支持账号（`user.is_support` / 官方客服 ID 兜底）、
+    /// 官方服务通知账号（333000 / 777000 / 42777）都不是可以展示「在线」的普通用户。
     /// `user.Type is UserTypeRegular && user.Id != MyId && !user.IsSupport` 时显示。
     pub fn is_regular_user(&self) -> bool {
-        !self.is_bot && !self.is_support && !self.deleted
+        !self.is_bot
+            && !is_support_account(self.id, self.is_support)
+            && !self.deleted
+            && !is_service_notifications_id(self.id, None)
     }
 
     /// 头像右下角 / 资料页状态行是否显示在线绿点（实体类型门控后的在线态）。
@@ -690,18 +751,58 @@ impl UserInfo {
 
     /// 联系人列表 / 资料页的状态文案；`now` 是当前 Unix 秒。
     ///
+    /// 规则与 Unigram `LastSeenConverter.GetLabel(user, details: true, relative: true)` 对齐：
+    /// 1. 官方服务通知账号（333000 / 777000 / 42777）→ `ServiceNotifications`；
+    /// 2. `user.is_support` / 官方客服 ID → `SupportStatus`；
+    /// 3. `userTypeBot` → `BotDAU`（`active_user_count > 0`）→ 按首个活跃用户名后缀
+    ///    `agent` / `ai` / `app` / `game` / `gay` 取 `BotType*` → `Bot`；
+    /// 4. 普通账号才展示在线 / 最后在线时间。
+    ///
     /// `Online` / `LastSeenNow` / `LastSeenMinutes` / `Lately` / `WithinAWeek` /
     /// `WithinAMonth` / `ALongTimeAgo`，不再自己维护「最近在线 xx 分钟前」这类措辞。
     /// 「离线但在今天/昨天」用 `LastSeenFormatted` + 本地日期；这里还没有日期格式化
     /// 链路，先用 `LastSeenHours` 兜底（key 与英文值同样来自语言包）。
     pub fn status_text(&self, now: i64) -> String {
-        use crate::i18n::{tr, tr_plural};
+        use crate::i18n::{tr, tr_plural, tr_plural_grouped};
+        if self.needs_fetch {
+            return String::new();
+        }
+        if is_service_notifications_id(self.id, None) {
+            return tr("ServiceNotifications", "Service notifications");
+        }
+        if is_support_account(self.id, self.is_support) {
+            return tr("SupportStatus", "support");
+        }
+        if self.is_bot {
+            if self.bot_active_user_count > 0 {
+                return tr_plural_grouped(
+                    "BotDAU",
+                    "{n} 位月活用户",
+                    i64::from(self.bot_active_user_count),
+                );
+            }
+            let username = self
+                .active_username
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .trim_start_matches('@')
+                .to_ascii_lowercase();
+            if username.ends_with("agent") {
+                return tr("BotTypeAgent", "Agent");
+            } else if username.ends_with("ai") {
+                return tr("BotTypeAI", "AI");
+            } else if username.ends_with("app") {
+                return tr("BotTypeApp", "App");
+            } else if username.ends_with("game") {
+                return tr("BotTypeGame", "Game");
+            } else if username.ends_with("gay") {
+                return tr("BotTypeNonBinary", "Non-binary");
+            }
+            return tr("Bot", "bot");
+        }
         if self.online {
             return tr("Online", "Online");
-        }
-        // bot 不展示在线 / 最后在线时间，按 `formatStatus` 的 `lng_status_bot` 显示。
-        if self.is_bot {
-            return tr("Bot", "ChannelBots");
         }
         if let Some(ts) = self.last_seen {
             let delta = (now - ts).max(0);
@@ -734,19 +835,32 @@ impl UserInfo {
         // TDLib `userTypeUnknown` 是「空用户」：除 id 外没有任何资料，td_api.tl 明确要求
         // 「must be handled like a deleted user」，所以它和 `userTypeDeleted` 共用同一个判定
         // （幽灵头像 / 「已注销账户」标题 / 不展示在线态）。
-        let deleted = type_kind == "userTypeDeleted" || type_kind == "userTypeUnknown";
+        let needs_fetch = type_kind == "userTypeUnknown";
+        let deleted = type_kind == "userTypeDeleted" || needs_fetch;
         let is_bot = type_kind.contains("Bot");
         let is_support = user
             .get("is_support")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        // 非普通用户账号不保留在线态（bot / 已注销 / 官方支持账号）。
-        let is_regular = !is_bot && !deleted && !is_support;
+        // 非普通用户账号不保留在线态（bot / 已注销 / 官方支持 / 官方服务通知账号）。
+        let is_regular =
+            !is_bot && !deleted && !is_support && !is_service_notifications_id(id, None);
         let presence = if is_regular {
             presence
         } else {
             Presence::Empty
         };
+        let active_username = user
+            .pointer("/usernames/active_usernames")
+            .and_then(Value::as_array)
+            .and_then(|names| {
+                names
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .find(|name| !name.is_empty())
+            })
+            .map(str::to_owned);
         // `editable_username` 缺失时退回第一个活跃用户名：via bot 后缀只认同活跃用户名。
         let username = user
             .pointer("/usernames/editable_username")
@@ -754,24 +868,15 @@ impl UserInfo {
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
-            .or_else(|| {
-                user.pointer("/usernames/active_usernames")
-                    .and_then(Value::as_array)
-                    .and_then(|names| {
-                        names
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::trim)
-                            .find(|name| !name.is_empty())
-                    })
-                    .map(str::to_owned)
-            });
+            .or_else(|| active_username.clone());
         Some(Self {
             id,
             deleted,
+            needs_fetch,
             first_name: str_field(user, "first_name"),
             last_name: str_field(user, "last_name"),
             username,
+            active_username,
             phone: user
                 .get("phone_number")
                 .and_then(Value::as_str)
@@ -830,6 +935,13 @@ impl UserInfo {
                 .pointer("/type/can_join_groups")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            bot_active_user_count: int_at(user, "/type/active_user_count")
+                .unwrap_or(0)
+                .clamp(0, i32::MAX as i64) as i32,
+            bot_can_read_all_group_messages: user
+                .pointer("/type/can_read_all_group_messages")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             is_support,
             bot_verification: None,
             group_in_common_count: 0,
@@ -856,6 +968,102 @@ impl ChatKind {
     /// （只有 成功且 才画徽标）。
     pub fn allows_online_dot(self) -> bool {
         matches!(self, ChatKind::Private | ChatKind::Secret)
+    }
+}
+
+/// 会话详情页头副标题的输入快照（纯数据，便于单测）。
+///
+/// 规则对齐 Unigram + Telegram-Android：
+/// - `LastSeenConverter.GetLabel(user, details: true, relative: true)`，
+///   服务通知账号取 Telegram-Android `UserObject.isService` 的 333000 / 777000 / 42777，
+///   外加 TDLib `telegram_service_notifications_chat_id` 配置值；
+/// - `DialogViewModel.LastSeen` / `Subtitle`；
+/// - `ChatView.UpdateUserStatus`（MyId / Replies / Verification bot 置空；
+///   Replies = 708513 / 1271266957，Verification = 489000，或对应 TDLib option）；
+/// - `ChatView.UpdateBasicGroup`（Left / Banned → `YouLeft`）；
+/// - `ChatView.UpdateSupergroup`（`Members` / `Subscribers`）；
+/// - `ChatView.Handle(UpdateChatOnlineMemberCount)`（群组 > 1 时 `"{LastSeen}, {OnlineCount}"`；
+///   频道只显示 `Subscribers`，对齐 Telegram-Android `getChatSubtitle`）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChatHeaderSubtitleInput<'a> {
+    pub kind: ChatKind,
+    pub typing: bool,
+    pub boot_error: Option<&'a str>,
+    pub direct_messages_group: bool,
+    /// `supergroupFullInfo.member_count` / `basicGroupFullInfo.members.len()` 优先。
+    pub member_count: Option<i32>,
+    /// `updateChatOnlineMemberCount.online_member_count`（0 = 未知）。
+    pub online_member_count: i32,
+    /// 普通群（未升级为超级群）当前用户是 Left / Banned。
+    pub basic_group_left: bool,
+    /// 私聊 / 秘密聊天 / bot 的 `UserInfo::status_text()` 结果。
+    pub user_status: Option<&'a str>,
+    /// `chat_id` / `user_id` 命中官方服务通知账号（含未缓存 user 的情况）。
+    pub is_service_notifications: bool,
+    pub is_replies_bot: bool,
+    pub is_verification_codes_bot: bool,
+}
+
+/// 会话详情页头副标题（不画类型名兜底：群 / 频道给计数，官方 / bot 给状态）。
+pub fn chat_header_subtitle(input: ChatHeaderSubtitleInput<'_>) -> String {
+    use crate::i18n::{tr, tr_plural_grouped};
+    if input.typing {
+        return tr("Typing", "AreTyping");
+    }
+    if let Some(error) = input.boot_error {
+        return error.to_owned();
+    }
+    if input.direct_messages_group {
+        return tr("ChatMessageSuggestions", "MonoforumMessages");
+    }
+    match input.kind {
+        ChatKind::Saved => String::new(),
+        ChatKind::Private | ChatKind::Secret => {
+            // user 尚未缓存时 ChatStore 还来不及把 bot 会话纠正成 ChatKind::Bot，
+            // Replies / Verification bot 仍必须置空副标题（对齐 Unigram ChatView）。
+            if input.is_replies_bot || input.is_verification_codes_bot {
+                return String::new();
+            }
+            if input.is_service_notifications {
+                return tr("ServiceNotifications", "Service notifications");
+            }
+            input.user_status.map(str::to_owned).unwrap_or_default()
+        }
+        ChatKind::Bot => {
+            if input.is_replies_bot || input.is_verification_codes_bot {
+                return String::new();
+            }
+            if input.is_service_notifications {
+                return tr("ServiceNotifications", "Service notifications");
+            }
+            input
+                .user_status
+                .map(str::to_owned)
+                .unwrap_or_else(|| tr("Bot", "bot"))
+        }
+        ChatKind::Group | ChatKind::Channel => {
+            if input.kind == ChatKind::Group && input.basic_group_left {
+                return tr("YouLeft", "YouLeft");
+            }
+            let Some(count) = input.member_count.filter(|count| *count > 0) else {
+                return String::new();
+            };
+            let members = if input.kind == ChatKind::Channel {
+                tr_plural_grouped("Subscribers", "{n} 位订阅者", i64::from(count))
+            } else {
+                tr_plural_grouped("Members", "{n} 位成员", i64::from(count))
+            };
+            if input.kind == ChatKind::Group && input.online_member_count > 1 {
+                let online = tr_plural_grouped(
+                    "OnlineCount",
+                    "{n} 人在线",
+                    i64::from(input.online_member_count),
+                );
+                format!("{members}, {online}")
+            } else {
+                members
+            }
+        }
     }
 }
 
@@ -985,6 +1193,9 @@ pub struct ChatItem {
     pub online: bool,   // 私聊在线
     pub scam: bool,     // 骗子图标
     pub fake: bool,     // 虚假图标
+    /// `updateChatOnlineMemberCount.online_member_count`：当前在线成员数（0 = 未知）。
+    /// 群 / 频道页头副标题在 > 1 时追加「, N online」。
+    pub online_member_count: i32,
     /// 机构认证自定义 emoji id（`verification_status`；有值时名称左侧画 emoji 替代蓝 V）
     pub verification_icon: Option<i64>,
     /// 会话自身的 emoji 状态（超级群 / 频道取 chat.emoji_status；私聊由
@@ -1556,6 +1767,7 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
             > 0,
         pinned: positions.pinned,
         online: false,
+        online_member_count: 0,
         scam: verification.is_scam,
         fake: verification.is_fake,
         verification_icon: verification.custom_icon_emoji_id,
@@ -2214,7 +2426,9 @@ fn content_text_legacy(content: &Value) -> String {
         "" => String::new(),
         // 服务消息在列表里要显示动作文案；具体文案由 ChatStore 用发送者信息补全，
         // 这里先给中性占位，绝不能把 `messageXxx` 原始类型名直接暴露给用户。
-        other if crate::store::message::is_service_type(other) => crate::i18n::tr_owned("own.legacy.service_message"),
+        other if crate::store::message::is_service_type(other) => {
+            crate::i18n::tr_owned("own.legacy.service_message")
+        }
         other => format!("[{other}]"),
     }
 }
@@ -2561,5 +2775,311 @@ mod tests {
             file_id: 8,
             ..Default::default()
         }));
+    }
+}
+
+#[cfg(test)]
+mod subtitle_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn user(value: Value) -> UserInfo {
+        UserInfo::from_json(&value).expect("user should parse")
+    }
+
+    #[test]
+    fn status_text_follows_unigram_last_seen_order() {
+        for id in [777000, 333000, 42777] {
+            let service = user(json!({
+                "id": id,
+                "first_name": "Telegram",
+                "status": {"@type": "userStatusOffline", "was_online": 100},
+                "type": {"@type": "userTypeRegular"}
+            }));
+            assert_eq!(
+                service.status_text(1_000),
+                crate::i18n::tr("ServiceNotifications", "Service notifications"),
+                "id={id}"
+            );
+        }
+        let online_service = user(json!({
+            "id": 777000,
+            "first_name": "Telegram",
+            "status": {"@type": "userStatusOnline"},
+            "type": {"@type": "userTypeRegular"}
+        }));
+        assert!(!online_service.online);
+        assert!(!online_service.shows_online_dot());
+        assert_eq!(
+            online_service.status_text(1_000),
+            crate::i18n::tr("ServiceNotifications", "Service notifications")
+        );
+        // TDLib option 配置的其它 id 同样是服务通知（不能只硬编码 777000）。
+        assert!(is_service_notifications_id(42777, None));
+        assert!(is_service_notifications_id(999_001, Some(999_001)));
+        assert!(!is_service_notifications_id(0, Some(0)));
+        assert!(!is_service_notifications_id(42, None));
+
+        let support = user(json!({
+            "id": 42,
+            "first_name": "Support",
+            "is_support": true,
+            "status": {"@type": "userStatusOnline"},
+            "type": {"@type": "userTypeRegular"}
+        }));
+        assert_eq!(
+            support.status_text(1_000),
+            crate::i18n::tr("SupportStatus", "support")
+        );
+        let support_id = user(json!({
+            "id": 4244000,
+            "first_name": "Telegram Support",
+            "status": {"@type": "userStatusOnline"},
+            "type": {"@type": "userTypeRegular"}
+        }));
+        assert_eq!(
+            support_id.status_text(1_000),
+            crate::i18n::tr("SupportStatus", "support")
+        );
+        assert!(!support_id.shows_online_dot());
+
+        let dau = user(json!({
+            "id": 43,
+            "first_name": "Agent",
+            "usernames": {"active_usernames": ["helper_agent"]},
+            "status": {"@type": "userStatusOffline", "was_online": 100},
+            "type": {"@type": "userTypeBot", "active_user_count": 320}
+        }));
+        assert_eq!(dau.bot_active_user_count, 320);
+        assert_eq!(
+            dau.status_text(1_000),
+            crate::i18n::tr_plural_grouped("BotDAU", "{n} 位月活用户", 320)
+        );
+    }
+
+    #[test]
+    fn status_text_bot_suffix_uses_first_active_username() {
+        let cases = [
+            ("helper_agent", "BotTypeAgent", "Agent"),
+            ("helper_ai", "BotTypeAI", "AI"),
+            ("helper_app", "BotTypeApp", "App"),
+            ("helper_game", "BotTypeGame", "Game"),
+            ("helper_gay", "BotTypeNonBinary", "Non-binary"),
+            ("helper_bot", "Bot", "bot"),
+        ];
+        for (username, key, fallback) in cases {
+            let bot = user(json!({
+                "id": 44,
+                "first_name": "Bot",
+                "usernames": {
+                    "active_usernames": [username],
+                    "editable_username": "editable_bot"
+                },
+                "type": {
+                    "@type": "userTypeBot",
+                    "active_user_count": 0,
+                    "can_read_all_group_messages": true
+                }
+            }));
+            assert_eq!(bot.active_username.as_deref(), Some(username));
+            assert!(bot.is_bot);
+            assert!(bot.bot_can_read_all_group_messages);
+            assert_eq!(
+                bot.status_text(1_000),
+                crate::i18n::tr(key, fallback),
+                "username={username}"
+            );
+        }
+
+        let upper = user(json!({
+            "id": 45,
+            "first_name": "Bot",
+            "usernames": {"active_usernames": ["HelperAgent"]},
+            "type": {"@type": "userTypeBot", "active_user_count": 0}
+        }));
+        assert_eq!(
+            upper.status_text(1_000),
+            crate::i18n::tr("BotTypeAgent", "Agent")
+        );
+
+        // Unigram 的 HasActiveUsername 只看 active_usernames；editable_username 不能决定类型。
+        let inactive = user(json!({
+            "id": 46,
+            "first_name": "Bot",
+            "usernames": {
+                "active_usernames": [],
+                "editable_username": "helper_ai"
+            },
+            "type": {"@type": "userTypeBot", "active_user_count": 0}
+        }));
+        assert_eq!(inactive.status_text(1_000), crate::i18n::tr("Bot", "bot"));
+    }
+
+    #[test]
+    fn unknown_placeholder_needs_fetch_and_never_claims_long_offline() {
+        let unknown = user(json!({
+            "id": 47,
+            "first_name": "",
+            "status": {"@type": "userStatusEmpty"},
+            "type": {"@type": "userTypeUnknown"}
+        }));
+        assert!(unknown.deleted);
+        assert!(unknown.needs_fetch);
+        assert_eq!(unknown.status_text(1_000), "");
+        assert!(!is_support_account(47, false));
+        assert!(is_support_account(4244000, false));
+    }
+
+    #[test]
+    fn official_hidden_bot_ids_match_tdlib_defaults_and_options() {
+        for id in [1271266957, 708513] {
+            assert!(is_replies_bot_id(id, None), "replies id={id}");
+            assert!(!is_verification_codes_bot_id(id, None));
+        }
+        assert!(is_replies_bot_id(12345, Some(12345)));
+        assert!(!is_replies_bot_id(0, Some(0)));
+        assert!(is_verification_codes_bot_id(489000, None));
+        assert!(is_verification_codes_bot_id(12345, Some(12345)));
+        assert!(!is_verification_codes_bot_id(1271266957, None));
+        assert!(!is_verification_codes_bot_id(0, Some(0)));
+    }
+
+    #[test]
+    fn header_subtitle_matches_unigram_group_channel_and_online_rules() {
+        let members = crate::i18n::tr_plural_grouped("Members", "{n} 位成员", 1785);
+        let online = crate::i18n::tr_plural_grouped("OnlineCount", "{n} 人在线", 24);
+        let group = chat_header_subtitle(ChatHeaderSubtitleInput {
+            kind: ChatKind::Group,
+            member_count: Some(1785),
+            online_member_count: 24,
+            ..Default::default()
+        });
+        assert_eq!(group, format!("{members}, {online}"));
+
+        for count in [0, 1] {
+            let subtitle = chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Group,
+                member_count: Some(1785),
+                online_member_count: count,
+                ..Default::default()
+            });
+            assert_eq!(subtitle, members);
+        }
+
+        let subscribers = crate::i18n::tr_plural_grouped("Subscribers", "{n} 位订阅者", 641_553);
+        let channel = chat_header_subtitle(ChatHeaderSubtitleInput {
+            kind: ChatKind::Channel,
+            member_count: Some(641_553),
+            online_member_count: 4,
+            ..Default::default()
+        });
+        // 频道只显示订阅者数；在线人数只拼在群组上（对齐 Telegram-Android getChatSubtitle）。
+        assert_eq!(channel, subscribers);
+
+        // 未拿到计数时留空，不再用「Groups / Channels」类型名冒充状态。
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Group,
+                member_count: Some(0),
+                ..Default::default()
+            }),
+            ""
+        );
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Channel,
+                member_count: None,
+                ..Default::default()
+            }),
+            ""
+        );
+    }
+
+    #[test]
+    fn header_subtitle_empty_for_saved_replies_and_verification_bots() {
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Saved,
+                user_status: Some("online"),
+                ..Default::default()
+            }),
+            ""
+        );
+        for (replies, verification) in [(true, false), (false, true)] {
+            // 包括 user 未缓存、ChatKind 还没纠正成 Bot 的 Private 情况。
+            for kind in [ChatKind::Bot, ChatKind::Private] {
+                assert_eq!(
+                    chat_header_subtitle(ChatHeaderSubtitleInput {
+                        kind,
+                        user_status: Some("bot"),
+                        is_service_notifications: false,
+                        is_replies_bot: replies,
+                        is_verification_codes_bot: verification,
+                        ..Default::default()
+                    }),
+                    "",
+                    "kind={kind:?} replies={replies} verification={verification}"
+                );
+            }
+        }
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Bot,
+                user_status: Some("Agent"),
+                ..Default::default()
+            }),
+            "Agent"
+        );
+        // self.users 尚未缓存该 user 时：服务通知账号仍必须显示 ServiceNotifications。
+        for kind in [ChatKind::Private, ChatKind::Bot] {
+            assert_eq!(
+                chat_header_subtitle(ChatHeaderSubtitleInput {
+                    kind,
+                    user_status: None,
+                    is_service_notifications: true,
+                    ..Default::default()
+                }),
+                crate::i18n::tr("ServiceNotifications", "Service notifications"),
+                "kind={kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn header_subtitle_matches_unigram_basic_group_and_secret_rules() {
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Group,
+                member_count: Some(12),
+                basic_group_left: true,
+                ..Default::default()
+            }),
+            crate::i18n::tr("YouLeft", "YouLeft")
+        );
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Secret,
+                user_status: Some("online"),
+                ..Default::default()
+            }),
+            "online"
+        );
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Private,
+                user_status: None,
+                ..Default::default()
+            }),
+            ""
+        );
+        assert_eq!(
+            chat_header_subtitle(ChatHeaderSubtitleInput {
+                kind: ChatKind::Group,
+                direct_messages_group: true,
+                member_count: Some(12),
+                ..Default::default()
+            }),
+            crate::i18n::tr("ChatMessageSuggestions", "MonoforumMessages")
+        );
     }
 }

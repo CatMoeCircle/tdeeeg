@@ -261,7 +261,7 @@ impl App {
         }
         self.messages_loaded = true;
         self.mark_message_meta_dirty();
-        if sender_id > 0 && !self.users.contains_key(&sender_id) {
+        if sender_id > 0 && self.user_needs_fetch(sender_id) {
             self.request_user(sender_id, "message_user");
         }
     }
@@ -290,7 +290,7 @@ impl App {
             let sender_id = view.sender_id;
             if sender_id > 0
                 && !view.sender_chat
-                && !self.users.contains_key(&sender_id)
+                && self.user_needs_fetch(sender_id)
                 && !missing_users.contains(&sender_id)
             {
                 missing_users.push(sender_id);
@@ -713,7 +713,9 @@ impl App {
                     "[jump] slice jump timeout kind={:?} anchor={}",
                     jump.kind, jump.anchor_id
                 );
-                crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.couldn_t_locate_the_message"));
+                crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_locate_the_message",
+                ));
             }
         }
         if !self.history.pending {
@@ -1218,7 +1220,9 @@ impl App {
                 self.requested_slices.clear();
             } else {
                 eprintln!("[jump] unread slice empty (last_read={anchor_id})");
-                crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.couldn_t_locate_the_message"));
+                crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_locate_the_message",
+                ));
             }
             return;
         }
@@ -1288,8 +1292,18 @@ impl App {
         }
     }
 
+    /// user 尚未缓存，或缓存只是 `userTypeUnknown` 占位对象，需要发一次 `getUser` 补全。
+    pub(super) fn user_needs_fetch(&self, id: i64) -> bool {
+        id != 0
+            && self
+                .users
+                .get(&id)
+                .map(|user| user.needs_fetch)
+                .unwrap_or(true)
+    }
+
     pub(super) fn request_user(&mut self, id: i64, _extra: &str) {
-        if self.users.contains_key(&id) || !self.requested_message_users.insert(id) {
+        if !self.user_needs_fetch(id) || !self.requested_message_users.insert(id) {
             return;
         }
         // 消息发送者资料走队列（Normal）：一屏消息可能牵出几十个 getUser，
@@ -1331,7 +1345,12 @@ impl App {
                     }
                 }
                 if let Some(user_id) = item.user_id {
-                    if user_id != 0 && !users.contains_key(&user_id) && !user_ids.contains(&user_id)
+                    if user_id != 0
+                        && users
+                            .get(&user_id)
+                            .map(|user| user.needs_fetch)
+                            .unwrap_or(true)
+                        && !user_ids.contains(&user_id)
                     {
                         user_ids.push(user_id);
                     }
@@ -1643,7 +1662,7 @@ impl App {
             for reaction in &message.reactions {
                 reaction_custom_emojis.extend(reaction.custom_emoji_id);
                 for id in reaction.recent_senders.iter().copied().filter(|id| *id > 0) {
-                    if !self.users.contains_key(&id) {
+                    if self.user_needs_fetch(id) {
                         sender_users.insert(id);
                     }
                 }
@@ -2344,6 +2363,35 @@ impl App {
         self.open_chat_with_topic(chat_id, None);
     }
 
+    /// 同步当前选中的会话到 TDLib（`openChat` / `closeChat`）。
+    ///
+    /// TDLib 只为「已打开」的会话推送 `updateChatOnlineMemberCount` 等活跃更新；
+    /// 只改本地 `selected_chat` 不通知 TDLib，群 / 频道在线人数就永远不会到达。
+    pub(super) fn set_selected_chat(&mut self, next: Option<i64>) {
+        let previous = self.selected_chat;
+        if previous == next {
+            return;
+        }
+        self.selected_chat = next;
+        if self.mock {
+            return;
+        }
+        if let Some(previous) = previous {
+            self.queue.push(
+                format!("close_chat:{previous}"),
+                Priority::High,
+                td::close_chat(previous),
+            );
+        }
+        if let Some(chat_id) = next {
+            self.queue.push(
+                format!("open_chat:{chat_id}"),
+                Priority::High,
+                td::open_chat(chat_id),
+            );
+        }
+    }
+
     /// 打开会话并进入某个话题（话题详情页）；topic = None 等价于 [App::open_chat]。
     pub(super) fn open_chat_with_topic(
         &mut self,
@@ -2357,7 +2405,7 @@ impl App {
         self.save_reading_position();
         // 切会话 / 话题前先提交旧会话尚未到防抖时间的草稿。
         self.draft_flush_current();
-        self.selected_chat = Some(chat_id);
+        self.set_selected_chat(Some(chat_id));
         // 进入对话即开启新的剧透会话：上次停留在这个对话里点开的遮罩不再继承。
         crate::ui::components::spoiler::begin_chat_session();
         // 目标会话可能还不在 ChatStore（公开频道 / 消息链接 / 资料页共享内容）：
@@ -2759,7 +2807,6 @@ impl App {
     }
 }
 
-
 /// 跳转补页的 `getChatHistory` 参数：(from_message_id, offset, limit)。
 ///
 /// `from_message_id` 必须是**目标消息**：0 表示「最新一页」，跳不到目标；转发来源
@@ -2869,7 +2916,6 @@ fn first_page_backoff(attempts: u32) -> Option<f64> {
     let index = attempts.saturating_sub(1) as usize;
     HISTORY_FIRST_RETRY_BACKOFF.get(index).copied()
 }
-
 
 /// 收集回应里以频道 / 群组身份出现的负 chat id。
 pub(super) fn collect_reaction_chat_ids<'a>(

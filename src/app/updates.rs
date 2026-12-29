@@ -580,6 +580,10 @@ impl App {
                 eprintln!("[tdlib] 成员信息请求失败 {code} ({extra}): {message}");
                 return;
             }
+            if extra.starts_with("open_chat:") || extra.starts_with("close_chat:") {
+                eprintln!("[tdlib] 会话打开状态同步失败 {code} ({extra}): {message}");
+                return;
+            }
             // 群 / 频道编辑页的动作 / 只读请求失败：清加载态、按动作 toast，不吞错。
             if extra.starts_with("group_edit:") {
                 self.handle_group_edit_response_error(&extra, &message);
@@ -1502,6 +1506,10 @@ impl App {
                     extra
                         .strip_prefix("avatar_supergroup_full:")
                         .and_then(|rest| rest.parse::<i64>().ok())
+                }).or_else(|| {
+                    extra
+                        .strip_prefix("membership_supergroup_full:")
+                        .and_then(|rest| rest.parse::<i64>().ok())
                 });
                 // 讨论组 / 频道私聊的会话 id（底栏侧键）走全局缓存。
                 if let Some(supergroup_id) = target {
@@ -1537,6 +1545,10 @@ impl App {
                 }).or_else(|| {
                     extra
                         .strip_prefix("avatar_basic_group_full:")
+                        .and_then(|rest| rest.parse::<i64>().ok())
+                }).or_else(|| {
+                    extra
+                        .strip_prefix("membership_basic_group_full:")
                         .and_then(|rest| rest.parse::<i64>().ok())
                 });
                 if let Some(basic_group_id) = target {
@@ -1937,7 +1949,7 @@ impl App {
                     self.contact_ids = ids;
                     let pending: Vec<i64> = self.contact_ids.iter().copied().take(500).collect();
                     for id in pending {
-                        if !self.users.contains_key(&id) && self.requested_contact_users.insert(id)
+                        if self.user_needs_fetch(id) && self.requested_contact_users.insert(id)
                         {
                             self.queue.push(
                                 format!("getUser:{id}"),
@@ -2421,7 +2433,7 @@ impl App {
                         .map(|data| data.member_ids.clone())
                         .unwrap_or_default();
                     for id in ids {
-                        if !self.users.contains_key(&id) {
+                        if self.user_needs_fetch(id) {
                             self.queue.push(
                                 format!("profile_user:{id}"),
                                 Priority::Low,
@@ -3018,6 +3030,7 @@ impl App {
             | "updateChatMessageSender"
             | "updateChatBlockList"
             | "updateChatActionBar"
+            | "updateChatOnlineMemberCount"
             | "updateChatPosition"
             | "updateChatOrder" => {
                 if kind == "updateNewChat" {

@@ -755,7 +755,7 @@ impl App {
                 self.ensure_custom_emojis([emoji_id]);
             }
             for id in reaction.recent_senders.iter().copied() {
-                if id > 0 && !self.users.contains_key(&id) {
+                if id > 0 && self.user_needs_fetch(id) {
                     self.request_user(id, "message_user");
                 } else if id < 0 {
                     self.request_sender_chat(id);

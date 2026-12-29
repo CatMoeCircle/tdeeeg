@@ -443,7 +443,7 @@ impl App {
                 let id = data.id;
                 // 列表里只带了 chat 标题；用户名 / 头像 / 在线状态在 user 对象上。
                 // 打开资料页立刻补一次 getUser，否则在 updateUser 推来之前页面只有 ID。
-                if !self.users.contains_key(&id) {
+                if self.user_needs_fetch(id) {
                     self.queue
                         .push(format!("getUser:{id}"), Priority::High, td::get_user(id));
                 }
@@ -1698,7 +1698,9 @@ impl App {
             Priority::High,
             td::get_user_full_info(user_id),
         );
-        crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.the_member_s_profile_is_still_loading_please_try_again_later"));
+        crate::ui::components::toast::info(crate::i18n::tr_owned(
+            "own.appdata.the_member_s_profile_is_still_loading_please_try_again_later",
+        ));
     }
 
     /// 请求体：TDLib 1.8.70 的 JSON 接口里 `sender_id` / `topic_id` 可省略，省略即

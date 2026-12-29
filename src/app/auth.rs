@@ -162,6 +162,20 @@ impl App {
                         crate::tdlib::queue::Priority::Normal,
                         td::get_contacts(),
                     );
+                    // 会话页头副标题需要官方服务通知 / Replies / Verification bot 的 chat id：
+                    // 复用 server.options 的 updateOption + optionValueInteger 通路
+                    // （与 Unigram OptionsService 同源，避免硬编码非 777000 的特殊 bot id）。
+                    for option in [
+                        "replies_bot_chat_id",
+                        "verification_codes_bot_chat_id",
+                        "telegram_service_notifications_chat_id",
+                    ] {
+                        self.queue.push(
+                            format!("settings:option:{option}"),
+                            crate::tdlib::queue::Priority::Low,
+                            td::get_option(option.to_owned()),
+                        );
+                    }
                 }
             }
             AuthState::Closing | AuthState::LoggingOut | AuthState::Closed => {
@@ -428,10 +442,18 @@ impl App {
                     let applied = self.apply_proxy_config(mode, kind, &host, port, &path, &secret);
                     match mode {
                         2 => crate::ui::components::toast::info("代理已关闭"),
-                        0 if applied => crate::ui::components::toast::success("own.appdata.using_the_system_proxy"),
-                        0 => crate::ui::components::toast::info("own.appdata.no_system_proxy_found_connected_directly"),
-                        1 if applied => crate::ui::components::toast::success("own.appdata.using_the_system_proxy"),
-                        1 => crate::ui::components::toast::warning("own.appdata.no_system_proxy_found_connected_directly"),
+                        0 if applied => crate::ui::components::toast::success(
+                            "own.appdata.using_the_system_proxy",
+                        ),
+                        0 => crate::ui::components::toast::info(
+                            "own.appdata.no_system_proxy_found_connected_directly",
+                        ),
+                        1 if applied => crate::ui::components::toast::success(
+                            "own.appdata.using_the_system_proxy",
+                        ),
+                        1 => crate::ui::components::toast::warning(
+                            "own.appdata.no_system_proxy_found_connected_directly",
+                        ),
                         _ => crate::ui::components::toast::success("own.appdata.proxy_enabled"),
                     }
                 }

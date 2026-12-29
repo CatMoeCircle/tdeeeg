@@ -7,7 +7,10 @@ use super::*;
 
 use eframe::egui::{self, Ui};
 
-use crate::store::models::{ChatKind, SecretChatState};
+use crate::store::models::{
+    chat_header_subtitle, is_replies_bot_id, is_service_notifications_id, is_support_account,
+    is_verification_codes_bot_id, ChatHeaderSubtitleInput, ChatKind, SecretChatState,
+};
 use crate::store::profile::{self as profile_store};
 use crate::ui;
 use crate::ui::components::icons::Icon;
@@ -300,30 +303,74 @@ impl App {
             .and_then(|id| self.membership.supergroup(id))
             .map(|info| info.is_direct_messages_group)
             .unwrap_or(false);
-        let subtitle = if typing {
-            crate::i18n::tr("Typing", "AreTyping")
-        } else if let Some(err) = &self.boot_error {
-            err.clone()
-        } else if direct_messages {
-            crate::i18n::tr("ChatMessageSuggestions", "MonoforumMessages")
+        let member_count = item
+            .supergroup_id
+            .and_then(|id| self.membership.supergroup(id))
+            .map(|info| info.member_count)
+            .or_else(|| {
+                item.basic_group_id
+                    .and_then(|id| self.membership.basic_group(id))
+                    .map(|info| info.member_count)
+            })
+            .filter(|count| *count > 0);
+        let basic_group_left = self.membership.basic_group_left(&item);
+        // 官方服务通知 / Replies / Verification bot 按 chat_id 或 user_id 直接判定：
+        // 不依赖 self.users 是否已缓存该 user（42777 未缓存时也必须显示「服务通知」）。
+        let configured_service_id = self
+            .server
+            .option_i64("telegram_service_notifications_chat_id")
+            .filter(|id| *id != 0);
+        let is_service_notifications = is_service_notifications_id(chat_id, configured_service_id)
+            || item
+                .user_id
+                .is_some_and(|id| is_service_notifications_id(id, configured_service_id));
+        let configured_replies_bot = self.server.option_i64("replies_bot_chat_id");
+        let is_replies_bot = is_replies_bot_id(chat_id, configured_replies_bot)
+            || item
+                .user_id
+                .is_some_and(|id| is_replies_bot_id(id, configured_replies_bot));
+        let configured_verification_bot = self.server.option_i64("verification_codes_bot_chat_id");
+        let is_verification_codes_bot =
+            is_verification_codes_bot_id(chat_id, configured_verification_bot)
+                || item.user_id.is_some_and(|id| {
+                    is_verification_codes_bot_id(id, configured_verification_bot)
+                });
+        // 与 Unigram + Telegram-Android 一致：私聊 / 秘密聊天 / bot 的副标题走
+        // UserInfo::status_text（官方服务通知、客服、bot DAU / 类型优先于在线与最后在线时间）。
+        let now = crate::store::models::unix_now();
+        let cached_user = item.user_id.and_then(|id| self.users.get(&id));
+        let user_loading = cached_user.is_some_and(|user| user.needs_fetch);
+        let user_status = cached_user
+            .filter(|user| !user.needs_fetch)
+            .map(|user| user.status_text(now))
+            .or_else(|| {
+                item.user_id
+                    .filter(|id| is_support_account(*id, false))
+                    .map(|_| crate::i18n::tr("SupportStatus", "support"))
+            })
+            .or_else(|| {
+                (!user_loading && !item.status_text.is_empty()).then(|| item.status_text.clone())
+            });
+        // 自己的私聊就是 Saved Messages（chatId == myId），即使 ChatStore 还没来得及
+        // 把 kind 纠正成 Saved，也按 Unigram 置空副标题。
+        let subtitle_kind = if kind == ChatKind::Saved || self.self_user_id == Some(chat_id) {
+            ChatKind::Saved
         } else {
-            match kind {
-                ChatKind::Private => {
-                    if online {
-                        "Online".to_owned()
-                    } else if !item.status_text.is_empty() {
-                        item.status_text.clone()
-                    } else {
-                        "own.legacy.offline".to_owned()
-                    }
-                }
-                ChatKind::Group => crate::i18n::tr("FilterGroups", "FilterGroups"),
-                ChatKind::Channel => crate::i18n::tr("FilterChannels", "FilterChannels"),
-                ChatKind::Bot => crate::i18n::tr("Bot", "ChannelBots"),
-                ChatKind::Saved => crate::i18n::tr("SavedMessages", "SavedMessages"),
-                ChatKind::Secret => crate::i18n::tr("SecretChat", "SecretChat"),
-            }
+            kind
         };
+        let subtitle = chat_header_subtitle(ChatHeaderSubtitleInput {
+            kind: subtitle_kind,
+            typing,
+            boot_error: self.boot_error.as_deref(),
+            direct_messages_group: direct_messages,
+            member_count,
+            online_member_count: item.online_member_count,
+            basic_group_left,
+            user_status: user_status.as_deref(),
+            is_service_notifications,
+            is_replies_bot,
+            is_verification_codes_bot,
+        });
         // 话题详情：副标题显示所属会话标题（ChatDetailHeader 的 topic 分支）。
         let subtitle = topic_header
             .as_ref()

@@ -37,6 +37,11 @@ impl App {
         // 会话的 kind 可能还是 Private（user 元信息未回填），以 users 表里的 is_bot 兜底。
         let is_bot_chat = is_bot_chat
             || user_id.is_some_and(|id| self.users.get(&id).is_some_and(|user| user.is_bot));
+        if let Some(id) = user_id {
+            if self.user_needs_fetch(id) {
+                self.request_user(id, "membership");
+            }
+        }
         if let Some(id) = supergroup_id {
             let need_info = self.membership.supergroup(id).is_none();
             let need_full = self
@@ -98,7 +103,7 @@ impl App {
 
     /// Bot 命令到达后确保 bot 的 `UserInfo` 在表里：头像 / 名字取不到时补一次 getUser。
     pub(super) fn ensure_bot_command_user(&mut self, bot_user_id: i64) {
-        if !self.users.contains_key(&bot_user_id) {
+        if self.user_needs_fetch(bot_user_id) {
             self.request_user(bot_user_id, "bot_commands");
         }
     }

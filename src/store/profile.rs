@@ -1400,26 +1400,14 @@ fn apply_demo_cards(data: &mut ProfileData) {
         latitude: 30.259_0,
         longitude: 120.130_0,
         hours: vec![
-            (
-                "own.legacy.monday".to_owned(),
-                "09:00 – 18:00".to_owned(),
-            ),
-            (
-                "own.legacy.tuesday".to_owned(),
-                "09:00 – 18:00".to_owned(),
-            ),
+            ("own.legacy.monday".to_owned(), "09:00 – 18:00".to_owned()),
+            ("own.legacy.tuesday".to_owned(), "09:00 – 18:00".to_owned()),
             (
                 "own.legacy.wednesday".to_owned(),
                 "09:00 – 18:00".to_owned(),
             ),
-            (
-                "own.legacy.thursday".to_owned(),
-                "09:00 – 18:00".to_owned(),
-            ),
-            (
-                "own.legacy.friday".to_owned(),
-                "09:00 – 18:00".to_owned(),
-            ),
+            ("own.legacy.thursday".to_owned(), "09:00 – 18:00".to_owned()),
+            ("own.legacy.friday".to_owned(), "09:00 – 18:00".to_owned()),
             (
                 "own.legacy.saturday".to_owned(),
                 "BusinessHoursDayClosed".to_owned(),
@@ -1469,7 +1457,13 @@ fn user_profile(item: &ChatItem) -> ProfileData {
         Some(c) => (c.username.clone(), c.status.clone(), c.online),
         None => (
             None,
-            if item.status_text.is_empty() {
+            if crate::store::models::is_service_notifications_id(id, None) {
+                // 官方服务通知账号：即使 users 缓存还没到，资料页 hero 也不能显示
+                // 「离线 / 很久没上线」（42777 / 333000 / 777000 同 Telegram-Android）。
+                crate::i18n::tr("ServiceNotifications", "Service notifications")
+            } else if crate::store::models::is_support_account(id, false) {
+                crate::i18n::tr("SupportStatus", "support")
+            } else if item.status_text.is_empty() {
                 // 语言包有 Online（在线），没有「离线」这条状态文案：走自有文案表。
                 crate::i18n::tr_owned("own.legacy.offline").to_owned()
             } else {
