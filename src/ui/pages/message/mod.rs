@@ -1027,6 +1027,9 @@ fn align_cache_key(msg: &MessageView) -> u64 {
     msg.text.hash(&mut hasher);
     msg.content.kind().hash(&mut hasher);
     msg.content.plain_text().hash(&mut hasher);
+    // 文件说明不在 `plain_text()`（它取文件名）；媒体 / 文件 caption 都会影响
+    // 相册气泡宽度与高度，统一按编辑正文口径进签名。
+    msg.content.edit_text().hash(&mut hasher);
     msg.date.hash(&mut hasher);
     msg.outgoing.hash(&mut hasher);
     msg.sender_chat.hash(&mut hasher);
@@ -1303,6 +1306,18 @@ fn rows_impl(
         let album: Vec<&MessageView> = messages[start..end].iter().collect();
         let before = ui.cursor().min.y;
         album_row(ui, &album, prev, opts, 0.0);
+        let album_item_rects: Vec<(i64, egui::Rect)> = album
+            .iter()
+            .filter_map(|member| {
+                media::take_album_item_rect(ui.ctx(), member.id).map(|rect| (member.id, rect))
+            })
+            .collect();
+        let album_caption_rects: Vec<(i64, egui::Rect)> = album
+            .iter()
+            .filter_map(|member| {
+                media::take_album_caption_rect(ui.ctx(), member.id).map(|rect| (member.id, rect))
+            })
+            .collect();
         let rect = egui::Rect::from_min_max(
             egui::pos2(ui.min_rect().left(), before),
             egui::pos2(ui.min_rect().right(), ui.cursor().min.y),
@@ -1321,11 +1336,17 @@ fn rows_impl(
                 egui::Sense::hover(),
             );
             if let Some(pos) = context_pos(ui, rect, &hit) {
+                let context_id = media::resolve_album_context_target(
+                    msg.id,
+                    &album_caption_rects,
+                    &album_item_rects,
+                    pos,
+                );
                 // 同单条消息：右击头像让给资料小卡片。
                 let on_avatar = avatar_swallows_context(ui.ctx(), msg.id, pos);
-                let on_text = text_selection::swallows_touch_context(ui.ctx(), msg.id, pos);
+                let on_text = text_selection::swallows_touch_context(ui.ctx(), context_id, pos);
                 if !on_avatar && !on_text {
-                    callback(msg.id, rect, pos);
+                    callback(context_id, rect, pos);
                 }
             }
         }
@@ -1364,7 +1385,15 @@ fn album_row(
     // 相册行固定 mb-2 = 8。
     ui.add_space(8.0);
     let selection_gutter = selection_gutter.max(0.0);
-    let album_key = align_cache_key(first)
+    // 相册说明可能由组内任意成员承载（不是首条）：整组每个成员的内容 / caption
+    // 都参与气泡宽度缓存签名，编辑非首条说明时宽度探针才会重新量。
+    let mut album_key = 0u64;
+    for member in album {
+        album_key = album_key
+            .wrapping_mul(31)
+            .wrapping_add(align_cache_key(member));
+    }
+    let album_key = album_key
         .wrapping_mul(31)
         .wrapping_add(opts.comments_allowed as u64)
         .wrapping_mul(31)

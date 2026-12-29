@@ -384,6 +384,63 @@ pub(super) fn take_album_item_rect(ctx: &egui::Context, message_id: i64) -> Opti
     })
 }
 
+#[derive(Clone, Copy)]
+struct AlbumCaptionRect {
+    frame: u64,
+    rect: Rect,
+}
+
+fn album_caption_rect_id(message_id: i64) -> egui::Id {
+    egui::Id::unique(("msg-album-caption-rect", message_id))
+}
+
+/// 记住相册说明文字这一帧的矩形，按说明实际归属的 owner message id 记账：
+/// 右键 / 长按命中说明区域时要回到 owner，而不是相册首条。
+fn note_album_caption_rect(ctx: &egui::Context, owner_id: i64, rect: Rect) {
+    if !rect.is_positive() {
+        return;
+    }
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            album_caption_rect_id(owner_id),
+            AlbumCaptionRect { frame, rect },
+        );
+    });
+}
+
+pub(super) fn take_album_caption_rect(ctx: &egui::Context, owner_id: i64) -> Option<Rect> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let value = data.get_temp::<AlbumCaptionRect>(album_caption_rect_id(owner_id));
+        if value.is_some() {
+            data.remove::<AlbumCaptionRect>(album_caption_rect_id(owner_id));
+        }
+        value
+            .filter(|value| value.frame == frame)
+            .map(|value| value.rect)
+    })
+}
+
+/// 相册右键 / 长按的目标解析：说明文字区优先归它的 owner，其次才是格子 / 卡片，
+/// 都没命中时回退到组内首条（调用方传入）。
+pub(super) fn resolve_album_context_target(
+    fallback_id: i64,
+    caption_rects: &[(i64, Rect)],
+    item_rects: &[(i64, Rect)],
+    pos: Pos2,
+) -> i64 {
+    caption_rects
+        .iter()
+        .find_map(|(id, rect)| rect.contains(pos).then_some(*id))
+        .or_else(|| {
+            item_rects
+                .iter()
+                .find_map(|(id, rect)| rect.contains(pos).then_some(*id))
+        })
+        .unwrap_or(fallback_id)
+}
+
 fn draw_album_impl(
     ui: &mut Ui,
     album: &[&MessageView],
@@ -433,6 +490,7 @@ fn draw_media_album(
     }
 
     let width = ui.available_width().min(ALBUM_MAX_W).max(ALBUM_MIN_W);
+    let status_id = album.first().map(|msg| msg.id).unwrap_or(medias[0].0.id);
 
     // 1 张：按单条媒体渲染（任务约定：1 张按单条）。
     if medias.len() == 1 {
@@ -481,7 +539,11 @@ fn draw_media_album(
             preview.state == LoadState::Failed,
         );
         let caption = caption_text(&media.caption, &media.caption_entities);
-        draw_caption(ui, msg, &caption, size.x, caption_inset);
+        if let Some(rect) =
+            draw_album_caption(ui, msg.id, status_id, &caption, size.x, caption_inset)
+        {
+            note_album_caption_rect(ui.ctx(), msg.id, rect);
+        }
         return true;
     }
 
@@ -546,10 +608,16 @@ fn draw_media_album(
         );
     }
 
-    // 整组只显示一条 caption：组内最后一条非空描述。
-    // 状态行按整组第一条消息取，所以最后一行也记在它名下。
-    let caption = album_caption(album);
-    draw_caption(ui, medias[0].0, &caption, width, caption_inset);
+    // 整组只显示一条 caption：组内最后一条非空描述。正文 / 选区记在实际归属
+    // 成员名下，不能挂在组首；状态行仍按组内首条取末行位置。
+    if let Some(caption) = album_caption(album) {
+        let owner_id = caption.owner_id;
+        if let Some(rect) =
+            draw_album_caption(ui, owner_id, status_id, &caption.text, width, caption_inset)
+        {
+            note_album_caption_rect(ui.ctx(), owner_id, rect);
+        }
+    }
     true
 }
 
@@ -573,39 +641,49 @@ fn draw_stacked_album(
         }
         let item_top = ui.cursor().top();
         let item_left = ui.cursor().left();
-        let note_id = if index + 1 == album.len() {
+        // 相册状态行 / 跳转挂在组内首条；说明文字本身始终记在承载它的成员
+        // 名下，只有末行位置交给首条，保证状态行仍能贴在最后一行。
+        let status_id = if index + 1 == album.len() {
             first.id
         } else {
             msg.id
         };
-        match &msg.content {
+        let caption_rect = match &msg.content {
             MessageContent::File(item) => {
                 ui.horizontal(|ui| {
                     // 左右同宽让位：右侧下载按钮不能贴到气泡边（气泡内这层 pad 由外框负责）。
                     // 行内不能再吃 item_spacing，否则右侧会多出 8pt、卡片偏左。
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(file_pad);
-                    ui.vertical(|ui| {
-                        ui.set_max_width(content_width);
-                        let width = super::file::card(ui, msg, item, Some(file_width));
-                        let caption = caption_text(&item.caption, &item.caption_entities);
-                        draw_caption_for(ui, note_id, &caption, width, 0.0);
-                    });
+                    let caption_rect = ui
+                        .vertical(|ui| {
+                            ui.set_max_width(content_width);
+                            let width = super::file::card(ui, msg, item, Some(file_width));
+                            let caption = caption_text(&item.caption, &item.caption_entities);
+                            draw_album_caption(ui, msg.id, status_id, &caption, width, 0.0)
+                        })
+                        .inner;
                     ui.add_space(file_pad);
-                });
+                    caption_rect
+                })
+                .inner
             }
-            MessageContent::Media(media) => {
-                draw_stacked_media(
-                    ui,
-                    msg,
-                    media,
-                    content_width,
-                    caption_inset,
-                    note_id,
-                    outer_radius,
-                );
+            MessageContent::Media(media) => draw_stacked_media(
+                ui,
+                msg,
+                media,
+                content_width,
+                caption_inset,
+                status_id,
+                outer_radius,
+            ),
+            _ => {
+                super::draw_all(ui, msg, super::RowOpts::default());
+                None
             }
-            _ => super::draw_all(ui, msg, super::RowOpts::default()),
+        };
+        if let Some(rect) = caption_rect {
+            note_album_caption_rect(ui.ctx(), msg.id, rect);
         }
         let bottom = ui.min_rect().bottom().max(item_top + 1.0);
         note_album_item_rect(
@@ -626,9 +704,9 @@ fn draw_stacked_media(
     media: &MediaContent,
     width: f32,
     caption_inset: f32,
-    note_id: i64,
+    status_id: i64,
     outer_radius: u8,
-) {
+) -> Option<Rect> {
     let tile = media_box(media, width, MEDIA_MAX_H * super::media_factor(ui));
     let size = tile.size;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -662,7 +740,7 @@ fn draw_stacked_media(
         preview.state == LoadState::Failed,
     );
     let caption = caption_text(&media.caption, &media.caption_entities);
-    draw_caption_for(ui, note_id, &caption, size.x, caption_inset);
+    draw_album_caption(ui, msg.id, status_id, &caption, size.x, caption_inset)
 }
 
 // ── 单块媒体 ────────────────────────────────────────────────
@@ -1612,7 +1690,24 @@ fn flash_alpha(ui: &Ui, msg: &MessageView, now: f64) -> Option<u8> {
 ///
 /// 手排 galley 是为了拿到最后一行：观看量 / 时间要能贴在这行的末尾。
 fn draw_caption(ui: &mut Ui, msg: &MessageView, caption: &TextContent, width: f32, inset: f32) {
-    draw_caption_for(ui, msg.id, caption, width, inset);
+    let _ = draw_caption_for(ui, msg.id, caption, width, inset);
+}
+
+/// 画相册说明：正文 / 选区 / 摘要都记在 caption owner 的 `owner_id` 名下；
+/// 画完把末行位置交给相册状态行的 `status_id`，保持时间 / 观看量仍贴最后一行。
+fn draw_album_caption(
+    ui: &mut Ui,
+    owner_id: i64,
+    status_id: i64,
+    caption: &TextContent,
+    width: f32,
+    inset: f32,
+) -> Option<Rect> {
+    let rect = draw_caption_for(ui, owner_id, caption, width, inset);
+    if let Some(line) = super::take_last_line(ui.ctx(), owner_id) {
+        super::note_last_line(ui.ctx(), status_id, line);
+    }
+    rect
 }
 
 pub(super) fn draw_caption_for(
@@ -1621,7 +1716,7 @@ pub(super) fn draw_caption_for(
     caption: &TextContent,
     width: f32,
     inset: f32,
-) {
+) -> Option<Rect> {
     // AI 摘要生效时 caption 原位替换为摘要正文：摘要头单独画在图片**上方**
     // （见 `media_bubble_content`），这里只换正文。摘要正文带实体，复用文本消息的
     // 实体排版；原文 caption 只存纯文本。
@@ -1630,6 +1725,7 @@ pub(super) fn draw_caption_for(
         let inner_width = (width - inset * 2.0).max(60.0);
         ui.add_space(6.0);
         let left = ui.cursor().left();
+        let top = ui.cursor().min.y;
         let tail = ui
             .horizontal(|ui| {
                 ui.add_space(inset.max(0.0));
@@ -1647,10 +1743,14 @@ pub(super) fn draw_caption_for(
                 },
             );
         }
-        return;
+        let bottom = ui.min_rect().bottom().max(top + 1.0);
+        return Some(Rect::from_min_max(
+            pos2(left, top),
+            pos2(left + width.max(1.0), bottom),
+        ));
     }
     if caption.text.trim().is_empty() {
-        return;
+        return None;
     }
     ui.add_space(6.0);
     let width = width.min(ui.available_width()).max(60.0);
@@ -1658,6 +1758,7 @@ pub(super) fn draw_caption_for(
     // 走文本消息的实体排版：caption 是 formattedText，实体里既有粗斜体 / 链接，
     // 也有话题标签的链接蓝。
     let left = ui.cursor().left();
+    let top = ui.cursor().min.y;
     let tail = ui
         .horizontal(|ui| {
             ui.add_space(inset.max(0.0));
@@ -1675,6 +1776,11 @@ pub(super) fn draw_caption_for(
             },
         );
     }
+    let bottom = ui.min_rect().bottom().max(top + 1.0);
+    Some(Rect::from_min_max(
+        pos2(left, top),
+        pos2(left + width.max(1.0), bottom),
+    ))
 }
 
 /// caption 的纯文本 + 实体（相册 / 文件卡 / 单块媒体共用）。
@@ -1766,22 +1872,22 @@ pub(super) fn caption_inset(msg: &MessageView) -> f32 {
     }
 }
 
-/// 相册整组只显示一条 caption：组内最后一条非空描述。
-/// 相册整组只显示一条 caption：组内**最后一条**非空描述。
-///
-/// 返回带实体的 `TextContent`：相册说明文字同样可能是引用块 / 标签 / 粗体，
+struct AlbumCaption {
+    owner_id: i64,
+    text: TextContent,
+}
+
+/// 相册整组只显示一条 caption：组内**最后一条**非空描述，同时带回承载它的
+/// message id（caption owner）。相册说明文字同样可能是引用块 / 标签 / 粗体，
 /// 只取纯文本会让这些实体消失。
-fn album_caption(album: &[&MessageView]) -> TextContent {
-    album
-        .iter()
-        .rev()
-        .find_map(|msg| match &msg.content {
-            MessageContent::Media(media) if !media.caption.trim().is_empty() => {
-                Some(caption_text(&media.caption, &media.caption_entities))
-            }
-            _ => None,
-        })
-        .unwrap_or_default()
+fn album_caption(album: &[&MessageView]) -> Option<AlbumCaption> {
+    album.iter().rev().find_map(|msg| match &msg.content {
+        MessageContent::Media(media) if !media.caption.trim().is_empty() => Some(AlbumCaption {
+            owner_id: msg.id,
+            text: caption_text(&media.caption, &media.caption_entities),
+        }),
+        _ => None,
+    })
 }
 
 // ── 尺寸与宫格排布 ─────────────────────────────────────────
@@ -2229,4 +2335,125 @@ fn cell_radii(block: Rect, cell: Rect, radius: u8) -> CornerRadius {
 fn with_alpha(color: Color32, alpha: u8) -> Color32 {
     let [r, g, b, _] = color.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::message::{FileItem, MediaContent, MessageContent, MessageView};
+
+    fn media_msg(id: i64, caption: &str) -> MessageView {
+        MessageView {
+            id,
+            album_id: 7,
+            content: MessageContent::Media(MediaContent {
+                caption: caption.to_owned(),
+                ..MediaContent::default()
+            }),
+            ..MessageView::default()
+        }
+    }
+
+    fn file_msg(id: i64, caption: &str) -> MessageView {
+        MessageView {
+            id,
+            album_id: 7,
+            content: MessageContent::File(FileItem {
+                caption: caption.to_owned(),
+                ..FileItem::default()
+            }),
+            ..MessageView::default()
+        }
+    }
+
+    #[test]
+    fn album_caption_owner_is_last_non_empty_member() {
+        let first = media_msg(11, "");
+        let second = media_msg(12, "   ");
+        let third = media_msg(13, "相册说明");
+        let album = [&first, &second, &third];
+
+        let caption = album_caption(&album).expect("非空说明必须返回 owner");
+        assert_eq!(caption.owner_id, 13);
+        assert_eq!(caption.text.text, "相册说明");
+    }
+
+    #[test]
+    fn album_caption_owner_follows_last_non_empty_caption() {
+        let first = media_msg(21, "第一条");
+        let second = media_msg(22, "");
+        let third = media_msg(23, "第三条");
+        let album = [&first, &second, &third];
+
+        let caption = album_caption(&album).expect("最后一条非空说明");
+        assert_eq!(caption.owner_id, 23);
+        assert_eq!(caption.text.text, "第三条");
+    }
+
+    #[test]
+    fn album_caption_ignores_file_members() {
+        let media = media_msg(31, "");
+        let file = file_msg(32, "文件说明");
+        let album = [&media, &file];
+        assert!(album_caption(&album).is_none());
+    }
+
+    #[test]
+    fn album_context_target_resolves_caption_owner_before_items_and_fallback() {
+        let first_rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 100.0));
+        let second_rect = Rect::from_min_max(pos2(100.0, 0.0), pos2(200.0, 100.0));
+        let caption_rect = Rect::from_min_max(pos2(0.0, 110.0), pos2(200.0, 150.0));
+        let items = [(10, first_rect), (20, second_rect)];
+        let captions = [(30, caption_rect)];
+
+        // 第二个格子 → 第二条消息。
+        assert_eq!(
+            resolve_album_context_target(10, &captions, &items, pos2(150.0, 50.0)),
+            20
+        );
+        // 说明文字区（不在任何格子里）→ caption owner，而不是组首。
+        assert_eq!(
+            resolve_album_context_target(10, &captions, &items, pos2(12.0, 120.0)),
+            30
+        );
+        // 说明矩形与卡片矩形重叠（竖排文件相册）时也以 caption owner 为准。
+        let overlapping = [(
+            40,
+            Rect::from_min_max(pos2(140.0, 60.0), pos2(200.0, 100.0)),
+        )];
+        assert_eq!(
+            resolve_album_context_target(10, &overlapping, &items, pos2(160.0, 80.0)),
+            40
+        );
+        // 都没命中 → 回退到组内首条。
+        assert_eq!(
+            resolve_album_context_target(10, &captions, &items, pos2(500.0, 500.0)),
+            10
+        );
+    }
+
+    #[test]
+    fn album_caption_rect_carries_owner_and_discards_stale_frame() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_max(pos2(4.0, 8.0), pos2(120.0, 36.0));
+        let mut taken = None;
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx();
+            note_album_caption_rect(ctx, 77, rect);
+            taken = take_album_caption_rect(ctx, 77);
+            assert!(take_album_caption_rect(ctx, 77).is_none());
+            // 模拟幽灵行在收集之后再次写入：下一帧不能当成本帧命中。
+            note_album_caption_rect(ctx, 88, rect);
+        });
+        output.drop_without_applying_deltas();
+        assert_eq!(taken, Some(rect));
+
+        let mut stale = Some(rect);
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx();
+            stale = take_album_caption_rect(ctx, 88);
+        });
+        output.drop_without_applying_deltas();
+        assert_eq!(stale, None);
+    }
 }

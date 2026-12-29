@@ -124,7 +124,7 @@ pub fn draw(ui: &mut Ui, msg: &MessageView) -> bool {
         preview: None,
         entities: item.caption_entities.clone(),
     };
-    super::media::draw_caption_for(ui, msg.id, &caption, width, 0.0);
+    let _ = super::media::draw_caption_for(ui, msg.id, &caption, width, 0.0);
     true
 }
 

@@ -1026,12 +1026,20 @@ impl RowWindow {
                     || album_group_id(m) != 0
             });
             let mut album_item_rects: Vec<(i64, Rect)> = Vec::new();
+            let mut album_caption_rects: Vec<(i64, Rect)> = Vec::new();
             if unit.album {
                 album_row(&mut row_ui, &album, prev, opts, selection_gutter);
                 album_item_rects = unit_messages
                     .iter()
                     .filter_map(|message| {
                         super::media::take_album_item_rect(ui.ctx(), message.id)
+                            .map(|rect| (message.id, rect))
+                    })
+                    .collect();
+                album_caption_rects = unit_messages
+                    .iter()
+                    .filter_map(|message| {
+                        super::media::take_album_caption_rect(ui.ctx(), message.id)
                             .map(|rect| (message.id, rect))
                     })
                     .collect();
@@ -1272,18 +1280,20 @@ impl RowWindow {
                         egui::Sense::hover(),
                     );
                     if let Some(pos) = context_pos(ui, hit_rect, &hit) {
-                        if !text_selection::swallows_touch_context(ui.ctx(), message_id, pos) {
-                            // 相册按用户实际右击的那一格定位 message；说明文字区域等
-                            // 未命中格子的地方仍回退到组内首条。
-                            let context_id = if unit.album {
-                                album_item_rects
-                                    .iter()
-                                    .find(|(_, rect)| rect.contains(pos))
-                                    .map(|(id, _)| *id)
-                                    .unwrap_or(message_id)
-                            } else {
-                                message_id
-                            };
+                        // 相册按实际右击的说明文字（caption owner）或格子定位 message；
+                        // 两者都未命中时才回退到组内首条。触控长按是否让位给文本选择
+                        // 也必须用解析后的 id，否则说明文字的正文快照对不上。
+                        let context_id = if unit.album {
+                            super::media::resolve_album_context_target(
+                                message_id,
+                                &album_caption_rects,
+                                &album_item_rects,
+                                pos,
+                            )
+                        } else {
+                            message_id
+                        };
+                        if !text_selection::swallows_touch_context(ui.ctx(), context_id, pos) {
                             callback(context_id, hit_rect, pos);
                         }
                     }
@@ -1654,6 +1664,7 @@ fn unit_signature(
             .hash(&mut hasher);
         message.text.hash(&mut hasher);
         message.content.kind().hash(&mut hasher);
+        message.content.edit_text().hash(&mut hasher);
         message.date.hash(&mut hasher);
         message.edited.hash(&mut hasher);
         // 回应行高不只由条数决定：形态（数字 vs 头像行）、是否标签、选中态都会改
@@ -1737,4 +1748,62 @@ fn estimate_height(msg: &MessageView, album: bool) -> f32 {
         MessageContent::Poll(_) => 140.0,
         _ => 96.0,
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::message::{MediaContent, MessageContent, MessageView};
+
+    fn album_media(id: i64, caption: &str) -> MessageView {
+        MessageView {
+            id,
+            // 与真实解析一致：媒体消息的 `text` 是类型占位，正文在 content.caption。
+            text: "图片".to_owned(),
+            album_id: 7,
+            content: MessageContent::Media(MediaContent {
+                caption: caption.to_owned(),
+                ..MediaContent::default()
+            }),
+            ..MessageView::default()
+        }
+    }
+
+    #[test]
+    fn cache_fingerprints_track_non_first_album_caption_edit() {
+        let before = vec![
+            album_media(1, ""),
+            album_media(2, "旧说明"),
+            album_media(3, ""),
+        ];
+        let mut after = before.clone();
+        if let MessageContent::Media(media) = &mut after[1].content {
+            media.caption = "改过以后的更长说明".to_owned();
+        }
+        // 预览占位 / 编辑态都没变，只有非首条成员的 content.caption 变了。
+        assert_eq!(before[1].text, after[1].text);
+        assert_eq!(before[1].edited, after[1].edited);
+
+        let opts = RowOpts::default();
+        assert_ne!(
+            shape_fingerprint(&before, opts, None, 0, 0),
+            shape_fingerprint(&after, opts, None, 0, 0)
+        );
+        assert_ne!(
+            unit_signature(
+                &before,
+                0,
+                before.len(),
+                true,
+                false,
+                false,
+                opts,
+                7,
+                &[],
+                0
+            ),
+            unit_signature(&after, 0, after.len(), true, false, false, opts, 7, &[], 0)
+        );
+    }
+
 }
