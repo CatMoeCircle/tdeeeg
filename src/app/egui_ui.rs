@@ -885,11 +885,15 @@ impl App {
         if fast_snapshot_animation {
             if let Some(offsets) = transition_offsets {
                 let clip = if active_scope == Some(Scope::RightPane) {
+                    // 宽屏右栏回放帧不再调用 draw_wide_page：共用壁纸没有进快照，
+                    // 先在根层重绘，否则动画期间右栏只剩卡片底色。
+                    self.paint_shared_right_pane_backdrop(ui, right_pane_rect);
                     right_pane_rect
                 } else {
                     card
                 };
-                // 播放帧只回放两张 UI 快照：固定背景留在根层，UI 按方向进入 / 退出。
+                // 播放帧只回放两张 UI 快照：共用壁纸留在根层，有独立背景的页面
+                // 已把背景收进快照随页面移动，UI 按方向进入 / 退出。
                 self.page_transition.replay_pages(ui.ctx(), clip, offsets);
             }
         }

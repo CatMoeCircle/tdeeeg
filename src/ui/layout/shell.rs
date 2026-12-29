@@ -161,6 +161,21 @@ pub struct RightPaneData<'a> {
     pub page_rect: Option<Rect>,
 }
 
+impl RightPaneData<'_> {
+    /// 这一页是否绘制自己的不透明背景（设置页底色、资料页 / 群组编辑底色、
+    /// 会话自定义壁纸）。这类背景属于页面本身，转场时随页面一起移动；
+    /// 其余页面共用全局壁纸，壁纸固定在根层，只移动上层 UI。
+    pub fn has_own_background(&self) -> bool {
+        if self.route == ShellRoute::Settings && !self.profile_page {
+            !self.fullscreen_backdrop
+        } else if self.profile_page || self.group_edit {
+            !self.fullscreen_backdrop
+        } else {
+            self.chat_background.is_some()
+        }
+    }
+}
+
 /// 右栏内容区的路由体类型（App 只负责实际页面，占位页由组件画）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RightPaneContent {
@@ -174,11 +189,112 @@ pub enum RightPaneContent {
 }
 
 /// 画右栏底色与左边框，返回 pane.left()（App 记录给页头遮罩用）。
-pub fn right_pane_backdrop(
-    ui: &mut Ui,
-    data: &RightPaneData<'_>,
-    paint_background: bool,
-) -> f32 {
+pub fn right_pane_backdrop(ui: &mut Ui, data: &RightPaneData<'_>, paint_background: bool) -> f32 {
+    let PaneGeometry { pane, .. } = pane_geometry(ui, data);
+    if paint_background {
+        right_pane_background(ui, data);
+        right_pane_border(ui, data);
+    }
+    pane.left()
+}
+
+/// 画右栏背景：设置页 / 资料页 / 群组编辑的页面底色、会话自定义壁纸，或共用的全局壁纸。
+pub fn right_pane_background(ui: &mut Ui, data: &RightPaneData<'_>) {
+    let PaneGeometry {
+        pane,
+        background,
+        corners,
+    } = pane_geometry(ui, data);
+    // 壁纸「铺满内容区」时，背景已经在整张卡片那一层画过了，这里不能再盖一层，
+    // 否则左栏透出的壁纸会被对话区重新涂成一块纯色。
+    // 设置页始终用内容底色：壁纸压在设置卡片下面会明显干扰阅读。
+    if data.route == ShellRoute::Settings && !data.profile_page {
+        // 壁纸铺满时不能再用 settings_bg 把整块内容区盖掉：那正是「调了全屏/遮罩/
+        // 模糊却看不到任何变化」的原因。卡片本身不透明，正文可读性由卡片保证。
+        if !data.fullscreen_backdrop {
+            ui.painter()
+                .rect_filled(pane, corners, theme::settings_bg());
+        }
+    } else if data.profile_page || data.group_edit {
+        // 资料页 / 群组编辑页：全屏壁纸时透明透出整张内容卡片的壁纸；未开启全屏时
+        // 必须是详情页底色，不能复用 backdrop::paint（它对图片 / 视频 / 云端壁纸仍会铺图）。
+        if !data.fullscreen_backdrop {
+            let page_bg = if data.group_edit {
+                theme::settings_bg()
+            } else {
+                theme::detail_bg()
+            };
+            ui.painter().rect_filled(background, corners, page_bg);
+        }
+    } else if let Some(chat_background) = data.chat_background {
+        // 会话自定义壁纸只在对话区生效：放在全局壁纸（含开启全屏时铺满整张卡片的
+        // 全局壁纸）之上，只覆盖右栏；左栏与其它页面保持全局全屏壁纸。
+        // 会话壁纸的强度 / 深色压暗来自 TDLib 背景自身，不叠加全局「遮罩」。
+        let texture = match &chat_background.kind {
+            crate::store::chat_background::BackgroundKind::Pattern { .. } => None,
+            _ => bg_paint::document_texture(ui, chat_background),
+        };
+        bg_paint::paint(
+            ui,
+            background,
+            corners,
+            chat_background,
+            theme::is_dark(),
+            texture.as_ref(),
+        );
+    } else if !data.fullscreen_backdrop {
+        // 对话区即使未开启全屏壁纸也仍使用用户选的壁纸（只限制在右栏内）。
+        // 背景按整页宽度绘制，避免移动端滑入时 cover 随可见裁剪变形。
+        backdrop::paint(ui, background, corners, data.settings);
+    }
+}
+
+/// 画右栏卡片左边框（两栏布局；窄窗单栏 standalone 不画），返回 pane.left()。
+pub fn right_pane_border(ui: &mut Ui, data: &RightPaneData<'_>) -> f32 {
+    let PaneGeometry { pane, .. } = pane_geometry(ui, data);
+    if !data.standalone {
+        let radius = 12.0_f32;
+        let square_bottom = crate::ui::bottom_safe_inset(ui.ctx(), pane.bottom()) > 0.5;
+        // 卡片左边框：顶部 1/4 圆弧 → 竖直段 → 底部 1/4 圆弧
+        let x = pane.left() + 0.5;
+        let mut pts: Vec<egui::Pos2> = Vec::with_capacity(24);
+        // 从卡片顶边 (x+12, top) 沿圆弧落到左边 (x, top+12)：
+        // 若反过来画，圆弧终点在顶边，接下去会拉出一条斜穿整条线的斜线
+        for i in 0..=10 {
+            let a = 1.5 * std::f32::consts::PI - (i as f32 / 10.0) * std::f32::consts::FRAC_PI_2;
+            pts.push(egui::pos2(
+                x + radius + radius * a.cos(),
+                pane.top() + radius + radius * a.sin(),
+            ));
+        }
+        if square_bottom {
+            // 底边贴屏幕边：左边框直落到卡片底边，不画底部圆角。
+            pts.push(egui::pos2(x, pane.bottom()));
+        } else {
+            pts.push(egui::pos2(x, pane.bottom() - radius));
+            for i in 0..=10 {
+                let a = std::f32::consts::PI - (i as f32 / 10.0) * std::f32::consts::FRAC_PI_2;
+                pts.push(egui::pos2(
+                    x + radius + radius * a.cos(),
+                    pane.bottom() - radius + radius * a.sin(),
+                ));
+            }
+        }
+        ui.painter().add(egui::Shape::line(
+            pts,
+            egui::Stroke::new(1.0, theme::pane_divider()),
+        ));
+    }
+    pane.left()
+}
+
+struct PaneGeometry {
+    pane: Rect,
+    background: Rect,
+    corners: CornerRadius,
+}
+
+fn pane_geometry(ui: &Ui, data: &RightPaneData<'_>) -> PaneGeometry {
     // 内容区自己就是一张四角全圆角的卡片：先铺面（比左栏卡片底亮一档），
     // 再把左边框画成贴着这张卡片圆角走的一条线。
     // 必须和卡片裁切矩形求交：available_rect 会一直伸到窗口边（多出右侧/底部
@@ -224,84 +340,26 @@ pub fn right_pane_backdrop(
     } else {
         CornerRadius::same(radius as u8)
     };
-    if paint_background {
-        // 壁纸「铺满内容区」时，背景已经在整张卡片那一层画过了，这里不能再盖一层，
-        // 否则左栏透出的壁纸会被对话区重新涂成一块纯色。
-        // 设置页始终用内容底色：壁纸压在设置卡片下面会明显干扰阅读。
-        if data.route == ShellRoute::Settings && !data.profile_page {
-        // 壁纸铺满时不能再用 settings_bg 把整块内容区盖掉：那正是「调了全屏/遮罩/
-        // 模糊却看不到任何变化」的原因。卡片本身不透明，正文可读性由卡片保证。
-        if !data.fullscreen_backdrop {
-            ui.painter()
-                .rect_filled(pane, corners, theme::settings_bg());
-        }
-        } else if data.profile_page || data.group_edit {
-        // 资料页 / 群组编辑页：全屏壁纸时透明透出整张内容卡片的壁纸；未开启全屏时
-        // 必须是详情页底色，不能复用 backdrop::paint（它对图片 / 视频 / 云端壁纸仍会铺图）。
-        if !data.fullscreen_backdrop {
-            let page_bg = if data.group_edit {
-                theme::settings_bg()
-            } else {
-                theme::detail_bg()
-            };
-            ui.painter().rect_filled(background, corners, page_bg);
-        }
-        } else if let Some(chat_background) = data.chat_background {
-        // 会话自定义壁纸只在对话区生效：放在全局壁纸（含开启全屏时铺满整张卡片的
-        // 全局壁纸）之上，只覆盖右栏；左栏与其它页面保持全局全屏壁纸。
-        // 会话壁纸的强度 / 深色压暗来自 TDLib 背景自身，不叠加全局「遮罩」。
-            let texture = match &chat_background.kind {
-                crate::store::chat_background::BackgroundKind::Pattern { .. } => None,
-                _ => bg_paint::document_texture(ui, chat_background),
-            };
-        bg_paint::paint(
-            ui,
-            background,
-            corners,
-            chat_background,
-            theme::is_dark(),
-            texture.as_ref(),
-        );
-        } else if !data.fullscreen_backdrop {
-        // 对话区即使未开启全屏壁纸也仍使用用户选的壁纸（只限制在右栏内）。
-        // 背景按整页宽度绘制，避免移动端滑入时 cover 随可见裁剪变形。
-            backdrop::paint(ui, background, corners, data.settings);
-        }
-
-        if !data.standalone {
-        // 卡片左边框：顶部 1/4 圆弧 → 竖直段 → 底部 1/4 圆弧
-        let x = pane.left() + 0.5;
-        let mut pts: Vec<egui::Pos2> = Vec::with_capacity(24);
-        // 从卡片顶边 (x+12, top) 沿圆弧落到左边 (x, top+12)：
-        // 若反过来画，圆弧终点在顶边，接下去会拉出一条斜穿整条线的斜线
-        for i in 0..=10 {
-            let a = 1.5 * std::f32::consts::PI - (i as f32 / 10.0) * std::f32::consts::FRAC_PI_2;
-            pts.push(egui::pos2(
-                x + radius + radius * a.cos(),
-                pane.top() + radius + radius * a.sin(),
-            ));
-        }
-        if square_bottom {
-            // 底边贴屏幕边：左边框直落到卡片底边，不画底部圆角。
-            pts.push(egui::pos2(x, pane.bottom()));
-        } else {
-            pts.push(egui::pos2(x, pane.bottom() - radius));
-            for i in 0..=10 {
-                let a = std::f32::consts::PI - (i as f32 / 10.0) * std::f32::consts::FRAC_PI_2;
-                pts.push(egui::pos2(
-                    x + radius + radius * a.cos(),
-                    pane.bottom() - radius + radius * a.sin(),
-                ));
-            }
-        }
-            ui.painter().add(egui::Shape::line(
-                pts,
-                egui::Stroke::new(1.0, theme::pane_divider()),
-            ));
-        }
+    PaneGeometry {
+        pane,
+        background,
+        corners,
     }
+}
 
-    pane.left()
+/// 只铺共用的全局壁纸（没有独立背景的右栏页面）。转场回放帧里壁纸不进快照，
+/// 由根层每帧重绘，动画期间保持不动。
+pub fn paint_shared_wallpaper(ui: &mut Ui, data: &RightPaneData<'_>) {
+    if data.fullscreen_backdrop {
+        // 全屏壁纸铺在整张卡片上，每帧已经重绘过。
+        return;
+    }
+    let PaneGeometry {
+        background,
+        corners,
+        ..
+    } = pane_geometry(ui, data);
+    backdrop::paint(ui, background, corners, data.settings);
 }
 
 /// 右栏内容区：CentralPanel 壳 + 占位页；实际页面由 App 回调绘制。

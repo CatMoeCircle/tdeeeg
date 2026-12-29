@@ -305,9 +305,16 @@ impl App {
             fullscreen_backdrop,
             page_rect: None,
         };
+        // 有独立背景的页面（设置 / 资料 / 群组编辑底色、会话自定义壁纸）把背景画进
+        // 自己的快照，随页面一起移动；共用全局壁纸的页面只快照上层 UI，壁纸由根层
+        // 固定在原位重绘。
+        let own_background = data.has_own_background();
+        let mark_before_background = own_background
+            .then(|| crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx()));
         self.pane_left = shell::right_pane_backdrop(ui, &data, paint_background);
-        // 右栏背景 / 壁纸固定在根层，转场只移动其上的会话、资料、设置详情等 UI。
-        let mark = crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx());
+        let mark = mark_before_background.unwrap_or_else(|| {
+            crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx())
+        });
 
         let content = if group_edit {
             RightPaneContent::GroupEdit
@@ -380,6 +387,34 @@ impl App {
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let _ = shell::right_pane_backdrop(&mut child, &data, true);
+    }
+
+    /// 右栏转场回放帧：共用全局壁纸的页面快照不含壁纸，壁纸固定在根层重绘，
+    /// 避免动画期间壁纸消失、动画结束才重新出现。有独立背景的页面由自己的快照
+    /// 覆盖这一层，不受影响。
+    pub(crate) fn paint_shared_right_pane_backdrop(&mut self, ui: &mut Ui, rect: Rect) {
+        if backdrop::fullscreen_active(&self.settings) {
+            // 全屏壁纸已经铺在整张卡片上，每帧都会重绘。
+            return;
+        }
+        let data = RightPaneData {
+            route: shell_route(self.route),
+            standalone: false,
+            settings: &self.settings,
+            chat_background: None,
+            profile_page: false,
+            group_edit: false,
+            fullscreen_backdrop: false,
+            page_rect: None,
+        };
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        shell::paint_shared_wallpaper(&mut child, &data);
+        let _ = shell::right_pane_border(&mut child, &data);
     }
 
     pub(crate) fn contacts_body(&mut self, ui: &mut Ui) {
