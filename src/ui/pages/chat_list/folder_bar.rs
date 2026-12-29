@@ -17,7 +17,7 @@ pub fn search_bar(ui: &mut Ui, query: &mut String) -> bool {
     // 这里只申请「输入条 36 + 底部 4」= 40，胶囊画在顶部 0..36。
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::hover());
     let bar = Rect::from_min_size(rect.min, Vec2::new(width, 36.0));
-    crate::ui::components::widgets::glass_shadow(ui, bar, 18.0);
+    crate::ui::components::widgets::top_bar_shadow(ui, bar, 18.0);
     ui.painter().rect_filled(bar, 18.0, theme::glass_surface());
 
     // 搜索图标：w-3.5 h-3.5（14）+ left-2.5（10）。

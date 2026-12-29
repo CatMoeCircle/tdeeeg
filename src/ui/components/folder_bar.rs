@@ -12,9 +12,7 @@
 //! `chat_bar()`：调用方只负责提供标签（标题 / 图标 / 角标文本）、当前选中项、
 //! 选中态 `Highlight`（滑动动画由调用方的状态机算好）和宽度策略 `Width`。
 
-use eframe::egui::{
-    self, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
-};
+use eframe::egui::{self, Color32, FontId, Pos2, Rect, Response, Sense, Ui, Vec2};
 
 use crate::settings::FolderStyle;
 use crate::theme;
@@ -348,16 +346,10 @@ pub fn chat_bar(
     );
     // 内容比胶囊宽 = 标签条本身可以横向滚动（滚轮/Shift+滚轮/触控板横滑）。
     let overflowing = content_w > outer_w + 0.5;
-    // UI_GLASS_SURFACE：玻璃面 + 双层投影 + 1px 边框（所有变体共用）。
-    crate::ui::components::widgets::glass_shadow(ui, outer, outer_h * 0.5);
+    // UI_GLASS_SURFACE：玻璃面 + 四边扩散的双层投影（所有变体共用）。
+    crate::ui::components::widgets::top_bar_shadow(ui, outer, outer_h * 0.5);
     ui.painter()
         .rect_filled(outer, outer_h * 0.5, theme::glass_surface());
-    ui.painter().rect_stroke(
-        outer,
-        outer_h * 0.5,
-        Stroke::new(1.0, theme::list_selected_border()),
-        StrokeKind::Inside,
-    );
 
     // soft 选中胶囊底走主题色函数（浅色 blue-100 / 深色 blue-500 20%）。
     let soft_bg = theme::folder_soft_indicator();

@@ -250,6 +250,15 @@ pub fn glass_shadow(ui: &Ui, rect: Rect, radius: impl Into<egui::CornerRadius>) 
     }
 }
 
+/// 给对话列表顶部浮动栏画四边均匀扩散的投影。
+/// 必须在填充之前调用，阴影画在底色底下。
+pub fn top_bar_shadow(ui: &Ui, rect: Rect, radius: impl Into<egui::CornerRadius>) {
+    let radius: egui::CornerRadius = radius.into();
+    for shadow in theme::top_bar_shadow_layers() {
+        ui.painter().add(shadow.as_shape(rect, radius));
+    }
+}
+
 /// 悬停态的小投影，画在悬停/选中行底下。
 pub fn hover_shadow(ui: &Ui, rect: Rect, radius: impl Into<egui::CornerRadius>) {
     let radius: egui::CornerRadius = radius.into();
@@ -335,7 +344,11 @@ pub fn settings_row(
         + subtitle_galley
             .as_ref()
             .map_or(0.0, |galley| 2.0 + galley.size().y);
-    let height = (text_h + 20.0).max(if subtitle_galley.is_some() { 54.0 } else { 46.0 });
+    let height = (text_h + 20.0).max(if subtitle_galley.is_some() {
+        54.0
+    } else {
+        46.0
+    });
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     if highlight {
         ui.painter().rect_filled(rect, 10.0, theme::selected_bg());
@@ -627,9 +640,12 @@ pub fn toggle_row_fixed(
         + subtitle_galley
             .as_ref()
             .map_or(0.0, |galley| 2.0 + galley.size().y);
-    let height = (text_h + 20.0).max(if subtitle_galley.is_some() { 54.0 } else { 46.0 });
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let height = (text_h + 20.0).max(if subtitle_galley.is_some() {
+        54.0
+    } else {
+        46.0
+    });
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, 10.0, theme::list_hover());
     }

@@ -239,7 +239,7 @@ pub fn bar(
         };
         // 玻璃面 + 投影都按 alpha 走，否则淡入时是一块硬边。
         if alpha >= 0.999 {
-            crate::ui::components::widgets::glass_shadow(&child, circle, radius);
+            crate::ui::components::widgets::top_bar_shadow(&child, circle, radius);
         }
         let fill = theme::blend(theme::glass_surface(), fill, alpha);
         child
@@ -274,9 +274,15 @@ pub fn bar(
         Pos2::new(bar.right(), bar.bottom()),
     );
     let radius = BAR_H * 0.5;
-    crate::ui::components::widgets::glass_shadow(ui, input_rect, radius);
+    crate::ui::components::widgets::top_bar_shadow(ui, input_rect, radius);
     ui.painter()
         .rect_filled(input_rect, radius, theme::glass_surface());
+    ui.painter().rect_stroke(
+        input_rect,
+        radius,
+        egui::Stroke::new(1.0, theme::list_selected_border()),
+        egui::StrokeKind::Inside,
+    );
 
     // 搜索图标：`left-2.5`(10) + `w-3.5`(14)。
     let icon_rect = Rect::from_center_size(

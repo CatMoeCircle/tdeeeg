@@ -749,6 +749,28 @@ pub fn glass_shadow_layers() -> [eframe::egui::epaint::Shadow; 2] {
     ]
 }
 
+/// 对话列表顶部搜索栏 / 分组栏的环绕投影。
+///
+/// 两层都不偏移，沿四边均匀扩散：近层勾出轮廓，远层提供柔和的空间层次。
+pub fn top_bar_shadow_layers() -> [eframe::egui::epaint::Shadow; 2] {
+    let a = if is_dark() { 120 } else { 14 };
+    let b = if is_dark() { 120 } else { 12 };
+    [
+        eframe::egui::epaint::Shadow {
+            offset: [0, 0],
+            blur: 6,
+            spread: 0,
+            color: Color32::from_black_alpha(a),
+        },
+        eframe::egui::epaint::Shadow {
+            offset: [0, 0],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(b),
+        },
+    ]
+}
+
 pub fn detail_bg() -> Color32 {
     pick(
         Color32::from_rgb(0xff, 0xff, 0xff),
