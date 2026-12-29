@@ -133,6 +133,14 @@ pub enum Action {
     OpenAreaLink {
         url: String,
     },
+    /// 保存当前故事的图片 / 视频到下载目录。
+    SaveMedia {
+        story_id: i32,
+    },
+    /// 切换「发布到主页」状态。
+    TogglePosted {
+        story_id: i32,
+    },
 }
 
 /// 一张解码后的媒体贴图缓存。
@@ -2246,6 +2254,34 @@ fn story_menu_items(
             danger: false,
         });
     }
+    if matches!(current.kind, StoryKind::Photo | StoryKind::Video) {
+        let label = if current.kind == StoryKind::Photo {
+            crate::i18n::tr_owned("SavePhoto")
+        } else {
+            crate::i18n::tr_owned("SaveVideo")
+        };
+        items.push(StoryMenuItem {
+            key: "save",
+            label,
+            icon: Icon::Download,
+            enabled: true,
+            danger: false,
+        });
+    }
+    if poster.is_channel_or_group && current.can_toggle_posted {
+        let posted = current.is_posted_to_chat_page;
+        items.push(StoryMenuItem {
+            key: "toggle-posted",
+            label: if posted {
+                crate::i18n::tr_owned("RemoveFromPosts")
+            } else {
+                crate::i18n::tr_owned("SaveToPosts")
+            },
+            icon: if posted { Icon::Archive } else { Icon::Save },
+            enabled: true,
+            danger: false,
+        });
+    }
     if current.can_be_deleted {
         items.push(StoryMenuItem {
             key: "delete",
@@ -2396,6 +2432,12 @@ fn paint_more_menu(
                     story_id: current.story_id,
                 }),
                 "share" => actions.push(Action::Share {
+                    story_id: current.story_id,
+                }),
+                "save" => actions.push(Action::SaveMedia {
+                    story_id: current.story_id,
+                }),
+                "toggle-posted" => actions.push(Action::TogglePosted {
                     story_id: current.story_id,
                 }),
                 "delete" => actions.push(Action::Delete(current.story_id)),

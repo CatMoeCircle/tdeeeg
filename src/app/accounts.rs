@@ -281,6 +281,7 @@ impl App {
         // 不能留在新账户上，重新连接后再走 loadActiveStories 播种。
         self.story_store.reset();
         self.story_cards.clear();
+        self.story_save_pending.clear();
         self.story_viewer.close();
         self.story_media = None;
         self.story_opened = None;

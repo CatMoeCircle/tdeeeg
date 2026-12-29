@@ -137,6 +137,7 @@ impl App {
             profile_viewer_chat: None,
             story_store: crate::store::stories::StoryStore::default(),
             story_cards: HashMap::new(),
+            story_save_pending: HashMap::new(),
             story_viewer: crate::ui::overlays::story_viewer::ViewerSession::default(),
             story_media: None,
             story_opened: None,

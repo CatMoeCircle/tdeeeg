@@ -816,6 +816,8 @@ pub struct App {
     /// 消息里的故事卡片：按 (poster_chat_id, story_id) 缓存拉取状态 / 结果，
     /// 同一 story 只请求一次，并供新加载的历史消息直接回填。
     story_cards: HashMap<(i64, i32), crate::store::stories::StoryCardEntry>,
+    /// 故事「保存到下载」等待中的文件：file_id → 目标文件名（下载完成后落盘并提示）。
+    story_save_pending: HashMap<i32, String>,
     /// 会话列表元信息补全：已排过 getSupergroup（或已回填过）的超级群 id。
     /// TDLib 的 chat 对象不带认证 / 论坛 / 频道私信字段，列表徽标靠它补齐。
     requested_chat_supergroups: HashSet<i64>,

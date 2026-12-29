@@ -56,7 +56,7 @@ impl App {
 
 /// 桌面「保存到下载」：直接写入系统 Downloads 目录，不覆盖同名文件。
 #[cfg(not(target_os = "android"))]
-fn save_local_file_to_downloads(
+pub(super) fn save_local_file_to_downloads(
     source: &std::path::Path,
     suggested_name: &str,
 ) -> Result<std::path::PathBuf, String> {

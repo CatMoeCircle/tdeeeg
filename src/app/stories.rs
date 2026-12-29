@@ -678,6 +678,8 @@ impl App {
             }
             Action::CopyLink { story_id } => self.copy_story_link(story_id),
             Action::Delete(story_id) => self.delete_current_story(story_id),
+            Action::SaveMedia { story_id } => self.save_story_media(story_id),
+            Action::TogglePosted { story_id } => self.toggle_story_posted(story_id),
             Action::OpenLink { url } => {
                 let url = url.trim().to_owned();
                 if !url.is_empty() {
@@ -762,6 +764,12 @@ impl App {
             }
             return;
         }
+        if extra.starts_with("story_post_toggle:") {
+            if kind == "ok" {
+                self.on_story_post_toggle_ok(extra);
+            }
+            return;
+        }
     }
 
     /// 故事请求失败：清加载态、回滚乐观反应、按动作 toast（V3）。
@@ -811,6 +819,33 @@ impl App {
                 crate::i18n::tr_owned("own.appdata.failed_to_reply")
             ));
             return;
+        }
+        if extra.starts_with("story_post_toggle:") {
+            if let Some((chat_id, story_id)) = story_ids_from_extra(extra) {
+                // 回滚发起时的乐观切换。
+                let current = self
+                    .story_viewer
+                    .items
+                    .iter()
+                    .find(|item| item.story_id == story_id)
+                    .map(|item| item.is_posted_to_chat_page)
+                    .unwrap_or(false);
+                self.set_viewer_item_posted(chat_id, story_id, !current);
+            }
+            crate::ui::components::toast::error(format!(
+                "{}：{message}",
+                crate::i18n::tr_owned("own.story.action_failed")
+            ));
+            return;
+        }
+        if let Some(rest) = extra.strip_prefix("story_save:") {
+            if let Ok(file_id) = rest.parse::<i32>() {
+                self.story_save_pending.remove(&file_id);
+            }
+            crate::ui::components::toast::error(format!(
+                "{}：{message}",
+                crate::i18n::tr_owned("own.common.save_failed")
+            ));
         }
     }
 
@@ -1155,6 +1190,237 @@ impl App {
         self.story_viewer.close();
         self.stop_story_media();
         self.open_chat_jump_to_message(chat_id, message_id.max(0));
+    }
+
+    /// 「保存图片 / 保存视频」：已经落盘的直接复制到下载目录，否则先按 file_id 下载，
+    /// 完成后由 `note_story_save_file` 落盘并提示。
+    fn save_story_media(&mut self, story_id: i32) {
+        let Some(item) = self.story_viewer.current().cloned() else {
+            return;
+        };
+        let chat_id = self.story_viewer.poster.chat_id;
+        let (file_id, local_path, suggested_name) = match item.kind {
+            StoryKind::Photo => {
+                let Some(photo) = item.photo_tiers.last().or(item.photo.as_ref()) else {
+                    eprintln!("[story] 保存故事被拒绝：故事 {story_id} 没有图片文件");
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.common.save_failed",
+                    ));
+                    return;
+                };
+                (
+                    photo.file_id,
+                    photo.local_path.clone(),
+                    format!("story_{chat_id}_{story_id}.jpg"),
+                )
+            }
+            StoryKind::Video => {
+                let Some(video) = item.video.as_ref() else {
+                    eprintln!("[story] 保存故事被拒绝：故事 {story_id} 没有视频文件");
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.common.save_failed",
+                    ));
+                    return;
+                };
+                (
+                    video.file_id,
+                    video.local_path.clone(),
+                    format!("story_{chat_id}_{story_id}.mp4"),
+                )
+            }
+            _ => {
+                eprintln!("[story] 保存故事被拒绝：故事 {story_id} 类型不支持保存");
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.common.save_failed",
+                ));
+                return;
+            }
+        };
+        if self.mock {
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
+            return;
+        }
+        if let Some(path) = local_path.filter(|path| path.is_file()) {
+            self.save_story_local_file(&path, &suggested_name);
+            return;
+        }
+        if file_id <= 0 {
+            eprintln!("[story] 保存故事被拒绝：故事 {story_id} 没有可下载的文件");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.common.save_failed",
+            ));
+            return;
+        }
+        self.story_save_pending.insert(file_id, suggested_name);
+        let key = format!("story_save:{file_id}");
+        if !self.queue.contains(&key) {
+            let pushed = self.queue.push(
+                key,
+                Priority::High,
+                td::download_file(file_id, 16, 0, 0, false),
+            );
+            if !pushed {
+                self.story_save_pending.remove(&file_id);
+                eprintln!("[story] 保存故事文件入队失败 file={file_id}");
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.common.save_failed",
+                ));
+                return;
+            }
+        }
+        crate::ui::components::toast::info(crate::i18n::tr_owned("own.story.saving"));
+    }
+
+    /// `updateFile` / `file`：故事「保存到下载」的文件下载完成 → 落盘并提示。
+    pub(crate) fn note_story_save_file(&mut self, file: &Value) {
+        let file_id = file.get("id").and_then(Value::as_i64).unwrap_or(0) as i32;
+        if file_id == 0 || !self.story_save_pending.contains_key(&file_id) {
+            return;
+        }
+        if !crate::store::models::file_downloaded(file) {
+            return;
+        }
+        let Some(path) = file
+            .pointer("/local/path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
+        else {
+            return;
+        };
+        let Some(name) = self.story_save_pending.remove(&file_id) else {
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
+        self.save_story_local_file(&path, &name);
+    }
+
+    /// 把已落盘的故事文件复制到系统下载目录（Android 走系统另存为通道）。
+    fn save_story_local_file(&mut self, source: &std::path::Path, name: &str) {
+        if !source.is_file() {
+            eprintln!(
+                "[story] 保存故事文件失败：本地文件不存在 {}",
+                source.display()
+            );
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.common.save_failed",
+            ));
+            return;
+        }
+        #[cfg(target_os = "android")]
+        {
+            if let Err(error) =
+                crate::app_lifecycle::save_to_android_downloads(source, name)
+            {
+                eprintln!(
+                    "[story] 无法启动 Android 保存到下载：{error}（{}）",
+                    source.display()
+                );
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.common.save_failed",
+                ));
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        match super::file_save::save_local_file_to_downloads(source, name) {
+            Ok(target) => {
+                let path = target.display().to_string();
+                crate::ui::components::toast::success(crate::i18n::tr_fmt(
+                    "own.overlays.saved_to",
+                    &[path],
+                ));
+            }
+            Err(error) => {
+                eprintln!(
+                    "[story] 保存故事到下载失败：{error}（{}）",
+                    source.display()
+                );
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.common.save_failed",
+                ));
+            }
+        }
+    }
+
+    /// 「保存到主页 / 从主页移除」：toggleStoryIsPostedToChatPage（先乐观改状态）。
+    fn toggle_story_posted(&mut self, story_id: i32) {
+        let chat_id = self.story_viewer.poster.chat_id;
+        if chat_id == 0 {
+            eprintln!("[story] 切换主页发布被拒绝：故事 {story_id} 没有发布者会话");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.story.action_failed",
+            ));
+            return;
+        }
+        let Some(current) = self.story_viewer.current() else {
+            return;
+        };
+        let target = !current.is_posted_to_chat_page;
+        if self.mock {
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
+            return;
+        }
+        let key = story_request_key("story_post_toggle", chat_id, story_id);
+        if !self.queue.contains(&key) {
+            let pushed = self.queue.push(
+                key,
+                Priority::High,
+                td::toggle_story_is_posted_to_chat_page(chat_id, story_id, target),
+            );
+            if !pushed {
+                eprintln!("[story] 切换主页发布入队失败 story={story_id}");
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.story.action_failed",
+                ));
+                return;
+            }
+        }
+        self.set_viewer_item_posted(chat_id, story_id, target);
+    }
+
+    fn set_viewer_item_posted(&mut self, chat_id: i64, story_id: i32, posted: bool) {
+        if let Some(slot) = self
+            .story_viewer
+            .items
+            .iter_mut()
+            .find(|item| item.story_id == story_id)
+        {
+            slot.is_posted_to_chat_page = posted;
+        }
+        let mut items = self.story_store.items(chat_id);
+        let mut changed = false;
+        for item in &mut items {
+            if item.story_id == story_id && item.is_posted_to_chat_page != posted {
+                item.is_posted_to_chat_page = posted;
+                changed = true;
+            }
+        }
+        if changed {
+            self.story_store.replace_items(chat_id, items);
+        }
+    }
+
+    /// `toggleStoryIsPostedToChatPage` 回包 Ok：提示结果（状态已在发起时乐观写入）。
+    pub(crate) fn on_story_post_toggle_ok(&mut self, extra: &str) {
+        let Some((_, story_id)) = story_ids_from_extra(extra) else {
+            return;
+        };
+        let posted = self
+            .story_viewer
+            .items
+            .iter()
+            .find(|item| item.story_id == story_id)
+            .map(|item| item.is_posted_to_chat_page)
+            .unwrap_or(false);
+        let text = if posted {
+            crate::i18n::tr_owned("SaveToPosts")
+        } else {
+            crate::i18n::tr_owned("RemoveFromPosts")
+        };
+        crate::ui::components::toast::success(text);
     }
 
     /// 每帧把故事状态发布成 UI 线程局部快照（标题栏叠加 / 列表横条 / 行头像环读它）。

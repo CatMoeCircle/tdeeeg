@@ -602,6 +602,8 @@ impl App {
                 || extra.starts_with("story_reaction:")
                 || extra.starts_with("story_share:")
                 || extra.starts_with("story_viewers:")
+                || extra.starts_with("story_post_toggle:")
+                || extra.starts_with("story_save:")
             {
                 self.handle_story_extra_error(&extra, code, &message);
                 return;
@@ -1130,6 +1132,7 @@ impl App {
             || extra.starts_with("story_reaction:")
             || extra.starts_with("story_share:")
             || extra.starts_with("story_viewers:")
+            || extra.starts_with("story_post_toggle:")
         {
             self.handle_story_extra_response(&kind, &extra, &update);
             return;
@@ -2129,6 +2132,7 @@ impl App {
                     self.note_custom_emoji_file(file);
                     self.note_reaction_anim_file(file);
                     self.note_emoji_media_file(file);
+                    self.note_story_save_file(file);
                     // 已下载完成的媒体文件：视频查看器 / 音乐 / 圆视频用它走本地快路径。
                     crate::store::media_files::note_file(file);
                     // 上传进度：TDLib 只在这里暴露 remote.is_uploading_* / uploaded_size。
@@ -2152,6 +2156,7 @@ impl App {
                 self.note_custom_emoji_file(&update);
                 self.note_reaction_anim_file(&update);
                 self.note_emoji_media_file(&update);
+                self.note_story_save_file(&update);
                 crate::store::media_files::note_file(&update);
                 self.queue.observe_upload(&update, self.clock);
                 // TODO(egui): forward completed files into the ui media caches.
