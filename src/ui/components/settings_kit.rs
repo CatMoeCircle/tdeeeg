@@ -85,6 +85,132 @@ fn header_title_id() -> egui::Id {
     egui::Id::unique("tdeeeg_settings_detail_header_title")
 }
 
+/// page_header 当帧先画出的页头：记下它在根层 shapes 与控件表里的位置，
+/// page_body 末尾再整体挪到遮罩之后。同层里后画的在上面 —— 绘制顺序就是命中顺序。
+#[derive(Clone)]
+struct HeaderPaint {
+    pass: u64,
+    layer: egui::LayerId,
+    clip: Rect,
+    header: Rect,
+    shapes: std::ops::Range<usize>,
+    widgets: Vec<egui::WidgetRect>,
+    block: HeaderBlock,
+}
+
+/// 页头整条点击 / 拖拽屏障：page_body 末尾要把它的触摸命中顺序也提到最后。
+#[derive(Clone, Copy)]
+struct HeaderBlock {
+    id: egui::Id,
+    rect: Rect,
+}
+
+fn header_paint_id() -> egui::Id {
+    egui::Id::unique("tdeeeg_settings_detail_header_paint")
+}
+
+/// 页头整条屏障的 id：`header_overlay_actions` 建子 Ui 时用同一个 salt，
+/// page_header 记下的 id 才能和真正登记的控件对上。
+fn header_block_id(ui: &Ui, title: &str) -> egui::Id {
+    ui.scope_id()
+        .with(("settings_detail_header", title))
+        .with("settings_detail_header_block")
+}
+
+fn layer_shape_count(ctx: &egui::Context, layer: egui::LayerId) -> usize {
+    ctx.graphics(|graphics| graphics.get(layer).map_or(0, |list| list.next_idx().0))
+}
+
+fn layer_widget_count(ctx: &egui::Context, layer: egui::LayerId) -> usize {
+    ctx.viewport(|viewport| viewport.this_pass.widgets.get_layer(layer).count())
+}
+
+/// 取走 page_header 本帧记下的页头（跨帧 / 跨 pass 的残留一律丢弃）。
+fn take_header_paint(ctx: &egui::Context) -> Option<HeaderPaint> {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        let paint = data.get_temp::<HeaderPaint>(header_paint_id());
+        if paint.as_ref().is_some_and(|paint| paint.pass == pass) {
+            data.remove::<HeaderPaint>(header_paint_id());
+            paint
+        } else {
+            None
+        }
+    })
+}
+
+/// page_body 末尾（遮罩之后）把 page_header 先画出的页头整体挪到最上层：
+/// 同层里后画的在上面，绘制顺序同时也是点击 / 触摸命中的先后。
+/// 不这样做的话，后画的正文和遮罩会把页头盖住，页头按钮也会被正文控件抢先命中。
+fn restore_header_paint(ui: &mut Ui, paint: HeaderPaint) {
+    if paint.layer != ui.layer_id() {
+        return;
+    }
+    let ctx = ui.ctx().clone();
+    let start = paint.shapes.start;
+    let count = paint.shapes.len();
+    ctx.graphics_mut(|graphics| {
+        let Some(list) = graphics.get_mut(paint.layer) else {
+            return;
+        };
+        if start + count > list.next_idx().0 {
+            return;
+        }
+        let moved: Vec<egui::epaint::ClippedShape> = list
+            .all_entries()
+            .skip(start)
+            .take(count)
+            .cloned()
+            .collect();
+        for index in start..start + count {
+            list.reset_shape(egui::layers::ShapeIdx(index));
+        }
+        for shape in moved {
+            let index = list.add(shape.clip_rect, shape.shape);
+            if shape.transform_after_tessellation != egui::emath::TSTransform::IDENTITY {
+                list.mutate_shape(index, |entry| {
+                    entry.transform_after_tessellation = shape.transform_after_tessellation;
+                });
+            }
+        }
+    });
+    // 命中顺序：同一批页头控件按原顺序重新登记，move_to_top 让它们排到正文控件之后。
+    // 顺序必须保持原样（整条屏障先登记、返回钮与右侧动作在后），否则屏障会压住页头按钮。
+    let mut head = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(paint.header)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    head.set_clip_rect(paint.clip);
+    for widget in &paint.widgets {
+        let _ = head.interact_opt(
+            widget.rect,
+            widget.id,
+            widget.sense,
+            egui::InteractOptions { move_to_top: true },
+        );
+    }
+    // 触摸滚动另有自己的屏障顺序表（touch.rs）：同样把页头整条屏障提到最后。
+    let _ = crate::ui::components::touch::block_rect(&head, paint.block.rect, paint.block.id);
+    drop(head);
+    // 重新登记会再走一次焦点登记，把 `last_interested` 改成最后一个页头控件；
+    // 按原顺序把正文里最后一个可聚焦控件再登记一次，恢复原本的 Tab / Shift+Tab 循环。
+    let header_ids: Vec<egui::Id> = paint.widgets.iter().map(|widget| widget.id).collect();
+    let last_body_focusable = ctx.viewport(|viewport| {
+        viewport
+            .this_pass
+            .widgets
+            .get_layer(paint.layer)
+            .filter(|widget| widget.enabled && widget.sense.is_focusable())
+            .map(|widget| widget.id)
+            .filter(|id| !header_ids.contains(id))
+            .last()
+    });
+    if let Some(id) = last_body_focusable {
+        ctx.memory_mut(|memory| memory.interested_in_focus(id, paint.layer));
+    }
+}
+
 /// 页头随滚动收缩：0 = 顶部完整 69pt，1 = 紧凑 50pt。
 /// 偏移由上一帧的 page_scaffold / page_body 写入；这里用 egui 的动画值平滑过渡。
 fn header_metrics(ui: &Ui, title: &str) -> (f32, f32) {
@@ -186,7 +312,8 @@ fn paint_header_cover(ui: &Ui, header: Rect) {
     }
 }
 
-/// 页头控件画在独立的 Middle 层：它在内容之后合成，滚动内容不会盖住返回/标题。
+/// 页头控件画在页面内容之后，滚动内容不会盖住返回/标题；与正文同层，页面转场时
+/// 整个页头会和页面 UI 一起位移。
 /// 纯标题页也走 action_header（右侧留空），保证返回钮/标题/分隔线的几何完全一致。
 fn header_overlay(ui: &mut Ui, header: Rect, title: &str, collapse: f32) -> bool {
     header_overlay_actions(ui, header, title, collapse, |_| {})
@@ -199,24 +326,19 @@ fn header_overlay_actions(
     collapse: f32,
     add_right: impl FnOnce(&mut Ui),
 ) -> bool {
-    let mut back = false;
-    egui::Area::new(egui::Id::unique(("settings_detail_header", title)))
-        .order(egui::Order::Middle)
-        .fixed_pos(header.min)
-        .show(ui.ctx(), |ui| {
-            let (rect, _) = ui.allocate_exact_size(header.size(), Sense::hover());
-            // 页头整条吃掉点击（左边留 4pt 给左右分栏的拖拽热区），
-            // 否则滚到页头下面的按钮会被隔着遮罩点到。
-            let block = Rect::from_min_max(Pos2::new(rect.left() + 4.0, rect.top()), rect.max);
-            ui.interact(
-                block,
-                ui.scope_id().with("settings_detail_header_block"),
-                Sense::click(),
-            );
-            let mut head = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            back = action_header(&mut head, rect, title, collapse, add_right);
-        });
-    back
+    let mut head = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("settings_detail_header", title))
+            .max_rect(header)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    head.set_clip_rect(header.intersect(ui.clip_rect()));
+    let (rect, _) = head.allocate_exact_size(header.size(), Sense::hover());
+    // 页头整条吃掉点击（左边留 4pt 给左右分栏的拖拽热区），
+    // 否则滚到页头下面的按钮会被隔着遮罩点到。
+    let block = Rect::from_min_max(Pos2::new(rect.left() + 4.0, rect.top()), rect.max);
+    let _ = crate::ui::components::touch::block_rect(&head, block, header_block_id(ui, title));
+    action_header(&mut head, rect, title, collapse, add_right)
 }
 
 /// 标准二级页：**固定页头**（返回圆钮 + 标题，不随内容滚动）+ 独立滚动内容区。
@@ -272,7 +394,41 @@ pub fn page_header(ui: &mut Ui, title: &str, add_right: impl FnOnce(&mut Ui)) ->
     let (header_h, collapse) = header_metrics(ui, title);
     let header = reserve_header(ui, header_h);
     store_header(ui, header, title);
-    header_overlay_actions(ui, header, title, collapse, add_right)
+    // 页头此刻先画（右侧动作闭包只能在这里跑），但它必须排到正文与遮罩之后：
+    // 记下这一段 shape / 控件的范围，page_body 末尾再整体挪到最上层。
+    let ctx = ui.ctx().clone();
+    let layer = ui.layer_id();
+    let shapes_start = layer_shape_count(&ctx, layer);
+    let widgets_start = layer_widget_count(&ctx, layer);
+    let clicked = header_overlay_actions(ui, header, title, collapse, add_right);
+    let shapes_end = layer_shape_count(&ctx, layer);
+    let widgets: Vec<egui::WidgetRect> = ctx.viewport(|viewport| {
+        viewport
+            .this_pass
+            .widgets
+            .get_layer(layer)
+            .skip(widgets_start)
+            .copied()
+            .collect()
+    });
+    // 先把 ctx 上的读取都做完：data_mut 闭包持有 ctx 写锁，里面再读 ctx 会自锁。
+    let pass = ctx.cumulative_pass_nr();
+    let clip = header.intersect(ui.clip_rect());
+    let block = HeaderBlock {
+        id: header_block_id(ui, title),
+        rect: Rect::from_min_max(Pos2::new(header.left() + 4.0, header.top()), header.max),
+    };
+    let paint = HeaderPaint {
+        pass,
+        layer,
+        clip,
+        header,
+        shapes: shapes_start..shapes_end,
+        widgets,
+        block,
+    };
+    ctx.data_mut(|data| data.insert_temp(header_paint_id(), paint));
+    clicked
 }
 
 fn action_header(
@@ -372,6 +528,44 @@ pub fn page_body(
     }
     if let Some(h) = header {
         paint_header_cover(ui, h);
+    }
+    // page_header 先画出的页头此刻被正文和遮罩压在下面：整体挪回最上层。
+    if let Some(paint) = take_header_paint(ui.ctx()) {
+        restore_header_paint(ui, paint);
+    }
+}
+
+/// 同 [`page_body`]，但不套 672pt 居中内容列。
+///
+/// 给铺满整页的详情页（例如移动端下载管理）用：页面自行决定左右留白，
+/// 仍保留滚动穿头、页头遮罩、触控滚动、键盘避让与底部安全区。
+pub fn page_body_plain(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    add: impl FnOnce(&mut Ui),
+) {
+    let header = ui.ctx().data(|d| d.get_temp::<Rect>(header_rect_id()));
+    crate::ui::components::touch_scroll::prepare(ui, id_salt);
+    let out = crate::ui::components::touch_scroll::vertical(id_salt)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if let Some(h) = header {
+                if h.width() > 1.0 && h.height() > 1.0 {
+                    ui.set_clip_rect(ui.clip_rect().union(h));
+                }
+            }
+            add(ui);
+            ui.add_space(crate::ui::bottom_scroll_pad(ui));
+            crate::app_lifecycle::keep_focused_input_above_keyboard(ui);
+        });
+    if let Some(title) = ui.ctx().data(|d| d.get_temp::<String>(header_title_id())) {
+        report_header_scroll(ui.ctx(), &title, out.state.clamped_offset().y);
+    }
+    if let Some(h) = header {
+        paint_header_cover(ui, h);
+    }
+    if let Some(paint) = take_header_paint(ui.ctx()) {
+        restore_header_paint(ui, paint);
     }
 }
 
