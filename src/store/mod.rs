@@ -25,3 +25,4 @@ pub mod service_text;
 pub mod stories;
 pub mod summary;
 pub mod topics;
+pub mod wallpaper_file;

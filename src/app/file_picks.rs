@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::filedlg::{PickPurpose, PickResult};
-use crate::settings::Wallpaper;
 use crate::ui::components::settings_kit::SettingsCommand;
 use crate::ui::components::toast;
 
@@ -73,16 +72,12 @@ impl App {
                     self.handle_settings_command(SettingsCommand::SetProfilePhoto(path));
                 }
             }
-            PickPurpose::SavedWallpaper => {
+            PickPurpose::CurrentWallpaper { for_dark } => {
                 if let Some(path) = result.paths.into_iter().next() {
-                    self.apply_saved_wallpaper_pick(path, ctx);
+                    self.apply_local_wallpaper_pick(path, for_dark, Some(ctx));
                 }
             }
-            PickPurpose::CurrentWallpaper => {
-                if let Some(path) = result.paths.into_iter().next() {
-                    self.apply_current_wallpaper_pick(path, ctx);
-                }
-            }
+            PickPurpose::SavedWallpaper => {}
             PickPurpose::AiImages => self.ai_apply_picked_images(result.paths),
             PickPurpose::SettingsImportConfig
             | PickPurpose::SkillFiles
@@ -95,65 +90,5 @@ impl App {
                 );
             }
         }
-    }
-
-    /// 设置 → 壁纸「添加本地壁纸」：加入已保存列表并应用为当前壁纸。
-    fn apply_saved_wallpaper_pick(&mut self, path: std::path::PathBuf, ctx: &egui::Context) {
-        let ext = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
-        let is_video = crate::ui::layout::backdrop::is_video_path(&path);
-        if !is_image && !is_video {
-            eprintln!("[filedlg] 不支持的壁纸格式：{}", path.display());
-            return;
-        }
-        let extra = &mut self.settings.appearance_extra;
-        let value = path.display().to_string();
-        let index = extra
-            .saved_wallpapers
-            .iter()
-            .position(|saved| saved == &value)
-            .unwrap_or_else(|| {
-                extra.saved_wallpapers.push(value);
-                extra.saved_wallpapers.len() - 1
-            });
-        extra.saved_wallpaper_selected = Some(index);
-        if is_video {
-            self.settings.wallpaper_video = Some(path);
-            self.settings.wallpaper = Wallpaper::Video;
-        } else {
-            self.settings.wallpaper_image = Some(path);
-            self.settings.wallpaper = Wallpaper::Image;
-        }
-        self.apply_settings(ctx);
-    }
-
-    /// 设置 → 壁纸 → 当前壁纸选择：校验格式后应用并提示。
-    fn apply_current_wallpaper_pick(&mut self, path: std::path::PathBuf, ctx: &egui::Context) {
-        let ext = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
-        let is_video = crate::ui::layout::backdrop::is_video_path(&path);
-        if !is_video && !is_image {
-            toast::warning(crate::i18n::tr_owned(
-                "own.legacy.unsupported_wallpaper_format_png_jpg_webp_bmp_mp4_mov_mkv_webm",
-            ));
-            return;
-        }
-        if is_video {
-            self.settings.wallpaper_video = Some(path);
-            self.settings.wallpaper = Wallpaper::Video;
-        } else {
-            self.settings.wallpaper_image = Some(path);
-            self.settings.wallpaper = Wallpaper::Image;
-        }
-        self.apply_settings(ctx);
-        toast::info(crate::i18n::tr_owned("own.legacy.wallpaper_updated"));
     }
 }

@@ -205,7 +205,11 @@ pub fn parse_document_with_version(raw: &str) -> Result<(Settings, u32), String>
         .ok_or_else(|| "配置文件必须是 JSON 对象".to_owned())?;
 
     if obj.contains_key("settings") {
-        let cfg: ConfigFile =
+        let has_dark = value
+            .get("settings")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|settings| settings.contains_key("wallpaper_dark"));
+        let mut cfg: ConfigFile =
             serde_json::from_value(value).map_err(|e| format!("配置字段格式不正确：{e}"))?;
         if !cfg.app.is_empty() && cfg.app != APP_NAME {
             return Err(format!("这不是 tdeeeg 的配置文件（app = {}）", cfg.app));
@@ -216,23 +220,28 @@ pub fn parse_document_with_version(raw: &str) -> Result<(Settings, u32), String>
                 "配置文件版本过新（v{version}），当前版本只支持到 v{SCHEMA_VERSION}"
             ));
         }
-        return Ok((migrate(cfg.settings, version), version));
+        if !has_dark {
+            cfg.settings.wallpaper_dark = Wallpaper::Default;
+            cfg.settings.wallpaper_dark_image = None;
+            cfg.settings.wallpaper_dark_video = None;
+        }
+        return Ok((cfg.settings, version));
     }
 
     // 没有 wrapper：只接受看起来像设置的 JSON，避免随手选个 JSON 就把配置清空
     if obj.contains_key("theme") || obj.contains_key("accent") || obj.contains_key("wallpaper") {
-        let settings: Settings =
+        let has_dark = obj.contains_key("wallpaper_dark");
+        let mut settings: Settings =
             serde_json::from_value(value).map_err(|e| format!("配置字段格式不正确：{e}"))?;
-        return Ok((migrate(settings, 1), 1));
+        if !has_dark {
+            settings.wallpaper_dark = Wallpaper::Default;
+            settings.wallpaper_dark_image = None;
+            settings.wallpaper_dark_video = None;
+        }
+        return Ok((settings, 1));
     }
 
     Err("不是 tdeeeg 配置文件（缺少 settings 字段）".to_owned())
-}
-
-/// 结构迁移入口（目前只有 v1；后续破坏性改动在这里按 from 版本补）。
-fn migrate(settings: Settings, from: u32) -> Settings {
-    let _ = from;
-    settings
 }
 
 /// 落盘 / 导出文档的借用视图：字段名与顺序和 [`ConfigFile`] 一致，

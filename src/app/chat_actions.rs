@@ -2997,6 +2997,7 @@ impl App {
             || extra.starts_with("wallpaper_apply:")
             || extra.starts_with("wallpaper_share:")
             || extra.starts_with("wallpaper_delete:")
+            || extra.starts_with("wallpaper_local:")
         {
             self.handle_wallpaper_library_response(extra, update);
             return true;

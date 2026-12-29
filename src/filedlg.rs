@@ -43,7 +43,7 @@ pub enum PickPurpose {
     /// 壁纸页「添加本地壁纸」（同时进已保存列表）。
     SavedWallpaper,
     /// 壁纸页当前壁纸选择。
-    CurrentWallpaper,
+    CurrentWallpaper { for_dark: bool },
     /// 聊天内 AI 输入框的图片附件。
     AiImages,
     /// 开发者选项导入配置文件（仅桌面同步路径会用到）。

@@ -1209,6 +1209,7 @@ pub struct App {
         i64,
         Option<crate::store::chat_background::ChatBackgroundView>,
         crate::settings::Wallpaper,
+        bool,
     )>,
     /// 已经为哪些用户排过 `getUserFullInfo`（`set_chat_background` 的补拉去重）。
     requested_peer_full: HashSet<i64>,

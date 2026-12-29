@@ -745,6 +745,7 @@ mod document {
         if is_failed(&key) {
             return None;
         }
+        ctx.data_mut(|data| data.insert_temp(super::pending_background_id(), pass));
         drain(ctx, pass);
         if let Some(tex) = touch(&key, pass) {
             return Some(tex);
@@ -1062,8 +1063,9 @@ mod composed {
         if is_failed(&key) {
             return None;
         }
-        // 缓存未命中时先用同一背景最近的一张同形态合成图垫着，新图后台合成完再替换。
-        let fallback = latest_texture(view, dark);
+        // 只有宽高比一致时才能拿旧合成图垫着：把旧比例直接铺到新矩形会把
+        // 图案与 freeform 一起拉长，窗口缩放 / 初始化阶段尤其明显。
+        let fallback = latest_texture(view, dark, width, height);
         let spec = fill_spec(fill)?;
         let inverted = matches!(&view.kind, BackgroundKind::Pattern { inverted: true, .. });
         let strength = ((*intensity).clamp(0, 100) as f32) / 100.0;
@@ -1112,8 +1114,12 @@ mod composed {
             width,
             height,
         };
-        let pass = ctx.cumulative_pass_nr();
-        if touch(&key, pass).is_some() || is_failed(&key) {
+        // 预热只建任务，不把已有缓存当成当前帧在用：否则刚预热的图会在
+        // evict_stale 里被误判成当前页在用而常驻。
+        if state().lock().is_ok_and(|state| {
+            state.cache.contains_key(&key) || state.pending.iter().any(|pending| pending.key == key)
+        }) || is_failed(&key)
+        {
             return;
         }
         let Some(spec) = fill_spec(fill) else {
@@ -1149,14 +1155,27 @@ mod composed {
         Some(entry.tex.clone())
     }
 
-    /// 最近一次同背景合成图（任意尺寸 / 是否带底部渐隐），用于新尺寸首次出现时占位。
-    fn latest_texture(view: &ChatBackgroundView, dark: bool) -> Option<TextureHandle> {
+    /// 同背景、同宽高比的旧合成图；用于新尺寸首次出现时占位。
+    ///
+    /// 不能按「最近用过」跨比例取：合成图以自身像素铺满目标矩形，宽高比不同时
+    /// 图案会被拉伸。初始化阶段的估算尺寸与稳定后的卡片尺寸比例不同，正是这个路径。
+    fn latest_texture(
+        view: &ChatBackgroundView,
+        dark: bool,
+        width: u32,
+        height: u32,
+    ) -> Option<TextureHandle> {
         let signature = signature(view);
+        let target = width as f64 / height.max(1) as f64;
         let guard = state().lock().ok()?;
         guard
             .cache
             .iter()
-            .filter(|(key, _)| key.dark == dark && key.signature == signature)
+            .filter(|(key, _)| {
+                key.dark == dark
+                    && key.signature == signature
+                    && (key.width as f64 / key.height.max(1) as f64 - target).abs() <= 0.002
+            })
             .max_by_key(|(_, entry)| entry.used_pass)
             .map(|(_, entry)| entry.tex.clone())
     }
@@ -1671,20 +1690,44 @@ fn preview_texture(ui: &Ui, view: &ChatBackgroundView) -> Option<TextureHandle> 
 
 /// 开屏预热当前默认 Pattern 背景：只排后台合成，不上传贴图。
 pub fn preload_default(ctx: &egui::Context, settings: &crate::settings::Settings, dark: bool) {
-    if settings.wallpaper != crate::settings::Wallpaper::Default {
+    if settings.wallpaper_kind(dark) != crate::settings::Wallpaper::Default {
         return;
     }
-    let rect = egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(
-            (ctx.content_rect().width() * 0.75).max(320.0),
-            (ctx.content_rect().height() * 0.75).max(240.0),
-        ),
-    );
+    let rect = preload_card_rect(ctx);
     crate::store::chat_background::with_default_background(dark, |cloud| {
         let view = cloud.unwrap_or_else(|| crate::store::chat_background::bundled_default(dark));
         composed::preload(ctx, view, dark, rect);
     });
+}
+
+/// 与 `App::ui` 的内容卡片几何同一口径：预热必须按真实卡片的尺寸和宽高比，
+/// 不能猜一个 75% 的窗口矩形（猜错时合成图在首次上屏前与稳定帧比例不一致）。
+fn preload_card_rect(ctx: &egui::Context) -> Rect {
+    let area = ctx.content_rect();
+    let (left, top, right, bottom) =
+        crate::app_lifecycle::system_insets_points(ctx.pixels_per_point());
+    let area = Rect::from_min_max(
+        egui::pos2(area.left() + left, area.top() + top),
+        egui::pos2(area.right() - right, area.bottom() - bottom),
+    );
+    let narrow = crate::app::narrow::is_narrow_width(area.width());
+    let (card, _) = crate::ui::content_card_geometry(area, narrow, false, crate::app::CONTENT_GAP);
+    card
+}
+
+/// 按实际绘制尺寸预热另一主题的图案，避免切换时重新合成。
+pub fn preload_pattern(ctx: &egui::Context, view: &ChatBackgroundView, dark: bool, rect: Rect) {
+    composed::preload(ctx, view, dark, rect);
+}
+
+fn pending_background_id() -> egui::Id {
+    egui::Id::unique("tdeeeg_pending_background_pass")
+}
+
+/// 当前绘制轮次是否遇到尚未合成的背景。
+pub fn background_pending(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp::<u64>(pending_background_id()) == Some(pass))
 }
 
 /// 壁纸缩略图贴图（`document.thumbnail.file`）；没下载就走头像下载队列。

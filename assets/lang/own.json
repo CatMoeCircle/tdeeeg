@@ -9070,5 +9070,53 @@
     "ru": "Сохранена настройка «Без подтверждения» для «{name}»: при операциях записи карточка подтверждения больше не появится",
     "zh-CN": "已保存「{name}」的跳过审核偏好：写操作将不再弹审核卡片",
     "zh-TW": "已儲存「{name}」的跳過稽核偏好：寫操作將不再彈稽核卡片"
+  },
+  "own.settings.wallpaper_default_section": {
+    "en": "Default wallpaper",
+    "ru": "Обои по умолчанию",
+    "zh-CN": "默认壁纸",
+    "zh-TW": "預設桌布"
+  },
+  "own.settings.wallpaper_add_section": {
+    "en": "Add wallpaper",
+    "ru": "Добавить обои",
+    "zh-CN": "添加壁纸",
+    "zh-TW": "新增桌布"
+  },
+  "own.settings.wallpaper_saved_section": {
+    "en": "Saved wallpapers",
+    "ru": "Сохранённые обои",
+    "zh-CN": "已保存壁纸",
+    "zh-TW": "已儲存桌布"
+  },
+  "own.settings.wallpaper_overlay": {
+    "en": "Overlay",
+    "ru": "Затемнение",
+    "zh-CN": "遮罩",
+    "zh-TW": "遮罩"
+  },
+  "own.settings.wallpaper_blur": {
+    "en": "Image blur",
+    "ru": "Размытие изображения",
+    "zh-CN": "图片模糊度",
+    "zh-TW": "圖片模糊度"
+  },
+  "own.settings.wallpaper_theme_light": {
+    "en": "Light",
+    "ru": "Светлая",
+    "zh-CN": "浅色壁纸",
+    "zh-TW": "淺色桌布"
+  },
+  "own.settings.wallpaper_theme_dark": {
+    "en": "Dark",
+    "ru": "Тёмная",
+    "zh-CN": "深色壁纸",
+    "zh-TW": "深色桌布"
+  },
+  "own.settings.wallpaper_copy_other_theme": {
+    "en": "Use this wallpaper for the other theme",
+    "ru": "Использовать эти обои для другой темы",
+    "zh-CN": "将这套壁纸用于另一主题",
+    "zh-TW": "將這套桌布用於另一主題"
   }
 }

@@ -555,6 +555,8 @@ fn clamp255(value: f32) -> u8 {
 pub struct InstalledMenu {
     /// 菜单所属的背景 id。
     pub background_id: i64,
+    /// 菜单所属的明暗清单。
+    pub for_dark: bool,
     /// 点击位置（屏幕坐标，逻辑点）。
     pub pos: (f32, f32),
 }
@@ -568,8 +570,19 @@ pub struct InstalledMenu {
 /// store 是 UI 与 App 都允许访问的数据层：App 收到回包写这里，UI 每帧只读。
 /// 这些状态不落盘、不跨进程，重启后由 getInstalledBackgrounds 重新填充。
 #[derive(Debug, Default)]
+pub struct InstalledSet {
+    pub items: Vec<ChatBackgroundView>,
+    pub loaded: bool,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub applied_id: i64,
+}
+
+/// 明暗各一份已安装清单：切换主题或切换「正在编辑」的主题时，
+/// 不能把另一套的列表当成当前列表。
+#[derive(Debug, Default)]
 pub struct InstalledBackgrounds {
-    /// 已安装背景（回包顺序）。
+    /// 当前展示的清单（for_dark 对应下面哪一份）。
     pub items: Vec<ChatBackgroundView>,
     /// 这份清单是按哪套主题取的。
     pub for_dark: bool,
@@ -583,6 +596,8 @@ pub struct InstalledBackgrounds {
     pub applied_id: i64,
     /// 右键菜单锚点（None = 菜单没开）。
     pub menu: Option<InstalledMenu>,
+    /// 两套主题的清单缓存。
+    pub sets: [InstalledSet; 2],
 }
 
 thread_local! {
@@ -599,6 +614,41 @@ pub fn with_installed<R>(f: impl FnOnce(&InstalledBackgrounds) -> R) -> R {
 /// 改清单：App 写回包，壁纸页写右键菜单锚点。
 pub fn with_installed_mut<R>(f: impl FnOnce(&mut InstalledBackgrounds) -> R) -> R {
     INSTALLED.with(|cell| f(&mut cell.borrow_mut()))
+}
+
+/// 把当前展示的清单切成指定主题的一套（已缓存的直接复用）。
+pub fn select_installed(for_dark: bool) {
+    INSTALLED.with(|cell| {
+        let library = &mut *cell.borrow_mut();
+        if library.for_dark == for_dark && library.loaded {
+            return;
+        }
+        let set = &library.sets[usize::from(for_dark)];
+        library.for_dark = for_dark;
+        library.items = set.items.clone();
+        library.loaded = set.loaded;
+        library.loading = set.loading;
+        library.error = set.error.clone();
+        library.applied_id = set.applied_id;
+    });
+}
+
+/// 把当前清单写回它所属主题的缓存。
+pub fn store_installed(for_dark: bool, items: Vec<ChatBackgroundView>, error: Option<String>) {
+    INSTALLED.with(|cell| {
+        let library = &mut *cell.borrow_mut();
+        let set = &mut library.sets[usize::from(for_dark)];
+        set.items = items;
+        set.loaded = true;
+        set.loading = false;
+        set.error = error;
+        if library.for_dark == for_dark {
+            library.items = set.items.clone();
+            library.loaded = set.loaded;
+            library.loading = set.loading;
+            library.error = set.error.clone();
+        }
+    });
 }
 
 /// 切换账号：已安装背景清单与默认背景都是 TDLib 账户级状态，不能带到新账号。

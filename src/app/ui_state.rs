@@ -360,7 +360,7 @@ pub(crate) fn apply_debug_env(app: &mut App) {
         app.open_add_account();
     }
     if let Ok(name) = std::env::var("TD_WALLPAPER") {
-        app.settings.wallpaper = match name.trim().to_ascii_lowercase().as_str() {
+        let kind = match name.trim().to_ascii_lowercase().as_str() {
             "white" => Wallpaper::White,
             "fog" => Wallpaper::Fog,
             "silver" => Wallpaper::Silver,
@@ -373,5 +373,7 @@ pub(crate) fn apply_debug_env(app: &mut App) {
             "gradient-forest" => Wallpaper::GradientForest,
             _ => Wallpaper::Default,
         };
+        app.settings
+            .set_wallpaper_kind(crate::theme::is_dark(), kind);
     }
 }

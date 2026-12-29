@@ -166,8 +166,6 @@ pub struct AppearanceExtra {
     // ── 对话壁纸补充 ───────────────────────────────────────
     /// 图片壁纸模糊 0..=24px（默认 0）
     pub wallpaper_blur: u8,
-    /// 深色模式下使用深色壁纸（默认 false）
-    pub wallpaper_dark_mode: bool,
     /// 已保存的本地壁纸绝对路径（图片或视频）
     pub saved_wallpapers: Vec<String>,
     /// 已选中的本地壁纸下标
@@ -200,7 +198,6 @@ impl Default for AppearanceExtra {
             error_color: None,
             semantic_slot: SemanticSlot::None,
             wallpaper_blur: 0,
-            wallpaper_dark_mode: false,
             saved_wallpapers: Vec::new(),
             saved_wallpaper_selected: None,
             video_player_style: VideoPlayerStyle::Classic,

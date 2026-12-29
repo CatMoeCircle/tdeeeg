@@ -389,6 +389,71 @@ impl Settings {
             false
         }
     }
+
+    pub fn wallpaper_kind(&self, for_dark: bool) -> Wallpaper {
+        if for_dark {
+            self.wallpaper_dark
+        } else {
+            self.wallpaper
+        }
+    }
+
+    pub fn wallpaper_image_for(&self, for_dark: bool) -> Option<&std::path::Path> {
+        if for_dark {
+            self.wallpaper_dark_image.as_deref()
+        } else {
+            self.wallpaper_image.as_deref()
+        }
+    }
+
+    pub fn wallpaper_video_for(&self, for_dark: bool) -> Option<&std::path::Path> {
+        if for_dark {
+            self.wallpaper_dark_video.as_deref()
+        } else {
+            self.wallpaper_video.as_deref()
+        }
+    }
+
+    pub fn set_wallpaper_kind(&mut self, for_dark: bool, kind: Wallpaper) {
+        if for_dark {
+            self.wallpaper_dark = kind;
+        } else {
+            self.wallpaper = kind;
+        }
+    }
+
+    pub fn set_wallpaper_image(&mut self, for_dark: bool, path: Option<std::path::PathBuf>) {
+        if for_dark {
+            self.wallpaper_dark_image = path;
+        } else {
+            self.wallpaper_image = path;
+        }
+    }
+
+    pub fn set_wallpaper_video(&mut self, for_dark: bool, path: Option<std::path::PathBuf>) {
+        if for_dark {
+            self.wallpaper_dark_video = path;
+        } else {
+            self.wallpaper_video = path;
+        }
+    }
+
+    pub fn copy_wallpaper_choice(&mut self, from_dark: bool, to_dark: bool) {
+        let kind = self.wallpaper_kind(from_dark);
+        let image = if from_dark {
+            self.wallpaper_dark_image.clone()
+        } else {
+            self.wallpaper_image.clone()
+        };
+        let video = if from_dark {
+            self.wallpaper_dark_video.clone()
+        } else {
+            self.wallpaper_video.clone()
+        };
+        self.set_wallpaper_kind(to_dark, kind);
+        self.set_wallpaper_image(to_dark, image);
+        self.set_wallpaper_video(to_dark, video);
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -406,6 +471,10 @@ pub struct Settings {
     pub wallpaper_image: Option<std::path::PathBuf>,
     /// 自定义视频壁纸（MP4）的文件路径；`wallpaper == Wallpaper::Video` 时使用。
     pub wallpaper_video: Option<std::path::PathBuf>,
+    /// 深色主题独立的壁纸选择（浅色使用上面三项）。
+    pub wallpaper_dark: Wallpaper,
+    pub wallpaper_dark_image: Option<std::path::PathBuf>,
+    pub wallpaper_dark_video: Option<std::path::PathBuf>,
     /// 壁纸铺满整个内容区（chatWallpaperFullScreen，默认 false；关闭时只铺聊天区）
     pub wallpaper_fullscreen: bool,
     /// 壁纸遮罩不透明度 0..=100（chatWallpaperOverlayOpacity，默认 68）
@@ -476,6 +545,9 @@ impl Default for Settings {
             wallpaper: Wallpaper::Default,
             wallpaper_image: None,
             wallpaper_video: None,
+            wallpaper_dark: Wallpaper::Default,
+            wallpaper_dark_image: None,
+            wallpaper_dark_video: None,
             wallpaper_fullscreen: false,
             wallpaper_overlay: 68,
             folder_style: FolderStyle::Soft,

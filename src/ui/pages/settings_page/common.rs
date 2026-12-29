@@ -293,6 +293,8 @@ pub enum WallpaperCommand {
     Share { background_id: i64 },
     /// 从已安装背景里删掉（removeInstalledBackground）。
     Delete { background_id: i64 },
+    /// 本地文件选择（浅色 / 深色各自独立，不覆盖另一套）。
+    PickLocal { for_dark: bool },
 }
 
 pub enum SettingsCommand {

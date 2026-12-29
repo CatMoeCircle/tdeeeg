@@ -23,16 +23,6 @@ use crate::ui::layout::video_wallpaper;
 /// 「全屏显示壁纸」是否生效：直接看开关。
 /// `Default` 现在始终有壁纸可画——TDLib 的云端默认背景，或内置的 Telegram 默认壁纸，
 /// 所以开启全屏后整张内容卡片都由壁纸铺满（与用户选的壁纸类型无关）。
-/// `wallpapers_for_dark`：云端默认背景取哪一套——深色主题 +「深色模式下使用深色壁纸」
-/// 开启时才用深色那套（内置默认壁纸直接随当前主题切，不受这个开关影响）。
-///
-/// 设置 → 外观 → 对话壁纸 → 深色壁纸；关掉后深色模式也用浅色那套
-/// （TDLib 的 `updateDefaultBackground` / `getInstalledBackgrounds` 都是按
-/// `for_dark_theme` 两套存的，这里只决定聊天区读哪一套）。
-fn wallpapers_for_dark(settings: &Settings) -> bool {
-    theme::is_dark() && settings.appearance_extra.wallpaper_dark_mode
-}
-
 pub fn fullscreen_active(settings: &Settings) -> bool {
     settings.wallpaper_fullscreen
 }
@@ -48,13 +38,9 @@ pub fn overlay_opacity(settings: &Settings) -> u8 {
 }
 
 /// 当前主题下 `Wallpaper::Default` 实际使用的背景：
-/// 优先 TDLib 的云端默认背景（深色主题是否用深色那套由「深色模式下使用深色壁纸」决定），
-/// 没有时用内置的 Telegram 默认壁纸（浅色 / 深色随当前主题切换）。
-fn with_active_default_background<R>(
-    settings: &Settings,
-    f: impl FnOnce(&ChatBackgroundView) -> R,
-) -> R {
-    bg_store::with_default_background(wallpapers_for_dark(settings), |cloud| match cloud {
+/// 浅色与深色各自读取 TDLib 的对应默认背景，没有时各自使用内置的 Telegram 默认壁纸。
+fn with_active_default_background<R>(f: impl FnOnce(&ChatBackgroundView) -> R) -> R {
+    bg_store::with_default_background(theme::is_dark(), |cloud| match cloud {
         Some(view) => f(view),
         None => f(bg_store::bundled_default(theme::is_dark())),
     })
@@ -81,7 +67,8 @@ pub fn paint_with_bleed(
         return;
     }
     // 图片 / 视频壁纸：按 cover 铺满，圆角/遮罩照旧
-    let wallpaper = settings.wallpaper;
+    let for_dark = theme::is_dark();
+    let wallpaper = settings.wallpaper_kind(for_dark);
     let overlay = overlay_opacity(settings);
     if matches!(wallpaper, Wallpaper::Image | Wallpaper::Video) {
         let tex = media_texture(ui.ctx(), settings);
@@ -105,11 +92,16 @@ pub fn paint_with_bleed(
         // 云端默认背景优先（TDLib updateDefaultBackground / setDefaultBackground），
         // 没有时用内置的 Telegram 默认壁纸。两者都走 chat_background 同一套绘制
         //（填充 / 图案 / 图片），聊天区与设置页预览卡逐像素一致。
-        with_active_default_background(settings, |view| {
+        with_active_default_background(|view| {
             // Pattern 背景由 bg_paint 的静态合成管线统一生成（填充 + 图案 + intensity）；
             // 首次冷缓存先不绘制半成品图案，避免纯色 → 图案突跳。
             bg_paint::paint(ui, rect, corners, view, theme::is_dark(), None);
             paint_overlay(ui.painter(), rect, corners, overlay);
+        });
+        let next_dark = !theme::is_dark();
+        bg_store::with_default_background(next_dark, |cloud| {
+            let view = cloud.unwrap_or_else(|| bg_store::bundled_default(next_dark));
+            bg_paint::preload_pattern(ui.ctx(), view, next_dark, rect);
         });
         return;
     }
@@ -237,7 +229,9 @@ pub fn paint_cover(args: CoverArgs<'_>) {
     let wallpaper_backdrop = fullscreen_active(settings);
     let overlay = overlay_opacity(settings);
     // 图片 / 视频壁纸：遮罩/渐隐带都重放同一张贴图的同一段 uv，逐像素对得上
-    if wallpaper_backdrop && matches!(settings.wallpaper, Wallpaper::Image | Wallpaper::Video) {
+    let for_dark = theme::is_dark();
+    let wallpaper = settings.wallpaper_kind(for_dark);
+    if wallpaper_backdrop && matches!(wallpaper, Wallpaper::Image | Wallpaper::Video) {
         match media_texture(ui.ctx(), settings) {
             Some(tex) => {
                 paint_cover_image(
@@ -263,8 +257,8 @@ pub fn paint_cover(args: CoverArgs<'_>) {
     }
     // 默认壁纸（云端优先，否则内置 Telegram 默认壁纸）：页头渐隐带必须重放同一份背景，
     // 否则页头会露出一条与背景不同的主题色带（图片壁纸重放同一段 uv，图案用整块合成图）。
-    let cloud = if wallpaper_backdrop && settings.wallpaper == Wallpaper::Default {
-        Some(with_active_default_background(settings, |view| {
+    let cloud = if wallpaper_backdrop && wallpaper == Wallpaper::Default {
+        Some(with_active_default_background(|view| {
             let texture = match &view.kind {
                 BackgroundKind::Wallpaper { .. } => bg_paint::document_texture(ui, view),
                 // 图案背景：页头渐隐带重放与背景同尺寸的合成图，不再只取填充两端色。
@@ -297,7 +291,7 @@ pub fn paint_cover(args: CoverArgs<'_>) {
     let (w_top, w_bottom) = match &cloud {
         Some((_, top, bottom)) => (*top, *bottom),
         None => {
-            let (t, b) = settings.wallpaper.colors();
+            let (t, b) = wallpaper.colors();
             (Color32::from(t), Color32::from(b))
         }
     };
@@ -630,12 +624,13 @@ pub fn is_video_path(path: &std::path::Path) -> bool {
 
 /// 当前壁纸对应的贴图（图片 / 视频帧）。
 fn media_texture(ctx: &egui::Context, settings: &Settings) -> Option<egui::TextureHandle> {
-    if settings.wallpaper == Wallpaper::Video {
-        video_texture(ctx, settings.wallpaper_video.as_deref())
+    let for_dark = theme::is_dark();
+    if settings.wallpaper_kind(for_dark) == Wallpaper::Video {
+        video_texture(ctx, settings.wallpaper_video_for(for_dark))
     } else {
         image_texture(
             ctx,
-            settings.wallpaper_image.as_deref(),
+            settings.wallpaper_image_for(for_dark),
             settings.appearance_extra.wallpaper_blur,
         )
     }
@@ -669,7 +664,7 @@ struct VideoState {
 /// 否则切到设置页/换回纯色壁纸后后台还在 25fps 解码 + 请求重绘。
 #[cfg(windows)]
 pub fn sync_video(settings: &Settings) {
-    if settings.wallpaper == Wallpaper::Video {
+    if settings.wallpaper_kind(theme::is_dark()) == Wallpaper::Video {
         return;
     }
     if let Some(slot) = VIDEO.get() {
@@ -849,10 +844,11 @@ pub fn reset_account_caches() {
 /// `image_texture`，首次进入主界面才会开始读盘，必然先闪底色。
 pub fn preload(ctx: &egui::Context, settings: &Settings) {
     bg_paint::preload_default(ctx, settings, theme::is_dark());
-    if settings.wallpaper != Wallpaper::Image {
+    let for_dark = theme::is_dark();
+    if settings.wallpaper_kind(for_dark) != Wallpaper::Image {
         return;
     }
-    let Some(path) = settings.wallpaper_image.as_deref() else {
+    let Some(path) = settings.wallpaper_image_for(for_dark) else {
         return;
     };
     let blur = settings.appearance_extra.wallpaper_blur;
