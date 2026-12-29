@@ -250,8 +250,10 @@ pub fn right_pane_backdrop(
         // 会话自定义壁纸只在对话区生效：放在全局壁纸（含开启全屏时铺满整张卡片的
         // 全局壁纸）之上，只覆盖右栏；左栏与其它页面保持全局全屏壁纸。
         // 会话壁纸的强度 / 深色压暗来自 TDLib 背景自身，不叠加全局「遮罩」。
-        bg_paint::evict_stale_textures(ui.ctx());
-        let texture = bg_paint::document_texture(ui, chat_background);
+            let texture = match &chat_background.kind {
+                crate::store::chat_background::BackgroundKind::Pattern { .. } => None,
+                _ => bg_paint::document_texture(ui, chat_background),
+            };
         bg_paint::paint(
             ui,
             background,

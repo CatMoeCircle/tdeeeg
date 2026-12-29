@@ -115,7 +115,10 @@ pub fn show(ctx: &egui::Context, state: &WallpaperPreviewState<'_>, dark: bool) 
             let _ = ui.allocate_rect(rect, Sense::hover());
 
             // ① 壁纸背景：整屏铺满，不带主题遮罩。
-            let document = paint_bg::document_texture(ui, state.view);
+            let document = match &state.view.kind {
+                crate::store::chat_background::BackgroundKind::Pattern { .. } => None,
+                _ => paint_bg::document_texture(ui, state.view),
+            };
             paint_bg::paint(
                 ui,
                 rect,

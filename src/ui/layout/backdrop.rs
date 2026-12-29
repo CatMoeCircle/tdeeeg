@@ -80,9 +80,6 @@ pub fn paint_with_bleed(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    // 离开壁纸页后及时释放不再被点亮的文档贴图（图案图块 / 原图都是显存）。
-    // 聊天区每帧都会走到这里，同一帧内只真正执行一次（见 evict_stale_textures）。
-    bg_paint::evict_stale_textures(ui.ctx());
     // 图片 / 视频壁纸：按 cover 铺满，圆角/遮罩照旧
     let wallpaper = settings.wallpaper;
     let overlay = overlay_opacity(settings);
@@ -109,8 +106,9 @@ pub fn paint_with_bleed(
         // 没有时用内置的 Telegram 默认壁纸。两者都走 chat_background 同一套绘制
         //（填充 / 图案 / 图片），聊天区与设置页预览卡逐像素一致。
         with_active_default_background(settings, |view| {
-            let texture = bg_paint::document_texture(ui, view);
-            bg_paint::paint(ui, rect, corners, view, theme::is_dark(), texture.as_ref());
+            // Pattern 背景由 bg_paint 的静态合成管线统一生成（填充 + 图案 + intensity）；
+            // 首次冷缓存先不绘制半成品图案，避免纯色 → 图案突跳。
+            bg_paint::paint(ui, rect, corners, view, theme::is_dark(), None);
             paint_overlay(ui.painter(), rect, corners, overlay);
         });
         return;
@@ -490,9 +488,9 @@ fn paint_rounded_gradient(
 /// 模糊在上传前做进像素里，页头遮罩/渐隐带重放同一张贴图时绝对不会出现
 /// 「背景糊、页头清晰」的错位。
 ///
-/// 解码槽按「路径」串行、贴图按「(路径, 模糊值)」缓存（有上限）：同一张图在同一帧里
-/// 会被不同模糊值请求两次（背景要 blur=N，设置页「已选择」缩略图要原图 blur=0），
-/// 两路都要能各自落地；解码结果按路径收，不能只收「等于当前值」的那次。
+/// 解码槽按「(路径, 模糊值)」单飞、贴图按「(路径, 模糊值)」缓存（有上限）：同一张图在
+/// 同一帧里会被不同模糊值请求两次（背景要 blur=N，设置页「已选择」缩略图走 256 长边
+/// 缩略档），两路互不阻塞；过时结果只丢弃，避免拖滑条时反复上传大图。
 fn image_texture(
     ctx: &egui::Context,
     path: Option<&std::path::Path>,
@@ -502,8 +500,22 @@ fn image_texture(
     if let Some(tex) = cached_texture(path, blur) {
         return Some(tex);
     }
-    // 启动/开屏（含退场遮罩）阶段不碰大图：解码和首帧贴图上传都很重，等主界面真正可见再做
+    // 开屏（含退场遮罩）阶段不上传大图，但允许后台提前解原图；主界面揭开后
+    // 直接上传，避免持久化图片壁纸在首次启动时先闪成 detail_bg。
     if !wallpaper_ready() {
+        // 开屏期间只做后台预热，不上传贴图（App 在 Splash / 登录早退前已调用 preload）。
+        let mut guard = IMAGE_LOAD
+            .get_or_init(|| Mutex::new(Vec::new()))
+            .lock()
+            .ok()?;
+        if !guard
+            .iter()
+            .any(|pending| pending.path == path && pending.blur == blur)
+            && guard.len() < MAX_PENDING_IMAGES
+        {
+            guard.push(spawn_decode(path.to_path_buf(), blur, ctx.clone()));
+        }
+        drop(guard);
         return last_texture(path);
     }
 
@@ -512,16 +524,11 @@ fn image_texture(
     // 解码跑完之后，如果只认「模糊值 == 当前值」才收，这个槽就会永远留在表里 —— 后面
     // 「同一张图已有解码在飞」那一步直接短路，这张图再也起不了解码。表现就是：
     // 0 px 靠缓存还能切回清晰，其它档位拖过去一点反应都没有。
-    if let Some((decoded_blur, result)) = take_finished(path) {
+    if let Some(result) = take_finished_for(path, blur) {
         match result {
             Ok(img) => {
-                // 过时的模糊值只在新图还没有任何贴图可垫时上传：拖一次滑条要跑十几趟解码，
-                // 每趟都传一张 2560 大图（≈14 MB 显存）就是几百 MB。
-                if decoded_blur == blur || last_texture(path).is_none() {
-                    let tex =
-                        ctx.load_texture("wallpaper-image", img, egui::TextureOptions::LINEAR);
-                    store_texture(path, decoded_blur, tex);
-                }
+                let tex = ctx.load_texture("wallpaper-image", img, egui::TextureOptions::LINEAR);
+                store_texture(path, blur, tex);
             }
             Err(e) => eprintln!("[wallpaper] 解码图片失败 {path:?}: {e}"),
         }
@@ -530,35 +537,27 @@ fn image_texture(
         }
     }
 
-    // ①½ 原图已经解码在内存里（BASE_IMAGE 命中同一路径）：不再排后台、不拿别的模糊值垫底，
-    //     当帧直接生成并上传，避免先显示上一张（常是模糊版）贴图、等后台跑完才换成高清。
-    let base_ready = BASE_IMAGE
-        .get()
-        .and_then(|slot| slot.try_lock().ok())
-        .is_some_and(|guard| guard.as_ref().is_some_and(|base| base.path == path));
-    if base_ready {
-        match decode_image(path, blur) {
-            Ok(img) => {
-                let tex = ctx.load_texture("wallpaper-image", img, egui::TextureOptions::LINEAR);
-                store_texture(path, blur, tex.clone());
-                return Some(tex);
-            }
-            Err(e) => eprintln!("[wallpaper] 解码图片失败 {path:?}: {e}"),
-        }
-    }
-
-    // ② 同一张图同时只跑一次解码；在飞期间先用上一张贴图垫着，别闪回底色。
-    //    同一帧里背景要 blur=N、设置页「已选择」缩略图要原图 blur=0，两路各占各的槽。
+    // ② 所有模糊档位都走后台解码；原图缓存命中时 worker 只做 clone + blur，
+    //    绝不在 UI 线程做 2560 大图 resize / fast_blur / 贴图上传。
+    //    同一张图按 (路径, 模糊值) 单飞，避免背景模糊档与设置页 256 缩略档
+    //    互相挡住。
     let mut guard = IMAGE_LOAD
         .get_or_init(|| Mutex::new(Vec::new()))
         .lock()
         .ok()?;
-    if guard.iter().any(|pending| pending.path == path) {
+    if guard
+        .iter()
+        .any(|pending| pending.path == path && pending.blur == blur)
+    {
         return last_texture(path);
     }
-    // 兜底：换壁纸留下的、再也不会被请求的解码槽，别让它们无限堆积
+    // 兜底：队列满时优先淘汰不再属于当前请求的旧槽，保留当前档位。
     if guard.len() >= MAX_PENDING_IMAGES {
-        guard.remove(0);
+        let stale = guard
+            .iter()
+            .position(|pending| !(pending.path == path && pending.blur == blur))
+            .unwrap_or(0);
+        guard.remove(stale);
     }
     guard.push(spawn_decode(path.to_path_buf(), blur, ctx.clone()));
     drop(guard);
@@ -596,6 +595,27 @@ fn take_finished(path: &std::path::Path) -> Option<(u8, Result<egui::ColorImage,
     None
 }
 
+/// 收掉这张图所有已经解完的槽：当前档位优先，其它档位的结果丢弃。
+fn take_finished_for(path: &std::path::Path, blur: u8) -> Option<Result<egui::ColorImage, String>> {
+    let mut matched = None;
+    let mut failure = None;
+    loop {
+        let Some((decoded_blur, decoded)) = take_finished(path) else {
+            break;
+        };
+        if decoded_blur == blur {
+            matched = Some(decoded);
+            break;
+        }
+        if failure.is_none() {
+            if let Err(error) = decoded {
+                failure = Some(Err(error));
+            }
+        }
+    }
+    matched.or(failure)
+}
+
 /// 视频壁纸支持的扩展名：mp4/m4v/mov 走 mov 解封装，mkv/webm 交给 Media Foundation
 /// 或 FFmpeg（matroska/webm）。AV1 常常以 mkv/webm 分发，所以不能只认 mp4。
 pub const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv"];
@@ -623,11 +643,12 @@ fn media_texture(ctx: &egui::Context, settings: &Settings) -> Option<egui::Textu
 
 /// 画某张图片/视频的缩略（设置页「已选择」的预览用，和壁纸同一套 cover/圆角逻辑）。
 pub fn paint_image_path(ui: &Ui, rect: Rect, corners: CornerRadius, path: &std::path::Path) {
-    // 缩略图看的是原图（模糊是铺满背景时的观感，不是文件本身）
+    // 设置页的“已选择”行只需要 84×68 的小图：不要为了它解 2560 原图；
+    // 后台缩略解码，避免进入壁纸页时和聊天区背景抢大图解码。
     let tex = if is_video_path(path) {
         video_texture(ui.ctx(), Some(path))
     } else {
-        image_texture(ui.ctx(), Some(path), 0)
+        image_texture(ui.ctx(), Some(path), u8::MAX)
     };
     match tex {
         Some(tex) => paint_image(ui.painter(), rect, corners, &tex, 0xff),
@@ -790,15 +811,67 @@ const MAX_BLURRED_TEX_PER_PATH: usize = 2;
 /// 全局上限：一路换壁纸也不会把显存攒满。
 const MAX_CACHED_TEX: usize = 8;
 
-/// 开屏（含退场遮罩）没结束时是 false；由 App 每帧同步。
+/// 开屏（含退场遮罩）没结束时是 false；由 App 每帧同步。false 只限制 UI 线程上传，
+/// 后台仍可提前解原图，避免主界面第一次揭开时才开始读盘 / 解码。
 static WALLPAPER_READY: AtomicBool = AtomicBool::new(false);
 
-/// 是否允许开始解码/上传壁纸贴图。
-///
-/// 启动阶段（开屏、登录、圆形遮罩退场）都在后台线程解大图 + 主线程上传，
-/// 会让「窗口已经出来」的那几帧明显发顿；等主界面真正露出来再放行。
+/// 是否允许把壁纸贴图上传到 UI 纹理缓存。后台解码不受它限制。
 pub fn set_ready(ready: bool) {
     WALLPAPER_READY.store(ready, Ordering::Relaxed);
+}
+
+/// 切换账号：清掉本地图片壁纸的贴图 / 原图 / 在飞解码，避免旧账户路径或显存串到新账户。
+pub fn reset_account_caches() {
+    if let Ok(mut cache) = tex_cache().lock() {
+        cache.clear();
+    }
+    if let Some(slot) = BASE_IMAGE.get() {
+        if let Ok(mut base) = slot.lock() {
+            *base = None;
+        }
+    }
+    if let Some(slot) = IMAGE_LOAD.get() {
+        if let Ok(mut pending) = slot.lock() {
+            pending.clear();
+        }
+    }
+    #[cfg(windows)]
+    if let Some(slot) = VIDEO.get() {
+        if let Ok(mut video) = slot.lock() {
+            *video = None;
+        }
+    }
+}
+
+/// 开屏阶段提前解码持久化图片壁纸（只跑后台线程，不上传贴图）。
+///
+/// Splash / 登录页在 `App::ui` 中早退，不会经过主界面绘制入口；若只依赖
+/// `image_texture`，首次进入主界面才会开始读盘，必然先闪底色。
+pub fn preload(ctx: &egui::Context, settings: &Settings) {
+    bg_paint::preload_default(ctx, settings, theme::is_dark());
+    if settings.wallpaper != Wallpaper::Image {
+        return;
+    }
+    let Some(path) = settings.wallpaper_image.as_deref() else {
+        return;
+    };
+    let blur = settings.appearance_extra.wallpaper_blur;
+    if cached_texture(path, blur).is_some() {
+        return;
+    }
+    let Ok(mut guard) = IMAGE_LOAD.get_or_init(|| Mutex::new(Vec::new())).lock() else {
+        return;
+    };
+    if guard
+        .iter()
+        .any(|pending| pending.path == path && pending.blur == blur)
+    {
+        return;
+    }
+    if guard.len() >= MAX_PENDING_IMAGES {
+        return;
+    }
+    guard.push(spawn_decode(path.to_path_buf(), blur, ctx.clone()));
 }
 
 fn wallpaper_ready() -> bool {
@@ -853,13 +926,18 @@ fn store_texture(path: &std::path::Path, blur: u8, tex: egui::TextureHandle) {
             }
         }
     }
-    // 全局兜底：超上限时优先丢最旧的模糊贴图（blur = 0 不动）
+    // 全局兜底：超上限时优先丢最旧的模糊贴图；若全是原图，再从最旧的非当前项淘汰。
     loop {
         let live = guard.len() - drop_flags.iter().filter(|flag| **flag).count();
         if live <= MAX_CACHED_TEX {
             break;
         }
         let victim = (0..guard.len()).find(|index| !drop_flags[*index] && guard[*index].blur != 0);
+        let victim = victim.or_else(|| {
+            (0..guard.len()).find(|index| {
+                !drop_flags[*index] && !(guard[*index].path == path && guard[*index].blur == blur)
+            })
+        });
         match victim {
             Some(index) => drop_flags[index] = true,
             None => break,
@@ -969,6 +1047,19 @@ fn decode_image(path: &std::path::Path, blur: u8) -> Result<egui::ColorImage, St
     let base = base_image(path)?;
     let img = if blur == 0 {
         (*base).clone()
+    } else if blur == u8::MAX {
+        // 设置页小行：只解 84×68 所需的小图，避免为一张缩略图解 2560 大图。
+        let long = base.width().max(base.height()) as f32;
+        let scale = (256.0 / long).min(1.0);
+        let (w, h) = (
+            ((base.width() as f32 * scale).round() as u32).max(1),
+            ((base.height() as f32 * scale).round() as u32).max(1),
+        );
+        if (w, h) == base.dimensions() {
+            (*base).clone()
+        } else {
+            image::imageops::resize(&*base, w, h, image::imageops::FilterType::Triangle)
+        }
     } else {
         blur_image(&base, blur)
     };

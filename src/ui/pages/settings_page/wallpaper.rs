@@ -381,9 +381,9 @@ fn wallpaper_preview_card(
     });
     let cloud_default = crate::store::chat_background::has_default_background(for_dark);
     let label = match settings.wallpaper {
-        Wallpaper::Default => {
-            cloud_name.unwrap_or_else(|| crate::i18n::tr_owned("own.common.follow_telegram_default_wallpaper"))
-        }
+        Wallpaper::Default => cloud_name.unwrap_or_else(|| {
+            crate::i18n::tr_owned("own.common.follow_telegram_default_wallpaper")
+        }),
         Wallpaper::Image => crate::i18n::tr_owned("own.legacy.custom_image"),
         Wallpaper::Video => crate::i18n::tr_owned("own.legacy.custom_video"),
         w if w.is_gradient() => crate::i18n::tr_owned("own.legacy.gradient_wallpaper"),
@@ -525,93 +525,99 @@ fn installed_wallpaper_grid(
     let viewport = ui.ctx().viewport_rect();
     let open_menu = crate::store::chat_background::with_installed(|library| library.menu)
         .map(|menu| installed_menu_rect(viewport, menu.pos, installed_menu_size()));
-    let rendered = crate::store::chat_background::with_installed(|library| {
+    let state = crate::store::chat_background::with_installed(|library| {
         // 第一次进页面 / 明暗主题那套壁纸被切过：让 App 取一份新清单。
         if !library.loading && (!library.loaded || library.for_dark != for_dark) {
             commands.push(SettingsCommand::Wallpaper(WallpaperCommand::Refresh {
                 for_dark,
             }));
         }
-        if !library.loaded {
-            // 首帧先把网格骨架铺出来：getInstalledBackgrounds 的回包（以及缩略图 / 图案文档
-            // 落盘）还没到之前，页面不能是「一行提示 + 一片空白」。列表到达后用同一套
-            // 格子几何原地替换，不跳布局。请求在下面同一帧就发出去了，不做全量等待。
-            paint_installed_skeleton(ui);
-            ui.add_space(16.0);
-            return false;
-        }
-        if let Some(error) = library.error.as_deref() {
-            hint(ui, error);
-        }
-        if library.items.is_empty() {
-            hint(ui, "还没有保存的壁纸。");
-            ui.add_space(16.0);
-            return false;
-        }
-        // grid-cols-2 sm:grid-cols-3 gap-3：设置页列宽固定 ≥ 640，按 3 列排。
-        let gap = 12.0;
-        let cols = 3_usize;
-        let width = ui.available_width();
-        let (cell_w, cell_h) = installed_grid_metrics(width);
-        let rows = library.items.len().div_ceil(cols);
-        for row in 0..rows {
-            let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, cell_h), Sense::hover());
-            // 视口裁剪：整行在可见区之外时只占位，不绘制、不 interact、不触发合成/缩略图/图案下载。
-            if !ui.is_rect_visible(row_rect) {
-                continue;
-            }
-            for col in 0..cols {
-                let Some(view) = library.items.get(row * cols + col) else {
-                    break;
-                };
-                let rect = Rect::from_min_size(
-                    Pos2::new(
-                        row_rect.left() + col as f32 * (cell_w + gap),
-                        row_rect.top(),
-                    ),
-                    Vec2::new(cell_w, cell_h),
-                );
-                let resp = ui.interact(
-                    rect,
-                    ui.scope_id().with(("wallpaper_installed", view.id)),
-                    Sense::click(),
-                );
-                paint_installed_tile(ui, rect, view, dark);
-                let selected = view.is_default || view.id == library.applied_id;
-                let border = if selected {
-                    theme::brand()
-                } else if resp.hovered() {
-                    theme::brand_soft()
-                } else {
-                    theme::divider()
-                };
-                ui.painter().rect_stroke(
-                    rect,
-                    12.0,
-                    Stroke::new(if selected { 2.0 } else { 1.0 }, border),
-                    StrokeKind::Inside,
-                );
-                let over_menu = open_menu.is_some_and(|panel| {
-                    resp.hover_pos()
-                        .map(|point| panel.contains(point))
-                        .unwrap_or(false)
-                });
-                if resp.clicked() && !over_menu {
-                    commands.push(SettingsCommand::Wallpaper(WallpaperCommand::ApplyDefault {
-                        background_id: view.id,
-                    }));
-                }
-                if !over_menu {
-                    if let Some(pos) =
-                        crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &resp)
-                    {
-                        menu_request = Some((view.id, pos));
-                    }
-                }
-            }
-        }
-        true
+        (
+            library.loaded,
+            library.loading,
+            library.for_dark,
+            library.error.clone(),
+            library.items.clone(),
+            library.applied_id,
+        )
     });
+    let (loaded, _loading, _for_dark, error, items, applied_id) = state;
+    if !loaded {
+        // 首帧先把网格骨架铺出来：getInstalledBackgrounds 回包前不留空白。
+        paint_installed_skeleton(ui);
+        ui.add_space(16.0);
+        return;
+    }
+    if let Some(error) = error.as_deref() {
+        hint(ui, error);
+    }
+    if items.is_empty() {
+        hint(ui, "还没有保存的壁纸。");
+        ui.add_space(16.0);
+        return;
+    }
+    // grid-cols-2 sm:grid-cols-3 gap-3：设置页列宽固定 ≥ 640，按 3 列排。
+    let gap = 12.0;
+    let cols = 3_usize;
+    let width = ui.available_width();
+    let (cell_w, cell_h) = installed_grid_metrics(width);
+    let rows = items.len().div_ceil(cols);
+    for row in 0..rows {
+        let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, cell_h), Sense::hover());
+        // 视口裁剪：整行在可见区之外时只占位，不绘制、不 interact、不触发合成/缩略图/图案下载。
+        if !ui.is_rect_visible(row_rect) {
+            continue;
+        }
+        for col in 0..cols {
+            let Some(view) = items.get(row * cols + col) else {
+                break;
+            };
+            let rect = Rect::from_min_size(
+                Pos2::new(
+                    row_rect.left() + col as f32 * (cell_w + gap),
+                    row_rect.top(),
+                ),
+                Vec2::new(cell_w, cell_h),
+            );
+            let resp = ui.interact(
+                rect,
+                ui.scope_id().with(("wallpaper_installed", view.id)),
+                Sense::click(),
+            );
+            paint_installed_tile(ui, rect, view, dark);
+            let selected = view.is_default || view.id == applied_id;
+            let border = if selected {
+                theme::brand()
+            } else if resp.hovered() {
+                theme::brand_soft()
+            } else {
+                theme::divider()
+            };
+            ui.painter().rect_stroke(
+                rect,
+                12.0,
+                Stroke::new(if selected { 2.0 } else { 1.0 }, border),
+                StrokeKind::Inside,
+            );
+            let over_menu = open_menu.is_some_and(|panel| {
+                resp.hover_pos()
+                    .map(|point| panel.contains(point))
+                    .unwrap_or(false)
+            });
+            if resp.clicked() && !over_menu {
+                commands.push(SettingsCommand::Wallpaper(WallpaperCommand::ApplyDefault {
+                    background_id: view.id,
+                }));
+            }
+            if !over_menu {
+                if let Some(pos) =
+                    crate::ui::components::touch::secondary_or_long_press(ui.ctx(), &resp)
+                {
+                    menu_request = Some((view.id, pos));
+                }
+            }
+        }
+    }
     if let Some((background_id, pos)) = menu_request {
         crate::store::chat_background::with_installed_mut(|library| {
             library.menu = Some(crate::store::chat_background::InstalledMenu {
@@ -620,9 +626,7 @@ fn installed_wallpaper_grid(
             });
         });
     }
-    if rendered {
-        ui.add_space(16.0);
-    }
+    ui.add_space(16.0);
     installed_wallpaper_menu(ui, commands);
 }
 
@@ -676,12 +680,13 @@ fn paint_installed_tile(
     // 格子只解缩略图：原图（2560 长边 ≈ 14 MB 显存 + 几百毫秒解码）一屏十几格
     // 就是几百 MB，这正是「壁纸页卡、首次进入内存高」的主因。缩略图走
     // files: 'thumbnail'，原图只在预览卡 / 全屏里解。
-    // 合成图（填充 + 图案 + intensity + 底部渐隐）命中时，一格只要一个贴图矩形。
+    // 合成图（填充 + 图案 + intensity）命中时只画一个贴图矩形；底部渐隐始终由
+    // 绘制端叠加，保证首次合成前后观感一致。
     if !paint::paint_preview_faded(ui, rect, corners, view, dark) {
         paint::paint_preview(ui, rect, corners, view, dark);
-        // 底部往上渐隐（bg-linear-to-t from-black/25），浅色壁纸上的描边与选中环才看得清。
-        paint_tile_bottom_fade(ui, rect, corners.nw as f32);
     }
+    // 底部往上渐隐（bg-linear-to-t from-black/25），浅色壁纸上的描边与选中环才看得清。
+    paint_tile_bottom_fade(ui, rect, corners.nw as f32);
 }
 
 /// 渐隐 ramp 的行数（双线性插值对线性 alpha 是精确的，64 行足够）。

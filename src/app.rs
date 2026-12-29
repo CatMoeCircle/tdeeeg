@@ -1200,6 +1200,12 @@ pub struct App {
     wallpaper_preview: Option<wallpaper::WallpaperPreviewTarget>,
     /// 等待确认的移除壁纸（`None` = 没有弹窗）。
     wallpaper_remove_confirm: Option<(i64, wallpaper::WallpaperPendingRemove)>,
+    /// 已安装壁纸乐观应用的回滚快照（background_id、旧默认背景、旧壁纸类型）。
+    wallpaper_apply_previous: Option<(
+        i64,
+        Option<crate::store::chat_background::ChatBackgroundView>,
+        crate::settings::Wallpaper,
+    )>,
     /// 已经为哪些用户排过 `getUserFullInfo`（`set_chat_background` 的补拉去重）。
     requested_peer_full: HashSet<i64>,
     /// 动态头像补拉 full info 的去重键：(0 用户 / 1 超级群 / 2 普通群, id)。

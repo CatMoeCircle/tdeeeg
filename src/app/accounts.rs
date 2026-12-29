@@ -229,6 +229,7 @@ impl App {
         self.mobile_pager.clear();
         self.settings_page = SettingsPage::Home;
         self.close_profile();
+        self.wallpaper_apply_previous = None;
         self.profile_backstack.clear();
         self.profile_tab = 0;
         self.profile_synced = false;
@@ -271,6 +272,7 @@ impl App {
         // 对话背景：已安装清单 / 默认背景来自 TDLib，文档与合成贴图缓存按旧路径清空。
         crate::store::chat_background::reset_account_state();
         crate::ui::components::chat_background::reset_account_caches();
+        crate::ui::layout::backdrop::reset_account_caches();
         // 社区对象与弹窗状态都绑定当前账户；community id 可能跨账户复用，
         // 不清理会把上一个账户的社区名称显示到新账户的服务消息里。
         crate::app::community::reset_account_state();

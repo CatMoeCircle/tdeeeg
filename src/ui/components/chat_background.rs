@@ -233,8 +233,8 @@ pub fn paint_preview(
     paint_inner(ui, rect, corners, view, dark, texture.as_ref(), false);
 }
 
-/// 壁纸页格子：合成图里已经烘好底部渐隐时，一个贴图矩形画完并返回 true；
-/// 合成还没就绪返回 false（调用方按 [paint_preview] 画 + 自己叠渐隐）。
+/// 壁纸页格子：合成图命中时一个贴图矩形画完并返回 true；合成还没就绪返回
+/// false（调用方按 [paint_preview] 画 + 自己叠底部渐隐）。
 pub fn paint_preview_faded(
     ui: &Ui,
     rect: Rect,
@@ -310,8 +310,31 @@ fn paint_inner(
                     Color32::WHITE,
                 );
             } else if composed::supports(rect, ui.ctx().pixels_per_point()) {
-                // 合成还没就绪（图案文档还在解码 / 合成线程刚排上）：只画底层填充。
+                // 合成还没就绪：先用已有图案文档做即时分层兜底，避免首次切换先掉成
+                // 纯底色、合成完成后再跳出图案。
                 paint_fill(ui, rect, corners, fill);
+                if let Some(tex) = document_texture {
+                    if let BackgroundKind::Pattern {
+                        intensity,
+                        inverted,
+                        ..
+                    } = &view.kind
+                    {
+                        let strength = ((*intensity).clamp(0, 100) as f32) / 100.0;
+                        if *inverted {
+                            paint_pattern_tiled(ui, rect, corners, tex, 1.0);
+                            paint_dimming(ui, rect, corners, 1.0 - strength);
+                        } else {
+                            paint_pattern_tiled(
+                                ui,
+                                rect,
+                                corners,
+                                tex,
+                                pattern_soft_light_alpha(fill, strength),
+                            );
+                        }
+                    }
+                }
             } else {
                 // 目标尺寸超过合成上限（超级宽屏 × 高 DPI）：退回逐层绘制。
                 paint_fill(ui, rect, corners, fill);
@@ -653,30 +676,45 @@ mod document {
 
     /// 收掉已经解完的槽（顺手把结果上传成贴图）。
     fn drain(ctx: &egui::Context, pass: u64) {
-        let Ok(mut guard) = pending().lock() else {
-            return;
-        };
-        let mut index = 0;
-        while index < guard.len() {
-            match guard[index].rx.try_recv() {
-                Ok(Decoded::Image(image)) => {
-                    let pending = guard.remove(index);
-                    upload(ctx, pending.key, image, pass);
-                }
-                Ok(Decoded::Failed) => {
-                    let pending = guard.remove(index);
-                    eprintln!(
-                        "[chat-background] 无法解码背景文档 {:?}（{:?}）",
-                        pending.key.path, pending.key.kind
-                    );
-                    mark_failed(pending.key);
-                }
-                Err(TryRecvError::Empty) => index += 1,
-                Err(TryRecvError::Disconnected) => {
-                    let pending = guard.remove(index);
-                    mark_failed(pending.key);
+        let (ready, more_ready) = {
+            let Ok(mut guard) = pending().lock() else {
+                return;
+            };
+            let mut ready = Vec::new();
+            let mut more_ready = false;
+            let mut index = 0;
+            while index < guard.len() {
+                match guard[index].rx.try_recv() {
+                    Ok(Decoded::Image(image)) if ready.is_empty() => {
+                        let pending = guard.remove(index);
+                        ready.push((pending.key, image));
+                    }
+                    Ok(Decoded::Image(_)) => {
+                        more_ready = true;
+                        index += 1;
+                    }
+                    Ok(Decoded::Failed) => {
+                        let pending = guard.remove(index);
+                        eprintln!(
+                            "[chat-background] 无法解码背景文档 {:?}（{:?}）",
+                            pending.key.path, pending.key.kind
+                        );
+                        mark_failed(pending.key);
+                    }
+                    Err(TryRecvError::Empty) => index += 1,
+                    Err(TryRecvError::Disconnected) => {
+                        let pending = guard.remove(index);
+                        mark_failed(pending.key);
+                    }
                 }
             }
+            (ready, more_ready)
+        };
+        for (key, image) in ready {
+            upload(ctx, key, image, pass);
+        }
+        if more_ready {
+            ctx.request_repaint();
         }
     }
 
@@ -699,6 +737,9 @@ mod document {
             return Some(tex);
         }
         if !super::document_available(path) {
+            // 文件尚未落盘时统一稍后重试；下载完成也会唤醒，但 TDLib 更新偶发
+            // 丢失时不能永远停在底色占位。
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
             return None;
         }
         if is_failed(&key) {
@@ -708,43 +749,41 @@ mod document {
         if let Some(tex) = touch(&key, pass) {
             return Some(tex);
         }
+        // 当前这张图已经解完但上传预算留给别的图：下一帧继续排，不丢任务。
+        if pending()
+            .lock()
+            .is_ok_and(|guard| guard.iter().any(|pending| pending.key == key))
+        {
+            ctx.request_repaint();
+            return None;
+        }
         let Ok(mut guard) = pending().lock() else {
             return None;
         };
         if guard.iter().any(|pending| pending.key == key) {
             return None;
         }
-        // 壁纸原图已经落盘：直接同步解码上传，当帧就用高清图。
-        // 壁纸同屏只有一张，阻塞一次解码可接受；图案/缩略图仍走后台队列。
-        if kind == DocKind::Wallpaper {
-            drop(guard);
-            match decode(&key, mime) {
-                Decoded::Image(image) => {
-                    upload(ctx, key.clone(), image, pass);
-                    return touch(&key, pass);
-                }
-                Decoded::Failed => {
-                    mark_failed(key);
-                    return None;
-                }
-            }
-        }
         // 队列满了先不排：解码完成的槽会 request_repaint，下一帧再排这张。
         if guard.len() >= MAX_PENDING_DECODES {
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
             return None;
         }
         let (tx, rx) = mpsc::channel();
         let owner = key.clone();
         let mime = mime.to_string();
         let ctx = ctx.clone();
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("chat-background-decode".to_string())
             .spawn(move || {
                 let decoded = decode(&owner, &mime);
                 let _ = tx.send(decoded);
                 ctx.request_repaint();
             });
-        guard.push(Pending { key, rx });
+        if spawned.is_ok() {
+            guard.push(Pending { key, rx });
+        } else {
+            mark_failed(key);
+        }
         None
     }
 
@@ -892,8 +931,6 @@ mod composed {
     const STALE_PASSES: u64 = 2;
     /// 同时在飞的合成任务上限：一屏二十多格一起合成本身也抢 CPU，分几帧铺完更稳。
     const MAX_PENDING: usize = 3;
-    /// 格子底部渐隐的底边黑色不透明度（25% 黑 = 64/255）。
-    const FADE_BOTTOM_ALPHA: f32 = 64.0;
 
     /// 填充的**拥有所有权**版本（跨线程交给合成线程；配色最多 4 个，clone 一次很小）。
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -913,9 +950,6 @@ mod composed {
         soft_light: f32,
         inverted: bool,
         strength: f32,
-        /// 把壁纸页格子底部的黑色渐隐也烘进这张图（见 [super::paint_tile_bottom_fade] 的规格）：
-        /// 否则每格还要多一层全格大小的贴图混合，一屏二十多格就多画了一整窗。
-        faded: bool,
         width: u32,
         height: u32,
     }
@@ -927,8 +961,6 @@ mod composed {
         dark: bool,
         /// 像素比 ×100。
         dpi: u16,
-        /// 是否烘进了底部渐隐。
-        faded: bool,
         width: u32,
         height: u32,
     }
@@ -987,17 +1019,17 @@ mod composed {
         dark: bool,
         rect: Rect,
     ) -> Option<TextureHandle> {
-        texture_with(ui, view, dark, rect, false)
+        texture_with(ui, view, dark, rect)
     }
 
-    /// 同 [texture]，额外把壁纸页格子的底部渐隐烘进图里（每格省掉一层全格贴图混合）。
+    /// 壁纸页格子使用普通整块合成，底部渐隐由绘制端统一叠加。
     pub(super) fn texture_faded(
         ui: &Ui,
         view: &ChatBackgroundView,
         dark: bool,
         rect: Rect,
     ) -> Option<TextureHandle> {
-        texture_with(ui, view, dark, rect, true)
+        texture_with(ui, view, dark, rect)
     }
 
     fn texture_with(
@@ -1005,7 +1037,6 @@ mod composed {
         view: &ChatBackgroundView,
         dark: bool,
         rect: Rect,
-        faded: bool,
     ) -> Option<TextureHandle> {
         let BackgroundKind::Pattern {
             fill, intensity, ..
@@ -1020,7 +1051,6 @@ mod composed {
             signature: signature(view),
             dark,
             dpi: (ppp.clamp(0.5, 4.0) * 100.0).round() as u16,
-            faded,
             width,
             height,
         };
@@ -1032,20 +1062,8 @@ mod composed {
         if is_failed(&key) {
             return None;
         }
-        // 缓存未命中（窗口尺寸变了 / 模糊值变了）时先用同一背景最近的一张整图垫着，
-        // 新图后台合成完再替换，不闪回底色。
-        let fallback = (!faded)
-            .then(|| {
-                state().lock().ok().and_then(|guard| {
-                    guard
-                        .cache
-                        .iter()
-                        .filter(|(k, _)| !k.faded && k.dark == dark && k.signature == key.signature)
-                        .max_by_key(|(_, entry)| entry.used_pass)
-                        .map(|(_, entry)| entry.tex.clone())
-                })
-            })
-            .flatten();
+        // 缓存未命中时先用同一背景最近的一张同形态合成图垫着，新图后台合成完再替换。
+        let fallback = latest_texture(view, dark);
         let spec = fill_spec(fill)?;
         let inverted = matches!(&view.kind, BackgroundKind::Pattern { inverted: true, .. });
         let strength = ((*intensity).clamp(0, 100) as f32) / 100.0;
@@ -1053,7 +1071,7 @@ mod composed {
         // 图案文档还没落盘：这一帧只画填充，并排一次下载（按 file_id 去重）。
         let Some(path) = super::full_document_path(view) else {
             super::request_document_download(view);
-            return None;
+            return fallback;
         };
         // 图案在合成线程里按「正片」尺寸解一次（黑色 + alpha = 图案覆盖度）：反色模式只是
         // 合成时把填充留在图案内部，不需要另一张 alpha 取反的贴图，也不占常驻 CPU 像素。
@@ -1067,7 +1085,6 @@ mod composed {
                 soft_light,
                 inverted,
                 strength,
-                faded,
                 width,
                 height,
             },
@@ -1076,11 +1093,72 @@ mod composed {
         fallback
     }
 
+    /// 后台预热：只排合成任务，不上传贴图；用于开屏阶段。
+    pub(super) fn preload(ctx: &egui::Context, view: &ChatBackgroundView, dark: bool, rect: Rect) {
+        let BackgroundKind::Pattern {
+            fill, intensity, ..
+        } = &view.kind
+        else {
+            return;
+        };
+        let ppp = ctx.pixels_per_point();
+        let Some((width, height)) = pixel_size(rect, ppp) else {
+            return;
+        };
+        let key = Key {
+            signature: signature(view),
+            dark,
+            dpi: (ppp.clamp(0.5, 4.0) * 100.0).round() as u16,
+            width,
+            height,
+        };
+        let pass = ctx.cumulative_pass_nr();
+        if touch(&key, pass).is_some() || is_failed(&key) {
+            return;
+        }
+        let Some(spec) = fill_spec(fill) else {
+            return;
+        };
+        let Some(path) = super::full_document_path(view) else {
+            super::request_document_download(view);
+            return;
+        };
+        let inverted = matches!(&view.kind, BackgroundKind::Pattern { inverted: true, .. });
+        let strength = ((*intensity).clamp(0, 100) as f32) / 100.0;
+        request(
+            key,
+            path,
+            view.mime.clone(),
+            document::pattern_scale(ppp),
+            spec,
+            ComposeArgs {
+                soft_light: super::pattern_soft_light_alpha(fill, strength),
+                inverted,
+                strength,
+                width,
+                height,
+            },
+            ctx.clone(),
+        );
+    }
+
     fn touch(key: &Key, pass: u64) -> Option<TextureHandle> {
         let mut guard = state().lock().ok()?;
         let entry = guard.cache.get_mut(key)?;
         entry.used_pass = pass;
         Some(entry.tex.clone())
+    }
+
+    /// 最近一次同背景合成图（任意尺寸 / 是否带底部渐隐），用于新尺寸首次出现时占位。
+    fn latest_texture(view: &ChatBackgroundView, dark: bool) -> Option<TextureHandle> {
+        let signature = signature(view);
+        let guard = state().lock().ok()?;
+        guard
+            .cache
+            .iter()
+            .filter(|(key, _)| key.dark == dark && key.signature == signature)
+            .max_by_key(|(_, entry)| entry.used_pass)
+            .map(|(_, entry)| entry.tex.clone())
     }
 
     fn is_failed(key: &Key) -> bool {
@@ -1103,9 +1181,12 @@ mod composed {
         let Ok(mut state) = state().lock() else {
             return;
         };
-        if state.pending.len() >= MAX_PENDING
-            || state.pending.iter().any(|pending| pending.key == key)
-        {
+        if state.pending.iter().any(|pending| pending.key == key) {
+            ctx.request_repaint();
+            return;
+        }
+        if state.pending.len() >= MAX_PENDING {
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -1123,63 +1204,77 @@ mod composed {
             });
         if spawned.is_ok() {
             state.pending.push(Pending { key, rx });
+        } else {
+            state.failed.insert(key);
         }
     }
 
     /// 收掉已经合成完的槽，并把结果上传成贴图（每帧最多做一次）。
     fn drain(ctx: &egui::Context, pass: u64) {
-        let Ok(mut guard) = state().lock() else {
-            return;
-        };
-        if guard.last_drain == pass {
-            return;
-        }
-        guard.last_drain = pass;
-        let mut index = 0;
-        while index < guard.pending.len() {
-            match guard.pending[index].rx.try_recv() {
-                Ok(image) => {
-                    let pending = guard.pending.remove(index);
-                    let bytes = image.width() * image.height() * 4;
-                    let tex = ctx.load_texture(
-                        "chat-background-composed",
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    );
-                    guard.cache.insert(
-                        pending.key,
-                        Entry {
-                            tex,
-                            bytes,
-                            used_pass: pass,
-                        },
-                    );
-                }
-                Err(TryRecvError::Empty) => index += 1,
-                Err(TryRecvError::Disconnected) => {
-                    let pending = guard.pending.remove(index);
-                    guard.failed.insert(pending.key);
+        let (ready, more_ready) = {
+            let Ok(mut guard) = state().lock() else {
+                return;
+            };
+            if guard.last_drain == pass {
+                return;
+            }
+            guard.last_drain = pass;
+            let mut ready = Vec::new();
+            let mut more_ready = false;
+            let mut index = 0;
+            while index < guard.pending.len() {
+                match guard.pending[index].rx.try_recv() {
+                    Ok(image) if ready.is_empty() => {
+                        let pending = guard.pending.remove(index);
+                        ready.push((pending.key, image));
+                    }
+                    Ok(_) => {
+                        more_ready = true;
+                        index += 1;
+                    }
+                    Err(TryRecvError::Empty) => index += 1,
+                    Err(TryRecvError::Disconnected) => {
+                        let pending = guard.pending.remove(index);
+                        guard.failed.insert(pending.key);
+                    }
                 }
             }
+            (ready, more_ready)
+        };
+        // `load_texture` 会拿 egui 纹理管理器锁；必须在释放 composed 全局状态锁后
+        // 再上传，避免 UI 线程锁顺序反转 / 长临界区拖住其它背景绘制。
+        for (key, image) in ready {
+            let bytes = image.width() * image.height() * 4;
+            let tex = ctx.load_texture(
+                "chat-background-composed",
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            if let Ok(mut guard) = state().lock() {
+                guard.cache.insert(
+                    key,
+                    Entry {
+                        tex,
+                        bytes,
+                        used_pass: pass,
+                    },
+                );
+            }
+        }
+        if more_ready {
+            ctx.request_repaint();
         }
     }
 
     /// 释放离开页面后没人再请求的合成贴图，并按预算做 LRU。
     pub(super) fn evict_stale(ctx: &egui::Context) {
         let pass = ctx.cumulative_pass_nr();
-        // 顺手把已完成的结果收掉：离开壁纸页后才解完的那几张不该一直挂在 pending 里。
-        drain(ctx, pass);
         let Ok(mut guard) = state().lock() else {
             return;
         };
         guard
             .cache
-            // 只淘汰壁纸页格子（faded）的过期图；整块背景（聊天区 / 预览卡 / 全屏）常驻，
-            // 被播放器等覆盖层挡住几帧后不再被丢掉重合成（否则会表现为「背景又糊又重渲染」）。
-            // 整块背景仍受下面的 MAX_BYTES LRU 预算约束。
-            .retain(|key, entry| {
-                !key.faded || pass.saturating_sub(entry.used_pass) <= STALE_PASSES
-            });
+            .retain(|_, entry| pass.saturating_sub(entry.used_pass) <= STALE_PASSES);
         let mut bytes: usize = guard.cache.values().map(|entry| entry.bytes).sum();
         if bytes <= MAX_BYTES {
             return;
@@ -1218,17 +1313,8 @@ mod composed {
             FillSpec::Freeform(colors) => Some(freeform_rgba(colors)),
             _ => None,
         };
-        // 底部渐隐（壁纸页格子）：覆盖下 60% 高度、底边 25% 黑，与页面上的 ramp 贴图规格一致。
-        let fade_start = args.height as f32 * 0.4;
-        let fade_height = (args.height as f32 * 0.6).max(1.0);
         let mut pixels = Vec::with_capacity(args.width as usize * args.height as usize);
         for y in 0..args.height {
-            let fade_keep = if args.faded && y as f32 >= fade_start {
-                1.0 - ((y as f32 + 0.5 - fade_start) / fade_height).clamp(0.0, 1.0)
-                    * (FADE_BOTTOM_ALPHA / 255.0)
-            } else {
-                1.0
-            };
             for x in 0..args.width {
                 let base = fill_at(fill, freeform.as_deref(), x, y, args.width, args.height);
                 let index = (y % pattern_height as u32) as usize * pattern_width
@@ -1241,7 +1327,6 @@ mod composed {
                 } else {
                     1.0 - alpha * args.soft_light
                 };
-                let keep = keep * fade_keep;
                 pixels.push(Color32::from_rgb(
                     scale(base.0, keep),
                     scale(base.1, keep),
@@ -1376,8 +1461,6 @@ mod composed {
                 hash ^= value;
                 hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
             };
-            push(view.id as u64);
-            push(view.file_id as u64);
             match &view.kind {
                 BackgroundKind::Pattern {
                     fill,
@@ -1386,6 +1469,14 @@ mod composed {
                     is_moving,
                 } => {
                     push(1);
+                    // 图案文档身份参与键：不同图案即使填充 / 强度相同也不能互相命中。
+                    // 不使用背景 id，同一文档的内置默认与云端默认仍可复用同一份合成图。
+                    push(view.file_id as u64);
+                    if let Some(path) = view.local_path.as_deref() {
+                        for byte in path.to_string_lossy().as_bytes() {
+                            push(u64::from(*byte));
+                        }
+                    }
                     push_fill(&mut push, fill);
                     push(*intensity as u64);
                     push(u64::from(*inverted));
@@ -1430,7 +1521,7 @@ mod composed {
 
 /// 释放最近没人请求的文档贴图与合成贴图（离开壁纸页后显存要降下来）。
 ///
-/// 由聊天区每帧调一次（`layout::backdrop` 的绘制入口），同一帧只真正执行一次。
+/// 由 `App::ui` 整帧末尾统一调用，避免绘制中途误淘汰刚用过的贴图。
 pub fn evict_stale_textures(ctx: &egui::Context) {
     document::evict_stale(ctx);
     composed::evict_stale(ctx);
@@ -1571,9 +1662,29 @@ pub fn pattern_texture(
 fn preview_texture(ui: &Ui, view: &ChatBackgroundView) -> Option<TextureHandle> {
     match &view.kind {
         BackgroundKind::Wallpaper { .. } => thumbnail_texture(ui, view),
-        BackgroundKind::Pattern { .. } => document_texture(ui, view),
+        // 静态合成图已经包含填充 + 图案 + intensity；不再提前取文档，避免首次进入
+        // 壁纸页同时启动 document decode 和 composed 两套线程。
+        BackgroundKind::Pattern { .. } => None,
         _ => None,
     }
+}
+
+/// 开屏预热当前默认 Pattern 背景：只排后台合成，不上传贴图。
+pub fn preload_default(ctx: &egui::Context, settings: &crate::settings::Settings, dark: bool) {
+    if settings.wallpaper != crate::settings::Wallpaper::Default {
+        return;
+    }
+    let rect = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(
+            (ctx.content_rect().width() * 0.75).max(320.0),
+            (ctx.content_rect().height() * 0.75).max(240.0),
+        ),
+    );
+    crate::store::chat_background::with_default_background(dark, |cloud| {
+        let view = cloud.unwrap_or_else(|| crate::store::chat_background::bundled_default(dark));
+        composed::preload(ctx, view, dark, rect);
+    });
 }
 
 /// 壁纸缩略图贴图（`document.thumbnail.file`）；没下载就走头像下载队列。

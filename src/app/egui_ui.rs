@@ -575,6 +575,9 @@ impl App {
         super::media::media_perf::set_tier_ms(tier.as_secs_f64() * 1000.0);
         // 开屏淡出进度（授权态决定后至少播完 SPLASH_MIN）
         let splash_alpha = self.splash_alpha(now);
+        // 开屏 / 登录页不经过主界面绘制入口：提前把持久化的本地图片壁纸放到后台
+        // 解码，避免首次进入主界面时才开始读盘并先闪底色。
+        crate::ui::layout::backdrop::preload(ui.ctx(), &self.settings);
         // 壁纸解码/贴图上传等开屏（含圆形遮罩退场）完全结束再放行：启动阶段在后台
         // 解 2560 大图 + 主线程上传贴图，会把「窗口刚出来」的那几帧明显拖卡。
         crate::ui::layout::backdrop::set_ready(
@@ -1196,6 +1199,7 @@ impl eframe::App for App {
         // egui-winit 随即 set_ime_allowed(false) 收起软键盘——表现就是点输入框后键盘闪现一下。
         show_ime_inset_panel(ui, bottom_reserve);
         self.ui_frame(ui, frame);
+        crate::ui::components::chat_background::evict_stale_textures(ui.ctx());
         crate::ui::layout::theme_reveal::paint(ui.ctx());
         // 所有 TextEdit 通用：键盘已被系统收起（IME inset 为 0）时，点中输入框重新请求
         // 软键盘；键盘已显示时重复点击不重复请求，并抑制 egui 本帧的 IME interrupt

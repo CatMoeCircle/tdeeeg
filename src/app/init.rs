@@ -363,6 +363,7 @@ impl App {
             message_detail: Default::default(),
             wallpaper_preview: None,
             wallpaper_remove_confirm: None,
+            wallpaper_apply_previous: None,
             requested_peer_full: HashSet::new(),
             requested_avatar_full: HashSet::new(),
             #[cfg(feature = "demo")]

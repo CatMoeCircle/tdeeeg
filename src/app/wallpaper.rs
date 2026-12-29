@@ -302,8 +302,8 @@ impl super::App {
             .unwrap_or_else(|| "RestToDefaultBackground".to_owned());
         let message = crate::i18n::lookup_exact("RemoveWallpaperMessage")
             .unwrap_or_else(|| "确定要重置这个聊天的壁纸吗？".to_owned());
-        let primary =
-            crate::i18n::lookup_exact("RemoveWallpaperAction").unwrap_or_else(|| "RemoveWallpaperAction".to_owned());
+        let primary = crate::i18n::lookup_exact("RemoveWallpaperAction")
+            .unwrap_or_else(|| "RemoveWallpaperAction".to_owned());
         let outcome = crate::ui::components::settings_kit::modal_dialog(
             ctx,
             "wallpaper-remove-confirm",
@@ -363,7 +363,8 @@ impl super::App {
         }
         // 成功后 TDLib 会推 updateChatBackground：不用自己改缓存。
         toast::success(
-            crate::i18n::lookup_exact("ChatWallpaper").unwrap_or_else(|| "ChatWallpaper".to_owned()),
+            crate::i18n::lookup_exact("ChatWallpaper")
+                .unwrap_or_else(|| "ChatWallpaper".to_owned()),
         );
     }
 }
@@ -468,10 +469,11 @@ impl super::App {
             // 队列繁忙：别把「正在加载」永远挂在那里，给出可见失败（V3）。
             crate::store::chat_background::with_installed_mut(|library| {
                 library.loading = false;
-                library.error = Some(crate::i18n::tr_owned("own.appdata.the_request_queue_is_busy_please_try_again_later"));
+                library.error = Some(crate::i18n::tr_owned(
+                    "own.appdata.the_request_queue_is_busy_please_try_again_later",
+                ));
             });
-            toast::error(crate::i18n::tr(
-                "RequestQueueBusy",
+            toast::error(crate::i18n::tr_owned(
                 "own.appdata.the_request_queue_is_busy_please_try_again_later",
             ));
         }
@@ -501,6 +503,22 @@ impl super::App {
         // setDefaultBackground(for_dark_theme) 编辑的是当前主题那一套；
         // 列表浏览开关不影响落点。
         let for_dark = crate::theme::is_dark();
+        let key = format!("wallpaper_apply:{for_dark}:{background_id}");
+        if self.queue.contains(&key) {
+            return;
+        }
+        // 先在本地应用目标背景，点击立即有画面；请求失败再回滚并提示。
+        let previous =
+            crate::store::chat_background::with_default_background(for_dark, |view| view.cloned());
+        let previous_wallpaper = self.settings.wallpaper;
+        let previous_id =
+            crate::store::chat_background::with_installed(|library| library.applied_id);
+        self.wallpaper_apply_previous = Some((background_id, previous.clone(), previous_wallpaper));
+        crate::store::chat_background::set_default_background(for_dark, Some(view.clone()));
+        self.settings.wallpaper = crate::settings::Wallpaper::Default;
+        crate::store::chat_background::with_installed_mut(|library| {
+            library.applied_id = background_id;
+        });
         let request = td::set_default_background(for_dark)
             .background(td::InputBackground::inputBackgroundRemote { background_id });
         // 类型必须一起提交：图案 / 壁纸各自的参数（intensity / is_blurred）由背景自身决定。
@@ -508,11 +526,17 @@ impl super::App {
             Some(kind) => request.r#type(kind),
             None => request,
         };
-        let _ = self.queue.push(
-            format!("wallpaper_apply:{for_dark}:{background_id}"),
-            Priority::High,
-            request,
-        );
+        if !self.queue.push(key, Priority::High, request) {
+            self.wallpaper_apply_previous = None;
+            crate::store::chat_background::set_default_background(for_dark, previous);
+            self.settings.wallpaper = previous_wallpaper;
+            crate::store::chat_background::with_installed_mut(|library| {
+                library.applied_id = previous_id;
+            });
+            toast::error(crate::i18n::tr_owned(
+                "own.appdata.the_request_queue_is_busy_please_try_again_later",
+            ));
+        }
     }
 
     /// 恢复默认壁纸：清缓存（立刻生效）+ deleteDefaultBackground。
@@ -602,7 +626,9 @@ impl super::App {
             let for_dark = extra.trim_start_matches("wallpaper_lib:") == "true";
             if failed {
                 eprintln!("[wallpaper] 已保存壁纸清单加载失败: {detail}");
-                let message = report(crate::i18n::tr_owned("own.appdata.couldn_t_load_the_wallpaper"));
+                let message = report(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_load_the_wallpaper",
+                ));
                 crate::store::chat_background::with_installed_mut(|library| {
                     library.loading = false;
                     library.loaded = false;
@@ -629,19 +655,34 @@ impl super::App {
             return;
         }
         if extra.starts_with("wallpaper_apply:") {
-            if failed {
-                eprintln!("[wallpaper] 应用壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.appdata.failed_to_apply_wallpaper")));
-                return;
-            }
             let mut parts = extra.trim_start_matches("wallpaper_apply:").split(':');
             let for_dark = parts.next() == Some("true");
             let background_id = parts
                 .next()
                 .and_then(|id| id.parse::<i64>().ok())
                 .unwrap_or(0);
+            if failed {
+                eprintln!("[wallpaper] 应用壁纸失败: {detail}");
+                // 乐观应用失败：回滚到请求前缓存，并恢复原来的本地壁纸类型。
+                let previous = self
+                    .wallpaper_apply_previous
+                    .take()
+                    .filter(|(id, _, _)| *id == background_id);
+                crate::store::chat_background::set_default_background(
+                    for_dark,
+                    previous.as_ref().and_then(|(_, view, _)| view.clone()),
+                );
+                if let Some((_, _, wallpaper)) = previous {
+                    self.settings.wallpaper = wallpaper;
+                }
+                toast::error(report(crate::i18n::tr_owned(
+                    "own.appdata.failed_to_apply_wallpaper",
+                )));
+                return;
+            }
             // 回包成功 = 服务端默认背景已经换成这张：先写本地默认背景缓存，再让
             // settings.wallpaper 回到 Default（否则聊天区仍按旧的自定义图片 / 纯色画，
+            self.wallpaper_apply_previous = None;
             if let Some(view) = self.installed_background(background_id) {
                 crate::store::chat_background::set_default_background(for_dark, Some(view));
             }
@@ -651,13 +692,18 @@ impl super::App {
                 // 应用后服务端顺序与选中态可能变化：下一次进页面重新拉一份。
                 library.loaded = false;
             });
-            toast::success(crate::i18n::tr("WallpaperUpdated", "own.legacy.wallpaper_updated"));
+            toast::success(crate::i18n::tr(
+                "WallpaperUpdated",
+                "own.legacy.wallpaper_updated",
+            ));
             return;
         }
         if extra.starts_with("wallpaper_share:") {
             if failed {
                 eprintln!("[wallpaper] 取壁纸链接失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.appdata.couldn_t_get_wallpaper_link")));
+                toast::error(report(crate::i18n::tr_owned(
+                    "own.appdata.couldn_t_get_wallpaper_link",
+                )));
                 return;
             }
             let url = result
@@ -682,7 +728,9 @@ impl super::App {
             let for_dark = rest == "true";
             if failed {
                 eprintln!("[wallpaper] 恢复默认壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.common.failed_to_restore_default_wallpaper")));
+                toast::error(report(crate::i18n::tr_owned(
+                    "own.common.failed_to_restore_default_wallpaper",
+                )));
                 crate::store::chat_background::with_installed_mut(|library| {
                     library.loaded = false;
                 });
@@ -693,13 +741,18 @@ impl super::App {
                 library.applied_id = 0;
                 library.loaded = false;
             });
-            toast::success(crate::i18n::tr("WallpaperResetDone", "own.common.default_wallpaper_restored"));
+            toast::success(crate::i18n::tr(
+                "WallpaperResetDone",
+                "own.common.default_wallpaper_restored",
+            ));
             return;
         }
         if extra.starts_with("wallpaper_delete:") {
             if failed {
                 eprintln!("[wallpaper] 删除已保存壁纸失败: {detail}");
-                toast::error(report(crate::i18n::tr_owned("own.common.failed_to_delete_wallpaper")));
+                toast::error(report(crate::i18n::tr_owned(
+                    "own.common.failed_to_delete_wallpaper",
+                )));
                 return;
             }
             crate::store::chat_background::with_installed_mut(|library| {
@@ -707,7 +760,10 @@ impl super::App {
                 library.loaded = false;
                 library.error = None;
             });
-            toast::success(crate::i18n::tr("WallpaperDeleted", "own.common.wallpaper_deleted"));
+            toast::success(crate::i18n::tr(
+                "WallpaperDeleted",
+                "own.common.wallpaper_deleted",
+            ));
         }
     }
 }
