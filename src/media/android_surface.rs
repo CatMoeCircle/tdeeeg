@@ -168,8 +168,6 @@ pub fn take_requested_window() -> (bool, *mut c_void) {
     }
 }
 
-
-
 /// 清掉直出表面里上一支视频留下的当前帧。
 ///
 /// 关闭播放器、切换视频 / 画质时调用：SurfaceTexture 是进程内复用的，
@@ -242,7 +240,8 @@ impl VideoSurface {
     ///
     /// 必须在主 GL 上下文当前时调用（App::new 的 CreationContext 里）。
     pub fn create(gl: &glow::Context, width: u32, height: u32) -> Result<Self, String> {
-        let texture = unsafe { gl.create_texture() }.map_err(|e| format!("创建外部纹理失败：{e}"))?;
+        let texture =
+            unsafe { gl.create_texture() }.map_err(|e| format!("创建外部纹理失败：{e}"))?;
         unsafe {
             gl.bind_texture(TEXTURE_EXTERNAL_OES, Some(texture));
             gl.tex_parameter_i32(
@@ -334,7 +333,12 @@ impl VideoSurface {
                     i: height.min(i32::MAX as u32) as jni_sys::jint,
                 },
             ];
-            call_void(env, self.surface_texture, self.method_set_size, args.as_ptr());
+            call_void(
+                env,
+                self.surface_texture,
+                self.method_set_size,
+                args.as_ptr(),
+            );
             check_exception(env, functions)
         })
     }
@@ -346,7 +350,12 @@ impl VideoSurface {
     fn release_current_image(&self) -> Result<(), String> {
         with_env(|env, functions| unsafe {
             let call_void = call_void_method(functions)?;
-            call_void(env, self.surface_texture, self.method_release_tex, ptr::null());
+            call_void(
+                env,
+                self.surface_texture,
+                self.method_release_tex,
+                ptr::null(),
+            );
             check_exception(env, functions)
         })
     }
@@ -373,7 +382,12 @@ impl VideoSurface {
                 return Err("分配变换矩阵数组失败".to_string());
             }
             let args = [jni_sys::jvalue { l: array }];
-            call_void(env, self.surface_texture, self.method_transform, args.as_ptr());
+            call_void(
+                env,
+                self.surface_texture,
+                self.method_transform,
+                args.as_ptr(),
+            );
             let result = check_exception(env, functions);
             let mut matrix = [0.0f32; 16];
             get_region(env, array, 0, 16, matrix.as_mut_ptr());
@@ -383,13 +397,14 @@ impl VideoSurface {
     }
 
     /// 在 egui 的 paint callback 里把当前帧画到逻辑矩形 viewport 上。
-    pub fn paint(&self, info: &egui::PaintCallbackInfo, painter: &egui_glow::Painter) -> Result<(), String> {
+    pub fn paint(
+        &self,
+        info: &egui::PaintCallbackInfo,
+        painter: &egui_glow::Painter,
+    ) -> Result<(), String> {
         let gl = painter.gl();
         let ppp = info.pixels_per_point.max(0.01);
-        let screen = [
-            info.screen_size_px[0] as f32,
-            info.screen_size_px[1] as f32,
-        ];
+        let screen = [info.screen_size_px[0] as f32, info.screen_size_px[1] as f32];
         if screen[0] < 2.0 || screen[1] < 2.0 {
             return Ok(());
         }
@@ -415,7 +430,9 @@ impl VideoSurface {
         }
         let scissor_y = (screen[1] as i32 - scissor_top - scissor_h).max(0);
 
-        let matrix = self.update().unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        let matrix = self.update().unwrap_or([
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ]);
 
         unsafe {
             let prev_program = gl.get_parameter_i32(glow::CURRENT_PROGRAM);
@@ -447,7 +464,12 @@ impl VideoSurface {
             set_uniform_i32(gl, self.program, "u_tone", 3);
             let hdr_mode = self.hdr_mode.load(Ordering::Acquire);
             let hdr = self.hdr_luts.as_ref().filter(|_| hdr_mode != 0);
-            set_uniform_i32(gl, self.program, "u_mode", if hdr.is_some() { hdr_mode } else { 0 });
+            set_uniform_i32(
+                gl,
+                self.program,
+                "u_mode",
+                if hdr.is_some() { hdr_mode } else { 0 },
+            );
             if let Some(luts) = hdr {
                 let decode = if hdr_mode == 1 || hdr_mode == 3 {
                     &luts.pq_decode
@@ -520,10 +542,15 @@ fn upload_lut(gl: &glow::Context, lut: &[f32]) -> Result<glow::Texture, String> 
         rgba.extend_from_slice(&[value, 0.0, 0.0, 1.0]);
     }
     let bytes = unsafe {
-        std::slice::from_raw_parts(rgba.as_ptr() as *const u8, rgba.len() * std::mem::size_of::<f32>())
+        std::slice::from_raw_parts(
+            rgba.as_ptr() as *const u8,
+            rgba.len() * std::mem::size_of::<f32>(),
+        )
     };
     unsafe {
-        let texture = gl.create_texture().map_err(|error| format!("创建 LUT 纹理失败：{error}"))?;
+        let texture = gl
+            .create_texture()
+            .map_err(|error| format!("创建 LUT 纹理失败：{error}"))?;
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
         gl.tex_image_2d(
             glow::TEXTURE_2D,
@@ -536,10 +563,26 @@ fn upload_lut(gl: &glow::Context, lut: &[f32]) -> Result<glow::Texture, String> 
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(bytes)),
         );
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MIN_FILTER,
+            glow::LINEAR as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MAG_FILTER,
+            glow::LINEAR as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_WRAP_S,
+            glow::CLAMP_TO_EDGE as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_WRAP_T,
+            glow::CLAMP_TO_EDGE as i32,
+        );
         gl.bind_texture(glow::TEXTURE_2D, None);
         let error = gl.get_error();
         if error != glow::NO_ERROR {
@@ -610,7 +653,10 @@ struct JavaSurface {
 
 fn call_void_method(
     functions: &'static jni_sys::JNINativeInterface_,
-) -> Result<unsafe extern "system" fn(JniEnv, jni_sys::jobject, jni_sys::jmethodID, *const jni_sys::jvalue), String> {
+) -> Result<
+    unsafe extern "system" fn(JniEnv, jni_sys::jobject, jni_sys::jmethodID, *const jni_sys::jvalue),
+    String,
+> {
     functions
         .CallVoidMethodA
         .ok_or_else(|| "缺少 CallVoidMethodA".to_string())
@@ -625,7 +671,9 @@ fn with_env<R>(
     }
     unsafe {
         let vm = vm_raw as *mut jni_sys::JavaVM;
-        let invoke = (*vm).as_ref().ok_or_else(|| "JavaVM 函数表为空".to_string())?;
+        let invoke = (*vm)
+            .as_ref()
+            .ok_or_else(|| "JavaVM 函数表为空".to_string())?;
         let attach = invoke
             .AttachCurrentThread
             .ok_or_else(|| "缺少 AttachCurrentThread".to_string())?;
@@ -681,12 +729,7 @@ fn create_java_surface(texture: u32, width: u32, height: u32) -> Result<JavaSurf
         if st_class.is_null() {
             return Err("找不到 android.graphics.SurfaceTexture".to_string());
         }
-        let st_ctor = get_method(
-            env,
-            st_class,
-            c"<init>".as_ptr(),
-            c"(I)V".as_ptr(),
-        );
+        let st_ctor = get_method(env, st_class, c"<init>".as_ptr(), c"(I)V".as_ptr());
         check_exception(env, functions)?;
         if st_ctor.is_null() {
             return Err("找不到 SurfaceTexture 构造函数".to_string());
@@ -700,12 +743,7 @@ fn create_java_surface(texture: u32, width: u32, height: u32) -> Result<JavaSurf
             return Err("创建 SurfaceTexture 失败".to_string());
         }
 
-        let method_update = get_method(
-            env,
-            st_class,
-            c"updateTexImage".as_ptr(),
-            c"()V".as_ptr(),
-        );
+        let method_update = get_method(env, st_class, c"updateTexImage".as_ptr(), c"()V".as_ptr());
         let method_transform = get_method(
             env,
             st_class,
@@ -720,12 +758,8 @@ fn create_java_surface(texture: u32, width: u32, height: u32) -> Result<JavaSurf
         );
         // releaseTexImage：关闭 / 切换视频时丢掉 SurfaceTexture 当前持有的那一帧，
         // 否则下一支视频首帧没到之前，外部纹理里还是上一支视频的最后一帧。
-        let method_release_tex = get_method(
-            env,
-            st_class,
-            c"releaseTexImage".as_ptr(),
-            c"()V".as_ptr(),
-        );
+        let method_release_tex =
+            get_method(env, st_class, c"releaseTexImage".as_ptr(), c"()V".as_ptr());
         check_exception(env, functions)?;
         if method_release_tex.is_null() {
             return Err("找不到 SurfaceTexture.releaseTexImage".to_string());
@@ -754,9 +788,7 @@ fn create_java_surface(texture: u32, width: u32, height: u32) -> Result<JavaSurf
             c"(Landroid/graphics/SurfaceTexture;)V".as_ptr(),
         );
         check_exception(env, functions)?;
-        let surface_args = [jni_sys::jvalue {
-            l: surface_texture,
-        }];
+        let surface_args = [jni_sys::jvalue { l: surface_texture }];
         let surface = new_object(env, surface_class, surface_ctor, surface_args.as_ptr());
         check_exception(env, functions)?;
         if surface.is_null() {
@@ -786,7 +818,12 @@ fn create_java_surface(texture: u32, width: u32, height: u32) -> Result<JavaSurf
 }
 
 fn create_program(gl: &glow::Context) -> Result<glow::Program, String> {
-    let vertex = compile_shader(gl, glow::VERTEX_SHADER, "#version 300 es\nprecision highp float;\n", VERT_BODY)?;
+    let vertex = compile_shader(
+        gl,
+        glow::VERTEX_SHADER,
+        "#version 300 es\nprecision highp float;\n",
+        VERT_BODY,
+    )?;
     let fragment = compile_shader(gl, glow::FRAGMENT_SHADER, FRAG_HEADER, FRAG_BODY)?;
     unsafe {
         let program = match gl.create_program() {
@@ -825,7 +862,9 @@ fn compile_shader(
     body: &str,
 ) -> Result<glow::Shader, String> {
     unsafe {
-        let shader = gl.create_shader(kind).map_err(|e| format!("创建 shader 失败：{e}"))?;
+        let shader = gl
+            .create_shader(kind)
+            .map_err(|e| format!("创建 shader 失败：{e}"))?;
         gl.shader_source(shader, &format!("{header}{body}"));
         gl.compile_shader(shader);
         if gl.get_shader_compile_status(shader) {
@@ -844,13 +883,7 @@ unsafe fn set_uniform_i32(gl: &glow::Context, program: glow::Program, name: &str
     }
 }
 
-unsafe fn set_uniform_vec2(
-    gl: &glow::Context,
-    program: glow::Program,
-    name: &str,
-    x: f32,
-    y: f32,
-) {
+unsafe fn set_uniform_vec2(gl: &glow::Context, program: glow::Program, name: &str, x: f32, y: f32) {
     if let Some(location) = gl.get_uniform_location(program, name) {
         gl.uniform_2_f32(Some(&location), x, y);
     }

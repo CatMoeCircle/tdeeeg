@@ -120,8 +120,12 @@ impl UrlError {
             UrlError::UserInfo => "own.legacy.the_mini_app_url_must_not_contain_credentials",
             UrlError::NonAsciiHost => "own.legacy.the_mini_app_host_must_be_punycode_ascii_only",
             UrlError::IpLiteral => "own.legacy.mini_apps_must_not_use_ip_addresses",
-            UrlError::PrivateHost => "own.legacy.mini_apps_must_not_access_local_or_private_network_addresses",
-            UrlError::TelegramHost => "own.legacy.telegram_internal_links_cannot_be_loaded_as_a_mini_app",
+            UrlError::PrivateHost => {
+                "own.legacy.mini_apps_must_not_access_local_or_private_network_addresses"
+            }
+            UrlError::TelegramHost => {
+                "own.legacy.telegram_internal_links_cannot_be_loaded_as_a_mini_app"
+            }
             UrlError::BadPort => "own.legacy.mini_apps_must_use_the_default_https_port",
             UrlError::BadHost => "own.legacy.the_mini_app_host_is_not_valid",
         }

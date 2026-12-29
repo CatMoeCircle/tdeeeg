@@ -644,15 +644,12 @@ fn trim_draft_caption(text: &str, entities: &[td::TextEntity]) -> DraftCaption {
             length,
             r#type,
         } = entity;
-        let Some(old_start) =
-            crate::store::message::utf16_offset_to_byte(text, *offset)
-        else {
+        let Some(old_start) = crate::store::message::utf16_offset_to_byte(text, *offset) else {
             continue;
         };
-        let Some(old_end) = crate::store::message::utf16_offset_to_byte(
-            text,
-            offset.saturating_add(*length),
-        ) else {
+        let Some(old_end) =
+            crate::store::message::utf16_offset_to_byte(text, offset.saturating_add(*length))
+        else {
             continue;
         };
         let new_start = old_start.max(start);
@@ -1417,8 +1414,7 @@ impl App {
     /// 的开关只会误导用户。普通 bot 按官方 Android 的规则同样不显示。
     /// 消息本身是否可全员删除，仍以 TDLib `messageProperties` 为准。
     fn delete_revoke_allowed(kind: ChatKind, is_basic_group: bool, all_can_revoke: bool) -> bool {
-        all_can_revoke
-            && (kind == ChatKind::Private || (kind == ChatKind::Group && is_basic_group))
+        all_can_revoke && (kind == ChatKind::Private || (kind == ChatKind::Group && is_basic_group))
     }
 
     /// 删除前先查 `getMessageProperties`。
@@ -1578,7 +1574,8 @@ impl App {
         let can_report_spam = senders
             .iter()
             .any(|sender| !sender.report_message_ids.is_empty());
-        if !can_delete_messages && !can_restrict_members && !can_report_spam && community.is_none() {
+        if !can_delete_messages && !can_restrict_members && !can_report_spam && community.is_none()
+        {
             return None;
         }
         if senders.len() != 1 {
@@ -1786,18 +1783,15 @@ impl App {
         ) {
             report_queue_rejected(&key);
         }
-        let supergroup_id = self
-            .chat_by_id(chat_id)
-            .and_then(|chat| chat.supergroup_id);
+        let supergroup_id = self.chat_by_id(chat_id).and_then(|chat| chat.supergroup_id);
         // 第二层防御（V1）：弹窗打开后管理员权限可能被别的端改掉，执行前按最新成员状态再判一次。
         let (manageable_group, can_delete_messages, can_restrict_members) = self
             .chat_by_id(chat_id)
             .and_then(|chat| chat.supergroup_id)
             .and_then(|id| self.membership.supergroup(id))
             .map(|info| {
-                let manageable = !info.is_channel
-                    && !info.is_direct_messages_group
-                    && info.status.is_admin();
+                let manageable =
+                    !info.is_channel && !info.is_direct_messages_group && info.status.is_admin();
                 (
                     manageable,
                     info.status.can_delete_messages(),
@@ -1876,8 +1870,7 @@ impl App {
         if !request.ban.is_empty() {
             if can_restrict_members {
                 for sender in &request.ban {
-                    let key =
-                        format!("p0_ban_member:{chat_id}:{}", delete_sender_key_tag(*sender));
+                    let key = format!("p0_ban_member:{chat_id}:{}", delete_sender_key_tag(*sender));
                     if !self.queue.push(
                         key.clone(),
                         Priority::High,
@@ -2891,9 +2884,7 @@ impl App {
         let matches = self
             .delete_properties_pending
             .as_ref()
-            .is_some_and(|pending| {
-                pending.chat_id == chat_id && pending.generation == generation
-            });
+            .is_some_and(|pending| pending.chat_id == chat_id && pending.generation == generation);
         if !matches {
             return;
         }

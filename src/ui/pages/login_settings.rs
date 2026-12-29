@@ -369,7 +369,10 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         theme::text_faint(),
     );
     ui.add_space(12.0);
-    info_bar(ui, "own.common.these_settings_only_affect_the_new_account_being_signed_in_exist");
+    info_bar(
+        ui,
+        "own.common.these_settings_only_affect_the_new_account_being_signed_in_exist",
+    );
     ui.add_space(12.0);
 
     kit::switch_card(
@@ -395,7 +398,11 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         input_field(ui, "12345", &mut state.api_id);
         ui.add_space(8.0);
         field_label(ui, "API Hash");
-        input_field(ui, "own.common.32_character_hex_string", &mut state.api_hash);
+        input_field(
+            ui,
+            "own.common.32_character_hex_string",
+            &mut state.api_hash,
+        );
     }
 
     ui.add_space(8.0);
@@ -416,11 +423,15 @@ fn api_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>
         if state.custom_api {
             let id = state.api_id.trim();
             if !id.parse::<i64>().map(|v| v > 0).unwrap_or(false) {
-                invalid = Some(crate::i18n::tr_owned("own.legacy.api_id_must_be_a_positive_integer"));
+                invalid = Some(crate::i18n::tr_owned(
+                    "own.legacy.api_id_must_be_a_positive_integer",
+                ));
             } else {
                 let hash = state.api_hash.trim();
                 if hash.len() != 32 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-                    invalid = Some(crate::i18n::tr_owned("own.legacy.api_hash_must_be_a_32_character_hexadecimal_string"));
+                    invalid = Some(crate::i18n::tr_owned(
+                        "own.legacy.api_hash_must_be_a_32_character_hexadecimal_string",
+                    ));
                 }
             }
         }
@@ -458,7 +469,9 @@ fn proxy_tab(
     let system_text = state
         .system_proxy
         .clone()
-        .map(|p| crate::i18n::tr_owned("own.settings-account.current_system_proxy").replacen("{}", &p, 1))
+        .map(|p| {
+            crate::i18n::tr_owned("own.settings-account.current_system_proxy").replacen("{}", &p, 1)
+        })
         .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected"));
 
     proxy_mode_row(
@@ -521,7 +534,11 @@ fn proxy_tab(
             input_field(ui, "/", &mut state.proxy_path);
             ui.add_space(8.0);
             field_label(ui, "own.settings-account.secret_optional");
-            input_field(ui, "own.settings-account.proxy_secret", &mut state.proxy_secret);
+            input_field(
+                ui,
+                "own.settings-account.proxy_secret",
+                &mut state.proxy_secret,
+            );
             note(
                 ui,
                 "own.settings-account.dlib_proxytypeweb_domain_port_443_the_path_and_secret_are_provid",
@@ -557,7 +574,11 @@ fn proxy_tab(
             } else {
                 match state.proxy_port.trim().parse::<u16>() {
                     Ok(p) if p > 0 => port = p,
-                    _ => invalid = Some(crate::i18n::tr_owned("own.legacy.port_must_be_a_number_between_1_and_65535")),
+                    _ => {
+                        invalid = Some(crate::i18n::tr_owned(
+                            "own.legacy.port_must_be_a_number_between_1_and_65535",
+                        ))
+                    }
                 }
             }
         }
@@ -644,7 +665,11 @@ fn proxy_mode_row(ui: &mut Ui, state: &mut LoginSettings, mode: usize, title: &s
 fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction>) {
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-misc.current_data_folder").replacen("{}", &state.data_current, 1),
+        &crate::i18n::tr_owned("own.settings-misc.current_data_folder").replacen(
+            "{}",
+            &state.data_current,
+            1,
+        ),
         12.0,
         theme::text_muted(),
     );
@@ -652,20 +677,25 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     let (release_dir, dev_dir) = crate::paths::portable_dir_names();
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-account.default_portable_directory_same_level_as_the_exe_dev_builds_use")
-            .replacen(
-                "{}",
-                &crate::paths::portable_data_dir().display().to_string(),
-                1,
-            )
-            .replacen("{}", release_dir, 1)
-            .replacen("{}", dev_dir, 1),
+        &crate::i18n::tr_owned(
+            "own.settings-account.default_portable_directory_same_level_as_the_exe_dev_builds_use",
+        )
+        .replacen(
+            "{}",
+            &crate::paths::portable_data_dir().display().to_string(),
+            1,
+        )
+        .replacen("{}", release_dir, 1)
+        .replacen("{}", dev_dir, 1),
         11.0,
         theme::text_faint(),
     );
     note(
         ui,
-        &crate::i18n::tr_owned("own.settings-misc.system_fallback_folder_used_automatically_when_the_exe_folder_is").replacen(
+        &crate::i18n::tr_owned(
+            "own.settings-misc.system_fallback_folder_used_automatically_when_the_exe_folder_is",
+        )
+        .replacen(
             "{}",
             &crate::paths::system_data_dir().display().to_string(),
             1,
@@ -716,9 +746,13 @@ fn data_tab(ui: &mut Ui, state: &mut LoginSettings, actions: &mut Vec<AuthAction
     if reset.0 {
         let path = state.data_path.trim().to_owned();
         if path.is_empty() {
-            state.data_error = Some(crate::i18n::tr_owned("own.legacy.enter_a_data_directory_or_tap_restore_default"));
+            state.data_error = Some(crate::i18n::tr_owned(
+                "own.legacy.enter_a_data_directory_or_tap_restore_default",
+            ));
         } else if !std::path::Path::new(&path).is_absolute() {
-            state.data_error = Some(crate::i18n::tr_owned("own.legacy.the_data_directory_must_be_an_absolute_path"));
+            state.data_error = Some(crate::i18n::tr_owned(
+                "own.legacy.the_data_directory_must_be_an_absolute_path",
+            ));
         } else {
             state.data_error = None;
             actions.push(AuthAction::SetDataLocation { path: Some(path) });

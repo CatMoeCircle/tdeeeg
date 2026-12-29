@@ -484,7 +484,8 @@ pub fn scroll_switch_popup(
     let target_line = if visual.cancelled {
         crate::i18n::tr_owned("own.legacy.folder_unchanged")
     } else {
-        crate::i18n::tr_owned("own.legacy.switch_to_target_name").replace("{target_name}", target_name)
+        crate::i18n::tr_owned("own.legacy.switch_to_target_name")
+            .replace("{target_name}", target_name)
     };
     paint_text(
         &overlay,

@@ -199,7 +199,11 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         ui.add_space(12.0);
         if settings.wallet.stars_has_more {
             ui.vertical_centered(|ui| {
-                if kit::button(ui, &crate::i18n::tr("ShowMore", "own.common.load_more"), false) {
+                if kit::button(
+                    ui,
+                    &crate::i18n::tr("ShowMore", "own.common.load_more"),
+                    false,
+                ) {
                     out.commands.push(SettingsCommand::LoadMoreStars);
                 }
             });
@@ -304,7 +308,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         stars: i64::from(plan.stars),
                     });
                     settings.wallet_extra.stars_topup_open = false;
-                    note = Some(crate::i18n::tr_owned("own.legacy.creating_the_telegram_payment"));
+                    note = Some(crate::i18n::tr_owned(
+                        "own.legacy.creating_the_telegram_payment",
+                    ));
                 }
             } else {
                 note = Some(crate::i18n::tr_owned("own.legacy.choose_a_top_up_amount"));
@@ -410,7 +416,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let min = settings.wallet_extra.stars_withdraw_min as i64;
             let max = settings.wallet_extra.stars_withdraw_max as i64;
             if stars <= 0 || stars > i64::from(balance) {
-                note = Some(crate::i18n::tr_owned("own.legacy.enter_a_valid_withdrawal_amount_within_your_balance"));
+                note = Some(crate::i18n::tr_owned(
+                    "own.legacy.enter_a_valid_withdrawal_amount_within_your_balance",
+                ));
             } else if min > 0 && stars < min {
                 note = Some(format!("单次至少提现 {min} 个 Stars"));
             } else if max > 0 && stars > max {
@@ -420,7 +428,9 @@ pub fn stars_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 out.commands
                     .push(SettingsCommand::RequestStarWithdrawal { stars, password });
                 settings.wallet_extra.stars_withdraw_open = false;
-                note = Some(crate::i18n::tr_owned("own.legacy.fetching_the_withdrawal_link"));
+                note = Some(crate::i18n::tr_owned(
+                    "own.legacy.fetching_the_withdrawal_link",
+                ));
             }
         }
     }
@@ -531,13 +541,29 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let withdraw_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(half, 48.0));
             let refresh_rect =
                 Rect::from_min_size(Pos2::new(left + half + 8.0, y), Vec2::new(half, 48.0));
-            open_withdraw = kit::action_button_at(ui, withdraw_rect, "gram_withdraw", "own.common.withdraw", true);
-            refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.common.refresh", false);
+            open_withdraw = kit::action_button_at(
+                ui,
+                withdraw_rect,
+                "gram_withdraw",
+                "own.common.withdraw",
+                true,
+            );
+            refresh_clicked = kit::action_button_at(
+                ui,
+                refresh_rect,
+                "gram_refresh",
+                "own.common.refresh",
+                false,
+            );
         } else {
             let refresh_rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(inner_w, 48.0));
-            refresh_clicked =
-                kit::action_button_at(ui, refresh_rect, "gram_refresh", "own.common.refresh", false);
+            refresh_clicked = kit::action_button_at(
+                ui,
+                refresh_rect,
+                "gram_refresh",
+                "own.common.refresh",
+                false,
+            );
         }
         y += 48.0 + 12.0;
         // withdrawal_enabled 状态行（mt-3：6px 圆点 + 13px 文案）
@@ -567,7 +593,11 @@ pub fn gram_revenue_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         if kit::segment_bar(
             ui,
             "gram_tx_tabs",
-            &["StarsTransactionsAll", "ChannelAffiliateProgramProgramsSortRevenue", "StarsTransactionsOutgoing"],
+            &[
+                "StarsTransactionsAll",
+                "ChannelAffiliateProgramProgramsSortRevenue",
+                "StarsTransactionsOutgoing",
+            ],
             &mut filter,
             360.0,
             40.0,

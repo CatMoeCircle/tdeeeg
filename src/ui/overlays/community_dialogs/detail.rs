@@ -142,10 +142,7 @@ fn detail_body(ui: &mut Ui, data: &CommunityDetailData, actions: &mut Vec<Commun
             if data.rows.is_empty() {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(width, EMPTY_STATE_HEIGHT), Sense::hover());
-                let text = crate::i18n::tr_named(
-                    "own.community.chat_count",
-                    &[("count", "0")],
-                );
+                let text = crate::i18n::tr_named("own.community.chat_count", &[("count", "0")]);
                 draw_line(
                     ui,
                     rect,
@@ -173,13 +170,7 @@ fn detail_body(ui: &mut Ui, data: &CommunityDetailData, actions: &mut Vec<Commun
                 .collect();
             let hidden: Vec<&CommunityChatRowData> =
                 data.rows.iter().filter(|row| row.hidden).collect();
-            detail_section(
-                ui,
-                width,
-                "own.community.chats_joined",
-                &joined,
-                actions,
-            );
+            detail_section(ui, width, "own.community.chats_joined", &joined, actions);
             detail_section(
                 ui,
                 width,

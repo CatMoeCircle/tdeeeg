@@ -17,9 +17,7 @@ mod developer;
 mod proxy;
 mod translate;
 
-pub use advanced::{
-    advanced_dialog_open, advanced_page, dismiss_advanced_dialog, AdvancedAccount,
-};
+pub use advanced::{advanced_dialog_open, advanced_page, dismiss_advanced_dialog, AdvancedAccount};
 #[cfg(debug_assertions)]
 pub use developer::developer_page;
 pub use proxy::proxy_page;

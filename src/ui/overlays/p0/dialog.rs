@@ -3,9 +3,7 @@
 use std::cell::Cell;
 use std::cell::RefCell;
 
-use eframe::egui::{
-    self, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
-};
+use eframe::egui::{self, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::data::icons::Icon;
 use crate::store::models::ChatKind;
@@ -103,9 +101,8 @@ fn render_delete_body(ui: &mut Ui, draft: &mut DeleteDraft, data: &P0Data<'_>) {
         .find(|chat| chat.id == draft.chat_id)
         .copied();
     let kind = chat.map(|chat| chat.kind);
-    let supergroup = chat.is_some_and(|chat| {
-        chat.kind == ChatKind::Group && chat.supergroup_id.is_some()
-    });
+    let supergroup =
+        chat.is_some_and(|chat| chat.kind == ChatKind::Group && chat.supergroup_id.is_some());
 
     let confirm_key = match (supergroup, draft.ids.len() == 1) {
         (true, true) => "AreYouSureDeleteSingleMessageMega",
@@ -151,11 +148,7 @@ fn render_community_ban_confirm(ui: &mut Ui, draft: &DeleteDraft) {
         .and_then(|community| community.owned_chat_ids.as_deref())
         .unwrap_or(&[]);
     let title = crate::i18n::tr("CommunityBanFromCommunity", "在社区中封禁");
-    ui.label(
-        egui::RichText::new(title)
-            .size(13.5)
-            .color(theme::error()),
-    );
+    ui.label(egui::RichText::new(title).size(13.5).color(theme::error()));
     ui.add_space(8.0);
     let text = crate::i18n::tr_plural(
         "CommunityBanFromCommunityInfo",
@@ -242,7 +235,11 @@ fn render_delete_admin_actions(ui: &mut Ui, draft: &mut DeleteDraft) {
             render_restrict_permissions(ui, draft);
         }
     }
-    if let Some(community) = admin.community.as_ref().filter(|community| community.can_ban) {
+    if let Some(community) = admin
+        .community
+        .as_ref()
+        .filter(|community| community.can_ban)
+    {
         ui.add_space(4.0);
         let label_text = crate::i18n::tr("CommunityBanFromCommunity", "在社区中封禁");
         if checkbox_row(
@@ -256,8 +253,7 @@ fn render_delete_admin_actions(ui: &mut Ui, draft: &mut DeleteDraft) {
         ) {
             draft.community_ban = !draft.community_ban;
         }
-        if let (Some(owned), Some(joined)) =
-            (&community.owned_chat_ids, &community.joined_chat_ids)
+        if let (Some(owned), Some(joined)) = (&community.owned_chat_ids, &community.joined_chat_ids)
         {
             let affected = owned.len() + joined.len();
             if affected > 0 {
@@ -346,10 +342,7 @@ struct GroupHeader<'a> {
     expanded: bool,
 }
 
-fn group_header(
-    ui: &mut Ui,
-    header: GroupHeader<'_>,
-) -> GroupHeaderClick {
+fn group_header(ui: &mut Ui, header: GroupHeader<'_>) -> GroupHeaderClick {
     let GroupHeader {
         id,
         label: label_text,
@@ -543,11 +536,13 @@ fn checkbox_row(
     );
     child.add(
         egui::Label::new(
-            egui::RichText::new(label_text).size(13.0).color(if enabled {
-                theme::text_primary()
-            } else {
-                theme::text_faint()
-            }),
+            egui::RichText::new(label_text)
+                .size(13.0)
+                .color(if enabled {
+                    theme::text_primary()
+                } else {
+                    theme::text_faint()
+                }),
         )
         .truncate(),
     );
@@ -814,11 +809,7 @@ pub(super) fn render_pin(
         "PinnedMessage",
         420.0,
         |ui| {
-            note(
-                &mut *ui,
-                "PinMessageAlertChat",
-                theme::text_muted(),
-            );
+            note(&mut *ui, "PinMessageAlertChat", theme::text_muted());
             ui.add_space(12.0);
             let _ = settings_kit::switch_card(
                 &mut *ui,
@@ -916,7 +907,11 @@ pub(super) fn render_report(
                 -1.0,
             );
             if submitted.get() && draft.reason.is_none() {
-                note(&mut *ui, "own.common.please_choose_a_report_reason", theme::error());
+                note(
+                    &mut *ui,
+                    "own.common.please_choose_a_report_reason",
+                    theme::error(),
+                );
             }
         },
         Some(|ui: &mut Ui| -> ModalChoice {

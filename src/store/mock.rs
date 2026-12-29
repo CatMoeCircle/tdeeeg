@@ -422,14 +422,7 @@ pub fn mock_contacts() -> Vec<ContactItem> {
             false,
             "最近在线 昨天",
         ),
-        contact(
-            3008,
-            "测试用户H",
-            None,
-            5,
-            false,
-            "最近在线 1 小时前",
-        ),
+        contact(3008, "测试用户H", None, 5, false, "最近在线 1 小时前"),
         contact(3009, "测试群主", Some("demo_owner"), 3, true, "Online"),
         contact(3010, "测试管理员", Some("demo_admin"), 6, true, "Online"),
         contact(
@@ -635,9 +628,7 @@ pub fn mock_member_tags(chat_id: i64) -> Option<super::member_tags::ChatMemberTa
         }),
         _ => return None,
     };
-    Some(super::member_tags::ChatMemberTags::from_chat_administrators(
-        &admins,
-    ))
+    Some(super::member_tags::ChatMemberTags::from_chat_administrators(&admins))
 }
 
 /// 示例数据构建：为测试会话灌入群 / 频道成员身份与关联信息（仅 demo）。
@@ -648,7 +639,8 @@ pub fn mock_member_tags(chat_id: i64) -> Option<super::member_tags::ChatMemberTa
 pub fn seed_demo_memberships(membership: &mut super::membership::MembershipStore) {
     use serde_json::json;
     let member = json!({ "@type": "chatMemberStatusMember" });
-    let creator = json!({ "@type": "chatMemberStatusCreator", "is_member": true, "is_anonymous": false });
+    let creator =
+        json!({ "@type": "chatMemberStatusCreator", "is_member": true, "is_anonymous": false });
     let admin = json!({
         "@type": "chatMemberStatusAdministrator",
         "can_be_edited": false,
@@ -717,69 +709,244 @@ pub fn mock_messages(chat_id: i64) -> Vec<MessageView> {
 fn catalog_messages(chat_id: i64, base: i64) -> Vec<MessageView> {
     match chat_id {
         1001 => vec![
-            message(1, true, "own.common.me", "【收藏夹】自己发送的测试消息", base),
-            message(2, true, "own.common.me", "【收藏夹】自己发送的第二条测试消息", base + 30),
-            message(3, true, "own.common.me", "【收藏夹】置顶 / 转发 / 文件入口测试", base + 60),
+            message(
+                1,
+                true,
+                "own.common.me",
+                "【收藏夹】自己发送的测试消息",
+                base,
+            ),
+            message(
+                2,
+                true,
+                "own.common.me",
+                "【收藏夹】自己发送的第二条测试消息",
+                base + 30,
+            ),
+            message(
+                3,
+                true,
+                "own.common.me",
+                "【收藏夹】置顶 / 转发 / 文件入口测试",
+                base + 60,
+            ),
         ],
         1002 => vec![
             message(11, false, "测试用户A", "【私聊】收到的文本消息", base),
-            message(12, true, "own.common.me", "【私聊】自己发送的文本消息", base + 40),
+            message(
+                12,
+                true,
+                "own.common.me",
+                "【私聊】自己发送的文本消息",
+                base + 40,
+            ),
             voice_msg(13, false, "测试用户A", 6, base + 80),
-            photo_msg(14, false, "测试用户A", "【私聊】带说明的图片消息", 900, 600, 0, base + 120),
+            photo_msg(
+                14,
+                false,
+                "测试用户A",
+                "【私聊】带说明的图片消息",
+                900,
+                600,
+                0,
+                base + 120,
+            ),
         ],
         1003 => vec![
             message(21, false, "陌生人用户", "【陌生人】第一条测试消息", base),
-            message(22, true, "own.common.me", "【陌生人】顶部操作栏与资料卡测试", base + 40),
+            message(
+                22,
+                true,
+                "own.common.me",
+                "【陌生人】顶部操作栏与资料卡测试",
+                base + 40,
+            ),
         ],
         1004 => vec![
-            message(31, false, "已注销用户", "【已注销账号】历史消息仍可查看", base),
-            message(32, true, "own.common.me", "【已注销账号】底栏不再显示输入框", base + 40),
+            message(
+                31,
+                false,
+                "已注销用户",
+                "【已注销账号】历史消息仍可查看",
+                base,
+            ),
+            message(
+                32,
+                true,
+                "own.common.me",
+                "【已注销账号】底栏不再显示输入框",
+                base + 40,
+            ),
         ],
         1006 => vec![
-            message(41, false, "测试机器人", "【机器人】发送 /help 查看命令，/keyboard 显示内联键盘", base),
+            message(
+                41,
+                false,
+                "测试机器人",
+                "【机器人】发送 /help 查看命令，/keyboard 显示内联键盘",
+                base,
+            ),
             message(42, true, "own.common.me", "【机器人】/help", base + 40),
-            message(43, false, "测试机器人", "【机器人】命令列表：/start /help /keyboard /cards /status", base + 80),
+            message(
+                43,
+                false,
+                "测试机器人",
+                "【机器人】命令列表：/start /help /keyboard /cards /status",
+                base + 80,
+            ),
         ],
         1007 => vec![
-            message(51, false, "测试用户G", "【秘密聊天】端到端加密测试消息", base),
-            message(52, true, "own.common.me", "【秘密聊天】已开启自动删除计时", base + 30),
+            message(
+                51,
+                false,
+                "测试用户G",
+                "【秘密聊天】端到端加密测试消息",
+                base,
+            ),
+            message(
+                52,
+                true,
+                "own.common.me",
+                "【秘密聊天】已开启自动删除计时",
+                base + 30,
+            ),
         ],
         1008 => vec![
             message(61, false, "测试用户B", "【普通群组】成员发送的消息", base),
-            message(62, true, "own.common.me", "【普通群组】自己发送的消息", base + 40),
-            message(63, false, "测试用户C", "【普通群组】其他成员发送的消息", base + 80),
+            message(
+                62,
+                true,
+                "own.common.me",
+                "【普通群组】自己发送的消息",
+                base + 40,
+            ),
+            message(
+                63,
+                false,
+                "测试用户C",
+                "【普通群组】其他成员发送的消息",
+                base + 80,
+            ),
         ],
         1009 => vec![
-            message(71, false, "测试用户C", "【自建群组】我是群主（创建者）", base),
-            message(72, true, "own.common.me", "【自建群组】群主可管理群组", base + 40),
+            message(
+                71,
+                false,
+                "测试用户C",
+                "【自建群组】我是群主（创建者）",
+                base,
+            ),
+            message(
+                72,
+                true,
+                "own.common.me",
+                "【自建群组】群主可管理群组",
+                base + 40,
+            ),
         ],
         1010 => vec![
-            message(81, false, "测试群主", "【超级群主】我是群主（创建者）", base),
-            message(82, false, "测试管理员", "【超级群主】管理员消息带管理员标签", base + 50),
-            message(83, false, "测试成员", "【超级群主】普通成员消息", base + 100),
+            message(
+                81,
+                false,
+                "测试群主",
+                "【超级群主】我是群主（创建者）",
+                base,
+            ),
+            message(
+                82,
+                false,
+                "测试管理员",
+                "【超级群主】管理员消息带管理员标签",
+                base + 50,
+            ),
+            message(
+                83,
+                false,
+                "测试成员",
+                "【超级群主】普通成员消息",
+                base + 100,
+            ),
         ],
         1011 => vec![
             message(91, false, "测试成员", "【管理员】普通成员消息", base),
-            message(92, true, "own.common.me", "【管理员】我拥有管理员权限，可以直接发言", base + 40),
-            message(93, false, "测试用户C", "【管理员】管理员操作测试", base + 80),
+            message(
+                92,
+                true,
+                "own.common.me",
+                "【管理员】我拥有管理员权限，可以直接发言",
+                base + 40,
+            ),
+            message(
+                93,
+                false,
+                "测试用户C",
+                "【管理员】管理员操作测试",
+                base + 80,
+            ),
         ],
         1012 => vec![
-            message(101, false, "频道 · 已订阅（只读）", "【已订阅频道】频道帖文 1：只读成员不能发言", base),
-            message(102, false, "频道 · 已订阅（只读）", "【已订阅频道】频道帖文 2：底栏显示静音操作", base + 60),
+            message(
+                101,
+                false,
+                "频道 · 已订阅（只读）",
+                "【已订阅频道】频道帖文 1：只读成员不能发言",
+                base,
+            ),
+            message(
+                102,
+                false,
+                "频道 · 已订阅（只读）",
+                "【已订阅频道】频道帖文 2：底栏显示静音操作",
+                base + 60,
+            ),
         ],
         1013 => vec![
-            message(111, false, "频道 · 未订阅（可加入）", "【未订阅频道】公开历史消息可预览", base),
-            message(112, false, "频道 · 未订阅（可加入）", "【未订阅频道】底栏显示 JOIN 与直通消息入口", base + 60),
+            message(
+                111,
+                false,
+                "频道 · 未订阅（可加入）",
+                "【未订阅频道】公开历史消息可预览",
+                base,
+            ),
+            message(
+                112,
+                false,
+                "频道 · 未订阅（可加入）",
+                "【未订阅频道】底栏显示 JOIN 与直通消息入口",
+                base + 60,
+            ),
         ],
-        1014 => vec![
-            message(121, false, "频道 · 需申请加入", "【需申请加入】加入申请需管理员批准", base),
-        ],
+        1014 => vec![message(
+            121,
+            false,
+            "频道 · 需申请加入",
+            "【需申请加入】加入申请需管理员批准",
+            base,
+        )],
         1015 => vec![
-            message(131, false, "频道 · 我创建的（创建者）", "【自建频道】我是创建者，可发布频道消息", base),
-            message(132, true, "own.common.me", "【自建频道】创建者视角的测试消息", base + 40),
+            message(
+                131,
+                false,
+                "频道 · 我创建的（创建者）",
+                "【自建频道】我是创建者，可发布频道消息",
+                base,
+            ),
+            message(
+                132,
+                true,
+                "own.common.me",
+                "【自建频道】创建者视角的测试消息",
+                base + 40,
+            ),
         ],
         1016 => {
-            let mut post = message(141, false, "频道 · 已关联讨论组（创建者）", "【关联频道】该频道已关联讨论组，帖子下方显示评论入口", base);
+            let mut post = message(
+                141,
+                false,
+                "频道 · 已关联讨论组（创建者）",
+                "【关联频道】该频道已关联讨论组，帖子下方显示评论入口",
+                base,
+            );
             post.channel_post = true;
             post.reply_info = Some(crate::store::models::ReplyInfoView {
                 reply_count: 3,
@@ -788,51 +955,165 @@ fn catalog_messages(chat_id: i64, base: i64) -> Vec<MessageView> {
             vec![post]
         }
         1017 => vec![
-            message(151, false, "测试管理员", "【关联讨论组】讨论组已关联频道", base),
-            message(152, false, "测试群主", "【关联讨论组】我是群主（创建者）", base + 50),
-            message(153, false, "测试成员", "【关联讨论组】评论消息会同步到频道", base + 100),
+            message(
+                151,
+                false,
+                "测试管理员",
+                "【关联讨论组】讨论组已关联频道",
+                base,
+            ),
+            message(
+                152,
+                false,
+                "测试群主",
+                "【关联讨论组】我是群主（创建者）",
+                base + 50,
+            ),
+            message(
+                153,
+                false,
+                "测试成员",
+                "【关联讨论组】评论消息会同步到频道",
+                base + 100,
+            ),
         ],
         1018 => vec![
-            message(161, false, "频道 · 开启直通消息", "【直通消息】频道已开启直通消息入口", base),
-            message(162, false, "频道 · 开启直通消息", "【直通消息】可从频道底部发起与频道管理员的私信话题", base + 60),
+            message(
+                161,
+                false,
+                "频道 · 开启直通消息",
+                "【直通消息】频道已开启直通消息入口",
+                base,
+            ),
+            message(
+                162,
+                false,
+                "频道 · 开启直通消息",
+                "【直通消息】可从频道底部发起与频道管理员的私信话题",
+                base + 60,
+            ),
         ],
-        1019 => vec![
-            message(171, false, "测试用户G", "【已屏蔽】被屏蔽用户的历史消息", base),
-        ],
+        1019 => vec![message(
+            171,
+            false,
+            "测试用户G",
+            "【已屏蔽】被屏蔽用户的历史消息",
+            base,
+        )],
         1201 => vec![
-            message(181, false, "测试用户D", "【话题群 · 列表模式】话题在对话列表中展开", base),
-            message(182, true, "own.common.me", "【话题群 · 列表模式】点击话题进入对应消息流", base + 40),
+            message(
+                181,
+                false,
+                "测试用户D",
+                "【话题群 · 列表模式】话题在对话列表中展开",
+                base,
+            ),
+            message(
+                182,
+                true,
+                "own.common.me",
+                "【话题群 · 列表模式】点击话题进入对应消息流",
+                base + 40,
+            ),
         ],
         1202 => vec![
-            message(191, false, "测试用户C", "【话题群 · 标签栏模式】对话页显示话题标签栏", base),
-            message(192, true, "own.common.me", "【话题群 · 标签栏模式】切换话题筛选", base + 40),
+            message(
+                191,
+                false,
+                "测试用户C",
+                "【话题群 · 标签栏模式】对话页显示话题标签栏",
+                base,
+            ),
+            message(
+                192,
+                true,
+                "own.common.me",
+                "【话题群 · 标签栏模式】切换话题筛选",
+                base + 40,
+            ),
         ],
         1203 => vec![
-            message(201, false, "测试用户B", "【话题群 · 侧边栏模式】对话页右侧显示话题侧边栏", base),
-            message(202, true, "own.common.me", "【话题群 · 侧边栏模式】点击话题打开对应消息流", base + 40),
+            message(
+                201,
+                false,
+                "测试用户B",
+                "【话题群 · 侧边栏模式】对话页右侧显示话题侧边栏",
+                base,
+            ),
+            message(
+                202,
+                true,
+                "own.common.me",
+                "【话题群 · 侧边栏模式】点击话题打开对应消息流",
+                base + 40,
+            ),
         ],
         1204 => vec![
-            message(211, false, "访客用户A", "【频道直通消息】给频道发送的私信话题", base),
-            message(212, true, "own.common.me", "【频道直通消息】管理员回复访客的私信话题", base + 40),
+            message(
+                211,
+                false,
+                "访客用户A",
+                "【频道直通消息】给频道发送的私信话题",
+                base,
+            ),
+            message(
+                212,
+                true,
+                "own.common.me",
+                "【频道直通消息】管理员回复访客的私信话题",
+                base + 40,
+            ),
         ],
         2001 => vec![
             message(301, false, "测试用户A", "【归档】普通群组消息", base),
-            message(302, true, "own.common.me", "【归档】已归档会话的消息", base + 30),
+            message(
+                302,
+                true,
+                "own.common.me",
+                "【归档】已归档会话的消息",
+                base + 30,
+            ),
         ],
-        2002 => vec![
-            message(311, false, "归档 · 已静音频道", "【归档】已静音频道消息", base),
-        ],
-        2003 => vec![
-            message(321, false, "测试机器人", "【归档】机器人提醒消息", base),
-        ],
+        2002 => vec![message(
+            311,
+            false,
+            "归档 · 已静音频道",
+            "【归档】已静音频道消息",
+            base,
+        )],
+        2003 => vec![message(
+            321,
+            false,
+            "测试机器人",
+            "【归档】机器人提醒消息",
+            base,
+        )],
         2004 => vec![
             message(331, false, "测试用户F", "【归档】私聊消息", base),
-            message(332, true, "own.common.me", "【归档】自己发送的私聊消息", base + 30),
+            message(
+                332,
+                true,
+                "own.common.me",
+                "【归档】自己发送的私聊消息",
+                base + 30,
+            ),
         ],
         _ => vec![
             message(9001, false, "测试用户A", "【测试】通用会话消息 1", base),
-            message(9002, true, "own.common.me", "【测试】通用会话消息 2", base + 30),
-            message(9003, false, "测试用户B", "【测试】通用会话消息 3", base + 60),
+            message(
+                9002,
+                true,
+                "own.common.me",
+                "【测试】通用会话消息 2",
+                base + 30,
+            ),
+            message(
+                9003,
+                false,
+                "测试用户B",
+                "【测试】通用会话消息 3",
+                base + 60,
+            ),
         ],
     }
 }
@@ -1084,11 +1365,35 @@ fn community_service_message(id: i64, community_id: i64, date: i64) -> MessageVi
 pub fn mock_comment_thread(root_id: i64) -> Vec<MessageView> {
     let base = crate::store::models::unix_now() - 600;
     let mut comments = vec![
-        message(root_id * 10 + 1, false, "测试用户C", "【评论】第一条测试评论", base),
-        message(root_id * 10 + 2, false, "测试用户D", "【评论】第二条测试评论（带回复）", base + 30),
-        message(root_id * 10 + 3, false, "测试用户A", "【评论】第三条测试评论", base + 60),
+        message(
+            root_id * 10 + 1,
+            false,
+            "测试用户C",
+            "【评论】第一条测试评论",
+            base,
+        ),
+        message(
+            root_id * 10 + 2,
+            false,
+            "测试用户D",
+            "【评论】第二条测试评论（带回复）",
+            base + 30,
+        ),
+        message(
+            root_id * 10 + 3,
+            false,
+            "测试用户A",
+            "【评论】第三条测试评论",
+            base + 60,
+        ),
     ];
-    let mut reply = message(root_id * 10 + 4, false, "测试用户A", "【评论】回复第二条评论", base + 90);
+    let mut reply = message(
+        root_id * 10 + 4,
+        false,
+        "测试用户A",
+        "【评论】回复第二条评论",
+        base + 90,
+    );
     reply.reply_to_id = comments[1].id;
     reply.reply_to = Some(crate::store::message::ReplyPreview {
         loading: true,
@@ -1206,16 +1511,37 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
         style: style.to_owned(),
         ..Default::default()
     };
-    let mut view = message(id, outgoing, "测试机器人", "【机器人】内联键盘按钮形态展示", date);
+    let mut view = message(
+        id,
+        outgoing,
+        "测试机器人",
+        "【机器人】内联键盘按钮形态展示",
+        date,
+    );
     view.inline_keyboard = vec![
         vec![button("URL 按钮", "", "inlineKeyboardButtonTypeUrl", 0)],
         vec![
             button("默认回调", "", "inlineKeyboardButtonTypeCallback", 0),
-            button("主要按钮", "buttonStylePrimary", "inlineKeyboardButtonTypeCallback", 0),
+            button(
+                "主要按钮",
+                "buttonStylePrimary",
+                "inlineKeyboardButtonTypeCallback",
+                0,
+            ),
         ],
         vec![
-            button("危险按钮", "buttonStyleDanger", "inlineKeyboardButtonTypeCallback", 0),
-            button("成功按钮", "buttonStyleSuccess", "inlineKeyboardButtonTypeCallback", 0),
+            button(
+                "危险按钮",
+                "buttonStyleDanger",
+                "inlineKeyboardButtonTypeCallback",
+                0,
+            ),
+            button(
+                "成功按钮",
+                "buttonStyleSuccess",
+                "inlineKeyboardButtonTypeCallback",
+                0,
+            ),
         ],
         vec![
             button("复制文本", "", "inlineKeyboardButtonTypeCopyText", 0),
@@ -1235,7 +1561,12 @@ fn inline_keyboard_msg(id: i64, outgoing: bool, date: i64) -> MessageView {
             long.copy_text = Some("demo://share/0000".to_owned());
             long
         }],
-        vec![button("禁用按钮", "", "inlineKeyboardButtonTypeDisabled", 0)],
+        vec![button(
+            "禁用按钮",
+            "",
+            "inlineKeyboardButtonTypeDisabled",
+            0,
+        )],
     ];
     view
 }
@@ -2416,8 +2747,16 @@ fn code_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
             preview: None,
             entities: vec![
                 entity("textEntityTypeCode", first, code_one.encode_utf16().count()),
-                entity("textEntityTypeCode", second, code_two.encode_utf16().count()),
-                entity("textEntityTypeCode", third, code_three.encode_utf16().count()),
+                entity(
+                    "textEntityTypeCode",
+                    second,
+                    code_two.encode_utf16().count(),
+                ),
+                entity(
+                    "textEntityTypeCode",
+                    third,
+                    code_three.encode_utf16().count(),
+                ),
             ],
         }),
         date,
@@ -2425,7 +2764,13 @@ fn code_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
 }
 
 /// 长尾卡片消息：RawContent 只带最小占位字段，渲染分支会退回通用卡片文案。
-fn raw_card_msg(id: i64, kind: &str, sender: &str, date: i64, data: serde_json::Value) -> MessageView {
+fn raw_card_msg(
+    id: i64,
+    kind: &str,
+    sender: &str,
+    date: i64,
+    data: serde_json::Value,
+) -> MessageView {
     msg(
         id,
         false,
@@ -2463,13 +2808,28 @@ fn formatted_text_msg(id: i64, sender: &str, date: i64) -> MessageView {
     add("剧透：", "被遮住的文字", "textEntityTypeSpoiler", "");
     add("行内代码：", "inline_code", "textEntityTypeCode", "");
     add("预格式块：", "pre block", "textEntityTypePre", "");
-    add("文本链接：", "示例链接", "textEntityTypeTextUrl", "https://example.com/formatted");
-    add("原始链接：", "https://example.com/demo", "textEntityTypeUrl", "");
+    add(
+        "文本链接：",
+        "示例链接",
+        "textEntityTypeTextUrl",
+        "https://example.com/formatted",
+    );
+    add(
+        "原始链接：",
+        "https://example.com/demo",
+        "textEntityTypeUrl",
+        "",
+    );
     add("提及：", "@demo_user_a", "textEntityTypeMention", "");
     add("标签：", "#测试标签", "textEntityTypeHashtag", "");
     add("货币：", "$DEMO", "textEntityTypeCashtag", "");
     add("命令：", "/demo_command", "textEntityTypeBotCommand", "");
-    add("邮箱：", "demo@example.com", "textEntityTypeEmailAddress", "");
+    add(
+        "邮箱：",
+        "demo@example.com",
+        "textEntityTypeEmailAddress",
+        "",
+    );
     add("电话：", "+00 000 0000", "textEntityTypePhoneNumber", "");
     msg(
         id,
@@ -2512,8 +2872,20 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     ));
 
     // 3. 普通文本；4. 回复；5. 手动引用。
-    views.push(message(3, false, "测试用户B", "【文本】普通文本消息", yesterday + 60));
-    let mut reply = message(4, false, "测试用户A", "【回复】引用上一条消息", yesterday + 120);
+    views.push(message(
+        3,
+        false,
+        "测试用户B",
+        "【文本】普通文本消息",
+        yesterday + 60,
+    ));
+    let mut reply = message(
+        4,
+        false,
+        "测试用户A",
+        "【回复】引用上一条消息",
+        yesterday + 120,
+    );
     reply.reply_to = Some(ReplyPreview {
         sender: "测试用户B".to_owned(),
         text: "【文本】普通文本消息".to_owned(),
@@ -2524,7 +2896,13 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     });
     reply.reply_to_id = 3;
     views.push(reply);
-    let mut quoted = message(5, false, "测试用户C", "【引用】手动引用多行文本", yesterday + 160);
+    let mut quoted = message(
+        5,
+        false,
+        "测试用户C",
+        "【引用】手动引用多行文本",
+        yesterday + 160,
+    );
     quoted.reply_to = Some(ReplyPreview {
         sender: "测试用户B".to_owned(),
         text: "【引用原文】第一行\n第二行\n第三行".to_owned(),
@@ -2550,7 +2928,12 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         "这里是示例摘要文字，用于验证预览卡片排版。",
         yesterday + 280,
     ));
-    views.push(date_entity_msg(9, "测试用户C", yesterday + 3600, yesterday + 320));
+    views.push(date_entity_msg(
+        9,
+        "测试用户C",
+        yesterday + 3600,
+        yesterday + 320,
+    ));
     views.push(spoiler_text_message(10, yesterday + 360));
 
     // 11. 贴纸；12. 骰子。
@@ -2565,18 +2948,48 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     }
     views.push(animated);
     views.push(dice_msg(12, false, "测试用户B", "🎲", 5, yesterday + 430));
-    views.push(member_tag_demo_message(83, "测试成员", "测试标签", yesterday + 450));
+    views.push(member_tag_demo_message(
+        83,
+        "测试成员",
+        "测试标签",
+        yesterday + 450,
+    ));
 
     // 13–18. 图片：带说明 / 无说明 / 4 张相册。
-    views.push(photo_msg(13, false, "测试用户C", "【图片】带说明文字的单张图片", 1200, 900, 0, yesterday + 500));
-    views.push(photo_msg(14, false, "测试用户C", "", 900, 1200, 0, yesterday + 540));
+    views.push(photo_msg(
+        13,
+        false,
+        "测试用户C",
+        "【图片】带说明文字的单张图片",
+        1200,
+        900,
+        0,
+        yesterday + 500,
+    ));
+    views.push(photo_msg(
+        14,
+        false,
+        "测试用户C",
+        "",
+        900,
+        1200,
+        0,
+        yesterday + 540,
+    ));
     views.push(spoiler_photo_message(82, yesterday + 555));
-    for (index, (width, height)) in [(1200, 900), (900, 1200), (1600, 900), (1000, 1000)].into_iter().enumerate() {
+    for (index, (width, height)) in [(1200, 900), (900, 1200), (1600, 900), (1000, 1000)]
+        .into_iter()
+        .enumerate()
+    {
         views.push(photo_msg(
             15 + index as i64,
             false,
             "测试用户C",
-            if index == 0 { "【相册】第一张带说明" } else { "" },
+            if index == 0 {
+                "【相册】第一张带说明"
+            } else {
+                ""
+            },
             width,
             height,
             880,
@@ -2584,9 +2997,26 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         ));
     }
     // 19. 视频（带说明）。
-    views.push(video_msg(19, false, "测试用户C", "【视频】带说明的视频消息", 1280, 720, 42, yesterday + 640));
+    views.push(video_msg(
+        19,
+        false,
+        "测试用户C",
+        "【视频】带说明的视频消息",
+        1280,
+        720,
+        42,
+        yesterday + 640,
+    ));
     // 20. 动图；21–22. 语音（转写 / 已听）；23–24. 音乐（有标题 / 无标题）；25. 圆视频。
-    views.push(animation_msg(20, false, "测试用户B", "【动图】GIF / 静音循环动画", 480, 270, yesterday + 700));
+    views.push(animation_msg(
+        20,
+        false,
+        "测试用户B",
+        "【动图】GIF / 静音循环动画",
+        480,
+        270,
+        yesterday + 700,
+    ));
     let mut voice = voice_msg(21, false, "测试用户D", 8, yesterday + 760);
     if let MessageContent::Voice(item) = &mut voice.content {
         item.transcript = Some("【语音转文字】语音消息的转写结果。".to_owned());
@@ -2597,12 +3027,38 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         item.listened = true;
     }
     views.push(listened);
-    views.push(audio_card(23, false, "测试用户F", "测试音频", "示例作者", 214, 4_800_000, "demo-audio.mp3", yesterday + 860));
-    views.push(audio_card(24, false, "测试用户C", "", "", 327, 8_400_000, "demo-voice-unnamed.mp3", yesterday + 920));
+    views.push(audio_card(
+        23,
+        false,
+        "测试用户F",
+        "测试音频",
+        "示例作者",
+        214,
+        4_800_000,
+        "demo-audio.mp3",
+        yesterday + 860,
+    ));
+    views.push(audio_card(
+        24,
+        false,
+        "测试用户C",
+        "",
+        "",
+        327,
+        8_400_000,
+        "demo-voice-unnamed.mp3",
+        yesterday + 920,
+    ));
     views.push(video_note_msg(25, false, "测试用户C", 7, yesterday + 980));
 
     // 26. 普通消息 + 回应（未知回应者数字）；27. 回应三种形态；28. 标签形态。
-    let mut note = message(26, false, "测试用户F", "【回应】带数字回应的普通消息", yesterday + 1040);
+    let mut note = message(
+        26,
+        false,
+        "测试用户F",
+        "【回应】带数字回应的普通消息",
+        yesterday + 1040,
+    );
     note.reactions = vec![Reaction {
         emoji: "🎧".to_owned(),
         count: 2,
@@ -2613,12 +3069,76 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(tag_fixture(28, "测试用户C", false, yesterday + 1140));
 
     // 29–34. 文件：单文件、归档、文件相册。
-    views.push(file_msg(29, false, "测试用户D", "测试文档.pdf", 2_450_000, 0, yesterday + 1200));
-    views.push(file_msg(30, false, "测试用户A", "测试归档.zip", 128_000_000, 0, yesterday + 1240));
-    views.push(album_file_msg(31, "测试用户D", AlbumFileSpec { name: "测试评审材料.pdf", size: 2_450_000, audio: false, duration: 0, caption: "【文件相册】第一条：文档", album_id: 890 }, yesterday + 1280));
-    views.push(album_file_msg(32, "测试用户D", AlbumFileSpec { name: "测试设计稿.fig", size: 18_600_000, audio: false, duration: 0, caption: "", album_id: 890 }, yesterday + 1285));
-    views.push(album_file_msg(33, "测试用户D", AlbumFileSpec { name: "测试录音.m4a", size: 6_200_000, audio: true, duration: 128, caption: "【文件相册】音频", album_id: 890 }, yesterday + 1290));
-    views.push(album_file_msg(34, "测试用户D", AlbumFileSpec { name: "测试素材归档.zip", size: 128_000_000, audio: false, duration: 0, caption: "", album_id: 890 }, yesterday + 1295));
+    views.push(file_msg(
+        29,
+        false,
+        "测试用户D",
+        "测试文档.pdf",
+        2_450_000,
+        0,
+        yesterday + 1200,
+    ));
+    views.push(file_msg(
+        30,
+        false,
+        "测试用户A",
+        "测试归档.zip",
+        128_000_000,
+        0,
+        yesterday + 1240,
+    ));
+    views.push(album_file_msg(
+        31,
+        "测试用户D",
+        AlbumFileSpec {
+            name: "测试评审材料.pdf",
+            size: 2_450_000,
+            audio: false,
+            duration: 0,
+            caption: "【文件相册】第一条：文档",
+            album_id: 890,
+        },
+        yesterday + 1280,
+    ));
+    views.push(album_file_msg(
+        32,
+        "测试用户D",
+        AlbumFileSpec {
+            name: "测试设计稿.fig",
+            size: 18_600_000,
+            audio: false,
+            duration: 0,
+            caption: "",
+            album_id: 890,
+        },
+        yesterday + 1285,
+    ));
+    views.push(album_file_msg(
+        33,
+        "测试用户D",
+        AlbumFileSpec {
+            name: "测试录音.m4a",
+            size: 6_200_000,
+            audio: true,
+            duration: 128,
+            caption: "【文件相册】音频",
+            album_id: 890,
+        },
+        yesterday + 1290,
+    ));
+    views.push(album_file_msg(
+        34,
+        "测试用户D",
+        AlbumFileSpec {
+            name: "测试素材归档.zip",
+            size: 128_000_000,
+            audio: false,
+            duration: 0,
+            caption: "",
+            album_id: 890,
+        },
+        yesterday + 1295,
+    ));
 
     // 35. 置顶服务消息（引用上面的文件消息）。
     let mut pin = service_msg_with(
@@ -2640,7 +3160,12 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
 
     // 36. 服务消息 + 回应；37. 富文本棋盘按钮；38. 富文本轮播。
     views.push(service_with_reaction(36, yesterday + 1420));
-    views.push(rich_chess_buttons_msg(37, false, "测试机器人", yesterday + 1480));
+    views.push(rich_chess_buttons_msg(
+        37,
+        false,
+        "测试机器人",
+        yesterday + 1480,
+    ));
     views.push(rich_slideshow_fixture(38, "测试频道", yesterday + 1560));
 
     // 39–41. 壁纸服务消息（同款提示 / 渐变卡片 / 照片卡片）；42. 换头像；43. 社区卡片。
@@ -2648,7 +3173,11 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
     views.push(wallpaper_card_message(40, "测试用户D", yesterday + 1680));
     views.push(wallpaper_photo_message(41, "测试用户D", yesterday + 1740));
     views.push(avatar_change_message(42, "测试用户D", yesterday + 1800));
-    views.push(community_service_message(43, DEMO_COMMUNITY_ID, yesterday + 1860));
+    views.push(community_service_message(
+        43,
+        DEMO_COMMUNITY_ID,
+        yesterday + 1860,
+    ));
 
     // ── 今天：联系人 / 位置 / 投票 / 通话 / 清单 / 长尾卡片 ───────────────
     views.push(service_msg_with(
@@ -2659,37 +3188,184 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
         serde_json::json!({ "@type": "messageChatChangeTitle", "title": "全部消息展示" }),
         today,
     ));
-    let mut edited = message(45, false, "测试用户B", "【已编辑】这条消息被编辑过", today + 40);
+    let mut edited = message(
+        45,
+        false,
+        "测试用户B",
+        "【已编辑】这条消息被编辑过",
+        today + 40,
+    );
     edited.edited = true;
     views.push(edited);
-    views.push(message(46, true, "own.common.me", "【自己发送】右对齐的测试消息", today + 80));
+    views.push(message(
+        46,
+        true,
+        "own.common.me",
+        "【自己发送】右对齐的测试消息",
+        today + 80,
+    ));
 
-    let mut contact = contact_card(47, false, "测试用户C", "测试名片用户", "+00 000 0000", DEMO_CONTACT_CARD_USER_ID, today + 140);
+    let mut contact = contact_card(
+        47,
+        false,
+        "测试用户C",
+        "测试名片用户",
+        "+00 000 0000",
+        DEMO_CONTACT_CARD_USER_ID,
+        today + 140,
+    );
     if let MessageContent::Contact(item) = &mut contact.content {
         item.background_emoji = Some(DEMO_REPLY_PATTERN_EMOJI_ID);
     }
     views.push(contact);
-    views.push(contact_card(48, false, "测试用户D", "测试联系人", "", 0, today + 180));
+    views.push(contact_card(
+        48,
+        false,
+        "测试用户D",
+        "测试联系人",
+        "",
+        0,
+        today + 180,
+    ));
 
     // 位置：普通位置 / 实时位置 / 地点（坐标与地址均为占位）。
-    views.push(place_card(49, false, "测试用户C", PlaceSpec { kind: LocationKind::Location, title: "", address: "", latitude: 30.0, longitude: 120.0, live_period: 0 }, today + 240));
-    views.push(place_card(50, false, "测试用户C", PlaceSpec { kind: LocationKind::LiveLocation, title: "", address: "", latitude: 30.001, longitude: 120.001, live_period: 7200 }, today + 300));
-    views.push(place_card(51, false, "测试用户C", PlaceSpec { kind: LocationKind::Venue, title: "测试场所（虚构）", address: "示例路 1 号", latitude: 30.002, longitude: 120.002, live_period: 0 }, today + 360));
+    views.push(place_card(
+        49,
+        false,
+        "测试用户C",
+        PlaceSpec {
+            kind: LocationKind::Location,
+            title: "",
+            address: "",
+            latitude: 30.0,
+            longitude: 120.0,
+            live_period: 0,
+        },
+        today + 240,
+    ));
+    views.push(place_card(
+        50,
+        false,
+        "测试用户C",
+        PlaceSpec {
+            kind: LocationKind::LiveLocation,
+            title: "",
+            address: "",
+            latitude: 30.001,
+            longitude: 120.001,
+            live_period: 7200,
+        },
+        today + 300,
+    ));
+    views.push(place_card(
+        51,
+        false,
+        "测试用户C",
+        PlaceSpec {
+            kind: LocationKind::Venue,
+            title: "测试场所（虚构）",
+            address: "示例路 1 号",
+            latitude: 30.002,
+            longitude: 120.002,
+            live_period: 0,
+        },
+        today + 360,
+    ));
 
     // 投票：普通 / 测验 / 带描述与媒体。
-    views.push(poll_card(52, false, "测试用户D", PollSpec { question: "【投票】普通投票", options: &[("选项 A", 5, 45, false, false), ("选项 B", 3, 27, true, false), ("选项 C", 2, 18, false, false), ("选项 D", 1, 10, false, false)], total_voters: 11, closed: false, anonymous: true, kind: "pollTypeRegular" }, today + 420));
-    views.push(poll_card(53, false, "测试用户C", PollSpec { question: "【投票】测验模式（单选）", options: &[("选项 A", 2, 20, true, false), ("选项 B", 6, 60, false, true), ("选项 C", 2, 20, false, false)], total_voters: 10, closed: true, anonymous: false, kind: "pollTypeQuiz" }, today + 480));
+    views.push(poll_card(
+        52,
+        false,
+        "测试用户D",
+        PollSpec {
+            question: "【投票】普通投票",
+            options: &[
+                ("选项 A", 5, 45, false, false),
+                ("选项 B", 3, 27, true, false),
+                ("选项 C", 2, 18, false, false),
+                ("选项 D", 1, 10, false, false),
+            ],
+            total_voters: 11,
+            closed: false,
+            anonymous: true,
+            kind: "pollTypeRegular",
+        },
+        today + 420,
+    ));
+    views.push(poll_card(
+        53,
+        false,
+        "测试用户C",
+        PollSpec {
+            question: "【投票】测验模式（单选）",
+            options: &[
+                ("选项 A", 2, 20, true, false),
+                ("选项 B", 6, 60, false, true),
+                ("选项 C", 2, 20, false, false),
+            ],
+            total_voters: 10,
+            closed: true,
+            anonymous: false,
+            kind: "pollTypeQuiz",
+        },
+        today + 480,
+    ));
 
     // 通话：未接 / 拨出语音 / 呼入视频。
-    views.push(call_card(54, false, "测试用户F", false, 0, "callDiscardReasonMissed", today + 540));
-    views.push(call_card(55, true, "own.common.me", false, 332, "callDiscardReasonHungUp", today + 600));
-    views.push(call_card(56, false, "测试用户D", true, 65, "callDiscardReasonHungUp", today + 660));
+    views.push(call_card(
+        54,
+        false,
+        "测试用户F",
+        false,
+        0,
+        "callDiscardReasonMissed",
+        today + 540,
+    ));
+    views.push(call_card(
+        55,
+        true,
+        "own.common.me",
+        false,
+        332,
+        "callDiscardReasonHungUp",
+        today + 600,
+    ));
+    views.push(call_card(
+        56,
+        false,
+        "测试用户D",
+        true,
+        65,
+        "callDiscardReasonHungUp",
+        today + 660,
+    ));
 
     // 57. 置顶服务消息 + 权限/主题/自动删除等基础服务消息。
-    views.push(service_msg_with(57, "测试用户A", 3001, false, serde_json::json!({ "@type": "messagePinMessage", "message_id": 44 }), today + 720));
-    views.push(service_msg_with(58, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageChatSetTheme", "theme_name": "测试主题" }), today + 780));
+    views.push(service_msg_with(
+        57,
+        "测试用户A",
+        3001,
+        false,
+        serde_json::json!({ "@type": "messagePinMessage", "message_id": 44 }),
+        today + 720,
+    ));
+    views.push(service_msg_with(
+        58,
+        "测试用户A",
+        3001,
+        false,
+        serde_json::json!({ "@type": "messageChatSetTheme", "theme_name": "测试主题" }),
+        today + 780,
+    ));
     views.push(service_msg_with(59, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageChatSetMessageAutoDeleteTime", "message_auto_delete_time": 604800 }), today + 840));
-    views.push(service_msg_with(60, "测试用户A", 3001, false, serde_json::json!({ "@type": "messageScreenshotTaken" }), today + 900));
+    views.push(service_msg_with(
+        60,
+        "测试用户A",
+        3001,
+        false,
+        serde_json::json!({ "@type": "messageScreenshotTaken" }),
+        today + 900,
+    ));
 
     // 61. 清单；62. 行内代码（原 63 引用块样例已移除，编号 64+ 保持不变）。
     views.push(checklist_msg(61, "测试用户C", today + 960));
@@ -2697,25 +3373,76 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
 
     // 64–79. 长尾卡片：RawContent 的全部通用形态（字段只给占位，缺失走通用摘要）。
     let raw_cases: [(&str, serde_json::Value); 16] = [
-        ("messageWidget", serde_json::json!({ "@type": "messageWidget", "url": "https://example.com/widget", "title": "示例网页小部件" })),
+        (
+            "messageWidget",
+            serde_json::json!({ "@type": "messageWidget", "url": "https://example.com/widget", "title": "示例网页小部件" }),
+        ),
         ("messageGift", serde_json::json!({ "@type": "messageGift" })),
-        ("messageUpgradedGift", serde_json::json!({ "@type": "messageUpgradedGift" })),
-        ("messageGiveaway", serde_json::json!({ "@type": "messageGiveaway" })),
-        ("messageGiveawayCreated", serde_json::json!({ "@type": "messageGiveawayCreated" })),
-        ("messageGiveawayCompleted", serde_json::json!({ "@type": "messageGiveawayCompleted" })),
-        ("messageGiveawayWinners", serde_json::json!({ "@type": "messageGiveawayWinners" })),
-        ("messageGiveawayPrizeStars", serde_json::json!({ "@type": "messageGiveawayPrizeStars" })),
-        ("messagePaidMedia", serde_json::json!({ "@type": "messagePaidMedia" })),
-        ("messageInvoice", serde_json::json!({ "@type": "messageInvoice", "title": "测试账单", "description": "示例账单说明", "total_amount": 100, "currency": "USD" })),
-        ("messageRefundedUpgradedGift", serde_json::json!({ "@type": "messageRefundedUpgradedGift" })),
-        ("messageTonWalletTransfer", serde_json::json!({ "@type": "messageTonWalletTransfer" })),
-        ("messageGame", serde_json::json!({ "@type": "messageGame", "title": "测试游戏" })),
-        ("messageGameScore", serde_json::json!({ "@type": "messageGameScore" })),
-        ("messageStory", serde_json::json!({ "@type": "messageStory" })),
-        ("messageUnsupported", serde_json::json!({ "@type": "messageUnsupported" })),
+        (
+            "messageUpgradedGift",
+            serde_json::json!({ "@type": "messageUpgradedGift" }),
+        ),
+        (
+            "messageGiveaway",
+            serde_json::json!({ "@type": "messageGiveaway" }),
+        ),
+        (
+            "messageGiveawayCreated",
+            serde_json::json!({ "@type": "messageGiveawayCreated" }),
+        ),
+        (
+            "messageGiveawayCompleted",
+            serde_json::json!({ "@type": "messageGiveawayCompleted" }),
+        ),
+        (
+            "messageGiveawayWinners",
+            serde_json::json!({ "@type": "messageGiveawayWinners" }),
+        ),
+        (
+            "messageGiveawayPrizeStars",
+            serde_json::json!({ "@type": "messageGiveawayPrizeStars" }),
+        ),
+        (
+            "messagePaidMedia",
+            serde_json::json!({ "@type": "messagePaidMedia" }),
+        ),
+        (
+            "messageInvoice",
+            serde_json::json!({ "@type": "messageInvoice", "title": "测试账单", "description": "示例账单说明", "total_amount": 100, "currency": "USD" }),
+        ),
+        (
+            "messageRefundedUpgradedGift",
+            serde_json::json!({ "@type": "messageRefundedUpgradedGift" }),
+        ),
+        (
+            "messageTonWalletTransfer",
+            serde_json::json!({ "@type": "messageTonWalletTransfer" }),
+        ),
+        (
+            "messageGame",
+            serde_json::json!({ "@type": "messageGame", "title": "测试游戏" }),
+        ),
+        (
+            "messageGameScore",
+            serde_json::json!({ "@type": "messageGameScore" }),
+        ),
+        (
+            "messageStory",
+            serde_json::json!({ "@type": "messageStory" }),
+        ),
+        (
+            "messageUnsupported",
+            serde_json::json!({ "@type": "messageUnsupported" }),
+        ),
     ];
     for (index, (kind, data)) in raw_cases.into_iter().enumerate() {
-        views.push(raw_card_msg(64 + index as i64, kind, "测试机器人", today + 1140 + index as i64 * 30, data));
+        views.push(raw_card_msg(
+            64 + index as i64,
+            kind,
+            "测试机器人",
+            today + 1140 + index as i64 * 30,
+            data,
+        ));
     }
 
     // 80. 带媒体的投票（选择界面）：图片 / 位置 / 链接 / 纯文字选项。
@@ -2749,7 +3476,8 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
             photo: Some(crate::store::models::AvatarPhoto {
                 file_id: 0,
                 local_path: Some(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("assets/app/icon-512.png"),
                 ),
                 ..Default::default()
             }),
@@ -2763,7 +3491,8 @@ fn demo_showcase(base: i64) -> Vec<MessageView> {
             photo: Some(crate::store::models::AvatarPhoto {
                 file_id: 0,
                 local_path: Some(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("assets/app/icon-512.png"),
                 ),
                 ..Default::default()
             }),

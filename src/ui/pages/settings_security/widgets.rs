@@ -153,13 +153,9 @@ pub(super) fn list_row(
     let text_max = (width - left_pad - right_pad).max(60.0);
     // 标题 / 副标题都按可用宽度自动换行，行高取传入高度与内容高度的较大值。
     let title_g = widgets::wrap_galley(ui, title, 14.0, theme::text_primary(), text_max);
-    let sub_g = (!subtitle.is_empty()).then(|| {
-        widgets::wrap_galley(ui, subtitle, 12.0, theme::text_faint(), text_max)
-    });
-    let text_h = title_g.size().y
-        + sub_g
-            .as_ref()
-            .map_or(0.0, |galley| 3.0 + galley.size().y);
+    let sub_g = (!subtitle.is_empty())
+        .then(|| widgets::wrap_galley(ui, subtitle, 12.0, theme::text_faint(), text_max));
+    let text_h = title_g.size().y + sub_g.as_ref().map_or(0.0, |galley| 3.0 + galley.size().y);
     let height = height.max(text_h + 20.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     if clickable && resp.hovered() {
@@ -176,12 +172,7 @@ pub(super) fn list_row(
         x += 32.0;
     }
     let top = rect.center().y - text_h * 0.5;
-    widgets::paint_wrapped(
-        ui,
-        Pos2::new(x, top),
-        &title_g,
-        theme::text_primary(),
-    );
+    widgets::paint_wrapped(ui, Pos2::new(x, top), &title_g, theme::text_primary());
     if let Some(g) = &sub_g {
         widgets::paint_wrapped(
             ui,
@@ -219,12 +210,7 @@ pub(super) fn privacy_row(ui: &mut Ui, label: &str, summary: &str, premium: bool
     }
     let x = rect.left() + 16.0;
     let top = rect.center().y - text_h * 0.5;
-    let w = widgets::paint_wrapped(
-        ui,
-        Pos2::new(x, top),
-        &label_g,
-        theme::text_primary(),
-    );
+    let w = widgets::paint_wrapped(ui, Pos2::new(x, top), &label_g, theme::text_primary());
     if premium {
         // Premium 专属设置用 Telegram 符号字体的锁形图标。
         crate::ui::components::telegram_symbols::paint_symbol(
@@ -501,6 +487,10 @@ pub(super) fn ttl_duration(days: u32) -> String {
         180 => crate::i18n::tr_owned("own.common.6_months"),
         365 => crate::i18n::tr_owned("own.legacy.1_year"),
         730 => crate::i18n::tr_owned("own.legacy.2_years"),
-        other => crate::i18n::tr_owned("own.legacy.other_days").replacen("{other}", &other.to_string(), 1),
+        other => crate::i18n::tr_owned("own.legacy.other_days").replacen(
+            "{other}",
+            &other.to_string(),
+            1,
+        ),
     }
 }

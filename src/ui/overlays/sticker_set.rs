@@ -99,7 +99,9 @@ fn sticker_from_json(sticker: &Value) -> Option<StickerSetSticker> {
     if file_id <= 0 {
         return None;
     }
-    let thumb_file = sticker.pointer("/thumbnail/file").filter(|file| !file.is_null());
+    let thumb_file = sticker
+        .pointer("/thumbnail/file")
+        .filter(|file| !file.is_null());
     let thumb_file_id = thumb_file
         .and_then(|file| crate::store::models::int_field(file, "id"))
         .unwrap_or(0) as i32;
@@ -136,16 +138,9 @@ fn sticker_from_json(sticker: &Value) -> Option<StickerSetSticker> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StickerSetAction {
     Close,
-    ToggleInstalled {
-        set_id: i64,
-        install: bool,
-    },
-    Share {
-        set_id: i64,
-    },
-    CopyLink {
-        set_id: i64,
-    },
+    ToggleInstalled { set_id: i64, install: bool },
+    Share { set_id: i64 },
+    CopyLink { set_id: i64 },
 }
 
 /// 贴纸包详情弹窗的 UI 状态。App 负责把 TDLib 回包写进这里。
@@ -227,7 +222,10 @@ impl StickerSetUi {
         self.set_rev = self.set_rev.wrapping_add(1);
         self.busy = true;
         self.error = None;
-        Some(format!("sticker_dialog_set:{}:{}", self.set_id, self.set_rev))
+        Some(format!(
+            "sticker_dialog_set:{}:{}",
+            self.set_id, self.set_rev
+        ))
     }
 
     pub fn apply_set(&mut self, set_id: i64, rev: u64, data: StickerSetData) {
@@ -444,7 +442,11 @@ impl StickerSetUi {
     }
 
     fn open_more_menu(&mut self, ctx: &egui::Context, anchor: Rect, set_id: i64) {
-        if !self.data.as_ref().is_some_and(|data| !data.name.trim().is_empty()) {
+        if !self
+            .data
+            .as_ref()
+            .is_some_and(|data| !data.name.trim().is_empty())
+        {
             return;
         }
         self.menu_slot.borrow_mut().take();
@@ -459,9 +461,12 @@ impl StickerSetUi {
                 .icon(Icon::Share2),
             )
             .item(
-                MenuItem::new(crate::i18n::tr("CopyLink", "FragmentUsernameCopy"), move || {
-                    *copy_slot.borrow_mut() = Some(StickerSetAction::CopyLink { set_id });
-                })
+                MenuItem::new(
+                    crate::i18n::tr("CopyLink", "FragmentUsernameCopy"),
+                    move || {
+                        *copy_slot.borrow_mut() = Some(StickerSetAction::CopyLink { set_id });
+                    },
+                )
                 .icon(Icon::Link2),
             );
         self.menu.open_at_element(ctx, menu, anchor);
@@ -471,14 +476,13 @@ impl StickerSetUi {
 fn dialog_loading(ui: &mut Ui) {
     ui.add_space(24.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
-    widgets::spinner_at(
-        ui,
-        Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
-    );
+    widgets::spinner_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(28.0)));
     let text = crate::i18n::tr("Loading", "Loading");
-    let g = ui
-        .painter()
-        .layout_no_wrap(text.clone(), egui::FontId::proportional(12.0), theme::text_faint());
+    let g = ui.painter().layout_no_wrap(
+        text.clone(),
+        egui::FontId::proportional(12.0),
+        theme::text_faint(),
+    );
     ui.painter().galley(
         Pos2::new(rect.center().x - g.size().x * 0.5, rect.bottom() - 4.0),
         g,
@@ -515,20 +519,14 @@ fn paint_grid(
         for (column, item) in row.iter().enumerate() {
             let rect = Rect::from_min_size(
                 Pos2::new(
-                    row_rect.left()
-                        + column as f32 * column_w
-                        + (column_w - tile).max(0.0) * 0.5,
+                    row_rect.left() + column as f32 * column_w + (column_w - tile).max(0.0) * 0.5,
                     row_rect.top(),
                 ),
                 Vec2::splat(tile),
             );
-            if let Some(path) = paint_sticker_tile(
-                ui,
-                renderer,
-                grid_anim.as_deref_mut(),
-                item,
-                rect,
-            ) {
+            if let Some(path) =
+                paint_sticker_tile(ui, renderer, grid_anim.as_deref_mut(), item, rect)
+            {
                 let resolution = (tile * ui.ctx().pixels_per_point())
                     .round()
                     .clamp(32.0, 64.0) as u32;

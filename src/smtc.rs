@@ -1003,7 +1003,6 @@ mod imp {
             .filter(|state| state.last.has_track)
             .map(|state| state.last.title.clone())
     }
-
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "android")))]
@@ -1337,7 +1336,9 @@ mod imp {
     /// 把一份快照推给 Kotlin：标题 / 歌手 / 专辑 / 封面路径用 UTF-16 `NewString` 构造，
     /// 中文、emoji 都不会因 modified UTF-8 出错。
     fn update_session(now: &NowPlaying<'_>) -> Result<(), String> {
-        let cover = now.cover_path.map(|path| path.to_string_lossy().into_owned());
+        let cover = now
+            .cover_path
+            .map(|path| path.to_string_lossy().into_owned());
         with_env(|env, functions| unsafe {
             let get_static = functions
                 .GetStaticMethodID
@@ -1360,20 +1361,14 @@ mod imp {
 
             let class = bridge_class(env, functions)?;
             let result = (|| -> Result<(), String> {
-                let id = get_static(
-                    env,
-                    class,
-                    c"update".as_ptr(),
-                    UPDATE_SIGNATURE.as_ptr(),
-                );
+                let id = get_static(env, class, c"update".as_ptr(), UPDATE_SIGNATURE.as_ptr());
                 if id.is_null() || exception_check(env) != 0 {
                     exception_clear(env);
                     return Err("找不到静态方法 update(...)".to_string());
                 }
                 let make = |text: &str| -> Result<jni_sys::jstring, String> {
                     let units: Vec<jni_sys::jchar> = text.encode_utf16().collect();
-                    let string =
-                        new_string(env, units.as_ptr(), units.len() as jni_sys::jsize);
+                    let string = new_string(env, units.as_ptr(), units.len() as jni_sys::jsize);
                     if string.is_null() {
                         return Err("NewString 返回空".to_string());
                     }

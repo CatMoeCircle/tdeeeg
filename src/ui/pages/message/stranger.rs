@@ -275,7 +275,10 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
     }
     let month_year = month_year(data.registration_year, data.registration_month);
     if !month_year.is_empty() {
-        rows.push((i18n::tr("ContactInfoRegistration", "ContactInfoRegistration"), month_year));
+        rows.push((
+            i18n::tr("ContactInfoRegistration", "ContactInfoRegistration"),
+            month_year,
+        ));
     }
     if data.common_groups > 0 {
         rows.push((
@@ -323,7 +326,8 @@ fn account_layout(ui: &Ui, data: &StrangerAccountData, outer_w: f32) -> AccountC
         .clone()
         .filter(|text| !text.trim().is_empty());
     let verified = footer.is_some();
-    let footer_text = footer.unwrap_or_else(|| i18n::tr("ContactInfoNotVerified", "ContactInfoNotVerified"));
+    let footer_text =
+        footer.unwrap_or_else(|| i18n::tr("ContactInfoNotVerified", "ContactInfoNotVerified"));
     let footer_g = ui.painter().layout(
         footer_text,
         FontId::proportional(footer_size),

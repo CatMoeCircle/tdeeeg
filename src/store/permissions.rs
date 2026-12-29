@@ -356,10 +356,7 @@ impl AvailableReactions {
         // 胶囊用的合并集：top -> recent -> popular 去重。
         let mut emojis: Vec<AvailableReactionChoice> = Vec::new();
         for option in top.iter().chain(recent.iter()).chain(popular.iter()) {
-            if !emojis
-                .iter()
-                .any(|existing| existing.value == option.value)
-            {
+            if !emojis.iter().any(|existing| existing.value == option.value) {
                 emojis.push(option.clone());
             }
         }

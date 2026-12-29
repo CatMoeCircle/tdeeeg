@@ -416,7 +416,10 @@ pub fn notifications_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
             // ── B. 通知──
             kit::section_header(ui, "Notifications");
-            section_desc(ui, "own.common.control_when_system_notifications_appear_without_changing_popup");
+            section_desc(
+                ui,
+                "own.common.control_when_system_notifications_appear_without_changing_popup",
+            );
             ui.add_space(10.0);
             if kit::switch_card(
                 ui,

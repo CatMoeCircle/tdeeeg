@@ -173,7 +173,10 @@ fn title_text(call: &CallMsg, outgoing: bool) -> String {
     if outgoing {
         if reason == "callDiscardReasonMissed" {
             if video {
-                crate::i18n::tr("CallMessageVideoOutgoingMissed", "CallMessageVideoOutgoingMissed")
+                crate::i18n::tr(
+                    "CallMessageVideoOutgoingMissed",
+                    "CallMessageVideoOutgoingMissed",
+                )
             } else {
                 crate::i18n::tr("CallMessageOutgoingMissed", "CallMessageOutgoingMissed")
             }
@@ -184,7 +187,10 @@ fn title_text(call: &CallMsg, outgoing: bool) -> String {
         }
     } else if reason == "callDiscardReasonMissed" {
         if video {
-            crate::i18n::tr("CallMessageVideoIncomingMissed", "CallMessageVideoIncomingMissed")
+            crate::i18n::tr(
+                "CallMessageVideoIncomingMissed",
+                "CallMessageVideoIncomingMissed",
+            )
         } else {
             crate::i18n::tr("CallMessageIncomingMissed", "CallMessageIncomingMissed")
         }

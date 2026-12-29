@@ -276,7 +276,8 @@ impl AccountRegistry {
             let valid_hash = api_hash.as_deref().map(valid_api_hash).unwrap_or(false);
             if !valid_id || !valid_hash {
                 return Err(
-                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu".to_owned(),
+                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu"
+                        .to_owned(),
                 );
             }
         } else if self.count_builtin_accounts() >= BUILTIN_API_LIMIT {
@@ -330,7 +331,8 @@ impl AccountRegistry {
             let valid_hash = api_hash.as_deref().map(valid_api_hash).unwrap_or(false);
             if !valid_id || !valid_hash {
                 return Err(
-                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu".to_owned(),
+                    "own.appdata.custom_api_id_and_hash_must_be_provided_together_and_the_hash_mu"
+                        .to_owned(),
                 );
             }
         }
@@ -339,7 +341,12 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| {
+                crate::i18n::tr_named(
+                    "own.appdata.account_not_found_id",
+                    &[("id", &id.to_string())],
+                )
+            })?;
         account.use_test_dc = Some(use_test_dc);
         account.custom_api = custom_api;
         account.api_id = api_id;
@@ -353,7 +360,12 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| {
+                crate::i18n::tr_named(
+                    "own.appdata.account_not_found_id",
+                    &[("id", &id.to_string())],
+                )
+            })?;
         account.logged_in = true;
         if !phone.is_empty() {
             account.phone = phone.to_owned();
@@ -377,7 +389,12 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| {
+                crate::i18n::tr_named(
+                    "own.appdata.account_not_found_id",
+                    &[("id", &id.to_string())],
+                )
+            })?;
         let username = username.trim_start_matches('@');
         let next_phone = if phone.is_empty() {
             account.phone.clone()
@@ -412,7 +429,12 @@ impl AccountRegistry {
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
+            .ok_or_else(|| {
+                crate::i18n::tr_named(
+                    "own.appdata.account_not_found_id",
+                    &[("id", &id.to_string())],
+                )
+            })?;
         if account.avatar == avatar {
             return Ok(());
         }
@@ -426,9 +448,12 @@ impl AccountRegistry {
     /// 先写临时文件再改名：中途失败不会在账户目录里留下半张 JPEG——头像一旦落盘就会被
     /// 反复读出来画，坏文件等于把头像永久画成灰边图。返回落盘后的绝对路径。
     pub fn store_avatar(&mut self, id: &str, source: &Path) -> Result<PathBuf, String> {
-        let dir = self
-            .account_dir(id)
-            .ok_or_else(|| crate::i18n::tr_named("own.appdata.account_not_found_id", &[("id", &id.to_string())]))?;
+        let dir = self.account_dir(id).ok_or_else(|| {
+            crate::i18n::tr_named(
+                "own.appdata.account_not_found_id",
+                &[("id", &id.to_string())],
+            )
+        })?;
         std::fs::create_dir_all(&dir).map_err(|error| format!("创建账户目录失败: {error}"))?;
         let dest = dir.join(AVATAR_FILE_NAME);
         if source != dest {
@@ -436,7 +461,10 @@ impl AccountRegistry {
             std::fs::copy(source, &temp).map_err(|error| format!("复制头像失败: {error}"))?;
             std::fs::rename(&temp, &dest).map_err(|error| {
                 let _ = std::fs::remove_file(&temp);
-                crate::i18n::tr_named("own.appdata.failed_to_write_the_profile_photo_error", &[("error", &error.to_string())])
+                crate::i18n::tr_named(
+                    "own.appdata.failed_to_write_the_profile_photo_error",
+                    &[("error", &error.to_string())],
+                )
             })?;
         }
         self.set_avatar(id, Some(AVATAR_FILE_NAME.to_string()))?;

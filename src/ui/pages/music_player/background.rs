@@ -181,7 +181,9 @@ mod android {
         }
         let mut slot = lock(&PARKED);
         while HELD_BY_WORKER.load(Ordering::Acquire) {
-            slot = PARKED_CV.wait(slot).unwrap_or_else(|poison| poison.into_inner());
+            slot = PARKED_CV
+                .wait(slot)
+                .unwrap_or_else(|poison| poison.into_inner());
         }
         slot.take()
     }
@@ -233,7 +235,9 @@ mod android {
                             break player;
                         }
                     }
-                    slot = PARKED_CV.wait(slot).unwrap_or_else(|poison| poison.into_inner());
+                    slot = PARKED_CV
+                        .wait(slot)
+                        .unwrap_or_else(|poison| poison.into_inner());
                 }
             };
             // 2) 后台接管：应用系统媒体命令 → tick → 发布快照，直到回到前台或被要求退出。

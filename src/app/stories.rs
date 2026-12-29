@@ -417,15 +417,14 @@ impl App {
     ) {
         let mut items = self.story_store.items(chat_id);
         if items.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.no_stories_in_this_chat_yet"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.no_stories_in_this_chat_yet",
+            ));
             return;
         }
         let poster = self.story_poster_for(chat_id, fallback);
         // 贴纸区域 / 转帖来源的标题与头像：统一在打开播放器前回填。
-        let area_ids: Vec<i64> = items
-            .iter()
-            .flat_map(|item| item.area_chat_ids())
-            .collect();
+        let area_ids: Vec<i64> = items.iter().flat_map(|item| item.area_chat_ids()).collect();
         let area_targets = self.story_area_targets(&area_ids);
         for item in &mut items {
             item.fill_area_targets(&area_targets);
@@ -501,10 +500,7 @@ impl App {
             .get(chat_id)
             .or_else(|| self.archived_chats.iter().find(|chat| chat.id == chat_id));
         if let Some(chat) = chat {
-            if let Some(user) = chat
-                .user_id
-                .and_then(|user_id| self.users.get(&user_id))
-            {
+            if let Some(user) = chat.user_id.and_then(|user_id| self.users.get(&user_id)) {
                 return Some(crate::store::stories::StoryAreaTarget {
                     title: user.display(),
                     accent: user.accent,
@@ -560,7 +556,9 @@ impl App {
             &data.stories
         };
         if tiles.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.no_stories_on_this_profile_yet"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.no_stories_on_this_profile_yet",
+            ));
             return;
         }
         let items: Vec<StoryItem> = tiles.iter().map(StoryItem::from_profile_tile).collect();
@@ -670,10 +668,14 @@ impl App {
             Action::ToggleMute => self.story_viewer.muted = !self.story_viewer.muted,
             Action::CopyCaption(text) => {
                 if text.is_empty() {
-                    crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.nothing_to_copy"));
+                    crate::ui::components::toast::info(crate::i18n::tr_owned(
+                        "own.appdata.nothing_to_copy",
+                    ));
                 } else {
                     ctx.copy_text(text);
-                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.common.copied"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned(
+                        "own.common.copied",
+                    ));
                 }
             }
             Action::CopyLink { story_id } => self.copy_story_link(story_id),
@@ -686,7 +688,10 @@ impl App {
                     self.open_link(ctx, &url);
                 }
             }
-            Action::OpenArea { chat_id, message_id } => {
+            Action::OpenArea {
+                chat_id,
+                message_id,
+            } => {
                 self.open_story_area(chat_id, message_id);
             }
             Action::OpenAreaLink { url } => {
@@ -725,11 +730,15 @@ impl App {
                 Some(link) => {
                     // 剪贴板只能在 UI 上下文写：这里入队，下一帧统一 flush（同 msg_link）。
                     self.clipboard_pending.push(link.to_owned());
-                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.common.copied"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned(
+                        "own.common.copied",
+                    ));
                 }
                 None => {
                     eprintln!("[story] getInternalLink 回包没有链接（{rest} / {kind}）");
-                    crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.couldn_t_copy_the_link"));
+                    crate::ui::components::toast::error(crate::i18n::tr_owned(
+                        "own.common.couldn_t_copy_the_link",
+                    ));
                 }
             }
             return;
@@ -883,11 +892,15 @@ impl App {
             .filter(|name| !name.is_empty())
         else {
             eprintln!("[story] 复制链接被拒绝：故事 {story_id} 没有公开用户名");
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.this_story_has_no_link_to_copy"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_story_has_no_link_to_copy",
+            ));
             return;
         };
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
             return;
         }
         self.queue.push(
@@ -910,18 +923,24 @@ impl App {
     fn send_story_reply(&mut self, story_id: i32, text: String) {
         let chat_id = self.story_viewer.poster.chat_id;
         if text.trim().is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.nothing_to_reply_with"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.nothing_to_reply_with",
+            ));
             return;
         }
         if chat_id == 0 {
             eprintln!("[story] 回复被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.you_can_t_reply_to_this_story"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.you_can_t_reply_to_this_story",
+            ));
             return;
         }
         if self.mock {
             self.story_viewer.reply_text.clear();
             self.story_viewer.live_reply.clear();
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
             return;
         }
         let content = td::InputMessageContent::inputMessageText {
@@ -950,7 +969,9 @@ impl App {
         let chat_id = self.story_viewer.poster.chat_id;
         if chat_id == 0 {
             eprintln!("[story] 反应被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.you_can_t_react_to_this_story"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.you_can_t_react_to_this_story",
+            ));
             return;
         }
         // 先改 store（带在飞保护：连点第二下直接返回 None），再同步到播放器快照。
@@ -959,7 +980,9 @@ impl App {
             .begin_reaction(chat_id, story_id, emoji.as_deref())
             .is_none()
         {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.submitting_the_previous_reaction"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.submitting_the_previous_reaction",
+            ));
             return;
         }
         self.sync_viewer_reaction(chat_id, story_id);
@@ -1027,7 +1050,9 @@ impl App {
             });
         }
         if targets.is_empty() {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.no_chats_available"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.no_chats_available",
+            ));
             return;
         }
         self.story_viewer.share = Some(crate::ui::overlays::story_viewer::ShareState {
@@ -1042,12 +1067,16 @@ impl App {
         let poster_chat_id = self.story_viewer.poster.chat_id;
         if poster_chat_id == 0 {
             eprintln!("[story] 分享被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.this_story_can_t_be_shared"));
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.this_story_can_t_be_shared",
+            ));
             return;
         }
         if self.mock {
             self.story_viewer.share = None;
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
             return;
         }
         self.queue.push(
@@ -1079,7 +1108,9 @@ impl App {
             String::new()
         };
         if self.mock {
-            crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.demo_data_works_offline"));
+            crate::ui::components::toast::info(crate::i18n::tr_owned(
+                "own.appdata.demo_data_works_offline",
+            ));
             return;
         }
         let state = self.story_viewer.viewers.get_or_insert_with(|| {
@@ -1184,9 +1215,7 @@ impl App {
             ));
             return;
         }
-        eprintln!(
-            "[story] 点击区域贴纸：跳转会话 chat={chat_id} message={message_id}"
-        );
+        eprintln!("[story] 点击区域贴纸：跳转会话 chat={chat_id} message={message_id}");
         self.story_viewer.close();
         self.stop_story_media();
         self.open_chat_jump_to_message(chat_id, message_id.max(0));
@@ -1248,9 +1277,7 @@ impl App {
         }
         if file_id <= 0 {
             eprintln!("[story] 保存故事被拒绝：故事 {story_id} 没有可下载的文件");
-            crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.common.save_failed",
-            ));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.save_failed"));
             return;
         }
         self.story_save_pending.insert(file_id, suggested_name);
@@ -1303,16 +1330,12 @@ impl App {
                 "[story] 保存故事文件失败：本地文件不存在 {}",
                 source.display()
             );
-            crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.common.save_failed",
-            ));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.save_failed"));
             return;
         }
         #[cfg(target_os = "android")]
         {
-            if let Err(error) =
-                crate::app_lifecycle::save_to_android_downloads(source, name)
-            {
+            if let Err(error) = crate::app_lifecycle::save_to_android_downloads(source, name) {
                 eprintln!(
                     "[story] 无法启动 Android 保存到下载：{error}（{}）",
                     source.display()
@@ -1348,9 +1371,7 @@ impl App {
         let chat_id = self.story_viewer.poster.chat_id;
         if chat_id == 0 {
             eprintln!("[story] 切换主页发布被拒绝：故事 {story_id} 没有发布者会话");
-            crate::ui::components::toast::error(crate::i18n::tr_owned(
-                "own.story.action_failed",
-            ));
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.story.action_failed"));
             return;
         }
         let Some(current) = self.story_viewer.current() else {
@@ -1659,11 +1680,7 @@ impl App {
     fn apply_story_card_to_messages(&mut self, poster_chat_id: i64, story_id: i32) {
         // H11：缓存借用期间还要改消息列表；复制的是小结构（状态 + 封面句柄），
         // 避免为了绕开借用整份移动缓存。
-        let Some(entry) = self
-            .story_cards
-            .get(&(poster_chat_id, story_id))
-            .cloned()
-        else {
+        let Some(entry) = self.story_cards.get(&(poster_chat_id, story_id)).cloned() else {
             return;
         };
         let publisher = self.story_publisher_for_chat(poster_chat_id);
@@ -1779,9 +1796,7 @@ impl App {
             }
         } else if let Some(item) = item {
             if item.kind == StoryKind::Unsupported {
-                eprintln!(
-                    "[story] 消息卡片故事内容不可用 poster={chat_id} story={story_id}"
-                );
+                eprintln!("[story] 消息卡片故事内容不可用 poster={chat_id} story={story_id}");
                 StoryCardEntry {
                     state: StoryCardState::Failed,
                     item: None,
@@ -1824,13 +1839,8 @@ impl App {
         } else {
             StoryCardState::Failed
         };
-        self.story_cards.insert(
-            (chat_id, story_id),
-            StoryCardEntry {
-                state,
-                item: None,
-            },
-        );
+        self.story_cards
+            .insert((chat_id, story_id), StoryCardEntry { state, item: None });
         self.apply_story_card_to_messages(chat_id, story_id);
     }
 

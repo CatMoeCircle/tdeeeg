@@ -157,7 +157,9 @@ fn privacy_summary(settings: &Settings, i: usize) -> String {
                 "PrivacyMessagesContactsAndPremium",
                 "PrivacyMessagesContactsAndPremium",
             ),
-            Visibility::Nobody => crate::i18n::tr("PrivateMessagesChargePrice", "PrivateMessagesChargePrice"),
+            Visibility::Nobody => {
+                crate::i18n::tr("PrivateMessagesChargePrice", "PrivateMessagesChargePrice")
+            }
         }
     } else {
         vis_label(vis)
@@ -200,7 +202,10 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
     } else if settings.privacy.auto_delete == AutoDelete::Off {
         crate::i18n::tr("ShortMessageLifetimeForever", "Close")
     } else {
-        crate::i18n::tr_owned("own.legacy.all_messages_in_new_chats_will_be_deleted_automatically_after").replacen(
+        crate::i18n::tr_owned(
+            "own.legacy.all_messages_in_new_chats_will_be_deleted_automatically_after",
+        )
+        .replacen(
             "{}",
             &crate::i18n::tr_owned(settings.privacy.auto_delete.label()),
             1,
@@ -210,7 +215,8 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
 
 fn account_ttl_subtitle(days: u32) -> String {
     // 模板串先翻译模板、再填参数，否则渲染后的整句查不到表项（AGENTS §7.1）。
-    crate::i18n::tr_owned("own.settings.if_you_don_t_log_in_for_the_account_will_be_deleted").replacen("{}", &ttl_duration(days), 1)
+    crate::i18n::tr_owned("own.settings.if_you_don_t_log_in_for_the_account_will_be_deleted")
+        .replacen("{}", &ttl_duration(days), 1)
 }
 
 fn align_exception_names(ids: &[i64], names: &mut Vec<String>) {
@@ -247,7 +253,12 @@ fn exceptions_editor(
     align_exception_names(ids, names);
     ui.add_space(4.0);
     modal_section(ui, title);
-    if input_row(ui, input, hint, &crate::i18n::tr("Add", "TodoAddTasksButton")) {
+    if input_row(
+        ui,
+        input,
+        hint,
+        &crate::i18n::tr("Add", "TodoAddTasksButton"),
+    ) {
         let query = input.trim().to_owned();
         if !query.is_empty() {
             input.clear();
@@ -313,47 +324,20 @@ fn exceptions_editor(
 /// 「添加例外」小节的说明文案
 fn exceptions_help(i: usize) -> String {
     match i {
-        0 => crate::i18n::tr(
-            "PrivacyPhoneInfo2",
-            "PrivacyForwardsInfo2",
-        ),
+        0 => crate::i18n::tr("PrivacyPhoneInfo2", "PrivacyForwardsInfo2"),
         2 => crate::i18n::tr(
             "PrivacyProfilePhotoInfo2",
             "您可以将用户或群组添加为例外，以覆盖上面的设定。",
         ),
-        3 => crate::i18n::tr(
-            "PrivacyBioInfo3",
-            "PrivacyBioInfo3",
-        ),
-        4 => crate::i18n::tr(
-            "PrivacyBirthdayInfo3",
-            "PrivacyBirthdayInfo3",
-        ),
-        5 => crate::i18n::tr(
-            "PrivacyMusicInfo3",
-            "PrivacyMusicInfo3",
-        ),
-        6 => crate::i18n::tr(
-            "PrivacyForwardsInfo2",
-            "PrivacyForwardsInfo2",
-        ),
+        3 => crate::i18n::tr("PrivacyBioInfo3", "PrivacyBioInfo3"),
+        4 => crate::i18n::tr("PrivacyBirthdayInfo3", "PrivacyBirthdayInfo3"),
+        5 => crate::i18n::tr("PrivacyMusicInfo3", "PrivacyMusicInfo3"),
+        6 => crate::i18n::tr("PrivacyForwardsInfo2", "PrivacyForwardsInfo2"),
         7 => crate::i18n::tr("CustomCallInfo", "CustomCallInfo"),
-        8 => crate::i18n::tr(
-            "CustomShareGiftsInfo",
-            "CustomShareGiftsInfo",
-        ),
-        9 => crate::i18n::tr(
-            "PrivacyVoiceMessagesInfo2",
-            "PrivacyVoiceMessagesInfo2",
-        ),
-        11 => crate::i18n::tr(
-            "CustomShareInfo",
-            "CustomShareInfo",
-        ),
-        _ => crate::i18n::tr(
-            "CustomShareSettingsHelp",
-            "CustomShareSettingsHelp",
-        ),
+        8 => crate::i18n::tr("CustomShareGiftsInfo", "CustomShareGiftsInfo"),
+        9 => crate::i18n::tr("PrivacyVoiceMessagesInfo2", "PrivacyVoiceMessagesInfo2"),
+        11 => crate::i18n::tr("CustomShareInfo", "CustomShareInfo"),
+        _ => crate::i18n::tr("CustomShareSettingsHelp", "CustomShareSettingsHelp"),
     }
 }
 
@@ -447,10 +431,7 @@ fn privacy_item_modal(
                     let phone_info = if vis == Visibility::Nobody {
                         crate::i18n::tr("PrivacyPhoneInfo3", "PrivacyPhoneInfo3")
                     } else {
-                        crate::i18n::tr(
-                            "PrivacyPhoneInfo",
-                            "PrivacyPhoneInfo",
-                        )
+                        crate::i18n::tr("PrivacyPhoneInfo", "PrivacyPhoneInfo")
                     };
                     paragraph(ui, &phone_info);
                     // 号码对所有人可见时「通过号码找到我」没有作用对象，只在「没人」档显示
@@ -485,10 +466,7 @@ fn privacy_item_modal(
                         vis = Visibility::from_index(idx);
                     }
                     ui.add_space(8.0);
-                    paragraph(
-                        ui,
-                        &crate::i18n::tr("CustomHelp", "CustomHelp"),
-                    );
+                    paragraph(ui, &crate::i18n::tr("CustomHelp", "CustomHelp"));
                     ui.add_space(12.0);
                     kit::divider(ui);
                     ui.add_space(4.0);
@@ -524,7 +502,10 @@ fn privacy_item_modal(
                     ui.add_space(8.0);
                     if choice_row(
                         ui,
-                        &crate::i18n::tr("PrivateMessagesChargePrice", "PrivateMessagesChargePrice"),
+                        &crate::i18n::tr(
+                            "PrivateMessagesChargePrice",
+                            "PrivateMessagesChargePrice",
+                        ),
                         vis == Visibility::Nobody,
                     ) {
                         vis = Visibility::Nobody;
@@ -539,7 +520,10 @@ fn privacy_item_modal(
                         ui.add_space(12.0);
                         modal_section(
                             ui,
-                            &crate::i18n::tr("PrivateMessagesExceptionsHeader", "NotificationsExceptions"),
+                            &crate::i18n::tr(
+                                "PrivateMessagesExceptionsHeader",
+                                "NotificationsExceptions",
+                            ),
                         );
                         paragraph(
                             ui,
@@ -549,7 +533,8 @@ fn privacy_item_modal(
                             ),
                         );
                         ui.add_space(8.0);
-                        let label = crate::i18n::tr("PrivateMessagesExceptions", "RemoveMessageFeeTitle");
+                        let label =
+                            crate::i18n::tr("PrivateMessagesExceptions", "RemoveMessageFeeTitle");
                         let ex = &mut settings.security_extra.privacy_exceptions[i];
                         exceptions_editor(
                             ui,
@@ -828,7 +813,8 @@ pub fn privacy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             let available = settings.security_extra.sensitive_available;
             let available_desc =
                 crate::i18n::tr("ShowSensitiveContentInfo", "ShowSensitiveContentInfo");
-            let unavailable_desc = crate::i18n::tr_owned("own.common.this_account_cannot_change_this_setting");
+            let unavailable_desc =
+                crate::i18n::tr_owned("own.common.this_account_cannot_change_this_setting");
             let sensitive_desc: &str = if available {
                 &available_desc
             } else {

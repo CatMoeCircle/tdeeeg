@@ -157,10 +157,7 @@ impl Atlas {
         let height = rows as f32 * side;
         let inset = 0.5;
         Rect::from_min_max(
-            egui::pos2(
-                (col * side + inset) / width,
-                (row * side + inset) / height,
-            ),
+            egui::pos2((col * side + inset) / width, (row * side + inset) / height),
             egui::pos2(
                 ((col + 1.0) * side - inset) / width,
                 ((row + 1.0) * side - inset) / height,
@@ -205,14 +202,7 @@ struct FramesRuntime {
 }
 
 impl FramesRuntime {
-    fn paint(
-        &mut self,
-        ui: &Ui,
-        path: &Path,
-        side: u32,
-        rect: Rect,
-        tint: Color32,
-    ) -> FramePaint {
+    fn paint(&mut self, ui: &Ui, path: &Path, side: u32, rect: Rect, tint: Color32) -> FramePaint {
         let ctx = ui.ctx().clone();
         let frame_nr = ctx.cumulative_frame_nr();
         let now = ui.input(|input| input.time);
@@ -292,7 +282,11 @@ impl FramesRuntime {
             };
             self.queued.remove(&path);
             let (tx, rx) = channel();
-            if !submit(Job { path: path.clone(), side, tx }) {
+            if !submit(Job {
+                path: path.clone(),
+                side,
+                tx,
+            }) {
                 self.dropped.insert(path, now + RETRY_SECS);
                 continue;
             }
@@ -426,11 +420,7 @@ impl FramesRuntime {
     }
 
     fn recount(&mut self) {
-        self.total_bytes = self
-            .entries
-            .values()
-            .map(|entry| entry.atlas.bytes)
-            .sum();
+        self.total_bytes = self.entries.values().map(|entry| entry.atlas.bytes).sum();
     }
 }
 
@@ -541,8 +531,7 @@ fn pack(side: u32, raw: &[u8], frames: usize, durations_ms: Vec<u16>) -> Decoded
         for line in 0..side as usize {
             let dst_at = (row * side as usize + line) * atlas_width + col * row_bytes;
             let src_at = line * row_bytes;
-            rgba[dst_at..dst_at + row_bytes]
-                .copy_from_slice(&src[src_at..src_at + row_bytes]);
+            rgba[dst_at..dst_at + row_bytes].copy_from_slice(&src[src_at..src_at + row_bytes]);
         }
     }
     Decoded {

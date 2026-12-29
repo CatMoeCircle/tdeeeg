@@ -34,8 +34,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use tdeeeg_lib::accounts::valid_account_id;
-use tdeeeg_lib::tdlib::TdLib;
 use tdeeeg_ipc::frame::Frame;
 use tdeeeg_ipc::local::{self, LocalTransport};
 use tdeeeg_ipc::message::{
@@ -44,6 +42,8 @@ use tdeeeg_ipc::message::{
     KIND_RESPONSE, KIND_SHM_ANNEX, KIND_SHM_READY, KIND_SHUTDOWN, KIND_UPDATE, PROTOCOL_VERSION,
 };
 use tdeeeg_ipc::transport::{Transport, TransportHandle};
+use tdeeeg_lib::accounts::valid_account_id;
+use tdeeeg_lib::tdlib::TdLib;
 
 // ---------------------------------------------------------------------------
 // 协议常量

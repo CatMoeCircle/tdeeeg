@@ -109,9 +109,14 @@ pub struct StoryAreaPosition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoryAreaKind {
     /// 指向某条消息（点击跳转到对应会话并定位消息）。
-    Message { chat_id: i64, message_id: i64 },
+    Message {
+        chat_id: i64,
+        message_id: i64,
+    },
     /// 外部链接（点击打开）。
-    Link { url: String },
+    Link {
+        url: String,
+    },
     Other,
 }
 
@@ -389,9 +394,7 @@ impl StoryItem {
             ),
             areas: parse_story_areas(value.get("areas")),
             origin: parse_story_origin(
-                value
-                    .pointer("/repost_info/origin")
-                    .unwrap_or(&Value::Null),
+                value.pointer("/repost_info/origin").unwrap_or(&Value::Null),
             ),
             origin_target: StoryAreaTarget::default(),
             is_posted_to_chat_page: value
@@ -940,11 +943,7 @@ fn parse_story_areas(value: Option<&Value>) -> Vec<StoryArea> {
     list.iter()
         .filter_map(|raw| {
             let pos = raw.get("position")?;
-            let float = |key: &str| {
-                pos.get(key)
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0) as f32
-            };
+            let float = |key: &str| pos.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
             let kind_raw = raw.get("type")?;
             let kind = match kind_raw.get("@type").and_then(Value::as_str) {
                 Some("storyAreaTypeMessage") => StoryAreaKind::Message {

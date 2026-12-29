@@ -397,7 +397,11 @@ fn chat_picker_panel(
     let done_label = if picked.is_empty() {
         crate::i18n::tr("Done", "AIEditorStyleDone")
     } else {
-        format!("{} ({})", crate::i18n::tr("Done", "AIEditorStyleDone"), picked.len())
+        format!(
+            "{} ({})",
+            crate::i18n::tr("Done", "AIEditorStyleDone"),
+            picked.len()
+        )
     };
     if kit::small_button(&mut child, &done_label, !picked.is_empty()) {
         result = Some(true);
@@ -563,10 +567,7 @@ fn tag_color_section(
     note: &mut Option<String>,
 ) -> bool {
     let mut changed = false;
-    kit::section_header(
-        ui,
-        &crate::i18n::tr("FolderTagColor", "FolderTagColor"),
-    );
+    kit::section_header(ui, &crate::i18n::tr("FolderTagColor", "FolderTagColor"));
     kit::caption(
         ui,
         &crate::i18n::tr("FolderTagColorInfo", "FolderTagColorInfo"),
@@ -617,7 +618,9 @@ fn tag_color_section(
                     changed = true;
                 } else {
                     // 会员功能：不给静默失败（V3），明确说清为什么点不动。
-                    *note = Some(crate::i18n::tr_owned("own.settings.tag_colors_are_a_telegram_premium_feature"));
+                    *note = Some(crate::i18n::tr_owned(
+                        "own.settings.tag_colors_are_a_telegram_premium_feature",
+                    ));
                 }
             }
         }
@@ -803,7 +806,11 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 changed = true;
             }
             // 会话选择走页内会话选择面板。
-            if kit::button(ui, &crate::i18n::tr("FilterAddChats", "FilterAddChats"), false) {
+            if kit::button(
+                ui,
+                &crate::i18n::tr("FilterAddChats", "FilterAddChats"),
+                false,
+            ) {
                 ex.folder_picker = ChatPickerTarget::Include;
                 ex.folder_picker_picked.clear();
                 ex.folder_picker_query.clear();
@@ -813,10 +820,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
         ui.add_space(8.0);
         kit::caption(
             ui,
-            &crate::i18n::tr(
-                "FilterIncludeInfo",
-                "FilterIncludeInfo",
-            ),
+            &crate::i18n::tr("FilterIncludeInfo", "FilterIncludeInfo"),
         );
         ui.add_space(20.0);
 
@@ -853,7 +857,11 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 ) {
                     changed = true;
                 }
-                if kit::button(ui, &crate::i18n::tr("FilterAddChats", "FilterAddChats"), false) {
+                if kit::button(
+                    ui,
+                    &crate::i18n::tr("FilterAddChats", "FilterAddChats"),
+                    false,
+                ) {
                     ex.folder_picker = ChatPickerTarget::Exclude;
                     ex.folder_picker_picked.clear();
                     ex.folder_picker_query.clear();
@@ -863,10 +871,7 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
             ui.add_space(8.0);
             kit::caption(
                 ui,
-                &crate::i18n::tr(
-                    "FilterExcludeInfo",
-                    "FilterExcludeInfo",
-                ),
+                &crate::i18n::tr("FilterExcludeInfo", "FilterExcludeInfo"),
             );
             ui.add_space(20.0);
         }
@@ -956,7 +961,9 @@ pub fn folder_edit_page(ui: &mut Ui, settings: &mut Settings, premium: bool) -> 
                 || draft.include_groups
                 || draft.include_channels;
             if name_len == 0 || name_len > NAME_MAX {
-                note = Some(crate::i18n::tr_owned("own.legacy.save_failed_the_folder_name_must_be_1_12_characters"));
+                note = Some(crate::i18n::tr_owned(
+                    "own.legacy.save_failed_the_folder_name_must_be_1_12_characters",
+                ));
             } else if !has_include {
                 note = Some(crate::i18n::tr_owned(
                     "own.legacy.save_failed_select_at_least_one_chat_or_chat_type",

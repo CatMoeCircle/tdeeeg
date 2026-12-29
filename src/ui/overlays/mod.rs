@@ -11,6 +11,6 @@ pub mod invite_join;
 pub mod media_viewer;
 pub mod mobile_title_menu;
 pub mod p0;
-pub mod story_viewer;
 pub mod sticker_set;
+pub mod story_viewer;
 pub mod wallpaper_preview;

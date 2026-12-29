@@ -66,7 +66,9 @@ pub(super) fn secret_chat_card(
         ),
         Icon::KeyRound,
         &crate::i18n::tr("EncryptionKey", "EncryptionKey"),
-        &crate::i18n::tr_owned("own.common.view_the_visualization_of_the_end_to_end_encryption_key"),
+        &crate::i18n::tr_owned(
+            "own.common.view_the_visualization_of_the_end_to_end_encryption_key",
+        ),
         ProfileDialog::SecretKey,
         1,
         state,
@@ -399,8 +401,7 @@ fn secret_key_dialog(
                         theme::text_muted(),
                     );
                     ui.add_space(14.0);
-                    let label =
-                        crate::i18n::tr_owned("own.common.learn_more_at_telegram_org");
+                    let label = crate::i18n::tr_owned("own.common.learn_more_at_telegram_org");
                     let w = galley_w(ui, &label, 13.0);
                     let (row, resp) =
                         ui.allocate_exact_size(Vec2::new(w + 20.0, 20.0), Sense::click());
@@ -439,9 +440,7 @@ fn secret_key_dialog(
                     ui.add_space(12.0);
                     paragraph(
                         ui,
-                        &crate::i18n::tr_owned(
-                            "own.common.encryption_key_is_not_available_yet",
-                        ),
+                        &crate::i18n::tr_owned("own.common.encryption_key_is_not_available_yet"),
                         14.0,
                         theme::text_muted(),
                     );
@@ -556,8 +555,10 @@ fn auto_delete_dialog(
             // 标题已经说明是「阅后即焚计时器」还是「自动删除」，正文不重复术语。
             paragraph(
                 ui,
-                &crate::i18n::tr_owned("own.profile.once_set_new_messages_between_you_and_name_will_be_automatically")
-                    .replace("{name}", &name),
+                &crate::i18n::tr_owned(
+                    "own.profile.once_set_new_messages_between_you_and_name_will_be_automatically",
+                )
+                .replace("{name}", &name),
                 12.0,
                 theme::text_faint(),
             );

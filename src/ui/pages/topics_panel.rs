@@ -311,9 +311,7 @@ fn paint_header(
             *action = TopicsPanelAction::Refresh;
         }
         if ui
-            .button(crate::i18n::tr_owned(
-                "own.message.close_topics_list",
-            ))
+            .button(crate::i18n::tr_owned("own.message.close_topics_list"))
             .clicked()
         {
             *action = TopicsPanelAction::Back;

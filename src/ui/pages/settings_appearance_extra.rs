@@ -86,9 +86,14 @@ pub fn message_sections(
     } else {
         Color32::from_rgb(0xf5, 0xf5, 0xf5)
     };
-    crate::ui::pages::settings_page::preview_card(ui, "own.common.message_bubbles", body_bg, |ui| {
-        bubble_preview(ui, &*extra, account);
-    });
+    crate::ui::pages::settings_page::preview_card(
+        ui,
+        "own.common.message_bubbles",
+        body_bg,
+        |ui| {
+            bubble_preview(ui, &*extra, account);
+        },
+    );
     ui.add_space(16.0);
 
     // 消息显示选项（卡片 rounded-lg border divide-y）
@@ -211,7 +216,8 @@ fn bubble_preview(ui: &mut Ui, extra: &AppearanceExtra, account: &PreviewAccount
         crate::ui::pages::message::bubble_corners(radius, symmetrical, true, true, true);
 
     // ── 他人消息：36px 头像贴底 + 气泡（宽度贴合文案， max-w-70%）──
-    let in_text = crate::i18n::tr_owned("own.common.this_is_a_preview_of_a_message_from_someone_else");
+    let in_text =
+        crate::i18n::tr_owned("own.common.this_is_a_preview_of_a_message_from_someone_else");
     let in_text_w = ui
         .painter()
         .layout_no_wrap(
@@ -460,7 +466,12 @@ pub fn folder_style_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bo
             }
         }
         kit::divider(ui);
-        if kit::switch_row(ui, "own.common.show_folder_icons", None, &mut settings.show_folder_icons) {
+        if kit::switch_row(
+            ui,
+            "own.common.show_folder_icons",
+            None,
+            &mut settings.show_folder_icons,
+        ) {
             local = true;
         }
         kit::divider(ui);
@@ -779,8 +790,12 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "own.common.show_unread_badge_on_the_left", None, &mut extra.badge_on_left)
-        {
+        if kit::switch_row(
+            ui,
+            "own.common.show_unread_badge_on_the_left",
+            None,
+            &mut extra.badge_on_left,
+        ) {
             local = true;
         }
         if extra.badge_on_left
@@ -795,7 +810,12 @@ pub fn chat_list_extra(
         }
         kit::divider(ui);
 
-        if kit::switch_row(ui, "own.common.99_unread_badge", None, &mut settings.unread_99_plus) {
+        if kit::switch_row(
+            ui,
+            "own.common.99_unread_badge",
+            None,
+            &mut settings.unread_99_plus,
+        ) {
             local = true;
         }
         kit::divider(ui);
@@ -901,10 +921,22 @@ fn chat_row_preview(
             Priority::Low,
         );
         tx += 20.0;
-        widgets::text(ui, Pos2::new(tx, y2), "own.settings-misc.me", 12.0, theme::text_faint());
+        widgets::text(
+            ui,
+            Pos2::new(tx, y2),
+            "own.settings-misc.me",
+            12.0,
+            theme::text_faint(),
+        );
         tx += 24.0;
     }
-    widgets::text(ui, Pos2::new(tx, y2), "BotShareMessagePreview", 12.0, theme::text_muted());
+    widgets::text(
+        ui,
+        Pos2::new(tx, y2),
+        "BotShareMessagePreview",
+        12.0,
+        theme::text_muted(),
+    );
 
     if !show_left {
         let g =
@@ -1071,7 +1103,10 @@ pub fn theme_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool) {
     });
     *changed |= c;
     ui.add_space(8.0);
-    crate::ui::pages::settings_page::hint(ui, "own.common.customize_success_warning_danger_leave_empty_to_use_defaults");
+    crate::ui::pages::settings_page::hint(
+        ui,
+        "own.common.customize_success_warning_danger_leave_empty_to_use_defaults",
+    );
 }
 
 /// 语义色行：左侧 32px 圆色块 + 标题/状态 + 右侧色块按钮与恢复链接；点击展开行内调色板。
@@ -1242,9 +1277,7 @@ pub fn wallpaper_extra(ui: &mut Ui, settings: &mut Settings, changed: &mut bool)
             if kit::small_button(ui, "own.legacy.add_a_local_wallpaper", true) {
                 if let crate::filedlg::PickFile::Picked(path) =
                     crate::filedlg::FileDialog::new(crate::filedlg::PickPurpose::SavedWallpaper)
-                        .set_title(crate::i18n::tr_owned(
-                            "own.legacy.add_a_local_wallpaper",
-                        ))
+                        .set_title(crate::i18n::tr_owned("own.legacy.add_a_local_wallpaper"))
                         .add_filter(
                             crate::i18n::tr("AttachPhoto", "AttachPhoto").as_str(),
                             &["png", "jpg", "jpeg", "webp", "bmp"],

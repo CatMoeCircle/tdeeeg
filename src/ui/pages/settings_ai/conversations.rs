@@ -270,7 +270,10 @@ pub fn ai_conversations_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcom
                     });
                 }
                 extra.conversations.remove(i);
-                note = Some(crate::i18n::tr_named("own.ai_settings.chat_title_deleted", &[("title", &title)]));
+                note = Some(crate::i18n::tr_named(
+                    "own.ai_settings.chat_title_deleted",
+                    &[("title", &title)],
+                ));
                 changed = true;
                 close = true;
             }
@@ -483,7 +486,10 @@ fn conversation_row(ui: &mut Ui, c: &AiConversationEntry, idx: usize) -> (bool, 
         ui,
         Pos2::new(x, rect.top() + 31.0),
         (rect.width() - 190.0).max(80.0),
-        &crate::i18n::tr_fmt("own.ai_settings.requests", &[c.requests.to_string(), c.updated.to_string()]),
+        &crate::i18n::tr_fmt(
+            "own.ai_settings.requests",
+            &[c.requests.to_string(), c.updated.to_string()],
+        ),
         FontId::proportional(11.0),
         theme::text_faint(),
     );

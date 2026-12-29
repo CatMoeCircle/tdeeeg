@@ -99,11 +99,8 @@ pub fn grid(ui: &mut Ui, data: &ProfileData, state: &mut ProfileUiState, out: &m
 
 /// 收藏夹胶囊（礼物 tab 顶部：全部礼物 + getGiftCollections）。
 fn collection_tabs(ui: &mut Ui, data: &ProfileData, out: &mut ProfileOutcome) {
-    let mut items: Vec<(i32, String, Option<StickerItem>)> = vec![(
-        0,
-        crate::i18n::tr_owned("own.common.all_gifts"),
-        None,
-    )];
+    let mut items: Vec<(i32, String, Option<StickerItem>)> =
+        vec![(0, crate::i18n::tr_owned("own.common.all_gifts"), None)];
     for collection in &data.gift_collections {
         items.push((
             collection.id,

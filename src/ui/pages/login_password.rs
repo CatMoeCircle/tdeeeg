@@ -61,10 +61,7 @@ pub fn ui(_page: &mut PasswordPage, ui: &mut Ui, auth: &mut AuthSession) -> Vec<
         .data_mut(|data| data.insert_temp(shaking_id, shaking));
 
     let avail = ui.available_rect_before_wrap();
-    let desc = crate::i18n::tr(
-        "LoginPasswordText",
-        "LoginPasswordText",
-    );
+    let desc = crate::i18n::tr("LoginPasswordText", "LoginPasswordText");
     // 有恢复邮箱时按钮下方多一条「忘记密码？」文字链（12pt 间距 + 约 20pt 行高）。
     let has_recovery = auth
         .password_info()
@@ -296,9 +293,11 @@ fn submit_button(ui: &mut Ui, pending: bool, enabled: bool) -> bool {
     };
     if pending {
         let font = FontId::proportional(14.0);
-        let label = ui
-            .painter()
-            .layout_no_wrap(crate::i18n::tr_owned("own.common.submitting"), font, text_color);
+        let label = ui.painter().layout_no_wrap(
+            crate::i18n::tr_owned("own.common.submitting"),
+            font,
+            text_color,
+        );
         let spinner = 14.0;
         let gap = 6.0;
         let total = spinner + gap + label.size().x;

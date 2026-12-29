@@ -19,10 +19,7 @@ const EMAIL_CODE_ART: &str = "assets/animations/AuthorizationStateWaitEmailCode.
 pub fn address_ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
     let mut actions = Vec::new();
     let title = crate::i18n::tr("AddEmailTitle", "AddEmailTitle");
-    let desc = crate::i18n::tr(
-        "AddEmailSubtitle",
-        "AddEmailSubtitle",
-    );
+    let desc = crate::i18n::tr("AddEmailSubtitle", "AddEmailSubtitle");
     let col = form::column_rect(ui, 40.0, &title, &desc);
     let pending = auth.is_pending();
     let mut submit = false;

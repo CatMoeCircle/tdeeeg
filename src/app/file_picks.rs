@@ -154,8 +154,6 @@ impl App {
             self.settings.wallpaper = Wallpaper::Image;
         }
         self.apply_settings(ctx);
-        toast::info(crate::i18n::tr_owned(
-            "own.legacy.wallpaper_updated",
-        ));
+        toast::info(crate::i18n::tr_owned("own.legacy.wallpaper_updated"));
     }
 }

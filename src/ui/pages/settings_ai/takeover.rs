@@ -101,13 +101,28 @@ pub fn ai_takeover_page(
             ui.add_space(12.0);
             // 接管时机：什么情况下才真的自动回复
             inset_panel(ui, field_bg(), |ui| {
-                widgets::text(ui, ui.cursor().min, "own.common.when_to_take_over", 12.0, theme::text_primary());
+                widgets::text(
+                    ui,
+                    ui.cursor().min,
+                    "own.common.when_to_take_over",
+                    12.0,
+                    theme::text_primary(),
+                );
                 ui.add_space(20.0);
                 let mut activation = extra.takeover_activation.min(2);
-                let activation_refs = ["own.common.always", "own.common.only_while_the_app_is_in_the_background", "own.common.after_being_idle_for_a_while"];
+                let activation_refs = [
+                    "own.common.always",
+                    "own.common.only_while_the_app_is_in_the_background",
+                    "own.common.after_being_idle_for_a_while",
+                ];
                 let idle_labels: Vec<String> = IDLE_MINUTES
                     .iter()
-                    .map(|n| crate::i18n::tr_named("own.ai_settings.after_n_min_idle", &[("n", &n.to_string())]))
+                    .map(|n| {
+                        crate::i18n::tr_named(
+                            "own.ai_settings.after_n_min_idle",
+                            &[("n", &n.to_string())],
+                        )
+                    })
                     .collect();
                 let idle_refs: Vec<&str> = idle_labels.iter().map(|s| s.as_str()).collect();
                 let mut idle_idx = IDLE_MINUTES
@@ -219,7 +234,9 @@ pub fn ai_takeover_page(
                     egui::TextEdit::multiline(&mut extra.takeover_compress_prompt)
                         .frame(egui::Frame::NONE)
                         .margin(egui::Margin::same(0))
-                        .hint_text(crate::i18n::tr_owned("own.ai_settings.leave_blank_use_the_built_in_prompt"))
+                        .hint_text(crate::i18n::tr_owned(
+                            "own.ai_settings.leave_blank_use_the_built_in_prompt",
+                        ))
                         .font(FontId::proportional(13.0))
                         .desired_width(prompt_rect.width() - 20.0)
                         .desired_rows(4),
@@ -287,7 +304,8 @@ pub fn ai_takeover_page(
                         ui.add_space(8.0);
                         ui.columns(2, |cols| {
                             value_box(&mut cols[0], "own.common.provider", &provider_name);
-                            let model_placeholder = crate::i18n::tr_owned("own.legacy.no_model_selected");
+                            let model_placeholder =
+                                crate::i18n::tr_owned("own.legacy.no_model_selected");
                             let model_text = if model_name.is_empty() {
                                 model_placeholder.as_str()
                             } else {
@@ -326,7 +344,13 @@ pub fn ai_takeover_page(
 
         // ── B. 已接管（默认折叠，点开才展开）──
         let count = extra.takeover_chats.len();
-        kit::section_header(ui, &crate::i18n::tr_named("own.ai_settings.taken_over_count", &[("count", &count.to_string())]));
+        kit::section_header(
+            ui,
+            &crate::i18n::tr_named(
+                "own.ai_settings.taken_over_count",
+                &[("count", &count.to_string())],
+            ),
+        );
         ui.spacing_mut().item_spacing.y = old_item_spacing;
         if count == 0 {
             wrapped(
@@ -364,7 +388,15 @@ pub fn ai_takeover_page(
                         "own.ai_settings.stopped_taking_over_title",
                         &[("title", &title)],
                     )
-                    .replacen("{}", if cfg!(feature = "demo") { "（demo）" } else { "" }, 1),
+                    .replacen(
+                        "{}",
+                        if cfg!(feature = "demo") {
+                            "（demo）"
+                        } else {
+                            ""
+                        },
+                        1,
+                    ),
                 );
                 changed = true;
             }
@@ -467,7 +499,15 @@ pub fn ai_takeover_page(
                         "own.ai_settings.added_name_to_takeover_settings",
                         &[("name", &name)],
                     )
-                    .replacen("{}", if cfg!(feature = "demo") { "（demo）" } else { "" }, 1),
+                    .replacen(
+                        "{}",
+                        if cfg!(feature = "demo") {
+                            "（demo）"
+                        } else {
+                            ""
+                        },
+                        1,
+                    ),
                 );
                 changed = true;
             }
@@ -485,11 +525,15 @@ pub fn ai_takeover_page(
 /// 接管时机提示。
 fn takeover_activation_hint(extra: &AiExtra) -> String {
     match extra.takeover_activation {
-        1 => crate::i18n::tr_owned("own.ai_settings.replies_only_when_the_window_is_in_the_background_another_app_is"),
+        1 => crate::i18n::tr_owned(
+            "own.ai_settings.replies_only_when_the_window_is_in_the_background_another_app_is",
+        ),
         2 => crate::i18n::tr_owned(
             "own.ai_settings.auto_replies_are_sent_only_after_minutes_without_mouse_or_keyboa",
         )
         .replacen("{}", &extra.takeover_idle_minutes.to_string(), 1),
-        _ => crate::i18n::tr_owned("own.common.reply_whenever_the_other_side_writes_including_while_you_re_usin"),
+        _ => crate::i18n::tr_owned(
+            "own.common.reply_whenever_the_other_side_writes_including_while_you_re_usin",
+        ),
     }
 }

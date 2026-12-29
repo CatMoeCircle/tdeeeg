@@ -284,7 +284,14 @@ fn args_editor(ui: &mut Ui, args: &mut Vec<String>) -> bool {
             rect.min,
             Vec2::new((width - remove_w - gap).max(60.0), 36.0),
         );
-        if field_rect(ui, field, "own.settings-misc.argument_value", arg, false, 12.5) {
+        if field_rect(
+            ui,
+            field,
+            "own.settings-misc.argument_value",
+            arg,
+            false,
+            12.5,
+        ) {
             changed = true;
         }
         let remove_rect = Rect::from_center_size(
@@ -583,7 +590,13 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
         if is_editing {
             readonly_field(ui, "own.common.name", &draft.name);
         } else {
-            let edited = label_field(ui, "own.common.name", "own.settings-misc.for_example_github", &mut draft.name, false);
+            let edited = label_field(
+                ui,
+                "own.common.name",
+                "own.settings-misc.for_example_github",
+                &mut draft.name,
+                false,
+            );
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(8.0);
@@ -630,7 +643,14 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             let edited = args_editor(ui, &mut draft.args);
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
-            let edited = rows_editor(ui, "own.settings-misc.environment_variables", "own.settings-misc.add_environment_variable", &mut draft.env, "own.common.name", "own.ai_settings.value");
+            let edited = rows_editor(
+                ui,
+                "own.settings-misc.environment_variables",
+                "own.settings-misc.add_environment_variable",
+                &mut draft.env,
+                "own.common.name",
+                "own.ai_settings.value",
+            );
             mark_dirty(&mut draft, &mut dirty, edited);
             ui.add_space(8.0);
             let edited = label_field(
@@ -657,7 +677,12 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
                 theme::text_muted(),
             );
             ui.add_space(4.0);
-            if kit::segment_compact(ui, "mcp_auth", &["ArticleNone", "own.settings-misc.bearer_token"], &mut auth_index) {
+            if kit::segment_compact(
+                ui,
+                "mcp_auth",
+                &["ArticleNone", "own.settings-misc.bearer_token"],
+                &mut auth_index,
+            ) {
                 draft.auth = if auth_index == 1 {
                     "token".to_string()
                 } else {
@@ -668,11 +693,24 @@ pub(super) fn editor_page(ui: &mut Ui, extra: &mut AiExtra) -> PageOutcome {
             }
             ui.add_space(8.0);
             if draft.auth == "token" {
-                let edited = label_field(ui, "own.settings-misc.token", "Bearer Token", &mut draft.token, true);
+                let edited = label_field(
+                    ui,
+                    "own.settings-misc.token",
+                    "Bearer Token",
+                    &mut draft.token,
+                    true,
+                );
                 mark_dirty(&mut draft, &mut dirty, edited);
                 ui.add_space(8.0);
             }
-            let edited = rows_editor(ui, "own.settings-misc.headers", "own.settings-misc.add_header", &mut draft.headers, "own.common.name", "own.ai_settings.value");
+            let edited = rows_editor(
+                ui,
+                "own.settings-misc.headers",
+                "own.settings-misc.add_header",
+                &mut draft.headers,
+                "own.common.name",
+                "own.ai_settings.value",
+            );
             mark_dirty(&mut draft, &mut dirty, edited);
         }
         ui.add_space(12.0);
@@ -815,9 +853,15 @@ pub(super) fn confirm_modals(
                 .unwrap_or_default(),
         };
         let body = if is_save {
-            crate::i18n::tr_named("own.ai_settings.after_saving_command_will_run_locally_with_your_user_permissions", &[("command", &command)])
+            crate::i18n::tr_named(
+                "own.ai_settings.after_saving_command_will_run_locally_with_your_user_permissions",
+                &[("command", &command)],
+            )
         } else {
-            crate::i18n::tr_named("own.ai_settings.when_enabled_command_will_run_on_this_computer_with_your_user_pe", &[("command", &command)])
+            crate::i18n::tr_named(
+                "own.ai_settings.when_enabled_command_will_run_on_this_computer_with_your_user_pe",
+                &[("command", &command)],
+            )
         };
         let confirm_label = if is_save {
             "own.settings-misc.save_and_run"
@@ -835,7 +879,11 @@ pub(super) fn confirm_modals(
                 wrapped(ui, &body, 14.0, theme::text_muted(), 0.0);
                 ui.add_space(12.0);
                 let mut ack = acknowledged.get();
-                if checkbox_line(ui, "own.settings-misc.understand_this_command_runs_with_my_permissions", &mut ack) {
+                if checkbox_line(
+                    ui,
+                    "own.settings-misc.understand_this_command_runs_with_my_permissions",
+                    &mut ack,
+                ) {
                     acknowledged.set(ack);
                 }
             },

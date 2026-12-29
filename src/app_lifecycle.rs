@@ -142,7 +142,11 @@ pub fn set_stable_top(top: i32) {
 
 /// 系统栏 inset 换算成 egui 逻辑点（left/top/right/bottom）。ppp 非法时按 1 处理。
 pub fn system_insets_points(ppp: f32) -> (f32, f32, f32, f32) {
-    let ppp = if ppp.is_finite() && ppp > 0.01 { ppp } else { 1.0 };
+    let ppp = if ppp.is_finite() && ppp > 0.01 {
+        ppp
+    } else {
+        1.0
+    };
     (
         INSET_LEFT.load(Ordering::Acquire) as f32 / ppp,
         INSET_TOP.load(Ordering::Acquire) as f32 / ppp,
@@ -157,7 +161,11 @@ pub fn system_insets_points(ppp: f32) -> (f32, f32, f32, f32) {
 /// 高度避开图标，否则唤回时先顶到最上面、状态栏出现后才往下跳。未上报（稳定 top 为 0）
 /// 时回落到实时 inset top；桌面没有系统栏上报，恒为 0。ppp 非法时按 1 处理。
 pub fn stable_top_inset_points(ppp: f32) -> f32 {
-    let ppp = if ppp.is_finite() && ppp > 0.01 { ppp } else { 1.0 };
+    let ppp = if ppp.is_finite() && ppp > 0.01 {
+        ppp
+    } else {
+        1.0
+    };
     let stable = STABLE_TOP.load(Ordering::Acquire);
     let top = if stable > 0 {
         stable
@@ -546,7 +554,10 @@ fn set_ime_press_interrupt(ctx: &eframe::egui::Context, pressed: bool) {
 /// 取走并清除上一帧记录的输入法中断抑制标记（`App::output_hook` 调用）。
 #[cfg(target_os = "android")]
 pub fn take_ime_press_interrupt(ctx: &eframe::egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(ime_press_interrupt_id()).unwrap_or(false))
+    ctx.data_mut(|data| {
+        data.remove_temp::<bool>(ime_press_interrupt_id())
+            .unwrap_or(false)
+    })
 }
 
 /// 帧尾统一处理「点中输入框」的 Android 输入法行为（桌面 no-op）。

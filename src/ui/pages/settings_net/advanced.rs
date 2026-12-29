@@ -313,7 +313,11 @@ pub fn advanced_page(
                 };
                 kv_line(ui, "API Hash", &masked);
             } else {
-                kv_line(ui, "own.common.api_credentials", "own.common.built_in_default");
+                kv_line(
+                    ui,
+                    "own.common.api_credentials",
+                    "own.common.built_in_default",
+                );
             }
         });
     });

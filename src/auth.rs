@@ -69,7 +69,9 @@ impl CodeKind {
             Self::Fragment => "own.common.the_code_was_sent_via_fragment_sms",
             Self::Call => "own.common.you_will_receive_a_phone_call_with_the_code",
             Self::FlashCall => "own.appdata.you_ll_get_a_flash_call_with_the_verification_code",
-            Self::MissedCall | Self::Unknown => "own.common.we_have_sent_a_code_to_your_other_devices",
+            Self::MissedCall | Self::Unknown => {
+                "own.common.we_have_sent_a_code_to_your_other_devices"
+            }
         }
     }
 }
@@ -314,12 +316,30 @@ pub fn fallback_countries() -> Vec<Country> {
         ("HK", "own.message.hong_kong", "Hong Kong", "🇭🇰", &["852"]),
         ("MO", "own.message.macau", "Macau", "🇲🇴", &["853"]),
         ("TW", "own.message.taiwan", "Taiwan", "🇹🇼", &["886"]),
-        ("US", "own.message.united_states", "United States", "🇺🇸", &["1"]),
+        (
+            "US",
+            "own.message.united_states",
+            "United States",
+            "🇺🇸",
+            &["1"],
+        ),
         ("JP", "own.message.japan", "Japan", "🇯🇵", &["81"]),
         ("SG", "own.message.singapore", "Singapore", "🇸🇬", &["65"]),
-        ("GB", "own.message.united_kingdom", "United Kingdom", "🇬🇧", &["44"]),
+        (
+            "GB",
+            "own.message.united_kingdom",
+            "United Kingdom",
+            "🇬🇧",
+            &["44"],
+        ),
         ("RU", "own.message.russia", "Russia", "🇷🇺", &["7"]),
-        ("KR", "own.message.south_korea", "South Korea", "🇰🇷", &["82"]),
+        (
+            "KR",
+            "own.message.south_korea",
+            "South Korea",
+            "🇰🇷",
+            &["82"],
+        ),
         ("DE", "own.message.germany", "Germany", "🇩🇪", &["49"]),
         ("FR", "own.message.france", "France", "🇫🇷", &["33"]),
         ("IN", "own.message.india", "India", "🇮🇳", &["91"]),

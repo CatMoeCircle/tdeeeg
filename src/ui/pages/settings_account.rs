@@ -611,10 +611,8 @@ fn business_hours_intervals(extra: &AccountExtra) -> Result<Vec<(i32, i32)>, Str
                 })?;
         let end = parse_business_time(extra.hours_end.get(day).map(String::as_str).unwrap_or(""))
             .ok_or_else(|| {
-            crate::i18n::tr_owned(
-                "own.settings-account.closing_time_for_must_be_in_hh_mm_format",
-            )
-            .replacen("{}", &week_day(day), 1)
+            crate::i18n::tr_owned("own.settings-account.closing_time_for_must_be_in_hh_mm_format")
+                .replacen("{}", &week_day(day), 1)
         })?;
         if start == end {
             return Err(crate::i18n::tr_owned(
@@ -918,13 +916,7 @@ pub fn edit_profile_page(
                 Pos2::new(avatar_rect.center().x - 32.0, avatar_rect.bottom() + 12.0),
                 Vec2::new(64.0, 28.0),
             );
-            if kit::action_button_at(
-                ui,
-                button,
-                "edit_profile_upload",
-                "own.common.upload",
-                true,
-            ) {
+            if kit::action_button_at(ui, button, "edit_profile_upload", "own.common.upload", true) {
                 settings.account_extra.avatar_editor_open = true;
             }
             // 点卡片里的头像也打开头像弹窗（上传按钮与头像都可点）。
@@ -1841,9 +1833,7 @@ fn username_manager(
         if kit::small_button(ui, &crate::i18n::tr("Add", "TodoAddTasksButton"), true) {
             let new_name = extra.username_new.trim().trim_start_matches('@').to_owned();
             if new_name.is_empty() {
-                *note = Some(crate::i18n::tr_owned(
-                    "own.legacy.enter_a_username_first",
-                ));
+                *note = Some(crate::i18n::tr_owned("own.legacy.enter_a_username_first"));
             } else if new_name == primary
                 || extra.extra_usernames.iter().any(|u| *u == new_name)
                 || extra.disabled_usernames.iter().any(|u| *u == new_name)
@@ -1959,9 +1949,7 @@ fn language_row_dyn(
     }
     if pending {
         subtitle.push_str(" · ");
-        subtitle.push_str(&crate::i18n::tr_owned(
-            "Downloading",
-        ));
+        subtitle.push_str(&crate::i18n::tr_owned("Downloading"));
     } else if cached {
         subtitle.push_str(" · ");
         subtitle.push_str(&crate::i18n::tr_owned("own.common.cached"));
@@ -2027,7 +2015,9 @@ pub fn language_page(
 
     page_body(ui, "language", |ui| {
         // 说明文案直接用 key（language.desc），切换语言时跟着变。
-        let desc = crate::i18n::tr_owned("own.common.official_telegram_tdlib_language_packs_selecting_a_pack_download");
+        let desc = crate::i18n::tr_owned(
+            "own.common.official_telegram_tdlib_language_packs_selecting_a_pack_download",
+        );
         paragraph(ui, &desc, 12.0, theme::text_muted());
         ui.add_space(16.0);
         search_box(

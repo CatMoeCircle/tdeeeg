@@ -769,9 +769,7 @@ impl InstanceLock {
         if let Err(error) = written {
             eprintln!("[instance] 写实例锁内容失败（不影响互斥）：{error}");
         }
-        Ok(Some(Self {
-            file,
-        }))
+        Ok(Some(Self { file }))
     }
 }
 
@@ -850,7 +848,6 @@ impl Primary {
             server.stop();
         }
     }
-
 }
 
 impl Drop for Primary {

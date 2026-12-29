@@ -152,22 +152,36 @@ fn validate_server_for_platform(
     };
     if transport == "stdio" {
         if !stdio_allowed {
-            problems.push("own.settings-misc.only_url_connections_are_supported_on_this_platform".to_string());
+            problems.push(
+                "own.settings-misc.only_url_connections_are_supported_on_this_platform".to_string(),
+            );
         }
         if server.command.trim().is_empty() {
             problems.push("own.settings-misc.enter_a_launch_command".to_string());
         }
-        validate_rows(&server.env, true, "own.settings-misc.environment_variables", &mut problems);
+        validate_rows(
+            &server.env,
+            true,
+            "own.settings-misc.environment_variables",
+            &mut problems,
+        );
     } else {
         if !valid_http_url(&server.url) {
             problems.push("own.settings-misc.enter_an_http_or_https_url".to_string());
         }
-        validate_rows(&server.headers, false, "own.settings-misc.headers", &mut problems);
+        validate_rows(
+            &server.headers,
+            false,
+            "own.settings-misc.headers",
+            &mut problems,
+        );
         if server.auth == "token" {
             if server.token.trim().is_empty() {
                 problems.push("own.settings-misc.enter_a_bearer_token".to_string());
             } else if !valid_token(server.token.trim()) {
-                problems.push("own.settings-misc.the_bearer_token_contains_invalid_characters".to_string());
+                problems.push(
+                    "own.settings-misc.the_bearer_token_contains_invalid_characters".to_string(),
+                );
             }
             if server
                 .headers

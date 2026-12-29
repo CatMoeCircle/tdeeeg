@@ -215,15 +215,17 @@ fn open_send_menu(ctx: &egui::Context, anchor: Rect, has_caption: bool, when_onl
     menu = menu
         .separator()
         .item(
-            MenuItem::new(crate::i18n::tr("SendWithoutSound", "SendWithoutSound"), || {
-                set_send_menu_choice(SendMenuChoice::Silent)
-            })
+            MenuItem::new(
+                crate::i18n::tr("SendWithoutSound", "SendWithoutSound"),
+                || set_send_menu_choice(SendMenuChoice::Silent),
+            )
             .icon(Icon::BellOff),
         )
         .item(
-            MenuItem::new(crate::i18n::tr("ScheduleMessage", "ScheduleMessage"), || {
-                set_send_menu_choice(SendMenuChoice::Schedule)
-            })
+            MenuItem::new(
+                crate::i18n::tr("ScheduleMessage", "ScheduleMessage"),
+                || set_send_menu_choice(SendMenuChoice::Schedule),
+            )
             .icon(Icon::CalendarClock),
         );
     if when_online {

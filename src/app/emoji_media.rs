@@ -2477,11 +2477,7 @@ impl App {
     }
 
     /// picker 的媒体动作分发。
-    pub(crate) fn handle_emoji_media_action(
-        &mut self,
-        ctx: &egui::Context,
-        action: MediaAction,
-    ) {
+    pub(crate) fn handle_emoji_media_action(&mut self, ctx: &egui::Context, action: MediaAction) {
         match action {
             MediaAction::ShowPane(pane) => {
                 if let Some(state) = self.emoji_media.pane.as_mut() {
@@ -2651,12 +2647,7 @@ impl App {
         self.emoji_media_want_gif_page(query, offset);
     }
 
-    fn emoji_media_select_sticker(
-        &mut self,
-        ctx: &egui::Context,
-        set_id: i64,
-        file_id: i32,
-    ) {
+    fn emoji_media_select_sticker(&mut self, ctx: &egui::Context, set_id: i64, file_id: i32) {
         let sticker = self
             .emoji_media
             .sets_cache
@@ -2748,7 +2739,9 @@ impl App {
     fn composer_insert_custom_emoji(&mut self, ctx: &egui::Context, custom_emoji_id: i64) {
         let value = crate::data::emoji::EmojiRef::Custom(custom_emoji_id);
         let Some(text) = self.composer_emoji_text(&value) else {
-            crate::ui::components::toast::warning("own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment");
+            crate::ui::components::toast::warning(
+                "own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment",
+            );
             return;
         };
         let range = crate::ui::pages::message::input::composer_selection(ctx, &self.draft);

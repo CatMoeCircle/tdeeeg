@@ -559,8 +559,7 @@ impl DeleteAdmin {
         self.senders
             .iter()
             .filter(|sender| {
-                group != DeleteActionGroup::ReportSpam
-                    || !sender.report_message_ids.is_empty()
+                group != DeleteActionGroup::ReportSpam || !sender.report_message_ids.is_empty()
             })
             .map(|sender| sender.key)
             .collect()
@@ -678,10 +677,7 @@ impl DeleteDraft {
         };
         let eligible = admin.eligible_keys(group);
         let selected = self.selected_set(group);
-        let count = eligible
-            .iter()
-            .filter(|key| selected.contains(key))
-            .count();
+        let count = eligible.iter().filter(|key| selected.contains(key)).count();
         (count, eligible.len())
     }
 
@@ -796,7 +792,10 @@ impl DeleteDraft {
             }
         }
         if self.community_ban {
-            if let Some(community) = admin.community.as_ref().filter(|community| community.can_ban)
+            if let Some(community) = admin
+                .community
+                .as_ref()
+                .filter(|community| community.can_ban)
             {
                 let keys = admin
                     .senders

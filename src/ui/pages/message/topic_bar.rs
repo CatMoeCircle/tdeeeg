@@ -278,11 +278,7 @@ pub fn mode_button(ui: &mut Ui, rect: Rect, icon: Icon, flip: bool) -> egui::Res
 fn empty_hint(ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
-    center_text(
-        ui,
-        rect,
-        &crate::i18n::tr_owned("own.common.no_topics_yet"),
-    );
+    center_text(ui, rect, &crate::i18n::tr_owned("own.common.no_topics_yet"));
 }
 
 /// 在一片矩形里居中画 12pt text_faint 文字（空态提示）。

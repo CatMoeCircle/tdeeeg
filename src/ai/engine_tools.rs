@@ -1738,7 +1738,7 @@ fn tool_get_member_rights(
 /// 供应商侧托管 web_search 是否确定可用
 fn hosted_web_search_supported(endpoint: &str, format: usize) -> bool {
     match format {
-        2 => true,                                // anthropic
+        2 => true, // anthropic
         1 => {
             // OpenAI Responses 协议的 web_search 是标准托管工具；第三方 Responses
             // 网关只要声明该协议即可尝试，不认识的供应商会返回明确错误（可关掉搜索开关）。

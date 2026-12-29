@@ -88,15 +88,12 @@ fn build_shared_menu(
             } => {
                 let slot = slot.clone();
                 menu = menu.item(
-                    MenuItem::new(
-                        crate::i18n::tr("ViewInChat", "ShowInChat"),
-                        move || {
-                            *slot.borrow_mut() = Some(ProfileUiAction::JumpToMessage {
-                                chat_id,
-                                message_id,
-                            });
-                        },
-                    )
+                    MenuItem::new(crate::i18n::tr("ViewInChat", "ShowInChat"), move || {
+                        *slot.borrow_mut() = Some(ProfileUiAction::JumpToMessage {
+                            chat_id,
+                            message_id,
+                        });
+                    })
                     .icon(Icon::Eye),
                 );
             }
@@ -302,7 +299,10 @@ pub(super) fn more_menu_rows(data: &ProfileData, dev_copy_json: bool) -> Vec<Mor
         for (label, kind) in [
             ("own.common.copy_chat_json", ProfileCopyJsonKind::Chat),
             ("own.common.copy_user_json", ProfileCopyJsonKind::User),
-            ("own.common.copy_userfullinfo_json", ProfileCopyJsonKind::UserFull),
+            (
+                "own.common.copy_userfullinfo_json",
+                ProfileCopyJsonKind::UserFull,
+            ),
         ] {
             let divider_before = rows.len() == first && first > 0;
             rows.push(MoreMenuRow {

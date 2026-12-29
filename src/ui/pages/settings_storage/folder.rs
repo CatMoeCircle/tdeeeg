@@ -187,10 +187,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         let folders_title = crate::i18n::tr("Filters", "Filters");
         let folders_desc = crate::i18n::tr(
             "CreateNewFilterInfo",
-            &crate::i18n::tr(
-                "CreateNewFilterInfo",
-                "CreateNewFilterInfo",
-            ),
+            &crate::i18n::tr("CreateNewFilterInfo", "CreateNewFilterInfo"),
         );
         // 右侧「添加」按钮占 108；标题 / 说明按剩余宽度自动换行，行高随内容增长。
         let text_max = (head_w - 108.0 - 8.0).max(80.0);
@@ -222,7 +219,11 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 ))
                 .layout(Layout::right_to_left(Align::Center)),
         );
-        if kit::small_button(&mut child, &crate::i18n::tr("Add", "TodoAddTasksButton"), true) {
+        if kit::small_button(
+            &mut child,
+            &crate::i18n::tr("Add", "TodoAddTasksButton"),
+            true,
+        ) {
             settings.storage_extra.folder_editing = None;
             settings.storage_extra.folder_draft = FolderDraft::default();
             settings.storage_extra.folder_picker = ChatPickerTarget::None;
@@ -355,12 +356,7 @@ pub fn folders_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             Vec2::new(hint_w, (hint_g.size().y + 2.0).max(20.0)),
             Sense::hover(),
         );
-        widgets::paint_wrapped(
-            ui,
-            Pos2::new(hint.left(), hint.top() + 2.0),
-            &hint_g,
-            AMBER,
-        );
+        widgets::paint_wrapped(ui, Pos2::new(hint.left(), hint.top() + 2.0), &hint_g, AMBER);
     });
 
     out.commands = commands;

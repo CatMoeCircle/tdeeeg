@@ -31,9 +31,10 @@ pub(super) struct DetailOutcome {
 pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
     use crate::i18n::tr;
     match kind {
-        "starTransactionTypeUserDeposit" => {
-            tr("lng_credits_box_history_entry_gift_name", "StarsGiveawayPrizeReceived")
-        }
+        "starTransactionTypeUserDeposit" => tr(
+            "lng_credits_box_history_entry_gift_name",
+            "StarsGiveawayPrizeReceived",
+        ),
         "starTransactionTypeGiftPurchase"
         | "starTransactionTypeGiftAuctionBid"
         | "starTransactionTypeGiftUpgradePurchase" => {
@@ -52,13 +53,13 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
         "starTransactionTypePremiumBotDeposit" => {
             tr("lng_credits_box_history_entry_premium_bot", "Stars 充值")
         }
-        "starTransactionTypeAppStoreDeposit" | "starTransactionTypeGooglePlayDeposit" => {
-            tr("lng_credits_summary_history_entry_inner_in", "StarsTransactionUnsupported")
-        }
-        "starTransactionTypeFragmentDeposit" => tr(
-            "lng_credits_currency_summary_in_button",
-            "TopUpViaFragment",
+        "starTransactionTypeAppStoreDeposit" | "starTransactionTypeGooglePlayDeposit" => tr(
+            "lng_credits_summary_history_entry_inner_in",
+            "StarsTransactionUnsupported",
         ),
+        "starTransactionTypeFragmentDeposit" => {
+            tr("lng_credits_currency_summary_in_button", "TopUpViaFragment")
+        }
         "starTransactionTypeFragmentWithdrawal" | "starTransactionTypeTelegramAdsWithdrawal" => {
             tr("lng_wallet_row_withdrawal", "own.common.withdraw")
         }
@@ -67,9 +68,10 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
             "{count} 条消息",
         )
         .replace("{count}", &format!("{}", count.max(0))),
-        "starTransactionTypePublicPostSearch" => {
-            tr("lng_credits_box_history_entry_posts_search", "StarsTransactionPostsSearch")
-        }
+        "starTransactionTypePublicPostSearch" => tr(
+            "lng_credits_box_history_entry_posts_search",
+            "StarsTransactionPostsSearch",
+        ),
         "starTransactionTypePaidMessageSend"
         | "starTransactionTypePaidMessageReceive"
         | "starTransactionTypePaidGroupCallMessageSend"
@@ -81,9 +83,10 @@ pub(super) fn star_kind_label(kind: &str, count: i32) -> String {
         "starTransactionTypeChannelPaidReactionSend"
         | "starTransactionTypeChannelPaidReactionReceive"
         | "starTransactionTypePaidGroupCallReactionSend"
-        | "starTransactionTypePaidGroupCallReactionReceive" => {
-            tr("lng_credits_box_history_entry_reaction_name", "StarsReactionsSent")
-        }
+        | "starTransactionTypePaidGroupCallReactionReceive" => tr(
+            "lng_credits_box_history_entry_reaction_name",
+            "StarsReactionsSent",
+        ),
         "starTransactionTypeBotSubscriptionPurchase"
         | "starTransactionTypeBotSubscriptionSale"
         | "starTransactionTypeChannelSubscriptionPurchase"
@@ -291,7 +294,10 @@ fn hint_lines(tx: &Transaction) -> Vec<String> {
         );
     }
     if tx.refund {
-        lines.push(crate::i18n::tr("lng_channel_earn_history_return", "MonetizationTransactionRefund"));
+        lines.push(crate::i18n::tr(
+            "lng_channel_earn_history_return",
+            "MonetizationTransactionRefund",
+        ));
     }
     lines
 }
@@ -542,7 +548,10 @@ fn detail_rows(tx: &Transaction) -> Vec<DetailRow> {
     }
     if !tx.date_text.is_empty() {
         rows.push(DetailRow {
-            label: crate::i18n::tr("StarsTransactionDate", "ChannelAffiliateProgramProgramsSortDate"),
+            label: crate::i18n::tr(
+                "StarsTransactionDate",
+                "ChannelAffiliateProgramProgramsSortDate",
+            ),
             value: tx.date_text.clone(),
             kind: RowKind::Text,
         });

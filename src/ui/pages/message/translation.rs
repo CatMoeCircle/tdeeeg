@@ -394,9 +394,7 @@ pub fn draw_dialog(ctx: &egui::Context, current_target: usize) -> Option<DialogE
 
     // 目标语言下拉：0 跟随语言包 + 12 种（与设置页同一份顺序）。
     let mut options: Vec<String> = Vec::with_capacity(crate::translate::TARGET_OPTIONS);
-    options.push(crate::i18n::tr_owned(
-        "own.common.follow_language_pack",
-    ));
+    options.push(crate::i18n::tr_owned("own.common.follow_language_pack"));
     for (label, code) in crate::translate::TARGET_LANGS {
         options.push(format!("{label} ({code})"));
     }

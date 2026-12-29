@@ -62,10 +62,8 @@ impl App {
             Some(pack) => {
                 let legacy_cache = pack.plurals.is_empty();
                 self.i18n.set_pack(pack);
-                let text = crate::i18n::tr_named(
-                    "own.common.switched_to_name",
-                    &[("name", &native_name)],
-                );
+                let text =
+                    crate::i18n::tr_named("own.common.switched_to_name", &[("name", &native_name)]);
                 crate::ui::components::toast::success(text);
                 if legacy_cache {
                     // 旧版平面缓存没有复数六形态：先照常显示，再静默补拉当前包。
@@ -206,8 +204,7 @@ impl App {
             self.i18n.set_pack(pack);
             self.i18n.set_pack_locale(&pack_id);
             self.relocalize_cached_texts();
-            let text =
-                crate::i18n::tr_named("own.common.switched_to_name", &[("name", &name)]);
+            let text = crate::i18n::tr_named("own.common.switched_to_name", &[("name", &name)]);
             crate::ui::components::toast::success(text);
         }
     }

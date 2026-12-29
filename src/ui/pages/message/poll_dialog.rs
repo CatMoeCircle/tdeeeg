@@ -1073,7 +1073,9 @@ pub fn render(
                     // 行内固定项：正确项按钮（可选）+ 上移 + 下移 + 「移除」按钮 + 各自间距，
                     // 剩下的宽度全给输入框。移除按钮用同一把尺子量出来的真实宽度，不再写死 56：
                     // 写死会在中文「移除」时偏窄、在英文 Remove 时偏宽，行右侧就会挤出边界。
-                    let remove_w = settings_kit::small_button_width(&crate::i18n::tr_owned("RemoveWallpaperAction"));
+                    let remove_w = settings_kit::small_button_width(&crate::i18n::tr_owned(
+                        "RemoveWallpaperAction",
+                    ));
                     let width = (ui.available_width()
                         - quiz_w
                         - REORDER_BTN * 2.0
@@ -1138,7 +1140,11 @@ pub fn render(
                     ) {
                         moved_option = Some((index, 1));
                     }
-                    if settings_kit::small_button(&mut *ui, &crate::i18n::tr_owned("RemoveWallpaperAction"), false) {
+                    if settings_kit::small_button(
+                        &mut *ui,
+                        &crate::i18n::tr_owned("RemoveWallpaperAction"),
+                        false,
+                    ) {
                         remove_option = Some(index);
                     }
                 });
@@ -1162,7 +1168,11 @@ pub fn render(
                     draft.add_option();
                 }
             } else {
-                hint(&mut *ui, "own.message.maximum_10_options", theme::text_faint());
+                hint(
+                    &mut *ui,
+                    "own.message.maximum_10_options",
+                    theme::text_faint(),
+                );
             }
             if quiz {
                 hint(
@@ -1258,7 +1268,11 @@ pub fn render(
                 let summary = if count == 0 {
                     tr("SearchCountriesSelect", "SearchCountriesSelect")
                 } else {
-                    crate::i18n::tr_owned("own.message.countries").replacen("{}", &count.to_string(), 1)
+                    crate::i18n::tr_owned("own.message.countries").replacen(
+                        "{}",
+                        &count.to_string(),
+                        1,
+                    )
                 };
                 ui.horizontal(|ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
@@ -1335,9 +1349,11 @@ pub fn render(
                     );
                 } else if chat_id == 0 {
                     ui.label(
-                        egui::RichText::new(crate::i18n::tr_owned("own.message.select_a_chat_first"))
-                            .size(12.0)
-                            .color(theme::error()),
+                        egui::RichText::new(crate::i18n::tr_owned(
+                            "own.message.select_a_chat_first",
+                        ))
+                        .size(12.0)
+                        .color(theme::error()),
                     );
                 }
             }

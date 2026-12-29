@@ -495,9 +495,13 @@ fn error_card(
         wrap_w,
     );
     let hint_text = if error.contains("API") || error.contains("凭据") {
-        crate::i18n::tr_owned("own.legacy.set_a_custom_api_id_hash_in_the_login_settings_or_set_the_tg_api")
+        crate::i18n::tr_owned(
+            "own.legacy.set_a_custom_api_id_hash_in_the_login_settings_or_set_the_tg_api",
+        )
     } else {
-        crate::i18n::tr_owned("own.legacy.check_the_api_settings_in_the_login_form_or_tap_retry_to_reload")
+        crate::i18n::tr_owned(
+            "own.legacy.check_the_api_settings_in_the_login_form_or_tap_retry_to_reload",
+        )
     };
     let hint = ui.painter().layout(
         hint_text.to_owned(),

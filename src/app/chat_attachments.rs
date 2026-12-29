@@ -386,12 +386,8 @@ impl App {
             AttachmentPicker::Photo => {
                 crate::i18n::tr_owned("own.common.choose_a_new_photo_or_video")
             }
-            AttachmentPicker::File => {
-                crate::i18n::tr_owned("own.common.choose_file")
-            }
-            AttachmentPicker::Music => {
-                crate::i18n::tr_owned("own.common.choose_music")
-            }
+            AttachmentPicker::File => crate::i18n::tr_owned("own.common.choose_file"),
+            AttachmentPicker::Music => crate::i18n::tr_owned("own.common.choose_music"),
         };
         let purpose = match picker {
             AttachmentPicker::Photo => PickPurpose::ComposerPhoto,
@@ -404,10 +400,9 @@ impl App {
                 crate::i18n::tr_owned("own.common.photos_and_videos"),
                 PHOTO_EXTS,
             ),
-            AttachmentPicker::Music => dialog.add_filter(
-                crate::i18n::tr_owned("own.common.choose_music"),
-                MUSIC_EXTS,
-            ),
+            AttachmentPicker::Music => {
+                dialog.add_filter(crate::i18n::tr_owned("own.common.choose_music"), MUSIC_EXTS)
+            }
             // 「文件」不设过滤（File 入口同样任意文件）。
             AttachmentPicker::File => dialog,
         };
@@ -681,9 +676,7 @@ impl App {
             return;
         }
         let dialog = crate::filedlg::FileDialog::new(PickPurpose::AttachmentCover { index })
-            .set_title(crate::i18n::tr_owned(
-                "own.common.choose_cover_image",
-            ))
+            .set_title(crate::i18n::tr_owned("own.common.choose_cover_image"))
             .add_filter(
                 crate::i18n::tr_owned("own.common.photos_and_videos"),
                 PHOTO_EXTS,

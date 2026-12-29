@@ -279,10 +279,7 @@ pub fn day_label(ts: i64) -> String {
             let (year, month, date) = civil_from_days(day);
             let (this_year, _, _) = civil_from_days(today);
             if year == this_year {
-                crate::i18n::tr_fmt(
-                    "own.appdata.text_2",
-                    &[month.to_string(), date.to_string()],
-                )
+                crate::i18n::tr_fmt("own.appdata.text_2", &[month.to_string(), date.to_string()])
             } else {
                 crate::i18n::tr_fmt(
                     "own.appdata.text",

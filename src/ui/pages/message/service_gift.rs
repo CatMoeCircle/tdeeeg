@@ -352,16 +352,10 @@ fn gift_subtitle(info: &GiftCardInfo, msg: &MessageView) -> String {
         );
     }
     if info.prepaid_upgrade_star_count > 0 && !info.was_upgraded {
-        return i18n::tr(
-            "Gift2ActionUpgrade",
-            "Gift2ActionUpgrade",
-        );
+        return i18n::tr("Gift2ActionUpgrade", "Gift2ActionUpgrade");
     }
     if info.is_saved {
-        return i18n::tr(
-            "Gift2ActionSavedInfo",
-            "Gift2InfoPinned",
-        );
+        return i18n::tr("Gift2ActionSavedInfo", "Gift2InfoPinned");
     }
     if info.was_converted {
         return count_with_extra(

@@ -221,10 +221,7 @@ impl ReactionRow {
     }
 
     /// 异步回包后原地替换格子；保留「更多」按钮与渲染器。
-    pub fn set_items(
-        &self,
-        items: Vec<(crate::data::emoji::EmojiRef, Box<dyn FnOnce()>)>,
-    ) {
+    pub fn set_items(&self, items: Vec<(crate::data::emoji::EmojiRef, Box<dyn FnOnce()>)>) {
         *self.items.borrow_mut() = items
             .into_iter()
             .map(|(emoji, action)| (emoji, Some(action)))

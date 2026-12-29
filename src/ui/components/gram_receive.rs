@@ -111,7 +111,10 @@ const QR_DARK: Color = Color::rgb(0x0b, 0x0b, 0x0b);
 pub fn show(ctx: &egui::Context, address: &str) -> bool {
     let address = address.trim();
     let copy_label = crate::i18n::tr("WalletCopyAddress", "WalletCopyAddress");
-    let about = crate::i18n::tr("WalletReceiveInfo", "own.common.share_your_address_or_this_qr_code_to_receive_gram");
+    let about = crate::i18n::tr(
+        "WalletReceiveInfo",
+        "own.common.share_your_address_or_this_qr_code_to_receive_gram",
+    );
     let about_color = Color32::from_white_alpha(242);
     let mut copied = false;
     let mut closed = false;
@@ -223,7 +226,10 @@ pub fn show(ctx: &egui::Context, address: &str) -> bool {
         });
     if copied {
         ctx.copy_text(address.to_string());
-        toast::success(crate::i18n::tr("WalletAddressCopiedShort", "WalletAddressCopiedShort"));
+        toast::success(crate::i18n::tr(
+            "WalletAddressCopiedShort",
+            "WalletAddressCopiedShort",
+        ));
     }
     closed
 }

@@ -6,9 +6,7 @@ use eframe::egui::{Context, Event, Id, Key, LayerId, Modifiers, Pos2, Rect, Vec2
 
 use super::model::{Menu, MenuAction, MenuAnchor, MenuEntry, MenuItem};
 use super::paint::{animation_progress, pop_freeze, render_panel, PanelEvent};
-use super::placement::{
-    resolve_placement, resolve_submenu, MenuCorner, Placement, SCREEN_MARGIN,
-};
+use super::placement::{resolve_placement, resolve_submenu, MenuCorner, Placement, SCREEN_MARGIN};
 
 pub(super) struct PanelState {
     pub(super) menu: Menu,
@@ -168,8 +166,7 @@ impl ContextMenu {
                 // 回应菜单固定用菜单左边缘贴住右键点，内容向右展开；
                 // 靠右边缘只夹取到视口内，不把整个菜单翻到鼠标左侧。
                 let min_x = viewport.left() + SCREEN_MARGIN;
-                let max_x =
-                    (viewport.right() - SCREEN_MARGIN - panel_size.x).max(min_x);
+                let max_x = (viewport.right() - SCREEN_MARGIN - panel_size.x).max(min_x);
                 placement.pos.x = point.x.clamp(min_x, max_x);
                 placement.corner = match placement.corner {
                     MenuCorner::TopLeft | MenuCorner::TopRight => MenuCorner::TopLeft,

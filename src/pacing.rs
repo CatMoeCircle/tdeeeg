@@ -41,9 +41,7 @@ const REPAINT_LEAD_DIVISOR: u32 = 8;
 /// 完全一致，说明与解码无关，是重绘节拍）。
 pub fn next_frame_wait(interval: Duration, frame_elapsed: Duration) -> Duration {
     let lead = interval / REPAINT_LEAD_DIVISOR;
-    interval
-        .saturating_sub(frame_elapsed)
-        .saturating_sub(lead)
+    interval.saturating_sub(frame_elapsed).saturating_sub(lead)
 }
 
 /// frame_interval 的纯函数部分（便于单测，不需要造 Context）。

@@ -597,10 +597,7 @@ impl App {
                     }
                     _ => {
                         // 本地 / 联系人：并入「聊天和联系人」一段。
-                        let title = crate::i18n::tr(
-                            "ChatsAndContacts",
-                            "ChatsAndContacts",
-                        );
+                        let title = crate::i18n::tr("ChatsAndContacts", "ChatsAndContacts");
                         self.search.upsert_slot(1, &title, ids, true);
                     }
                 }

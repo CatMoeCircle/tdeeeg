@@ -1,10 +1,10 @@
 //! 接管会话卡片：模式、触发条件、延迟、补充设定与摘要。
 
+use super::takeover::TakeoverAvatars;
 use super::types::{
     chip_button, chip_width, clipped_text, field_bg, inset_panel, row_icon_btn, takeover_avatar,
     wrap_job, wrapped,
 };
-use super::takeover::TakeoverAvatars;
 use crate::settings::ai::{AiTakeoverChat, STYLE_LIMITS};
 use crate::theme;
 use crate::ui::components::icons::{self, Icon};

@@ -481,8 +481,14 @@ fn visible_sections<'a>(
         .collect();
     // 语言包没有「我管理的频道 / 我管理的群组」这种分组标题，用自有文案。
     vec![
-        (crate::i18n::tr_owned("own.profile.channels_i_manage"), channels),
-        (crate::i18n::tr_owned("own.profile.groups_i_manage"), managed),
+        (
+            crate::i18n::tr_owned("own.profile.channels_i_manage"),
+            channels,
+        ),
+        (
+            crate::i18n::tr_owned("own.profile.groups_i_manage"),
+            managed,
+        ),
         (crate::i18n::tr_owned("FilterGroups"), groups),
     ]
 }
@@ -493,7 +499,9 @@ fn empty_text(data: &BotAddData<'_>, query: &str) -> String {
     let bot = data.bot_name.trim();
     if bot.is_empty() {
         return match (data.can_join_groups, searching) {
-            (true, false) => crate::i18n::tr_owned("own.profile.no_groups_or_channels_available_to_add"),
+            (true, false) => {
+                crate::i18n::tr_owned("own.profile.no_groups_or_channels_available_to_add")
+            }
             (true, true) => crate::i18n::tr_owned("own.profile.no_matching_groups_or_channels"),
             (false, false) => crate::i18n::tr_owned("own.profile.no_channels_to_add"),
             (false, true) => crate::i18n::tr_owned("own.profile.no_matching_channels"),

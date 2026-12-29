@@ -360,7 +360,11 @@ fn proxy_row_ui(ui: &mut Ui, row: &ProxyRow, selected: bool) -> ProxyAction {
     widgets::text(
         ui,
         Pos2::new(x, rect.top() + 34.0),
-        &format!("{} {}", crate::i18n::tr("UseProxyPort", "UseProxyPort"), row.port),
+        &format!(
+            "{} {}",
+            crate::i18n::tr("UseProxyPort", "UseProxyPort"),
+            row.port
+        ),
         12.0,
         theme::text_faint(),
     );
@@ -494,7 +498,11 @@ fn proxy_form(
                     &mut settings.net_extra.form_comment,
                 );
                 ui.add_space(12.0);
-                let _ = checkbox_row(ui, "own.common.enable_immediately_after_adding", &mut settings.net_extra.form_enable);
+                let _ = checkbox_row(
+                    ui,
+                    "own.common.enable_immediately_after_adding",
+                    &mut settings.net_extra.form_enable,
+                );
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     let total = ui.available_width();
@@ -564,249 +572,263 @@ pub fn proxy_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     let mut note: Option<String> = None;
     let mut commands = Vec::new();
 
-    out.back = kit::page_scaffold(ui, &crate::i18n::tr("ProxySettings", "ProxySettings"), |ui| {
-        // ── 代理模式：保持一致 ──
-        kit::section_header(ui, "own.common.proxy_mode");
-        let mode = settings.proxy.mode_index();
-        if settings.proxy.mode != mode {
-            settings.proxy.mode = mode;
-            changed = true;
-        }
-        if settings.net_extra.proxy_mode != mode {
-            settings.net_extra.proxy_mode = mode;
-            changed = true;
-        }
-        let system_proxy = crate::system_proxy::current();
-        let system_text = system_proxy
-            .as_ref()
-            .map(|proxy| {
-                crate::i18n::tr_owned("own.settings-account.current_system_proxy").replacen(
-                    "{}",
-                    &crate::i18n::tr_owned(&proxy.label()),
-                    1,
-                )
-            })
-            .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected"));
-        let system_warn = (mode == 1 && system_proxy.is_none())
-            .then(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_connecting_directly"));
-        let mut pick: Option<usize> = None;
-        if mode_card(
-            ui,
-            Icon::Smartphone,
-            PURPLE,
-            "own.settings-account.follow_system_proxy",
-            "own.common.use_system_proxy_when_enabled_direct_when_disabled",
-            None,
-            mode == 0,
-        ) {
-            pick = Some(0);
-        }
-        ui.add_space(12.0);
-        if mode_card(
-            ui,
-            Icon::ShieldAlert,
-            theme::text_muted(),
-            &crate::i18n::tr("DisableProxy", "DisableProxy"),
-            "own.common.connect_to_telegram_servers_directly_without_any_proxy",
-            None,
-            mode == 2,
-        ) {
-            pick = Some(2);
-        }
-        ui.add_space(12.0);
-        if mode_card(
-            ui,
-            Icon::Monitor,
-            CYAN,
-            &crate::i18n::tr("UseSystemProxySettings", "UseSystemProxySettings"),
-            &system_text,
-            system_warn.as_deref(),
-            mode == 1,
-        ) {
-            pick = Some(1);
-        }
-        ui.add_space(12.0);
-        if custom_mode_card(ui, settings, mode == 3) {
-            pick = Some(3);
-        }
-        if let Some(i) = pick {
-            if i != mode {
-                settings.net_extra.proxy_mode = i;
-                settings.proxy.mode = i;
-                settings.proxy.enabled = i != 2;
-                if i == 3 && settings.net_extra.selected_proxy.is_none() {
-                    settings.net_extra.selected_proxy = if settings.net_extra.proxies.is_empty() {
-                        None
-                    } else {
-                        Some(0)
-                    };
-                }
-                match i {
-                    0 | 1 => commands.push(kit::SettingsCommand::UseSystemProxy),
-                    2 => commands.push(kit::SettingsCommand::DisableProxy),
-                    3 => {
-                        let selected = settings.net_extra.selected_proxy.and_then(|index| {
-                            settings
-                                .net_extra
-                                .proxies
-                                .get(index)
-                                .filter(|row| row.id != 0)
-                        });
-                        if let Some(row) = selected {
-                            commands.push(kit::SettingsCommand::EnableProxy(row.id));
-                        }
-                    }
-                    _ => {}
-                }
+    out.back = kit::page_scaffold(
+        ui,
+        &crate::i18n::tr("ProxySettings", "ProxySettings"),
+        |ui| {
+            // ── 代理模式：保持一致 ──
+            kit::section_header(ui, "own.common.proxy_mode");
+            let mode = settings.proxy.mode_index();
+            if settings.proxy.mode != mode {
+                settings.proxy.mode = mode;
                 changed = true;
-                note = Some(match i {
-                    0 => crate::i18n::tr_owned("own.legacy.following_the_system_proxy"),
-                    1 => crate::i18n::tr_owned("own.legacy.applying_system_proxy_settings"),
-                    2 => crate::i18n::tr_owned("own.legacy.disabling_the_proxy"),
-                    _ => crate::i18n::tr_owned("own.legacy.enabling_the_proxy"),
-                });
             }
-        }
-        section_sep(ui);
-
-        // ── 代理列表标题行：标题 + 线 + 刷新 + 添加代理 ──
-        {
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
-            let g = ui.painter().layout_no_wrap(
-                crate::i18n::tr("ProxyConnections", "ProxyConnections"),
-                FontId::proportional(14.0),
-                theme::text_muted(),
-            );
-            let title_w = g.size().x;
-            ui.painter().galley(
-                Pos2::new(rect.left(), rect.center().y - g.size().y * 0.5),
-                g,
-                theme::text_muted(),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(Layout::right_to_left(Align::Center)),
-            );
-            let mut add_clicked = false;
-            let mut refresh_clicked = false;
-            if kit::small_button(&mut child, &crate::i18n::tr("AddProxy", "AddProxy"), true) {
-                add_clicked = true;
+            if settings.net_extra.proxy_mode != mode {
+                settings.net_extra.proxy_mode = mode;
+                changed = true;
             }
-            child.add_space(8.0);
-            if kit::small_button(&mut child, "own.common.refresh", false) {
-                refresh_clicked = true;
-            }
-            let small_btn_w = |label: &str| {
-                (ui.painter()
-                    .layout_no_wrap(
-                        label.to_owned(),
-                        FontId::proportional(12.5),
-                        theme::text_primary(),
+            let system_proxy = crate::system_proxy::current();
+            let system_text = system_proxy
+                .as_ref()
+                .map(|proxy| {
+                    crate::i18n::tr_owned("own.settings-account.current_system_proxy").replacen(
+                        "{}",
+                        &crate::i18n::tr_owned(&proxy.label()),
+                        1,
                     )
-                    .size()
-                    .x
-                    + 22.0)
-                    .max(56.0)
-            };
-            let add_w = small_btn_w(&crate::i18n::tr("AddProxy", "AddProxy"));
-            let ref_w = small_btn_w(&crate::i18n::tr_owned("own.common.refresh"));
-            let line_right = rect.right() - add_w - ref_w - 8.0 - 12.0;
-            let line = Rect::from_min_max(
-                Pos2::new(rect.left() + title_w + 12.0, rect.center().y),
-                Pos2::new(
-                    line_right.max(rect.left() + title_w + 13.0),
-                    rect.center().y + 1.0,
-                ),
-            );
-            ui.painter().rect_filled(line, 0.0, theme::divider());
-            if add_clicked {
-                settings.net_extra.form_open = true;
-                settings.net_extra.form_enable = true;
-            }
-            if refresh_clicked {
-                commands.push(kit::SettingsCommand::RefreshProxies);
-                note = Some(crate::i18n::tr_owned("own.legacy.refreshing_the_proxy_list"));
-            }
-        }
-        ui.add_space(12.0);
-
-        // ── 添加代理表单（AddProxyDialog 的行内版本）──
-        if settings.net_extra.form_open {
-            if let Some(n) = proxy_form(ui, settings, &mut commands) {
-                note = Some(n);
+                })
+                .unwrap_or_else(|| crate::i18n::tr_owned("own.legacy.no_system_proxy_detected"));
+            let system_warn = (mode == 1 && system_proxy.is_none()).then(|| {
+                crate::i18n::tr_owned("own.legacy.no_system_proxy_detected_connecting_directly")
+            });
+            let mut pick: Option<usize> = None;
+            if mode_card(
+                ui,
+                Icon::Smartphone,
+                PURPLE,
+                "own.settings-account.follow_system_proxy",
+                "own.common.use_system_proxy_when_enabled_direct_when_disabled",
+                None,
+                mode == 0,
+            ) {
+                pick = Some(0);
             }
             ui.add_space(12.0);
-        }
-
-        // ── 代理列表 ──
-        if settings.net_extra.proxies.is_empty() {
-            empty_block(ui, "own.common.no_proxies_added_yet");
-            empty_block(
+            if mode_card(
                 ui,
-                "own.common.click_add_proxy_in_the_top_right_or_click_a_proxy_t_me_link_to_a",
-            );
-        } else {
-            let mut action: Option<(usize, ProxyAction)> = None;
-            for i in 0..settings.net_extra.proxies.len() {
-                if i > 0 {
-                    ui.add_space(8.0);
-                }
-                let selected = settings.net_extra.selected_proxy == Some(i);
-                let act = proxy_row_ui(ui, &settings.net_extra.proxies[i], selected);
-                if !matches!(act, ProxyAction::None) {
-                    action = Some((i, act));
+                Icon::ShieldAlert,
+                theme::text_muted(),
+                &crate::i18n::tr("DisableProxy", "DisableProxy"),
+                "own.common.connect_to_telegram_servers_directly_without_any_proxy",
+                None,
+                mode == 2,
+            ) {
+                pick = Some(2);
+            }
+            ui.add_space(12.0);
+            if mode_card(
+                ui,
+                Icon::Monitor,
+                CYAN,
+                &crate::i18n::tr("UseSystemProxySettings", "UseSystemProxySettings"),
+                &system_text,
+                system_warn.as_deref(),
+                mode == 1,
+            ) {
+                pick = Some(1);
+            }
+            ui.add_space(12.0);
+            if custom_mode_card(ui, settings, mode == 3) {
+                pick = Some(3);
+            }
+            if let Some(i) = pick {
+                if i != mode {
+                    settings.net_extra.proxy_mode = i;
+                    settings.proxy.mode = i;
+                    settings.proxy.enabled = i != 2;
+                    if i == 3 && settings.net_extra.selected_proxy.is_none() {
+                        settings.net_extra.selected_proxy = if settings.net_extra.proxies.is_empty()
+                        {
+                            None
+                        } else {
+                            Some(0)
+                        };
+                    }
+                    match i {
+                        0 | 1 => commands.push(kit::SettingsCommand::UseSystemProxy),
+                        2 => commands.push(kit::SettingsCommand::DisableProxy),
+                        3 => {
+                            let selected = settings.net_extra.selected_proxy.and_then(|index| {
+                                settings
+                                    .net_extra
+                                    .proxies
+                                    .get(index)
+                                    .filter(|row| row.id != 0)
+                            });
+                            if let Some(row) = selected {
+                                commands.push(kit::SettingsCommand::EnableProxy(row.id));
+                            }
+                        }
+                        _ => {}
+                    }
+                    changed = true;
+                    note = Some(match i {
+                        0 => crate::i18n::tr_owned("own.legacy.following_the_system_proxy"),
+                        1 => crate::i18n::tr_owned("own.legacy.applying_system_proxy_settings"),
+                        2 => crate::i18n::tr_owned("own.legacy.disabling_the_proxy"),
+                        _ => crate::i18n::tr_owned("own.legacy.enabling_the_proxy"),
+                    });
                 }
             }
-            if let Some((i, act)) = action {
-                match act {
-                    ProxyAction::Use => {
-                        let id = settings.net_extra.proxies[i].id;
-                        if id == 0 {
-                            note = Some(crate::i18n::tr_owned("own.legacy.proxy_not_synced_yet_cannot_enable"));
-                        } else {
-                            commands.push(kit::SettingsCommand::EnableProxy(id));
-                            note = Some(crate::i18n::tr_owned("own.legacy.enabling_the_proxy"));
-                        }
-                    }
-                    ProxyAction::Ping => {
-                        let row = settings.net_extra.proxies[i].clone();
-                        commands.push(kit::SettingsCommand::PingProxy(row));
-                        note = Some(crate::i18n::tr_owned("own.legacy.measuring_proxy_latency"));
-                    }
-                    ProxyAction::Share => {
-                        let row = &settings.net_extra.proxies[i];
-                        let mut link = format!(
-                            "https://t.me/proxy?server={}&port={}&secret={}",
-                            row.server, row.port, row.secret
-                        );
-                        if !row.username.is_empty() {
-                            link.push_str(&format!("&user={}", row.username));
-                        }
-                        if !row.password.is_empty() {
-                            link.push_str(&format!("&pass={}", row.password));
-                        }
-                        if !row.path.is_empty() {
-                            link.push_str(&format!("&path={}", row.path));
-                        }
-                        ui.ctx().copy_text(link);
-                        note = Some(crate::i18n::tr_owned("own.common.proxy_share_link_copied"));
-                    }
-                    ProxyAction::Delete => {
-                        let id = settings.net_extra.proxies[i].id;
-                        if id == 0 {
-                            note = Some(crate::i18n::tr_owned("own.legacy.proxy_not_synced_yet_cannot_delete"));
-                        } else {
-                            commands.push(kit::SettingsCommand::RemoveProxy(id));
-                            note = Some(crate::i18n::tr_owned("own.legacy.deleting_the_proxy"));
-                        }
-                    }
-                    ProxyAction::None => {}
+            section_sep(ui);
+
+            // ── 代理列表标题行：标题 + 线 + 刷新 + 添加代理 ──
+            {
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+                let g = ui.painter().layout_no_wrap(
+                    crate::i18n::tr("ProxyConnections", "ProxyConnections"),
+                    FontId::proportional(14.0),
+                    theme::text_muted(),
+                );
+                let title_w = g.size().x;
+                ui.painter().galley(
+                    Pos2::new(rect.left(), rect.center().y - g.size().y * 0.5),
+                    g,
+                    theme::text_muted(),
+                );
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(Layout::right_to_left(Align::Center)),
+                );
+                let mut add_clicked = false;
+                let mut refresh_clicked = false;
+                if kit::small_button(&mut child, &crate::i18n::tr("AddProxy", "AddProxy"), true) {
+                    add_clicked = true;
+                }
+                child.add_space(8.0);
+                if kit::small_button(&mut child, "own.common.refresh", false) {
+                    refresh_clicked = true;
+                }
+                let small_btn_w = |label: &str| {
+                    (ui.painter()
+                        .layout_no_wrap(
+                            label.to_owned(),
+                            FontId::proportional(12.5),
+                            theme::text_primary(),
+                        )
+                        .size()
+                        .x
+                        + 22.0)
+                        .max(56.0)
+                };
+                let add_w = small_btn_w(&crate::i18n::tr("AddProxy", "AddProxy"));
+                let ref_w = small_btn_w(&crate::i18n::tr_owned("own.common.refresh"));
+                let line_right = rect.right() - add_w - ref_w - 8.0 - 12.0;
+                let line = Rect::from_min_max(
+                    Pos2::new(rect.left() + title_w + 12.0, rect.center().y),
+                    Pos2::new(
+                        line_right.max(rect.left() + title_w + 13.0),
+                        rect.center().y + 1.0,
+                    ),
+                );
+                ui.painter().rect_filled(line, 0.0, theme::divider());
+                if add_clicked {
+                    settings.net_extra.form_open = true;
+                    settings.net_extra.form_enable = true;
+                }
+                if refresh_clicked {
+                    commands.push(kit::SettingsCommand::RefreshProxies);
+                    note = Some(crate::i18n::tr_owned(
+                        "own.legacy.refreshing_the_proxy_list",
+                    ));
                 }
             }
-        }
-    });
+            ui.add_space(12.0);
+
+            // ── 添加代理表单（AddProxyDialog 的行内版本）──
+            if settings.net_extra.form_open {
+                if let Some(n) = proxy_form(ui, settings, &mut commands) {
+                    note = Some(n);
+                }
+                ui.add_space(12.0);
+            }
+
+            // ── 代理列表 ──
+            if settings.net_extra.proxies.is_empty() {
+                empty_block(ui, "own.common.no_proxies_added_yet");
+                empty_block(
+                    ui,
+                    "own.common.click_add_proxy_in_the_top_right_or_click_a_proxy_t_me_link_to_a",
+                );
+            } else {
+                let mut action: Option<(usize, ProxyAction)> = None;
+                for i in 0..settings.net_extra.proxies.len() {
+                    if i > 0 {
+                        ui.add_space(8.0);
+                    }
+                    let selected = settings.net_extra.selected_proxy == Some(i);
+                    let act = proxy_row_ui(ui, &settings.net_extra.proxies[i], selected);
+                    if !matches!(act, ProxyAction::None) {
+                        action = Some((i, act));
+                    }
+                }
+                if let Some((i, act)) = action {
+                    match act {
+                        ProxyAction::Use => {
+                            let id = settings.net_extra.proxies[i].id;
+                            if id == 0 {
+                                note = Some(crate::i18n::tr_owned(
+                                    "own.legacy.proxy_not_synced_yet_cannot_enable",
+                                ));
+                            } else {
+                                commands.push(kit::SettingsCommand::EnableProxy(id));
+                                note = Some(crate::i18n::tr_owned("own.legacy.enabling_the_proxy"));
+                            }
+                        }
+                        ProxyAction::Ping => {
+                            let row = settings.net_extra.proxies[i].clone();
+                            commands.push(kit::SettingsCommand::PingProxy(row));
+                            note =
+                                Some(crate::i18n::tr_owned("own.legacy.measuring_proxy_latency"));
+                        }
+                        ProxyAction::Share => {
+                            let row = &settings.net_extra.proxies[i];
+                            let mut link = format!(
+                                "https://t.me/proxy?server={}&port={}&secret={}",
+                                row.server, row.port, row.secret
+                            );
+                            if !row.username.is_empty() {
+                                link.push_str(&format!("&user={}", row.username));
+                            }
+                            if !row.password.is_empty() {
+                                link.push_str(&format!("&pass={}", row.password));
+                            }
+                            if !row.path.is_empty() {
+                                link.push_str(&format!("&path={}", row.path));
+                            }
+                            ui.ctx().copy_text(link);
+                            note =
+                                Some(crate::i18n::tr_owned("own.common.proxy_share_link_copied"));
+                        }
+                        ProxyAction::Delete => {
+                            let id = settings.net_extra.proxies[i].id;
+                            if id == 0 {
+                                note = Some(crate::i18n::tr_owned(
+                                    "own.legacy.proxy_not_synced_yet_cannot_delete",
+                                ));
+                            } else {
+                                commands.push(kit::SettingsCommand::RemoveProxy(id));
+                                note = Some(crate::i18n::tr_owned("own.legacy.deleting_the_proxy"));
+                            }
+                        }
+                        ProxyAction::None => {}
+                    }
+                }
+            }
+        },
+    );
 
     out.changed = changed;
     out.note = note;

@@ -25,10 +25,7 @@ pub fn ui(ui: &mut Ui, auth: &mut AuthSession) -> Vec<AuthAction> {
         auth.recovery_email_pattern.clone()
     };
     let title = crate::i18n::tr("LoginPassword", "UseProxyPassword");
-    let base = crate::i18n::tr(
-        "RestoreEmailSentInfo",
-        "RestoreEmailSentInfo",
-    );
+    let base = crate::i18n::tr("RestoreEmailSentInfo", "RestoreEmailSentInfo");
     let desc = if pattern.is_empty() {
         base
     } else {

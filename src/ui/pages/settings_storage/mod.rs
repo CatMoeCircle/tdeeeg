@@ -18,7 +18,5 @@ mod storage;
 pub use devices::devices_page;
 pub use download::download_page;
 pub use folder::folders_page;
-pub use folder_edit::{
-    dismiss_folder_edit_overlay, folder_edit_overlay_open, folder_edit_page,
-};
+pub use folder_edit::{dismiss_folder_edit_overlay, folder_edit_overlay_open, folder_edit_page};
 pub use storage::storage_detail_page;

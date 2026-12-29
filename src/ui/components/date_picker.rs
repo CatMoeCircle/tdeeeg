@@ -175,7 +175,12 @@ fn month_header(ui: &mut Ui, state: &mut DatePickerState, cell: f32) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if text_button(ui, &crate::i18n::tr("ShortToday", "SearchTipToday"), 40.0, cell) {
+        if text_button(
+            ui,
+            &crate::i18n::tr("ShortToday", "SearchTipToday"),
+            40.0,
+            cell,
+        ) {
             state.jump_to_today(now_unix());
             changed = true;
         }
@@ -187,7 +192,11 @@ fn month_header(ui: &mut Ui, state: &mut DatePickerState, cell: f32) -> bool {
         ui.add_space(left_pad);
         if text_button(
             ui,
-            &format!("{} {}", state.year, crate::i18n::tr("Year", "SecretChatTimerYears")),
+            &format!(
+                "{} {}",
+                state.year,
+                crate::i18n::tr("Year", "SecretChatTimerYears")
+            ),
             year_w,
             cell,
         ) {
@@ -339,7 +348,15 @@ fn weekday_short(label: &str) -> String {
 }
 
 fn weekday_header(ui: &mut Ui, cell: f32) {
-    const LABELS: [&str; 7] = ["own.legacy.monday", "own.legacy.tuesday", "own.legacy.wednesday", "own.legacy.thursday", "own.legacy.friday", "own.legacy.saturday", "own.legacy.sunday"];
+    const LABELS: [&str; 7] = [
+        "own.legacy.monday",
+        "own.legacy.tuesday",
+        "own.legacy.wednesday",
+        "own.legacy.thursday",
+        "own.legacy.friday",
+        "own.legacy.saturday",
+        "own.legacy.sunday",
+    ];
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for label in LABELS {

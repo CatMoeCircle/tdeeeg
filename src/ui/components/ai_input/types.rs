@@ -42,7 +42,11 @@ pub fn groups_from_settings(extra: &AiExtra) -> Vec<PromptGroup> {
             continue;
         }
         let name = provider.name.trim();
-        let name = if name.is_empty() { "own.common.not_configured" } else { name };
+        let name = if name.is_empty() {
+            "own.common.not_configured"
+        } else {
+            name
+        };
         let icon = ai_icons::all()
             .iter()
             .find(|item| item.key == provider.icon)

@@ -427,10 +427,7 @@ impl StickerRuntime {
         view.player.set_display(px, px, ppp);
         // 离屏：不推进时钟。回到可见区时从上次的帧继续，
         // 而不是把离屏这段时间一次性快进掉。
-        let dt = if visible
-            && lifecycle != StickerLifecycle::Static
-            && !animations_paused()
-        {
+        let dt = if visible && lifecycle != StickerLifecycle::Static && !animations_paused() {
             ui.input(|input| input.stable_dt).clamp(0.0, 0.1)
         } else {
             0.0
@@ -1122,7 +1119,9 @@ impl MediaAssetRenderer {
         match kind {
             MediaKind::Tgs => {
                 let logical_px = rect.width().max(rect.height()).max(16.0);
-                self.tgs.borrow_mut().paint_static_at(ui, path, logical_px, rect)
+                self.tgs
+                    .borrow_mut()
+                    .paint_static_at(ui, path, logical_px, rect)
             }
             // 静态图 / 动画 WebP 都只取第一帧；详情网格不播放动画。
             MediaKind::Image => self.paint_still_image(ui, path, rect),
@@ -1182,12 +1181,9 @@ impl MediaAssetRenderer {
                 )
             }
             MediaKind::Image => self.paint_image(ui, path, rect, egui::Color32::WHITE),
-            MediaKind::Video => crate::tdlib::media::sticker_video::paint(
-                ui,
-                path,
-                rect,
-                egui::Color32::WHITE,
-            ),
+            MediaKind::Video => {
+                crate::tdlib::media::sticker_video::paint(ui, path, rect, egui::Color32::WHITE)
+            }
         }
     }
 

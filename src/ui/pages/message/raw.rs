@@ -975,11 +975,13 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
                 lines.push(comment);
             }
             if let Some(address) = text_ptr(data, "/peer_address") {
-                lines.push(crate::i18n::tr_owned("own.message.wallet_address").replacen(
-                    "{}",
-                    &shorten(&address, 20),
-                    1,
-                ));
+                lines.push(
+                    crate::i18n::tr_owned("own.message.wallet_address").replacen(
+                        "{}",
+                        &shorten(&address, 20),
+                        1,
+                    ),
+                );
             }
         }
         "messageGame" | "messageGameScore" => {
@@ -990,7 +992,11 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
                 lines.push(description);
             }
             if let Some(score) = data.pointer("/score").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.score").replacen("{}", &score.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.score").replacen(
+                    "{}",
+                    &score.to_string(),
+                    1,
+                ));
             }
         }
         "messageGiveaway" => {
@@ -1014,11 +1020,13 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
                 .and_then(Value::as_i64)
             {
                 if months > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.months_of_premium").replacen(
-                        "{}",
-                        &months.to_string(),
-                        1,
-                    ));
+                    lines.push(
+                        crate::i18n::tr_owned("own.message.months_of_premium").replacen(
+                            "{}",
+                            &months.to_string(),
+                            1,
+                        ),
+                    );
                 }
             }
             if let Some(stars) = data
@@ -1048,7 +1056,11 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
         }
         "messageGiveawayCreated" => {
             if let Some(stars) = data.pointer("/prize_star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.stars").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars").replacen(
+                    "{}",
+                    &stars.to_string(),
+                    1,
+                ));
             }
         }
         "messageGiveawayCompleted" => {
@@ -1064,17 +1076,23 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
                 .and_then(Value::as_i64)
             {
                 if unclaimed > 0 {
-                    lines.push(crate::i18n::tr_owned("own.message.unclaimed_prizes").replacen(
-                        "{}",
-                        &unclaimed.to_string(),
-                        1,
-                    ));
+                    lines.push(
+                        crate::i18n::tr_owned("own.message.unclaimed_prizes").replacen(
+                            "{}",
+                            &unclaimed.to_string(),
+                            1,
+                        ),
+                    );
                 }
             }
         }
         "messageGiveawayPrizeStars" => {
             if let Some(stars) = data.pointer("/star_count").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.stars").replacen("{}", &stars.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.stars").replacen(
+                    "{}",
+                    &stars.to_string(),
+                    1,
+                ));
             }
         }
         "messagePaidMedia" => {
@@ -1097,7 +1115,11 @@ fn body_lines(raw: &RawContent) -> Vec<String> {
         }
         "messageStory" => {
             if let Some(id) = data.pointer("/story_id").and_then(Value::as_i64) {
-                lines.push(crate::i18n::tr_owned("own.message.story").replacen("{}", &id.to_string(), 1));
+                lines.push(crate::i18n::tr_owned("own.message.story").replacen(
+                    "{}",
+                    &id.to_string(),
+                    1,
+                ));
             }
         }
         _ => {}
@@ -1115,7 +1137,10 @@ fn body_text(raw: &RawContent, msg: &MessageView) -> String {
         } else if raw.kind.is_empty() {
             lines.push(crate::i18n::tr_owned("own.message.content_not_supported_yet").to_owned());
         } else {
-            lines.push(crate::i18n::tr_owned("own.message.unsupported_message_type").replacen("{}", &raw.kind, 1));
+            lines.push(
+                crate::i18n::tr_owned("own.message.unsupported_message_type")
+                    .replacen("{}", &raw.kind, 1),
+            );
         }
     }
     lines.join("\n")

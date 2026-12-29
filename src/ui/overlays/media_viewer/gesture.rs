@@ -227,11 +227,7 @@ pub(super) struct AlbumLayoutItem {
 ///
 /// 基准缩略图尺寸 42×56、间距 1；当前项按原图比例
 /// 展开，最大宽 84，并在左右各留 8pt 内边距。
-pub(super) fn album_layout(
-    band: Rect,
-    aspects: &[f32],
-    selected: usize,
-) -> Vec<AlbumLayoutItem> {
+pub(super) fn album_layout(band: Rect, aspects: &[f32], selected: usize) -> Vec<AlbumLayoutItem> {
     const MIN_W: f32 = 42.0;
     const MAX_W: f32 = 84.0;
     const HEIGHT: f32 = 56.0;

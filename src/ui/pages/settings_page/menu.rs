@@ -290,7 +290,9 @@ fn groups(include_developer: bool) -> Vec<Vec<MenuItem>> {
             ),
             MenuItem::nav(
                 "TranslateMessages",
-                &[Seg::Own("own.common.target_language_providers_message_translate")],
+                &[Seg::Own(
+                    "own.common.target_language_providers_message_translate",
+                )],
                 Icon::Languages,
                 VIOLET,
                 SettingsPage::Translate,
@@ -528,9 +530,7 @@ fn menu_subtitle(item: &MenuItem, settings: &Settings) -> String {
         Some(SettingsPage::Proxy) if settings.proxy.enabled => {
             crate::i18n::tr_owned("own.common.proxy_enabled")
         }
-        Some(SettingsPage::Ai) if !settings.ai.enabled => {
-            crate::i18n::tr_owned("own.common.off")
-        }
+        Some(SettingsPage::Ai) if !settings.ai.enabled => crate::i18n::tr_owned("own.common.off"),
         Some(SettingsPage::Translate) if !settings.translate.enabled => {
             crate::i18n::tr_owned("own.common.off")
         }

@@ -246,7 +246,10 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 }
                 ui.allocate_exact_size(Vec2::new(avail, 100.0), Sense::hover());
                 ui.add_space(8.0);
-                hint(ui, "own.common.light_dark_apply_immediately_system_follows_the_os_appearance");
+                hint(
+                    ui,
+                    "own.common.light_dark_apply_immediately_system_follows_the_os_appearance",
+                );
                 ui.add_space(32.0);
 
                 // B. 主题色与语义色预览
@@ -260,16 +263,21 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 let success = settings.appearance_extra.success_color();
                 let warning = settings.appearance_extra.warning_color();
                 let error = settings.appearance_extra.error_color();
-                preview_card(ui, "own.common.brand_semantic_color_preview", preview_bg, |ui| {
-                    theme_accent_preview(
-                        ui,
-                        accent,
-                        dark,
-                        success.into(),
-                        warning.into(),
-                        error.into(),
-                    );
-                });
+                preview_card(
+                    ui,
+                    "own.common.brand_semantic_color_preview",
+                    preview_bg,
+                    |ui| {
+                        theme_accent_preview(
+                            ui,
+                            accent,
+                            dark,
+                            success.into(),
+                            warning.into(),
+                            error.into(),
+                        );
+                    },
+                );
                 ui.add_space(32.0);
 
                 // C. 主题色：12 预设圆 + 自定义虚线圆 + 当前主题色卡
@@ -417,7 +425,10 @@ pub fn theme_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     ui,
                     "own.common.brand_color_drives_ui_accents_and_the_control_palette_buttons_se",
                 );
-                hint(ui, "own.common.light_and_dark_each_have_their_own_brand_color_configure_them_af");
+                hint(
+                    ui,
+                    "own.common.light_and_dark_each_have_their_own_brand_color_configure_them_af",
+                );
 
                 if custom_open {
                     ui.add_space(8.0);

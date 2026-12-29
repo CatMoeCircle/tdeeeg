@@ -119,9 +119,7 @@ pub(super) fn build_detail_rows(gift: &GiftTile) -> Vec<DetailRow> {
             if upgraded.total_upgraded_count > 0 || upgraded.max_upgraded_count > 0 {
                 rows.push(DetailRow {
                     entities: Vec::new(),
-                    label: Some(crate::i18n::tr_owned(
-                        "own.common.circulation",
-                    )),
+                    label: Some(crate::i18n::tr_owned("own.common.circulation")),
                     kind: DetailKind::Text,
                     value: format!(
                         "{} / {}",
@@ -163,9 +161,7 @@ fn attribute_row(label: String, name: &str, rarity: Option<&GiftRarity>) -> Deta
 fn rarity_text(rarity: &GiftRarity) -> Option<String> {
     match rarity {
         GiftRarity::PerMille(_) => rarity.percent_text(),
-        GiftRarity::Uncommon => Some(crate::i18n::tr_owned(
-            "own.common.rare",
-        )),
+        GiftRarity::Uncommon => Some(crate::i18n::tr_owned("own.common.rare")),
         GiftRarity::Rare => Some(crate::i18n::tr_owned("GiftRarityRare")),
         GiftRarity::Epic => Some("epic".to_owned()),
         GiftRarity::Legendary => Some("legendary".to_owned()),

@@ -88,121 +88,123 @@ pub(super) fn render_create(
 ) -> ModalOutcome {
     let draft_cell = RefCell::new(std::mem::take(draft));
     let actions_out = RefCell::new(Vec::new());
-    let outcome =
-        settings_kit::modal_dialog(
-            ctx,
-            if channel {
-                "p0-new-channel"
-            } else {
-                "p0-new-group"
-            },
-            if channel { "NewChannel" } else { "NewGroup" },
-            512.0,
-            |ui| {
-                let mut draft = draft_cell.borrow_mut();
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, 12.0);
-                label(
-                    &mut *ui,
-                    if channel {
-                        "EnterChannelName"
-                    } else {
-                        "GroupName"
-                    },
-                );
+    let outcome = settings_kit::modal_dialog(
+        ctx,
+        if channel {
+            "p0-new-channel"
+        } else {
+            "p0-new-group"
+        },
+        if channel { "NewChannel" } else { "NewGroup" },
+        512.0,
+        |ui| {
+            let mut draft = draft_cell.borrow_mut();
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, 12.0);
+            label(
+                &mut *ui,
+                if channel {
+                    "EnterChannelName"
+                } else {
+                    "GroupName"
+                },
+            );
+            text_field(
+                &mut *ui,
+                "create-title",
+                &mut draft.title,
+                if channel {
+                    "EnterChannelName"
+                } else {
+                    "GroupName"
+                },
+                false,
+                128,
+                -1.0,
+            );
+            label(
+                &mut *ui,
+                if channel {
+                    "DescriptionPlaceholder"
+                } else {
+                    "DescriptionPlaceholder"
+                },
+            );
+            text_field(
+                &mut *ui,
+                "create-description",
+                &mut draft.description,
+                "DescriptionOptionalPlaceholder",
+                true,
+                255,
+                -1.0,
+            );
+            if !channel {
+                label(&mut *ui, "ChannelAddMembers");
                 text_field(
                     &mut *ui,
-                    "create-title",
-                    &mut draft.title,
-                    if channel {
-                        "EnterChannelName"
-                    } else {
-                        "GroupName"
-                    },
+                    "create-member-search",
+                    &mut draft.query,
+                    "Search",
                     false,
                     128,
                     -1.0,
                 );
-                label(
-                    &mut *ui,
-                    if channel {
-                        "DescriptionPlaceholder"
-                    } else {
-                        "DescriptionPlaceholder"
-                    },
-                );
-                text_field(
-                    &mut *ui,
-                    "create-description",
-                    &mut draft.description,
-                    "DescriptionOptionalPlaceholder",
-                    true,
-                    255,
-                    -1.0,
-                );
-                if !channel {
-                    label(&mut *ui, "ChannelAddMembers");
-                    text_field(
-                        &mut *ui,
-                        "create-member-search",
-                        &mut draft.query,
-                        "Search",
-                        false,
-                        128,
-                        -1.0,
-                    );
-                    let contacts = visible_contacts(data.contacts, &draft.query);
-                    for contact in contacts {
-                        let selected = draft.members.contains(&contact.id);
-                        if contact_row(&mut *ui, contact, Some(selected)) {
-                            if selected {
-                                draft.members.remove(&contact.id);
-                            } else {
-                                draft.members.insert(contact.id);
-                            }
-                        }
-                    }
-                    if draft.members.is_empty() {
-                        note(
-                            &mut *ui,
-                            "own.overlays.no_members_selected",
-                            theme::text_faint(),
-                        );
-                    } else {
-                        note(
-                            &mut *ui,
-                            &crate::i18n::tr_owned("own.overlays.members_selected")
-                                .replacen("{}", &draft.members.len().to_string(), 1),
-                            theme::text_muted(),
-                        );
-                    }
-                }
-            },
-            Some(|ui: &mut Ui| -> ModalChoice {
-                if settings_kit::button(&mut *ui, &tr("AIEditorStyleCreate"), true) {
-                    let draft = draft_cell.borrow();
-                    if !draft.title.trim().is_empty() {
-                        let mut actions = actions_out.borrow_mut();
-                        if channel {
-                            actions.push(P0Action::CreateChannel {
-                                title: draft.title.trim().to_owned(),
-                                description: draft.description.trim().to_owned(),
-                            });
+                let contacts = visible_contacts(data.contacts, &draft.query);
+                for contact in contacts {
+                    let selected = draft.members.contains(&contact.id);
+                    if contact_row(&mut *ui, contact, Some(selected)) {
+                        if selected {
+                            draft.members.remove(&contact.id);
                         } else {
-                            actions.push(P0Action::CreateGroup {
-                                title: draft.title.trim().to_owned(),
-                                description: draft.description.trim().to_owned(),
-                                member_ids: draft.members.iter().copied().collect(),
-                            });
+                            draft.members.insert(contact.id);
                         }
                     }
                 }
-                if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
-                    ModalChoice::Close
+                if draft.members.is_empty() {
+                    note(
+                        &mut *ui,
+                        "own.overlays.no_members_selected",
+                        theme::text_faint(),
+                    );
                 } else {
-                    ModalChoice::None
+                    note(
+                        &mut *ui,
+                        &crate::i18n::tr_owned("own.overlays.members_selected").replacen(
+                            "{}",
+                            &draft.members.len().to_string(),
+                            1,
+                        ),
+                        theme::text_muted(),
+                    );
                 }
-            }),
-        );
+            }
+        },
+        Some(|ui: &mut Ui| -> ModalChoice {
+            if settings_kit::button(&mut *ui, &tr("AIEditorStyleCreate"), true) {
+                let draft = draft_cell.borrow();
+                if !draft.title.trim().is_empty() {
+                    let mut actions = actions_out.borrow_mut();
+                    if channel {
+                        actions.push(P0Action::CreateChannel {
+                            title: draft.title.trim().to_owned(),
+                            description: draft.description.trim().to_owned(),
+                        });
+                    } else {
+                        actions.push(P0Action::CreateGroup {
+                            title: draft.title.trim().to_owned(),
+                            description: draft.description.trim().to_owned(),
+                            member_ids: draft.members.iter().copied().collect(),
+                        });
+                    }
+                }
+            }
+            if settings_kit::button(&mut *ui, &tr("Cancel"), false) {
+                ModalChoice::Close
+            } else {
+                ModalChoice::None
+            }
+        }),
+    );
     *draft = draft_cell.into_inner();
     actions.extend(actions_out.into_inner());
     outcome

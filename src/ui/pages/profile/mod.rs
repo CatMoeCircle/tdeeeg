@@ -48,8 +48,8 @@ const TAB_SLIDE: f64 = 0.30;
 
 pub(crate) use bot_add::{BotAddStage, BotAddState, BotTargetChat};
 pub(crate) use cards::wallet_overlay;
-pub(crate) use menu::{close_shared_menu, is_open as shared_menu_open};
 pub use menu::request_shared_menu;
+pub(crate) use menu::{close_shared_menu, is_open as shared_menu_open};
 pub use page::{profile_page, profile_page_with_state};
 pub use report_chat::{ReportChatOption, ReportChatState};
 

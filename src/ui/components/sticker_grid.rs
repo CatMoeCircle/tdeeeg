@@ -128,10 +128,8 @@ impl GridTgsAnimator {
             .get(path)
             .is_none_or(|texture| texture.seq != ready.seq || texture.size != size);
         if needs_upload {
-            let image = ColorImage::from_rgba_premultiplied(
-                size,
-                &ready.frame.to_rgba_premultiplied8(),
-            );
+            let image =
+                ColorImage::from_rgba_premultiplied(size, &ready.frame.to_rgba_premultiplied8());
             if let Some(texture) = self.textures.get_mut(path) {
                 if texture.size == size {
                     texture.texture.set(image, TextureOptions::LINEAR);
@@ -241,8 +239,7 @@ fn worker_loop(index: usize, workers: usize, shared: Arc<Shared>) {
             let Some(clip) = clips.get_mut(&path) else {
                 continue;
             };
-            clip.player
-                .set_resolution(resolution.clamp(16, 512));
+            clip.player.set_resolution(resolution.clamp(16, 512));
             let now = Instant::now();
             let dt = now.saturating_duration_since(clip.last_tick);
             clip.last_tick = now;
@@ -277,11 +274,7 @@ fn worker_loop(index: usize, workers: usize, shared: Arc<Shared>) {
     }
 }
 
-fn load_clip(
-    cache: &Arc<Mutex<AnimCache>>,
-    path: &Path,
-    resolution: u32,
-) -> Result<Clip, String> {
+fn load_clip(cache: &Arc<Mutex<AnimCache>>, path: &Path, resolution: u32) -> Result<Clip, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     let source = cache
         .lock()

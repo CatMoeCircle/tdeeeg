@@ -273,7 +273,11 @@ fn results(ui: &mut Ui, view: &View, settings: &Settings, action: &mut Action) -
         && !has_results
         && !view.loading
     {
-        return empty_state(ui, "输入关键词", "own.message.search_messages_files_and_links");
+        return empty_state(
+            ui,
+            "输入关键词",
+            "own.message.search_messages_files_and_links",
+        );
     }
 
     // 加载中（还没有任何结果）：5 行骨架屏。

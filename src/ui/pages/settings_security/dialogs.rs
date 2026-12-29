@@ -463,7 +463,10 @@ pub(super) fn two_step_modal(
     let mut msg: Option<String> = None;
 
     let title = match step {
-        TWO_STEP_SETUP => crate::i18n::tr("TwoStepVerificationSetPassword", "EditAdminTransferSetPassword"),
+        TWO_STEP_SETUP => crate::i18n::tr(
+            "TwoStepVerificationSetPassword",
+            "EditAdminTransferSetPassword",
+        ),
         TWO_STEP_PASSWORD => crate::i18n::tr("ChangePassword", "ChangePassword"),
         TWO_STEP_HINT => crate::i18n::tr("PasswordHint", "PasswordHint"),
         TWO_STEP_EMAIL => crate::i18n::tr("RecoveryEmailTitle", "恢复邮箱"),
@@ -502,7 +505,10 @@ pub(super) fn two_step_modal(
                     // 通过后 App 写入 two_step_verified，下一帧自动进管理菜单。
                     step_art(ui, TGS_PASSWORD, Icon::KeyRound);
                     ui.add_space(8.0);
-                    step_title(ui, &crate::i18n::tr("YourPasswordHeader", "YourPasswordHeader"));
+                    step_title(
+                        ui,
+                        &crate::i18n::tr("YourPasswordHeader", "YourPasswordHeader"),
+                    );
                     ui.add_space(6.0);
                     step_about(
                         ui,
@@ -549,7 +555,10 @@ pub(super) fn two_step_modal(
                         &if changing {
                             crate::i18n::tr("ChangePassword", "ChangePassword")
                         } else {
-                            crate::i18n::tr("TwoStepVerificationSetPassword", "EditAdminTransferSetPassword")
+                            crate::i18n::tr(
+                                "TwoStepVerificationSetPassword",
+                                "EditAdminTransferSetPassword",
+                            )
                         },
                     );
                     ui.add_space(6.0);
@@ -618,7 +627,8 @@ pub(super) fn two_step_modal(
                     act_next = primary_wide(ui, &crate::i18n::tr("Next", "Next"));
                     ui.add_space(6.0);
                     // skipHint：蓝色文字链「跳过」
-                    act_skip = link_center(ui, &crate::i18n::tr("YourEmailSkip", "YourEmailSkip"), 26.0);
+                    act_skip =
+                        link_center(ui, &crate::i18n::tr("YourEmailSkip", "YourEmailSkip"), 26.0);
                 }
                 TWO_STEP_EMAIL => {
                     step_art(ui, TGS_MAIL, Icon::Mail);
@@ -717,8 +727,10 @@ pub(super) fn two_step_modal(
                     act_change_email = menu_row(ui, Icon::Mail, &mail_title, email.trim());
                     kit::divider(ui);
                     ui.add_space(8.0);
-                    act_disable =
-                        menu_danger_row(ui, &crate::i18n::tr("TurnPasswordOff", "TurnPasswordOffQuestionTitle"));
+                    act_disable = menu_danger_row(
+                        ui,
+                        &crate::i18n::tr("TurnPasswordOff", "TurnPasswordOffQuestionTitle"),
+                    );
                 }
             }
             false
@@ -760,7 +772,9 @@ pub(super) fn two_step_modal(
             TWO_STEP_AUTH => {
                 if current.trim().is_empty() {
                     // 这里要「错误文案」，不能复用 EnterPassword（那是输入框 label，包里是「输入密码」）。
-                    error = crate::i18n::tr_owned("own.settings-account.please_enter_your_current_password");
+                    error = crate::i18n::tr_owned(
+                        "own.settings-account.please_enter_your_current_password",
+                    );
                 } else {
                     // 认证门禁：App 用 getRecoveryEmailAddress(password) 校验（一请求）。
                     error.clear();
@@ -772,7 +786,10 @@ pub(super) fn two_step_modal(
             TWO_STEP_SETUP | TWO_STEP_PASSWORD => {
                 let changing = step == TWO_STEP_PASSWORD;
                 if changing && current.is_empty() {
-                    error = crate::i18n::tr("EnterPassword", "own.settings-account.please_enter_your_current_password");
+                    error = crate::i18n::tr(
+                        "EnterPassword",
+                        "own.settings-account.please_enter_your_current_password",
+                    );
                 } else if password.is_empty() {
                     error = crate::i18n::tr("PleaseEnterFirstPassword", "PleaseEnterFirstPassword");
                 } else if confirm.is_empty() {
@@ -1022,15 +1039,18 @@ pub(super) fn auto_delete_modal(
                         let (row, _) =
                             ui.allocate_exact_size(Vec2::new(total_w, 58.0), Sense::hover());
                         // 复数条目的基键值带数量占位符（`{0} 天`）；这里只要单位标签。
-                        let units = [("Days", "SecretChatTimerDays"), ("Hours", "SecretChatTimerHours"), ("Minutes", "own.common.minutes")].map(
-                            |(key, own)| {
-                                crate::i18n::tr(key, own)
-                                    .replace("{0}", "")
-                                    .replace("{n}", "")
-                                    .trim()
-                                    .to_owned()
-                            },
-                        );
+                        let units = [
+                            ("Days", "SecretChatTimerDays"),
+                            ("Hours", "SecretChatTimerHours"),
+                            ("Minutes", "own.common.minutes"),
+                        ]
+                        .map(|(key, own)| {
+                            crate::i18n::tr(key, own)
+                                .replace("{0}", "")
+                                .replace("{n}", "")
+                                .trim()
+                                .to_owned()
+                        });
                         for (i, unit) in units.iter().enumerate() {
                             let x = row.left() + i as f32 * (col_w + 8.0);
                             let label = unit.replace("{0}", "").trim().to_string();
@@ -1057,7 +1077,10 @@ pub(super) fn auto_delete_modal(
                         ui.add_space(12.0);
                         let seconds = days * 86_400 + hours * 3600 + minutes * 60;
                         if seconds == 0 {
-                            error = crate::i18n::tr("AutoDeleteConfirmMessage", "own.common.time_must_be_greater_than_0");
+                            error = crate::i18n::tr(
+                                "AutoDeleteConfirmMessage",
+                                "own.common.time_must_be_greater_than_0",
+                            );
                         } else if seconds > 365 * 86_400 {
                             error = crate::i18n::tr("SetCustomTime", "SetCustomTime");
                         }
@@ -1065,8 +1088,7 @@ pub(super) fn auto_delete_modal(
                             error_line(ui, &error);
                             ui.add_space(6.0);
                         }
-                        if primary_wide(ui, &crate::i18n::tr("Save", "Save")) && error.is_empty()
-                        {
+                        if primary_wide(ui, &crate::i18n::tr("Save", "Save")) && error.is_empty() {
                             custom_commit = true;
                         }
                         ui.add_space(10.0);

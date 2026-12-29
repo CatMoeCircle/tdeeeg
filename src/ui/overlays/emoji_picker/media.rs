@@ -34,7 +34,10 @@ pub(super) fn pane_tab_content(pane: Option<MediaPane>) -> (Icon, String) {
     match pane {
         None => (Icon::Smile, crate::i18n::tr("lng_switch_emoji", "Emoji")),
         Some(MediaPane::Gif) => (Icon::Film, crate::i18n::tr("lng_switch_gifs", "GIF 动态图")),
-        Some(MediaPane::Sticker) => (Icon::Smile, crate::i18n::tr("lng_switch_stickers", "LiveStoryHighlightFeatureEmoji")),
+        Some(MediaPane::Sticker) => (
+            Icon::Smile,
+            crate::i18n::tr("lng_switch_stickers", "LiveStoryHighlightFeatureEmoji"),
+        ),
     }
 }
 
@@ -193,10 +196,7 @@ pub(super) fn draw_mobile_tabs(
         }
     }
     let close = Rect::from_center_size(
-        Pos2::new(
-            row.right() - close_gap - close_side * 0.5,
-            row.center().y,
-        ),
+        Pos2::new(row.right() - close_gap - close_side * 0.5, row.center().y),
         Vec2::splat(close_side),
     );
     let response = ui.interact(

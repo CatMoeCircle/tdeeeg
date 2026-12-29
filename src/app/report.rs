@@ -70,8 +70,11 @@ impl App {
         if !queued {
             // 队列繁忙：立刻回滚 pending，否则弹窗永远停在「举报中」（V3）。
             self.profile_ui.report_chat.pending = false;
-            self.profile_ui.report_chat.error = Some("own.appdata.the_request_queue_is_busy_please_try_again_later".to_owned());
-            crate::ui::components::toast::warning("own.appdata.the_request_queue_is_busy_please_try_again_later");
+            self.profile_ui.report_chat.error =
+                Some("own.appdata.the_request_queue_is_busy_please_try_again_later".to_owned());
+            crate::ui::components::toast::warning(
+                "own.appdata.the_request_queue_is_busy_please_try_again_later",
+            );
         }
     }
 

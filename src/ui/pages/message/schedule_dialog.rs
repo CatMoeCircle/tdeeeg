@@ -231,9 +231,24 @@ fn render_form(
             ui.spacing_mut().item_spacing = Vec2::new(0.0, 14.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                preset(&mut *ui, "own.message.in_30_minutes", now.saturating_add(1800), &mut draft);
-                preset(&mut *ui, "own.message.in_1_hour", now.saturating_add(3600), &mut draft);
-                preset(&mut *ui, "own.message.in_1_day", now.saturating_add(86_400), &mut draft);
+                preset(
+                    &mut *ui,
+                    "own.message.in_30_minutes",
+                    now.saturating_add(1800),
+                    &mut draft,
+                );
+                preset(
+                    &mut *ui,
+                    "own.message.in_1_hour",
+                    now.saturating_add(3600),
+                    &mut draft,
+                );
+                preset(
+                    &mut *ui,
+                    "own.message.in_1_day",
+                    now.saturating_add(86_400),
+                    &mut draft,
+                );
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -496,13 +511,21 @@ pub fn render_manager(
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                if settings_kit::small_button(&mut *ui, "MessageScheduleSend", false) {
+                                if settings_kit::small_button(
+                                    &mut *ui,
+                                    "MessageScheduleSend",
+                                    false,
+                                ) {
                                     actions_out.borrow_mut().push(P0Action::ScheduledSendNow {
                                         chat_id,
                                         message_id: message.id,
                                     });
                                 }
-                                if settings_kit::small_button(&mut *ui, "own.message.reschedule", false) {
+                                if settings_kit::small_button(
+                                    &mut *ui,
+                                    "own.message.reschedule",
+                                    false,
+                                ) {
                                     *event_out.borrow_mut() =
                                         Some(ScheduledManagerEvent::Reschedule(message.clone()));
                                 }

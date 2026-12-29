@@ -318,9 +318,9 @@ impl ClassifyRejection {
             ClassifyRejection::TooLarge4Gb => {
                 crate::i18n::tr_owned("own.common.file_exceeds_the_4_gb_limit_and_cannot_be_sent")
             }
-            ClassifyRejection::NeedsPremium2Gb => {
-                crate::i18n::tr_owned("own.common.sending_files_over_2_gb_requires_telegram_premium")
-            }
+            ClassifyRejection::NeedsPremium2Gb => crate::i18n::tr_owned(
+                "own.common.sending_files_over_2_gb_requires_telegram_premium",
+            ),
             ClassifyRejection::TooLargeToAlbum => {
                 crate::i18n::tr_owned("own.common.file_is_too_large_to_add")
             }

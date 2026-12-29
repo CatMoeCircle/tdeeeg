@@ -244,14 +244,7 @@ impl Demuxer {
         }
         let timestamp = position_ms.saturating_mul(sys::AV_TIME_BASE as i64 / 1000);
         // 先找关键帧再往后解码，AVSEEK_FLAG_BACKWARD 让 ffmpeg 落在目标之前的关键帧上。
-        unsafe {
-            sys::av_seek_frame(
-                self.ctx,
-                -1,
-                timestamp,
-                sys::AVSEEK_FLAG_BACKWARD,
-            ) >= 0
-        }
+        unsafe { sys::av_seek_frame(self.ctx, -1, timestamp, sys::AVSEEK_FLAG_BACKWARD) >= 0 }
     }
 
     /// 底层 `AVFormatContext`（只读用途：读 packet、查 metadata）。
@@ -273,7 +266,10 @@ fn metadata_value(stream: *mut sys::AVStream, key: &str) -> Option<String> {
         if entry.is_null() || (*entry).value.is_null() {
             return None;
         }
-        let value = CStr::from_ptr((*entry).value).to_string_lossy().trim().to_string();
+        let value = CStr::from_ptr((*entry).value)
+            .to_string_lossy()
+            .trim()
+            .to_string();
         if value.is_empty() {
             None
         } else {
@@ -439,8 +435,7 @@ fn attach_mediacodec_surface_device(
     surface: *mut std::ffi::c_void,
 ) -> Result<*mut sys::AVBufferRef, String> {
     unsafe {
-        let device =
-            sys::av_hwdevice_ctx_alloc(sys::AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC);
+        let device = sys::av_hwdevice_ctx_alloc(sys::AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC);
         if device.is_null() {
             return Err("分配 MediaCodec 设备上下文失败".to_string());
         }
@@ -507,10 +502,7 @@ fn hdr_from_tags(
     } else {
         Gamut::Bt2020
     };
-    HdrInfo {
-        transfer,
-        gamut,
-    }
+    HdrInfo { transfer, gamut }
 }
 
 pub fn stream_hdr_info(params: *const sys::AVCodecParameters) -> HdrInfo {
@@ -750,7 +742,10 @@ fn try_open_named(
 #[cfg(target_os = "android")]
 pub fn register_java_vm(vm: *mut std::ffi::c_void) {
     unsafe extern "C" {
-        fn av_jni_set_java_vm(vm: *mut std::ffi::c_void, log_ctx: *mut std::ffi::c_void) -> std::os::raw::c_int;
+        fn av_jni_set_java_vm(
+            vm: *mut std::ffi::c_void,
+            log_ctx: *mut std::ffi::c_void,
+        ) -> std::os::raw::c_int;
     }
     if vm.is_null() {
         eprintln!("[decoder] JavaVM 指针为空，MediaCodec 只能按类型选解码器");
@@ -888,13 +883,7 @@ pub fn frame_to_rgba(
         return Err(format!("输出尺寸非法：{out_w}×{out_h}"));
     }
 
-    let (src_w, src_h, src_fmt) = unsafe {
-        (
-            (*frame).width,
-            (*frame).height,
-            (*frame).format,
-        )
-    };
+    let (src_w, src_h, src_fmt) = unsafe { ((*frame).width, (*frame).height, (*frame).format) };
     if src_w <= 0 || src_h <= 0 {
         return Err(format!("帧尺寸非法：{src_w}×{src_h}"));
     }

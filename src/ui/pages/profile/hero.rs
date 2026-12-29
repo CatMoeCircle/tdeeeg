@@ -104,12 +104,13 @@ pub(super) fn hero(
     // demo 构建没有真实历史头像回包：允许点开头像查看器看样例布局（只用于样式截图）。
     let can_open_avatar = !data.deleted && (data.photo.is_some() || cfg!(feature = "demo"));
     if can_open_avatar || has_stories {
-        let resp = ui.interact(
-            avatar_rect,
-            ui.scope_id().with("profile_stories"),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let resp = ui
+            .interact(
+                avatar_rect,
+                ui.scope_id().with("profile_stories"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         // 头像按钮没有额外悬停描边（StoryRing 只在有动态时画一圈）。
         if resp.clicked() {
             if can_open_avatar {
@@ -657,7 +658,9 @@ pub(super) fn handle_action(
         ProfileAction::Call => {
             out.push(ProfileUiAction::Call(chat_id));
             // 通话（VoIP）未实现，提示必须说人话，不写「待 App 接线」这种开发者口吻。
-            out.note = Some(crate::i18n::tr_owned("own.profile.calls_aren_t_supported_yet"));
+            out.note = Some(crate::i18n::tr_owned(
+                "own.profile.calls_aren_t_supported_yet",
+            ));
         }
         ProfileAction::ToggleMute => {
             state.muted_override = Some(!state.effective_muted(data));

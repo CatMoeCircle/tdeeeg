@@ -340,7 +340,9 @@ fn close_prompt(ctx: &egui::Context, prompt: &ClosePrompt) -> Option<MiniAppActi
         ctx,
         kit::ModalSpec::new("miniapp_close_confirm", "关闭 Mini App？", 340.0),
         |ui| {
-            ui.label(crate::i18n::tr_owned("own.settings-misc.this_mini_app_asks_for_confirmation_before_it_closes"));
+            ui.label(crate::i18n::tr_owned(
+                "own.settings-misc.this_mini_app_asks_for_confirmation_before_it_closes",
+            ));
         },
         Some(|ui: &mut Ui| -> kit::ModalChoice {
             if kit::button(ui, &crate::i18n::tr("Close", "Close"), true) {
