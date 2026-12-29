@@ -129,7 +129,9 @@ impl App {
         let android_title_bar = if android_portrait {
             let me = self.self_user_id.and_then(|id| self.users.get(&id));
             Some(TitleBarData {
-                height: self.title_bar_h,
+                // Android 竖屏下放顶部栏：加高并放大内容（桌面标题栏 / Android 横屏不受影响）。
+                height: crate::ui::layout::title_bar::ANDROID_PORTRAIT_HEIGHT,
+                android_portrait: true,
                 // Android 无原生 caption / 窗口按钮，也不显示头像位置组。
                 native_caption: false,
                 window_controls: false,

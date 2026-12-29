@@ -3,7 +3,7 @@
 //! - 圆环：头像外圈渐变描边，外径恒定、头像向内收 inset（描边 + 空隙）；
 //!   未读 = 绿(#34C76F) → 蓝(#3DA1FD) 竖向渐变；已读 = 30% 灰；直播 = 红(#FF2C55)。
 //!   描边宽度：size <= 24 时 1.5/1.5（描边/空隙），否则 2/2。
-//! - 标题栏头像叠加：最多 3 个 22pt 头像叠加（重叠 6），
+//! - 标题栏头像叠加：最多 3 个 22pt 头像叠加（重叠 4），
 //!   超过 3 个时右侧出现 20pt 箭头按钮（ChevronDown，展开时旋转 180 度）。
 //! - 「更多动态」展开条（56pt 一列、头像 48、11pt 名字），
 //!   展开用 grid-template-rows 0fr→1fr 0.24s、opacity 0.18s、translateY(-4) 过渡。
@@ -682,12 +682,88 @@ pub fn titlebar_story_ring(ui: &Ui, rect: Rect) -> bool {
     paint(ui, rect, self_state(), 100)
 }
 
-/// 标题栏右侧的动态头像叠加。
+/// 标题栏动态头像叠加的尺寸规格。
+///
+/// 桌面标题栏用 [`TITLEBAR_STACK_LAYOUT`]；Android 竖屏下放的放大顶部栏传入自己的规格，
+/// 不改动桌面 / 横屏的尺寸。`arrow` 是超出上限时的展开按钮直径，`arrow_gap` 是它与最后一枚
+/// 头像之间的间距。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TitlebarStackLayout {
+    pub avatar: f32,
+    pub overlap: f32,
+    pub arrow: f32,
+    pub arrow_gap: f32,
+}
+
+impl TitlebarStackLayout {
+    /// 后一枚圆环完全盖住前一枚头像时允许的最大重叠量。
+    ///
+    /// 环由外向内依次是 `stroke` 描边、`gap` 透明环隙、头像；前一枚头像要停在后一枚
+    /// 透明环隙之前，重叠上限为 `2 * stroke + gap`。再留 0.5pt 给抗锯齿与 DPI 取整。
+    pub fn max_safe_overlap(avatar: f32) -> f32 {
+        (stroke_for(avatar) * 2.0 + gap_for(avatar) - 0.5).max(0.0)
+    }
+
+    pub fn is_safe(&self) -> bool {
+        self.overlap <= Self::max_safe_overlap(self.avatar)
+    }
+
+    /// 指定数量的头像叠加占用宽度（`n * avatar - (n - 1) * overlap`）。
+    pub fn stack_width(&self, count: usize) -> f32 {
+        if count == 0 {
+            0.0
+        } else {
+            count as f32 * self.avatar - (count.saturating_sub(1)) as f32 * self.overlap
+        }
+    }
+
+    /// 整组占用宽度：最多 `MAX_STORY_RINGS` 个头像，超出时再加箭头。
+    pub fn total_width(&self, count: usize) -> f32 {
+        let shown = count.min(MAX_STORY_RINGS);
+        let mut width = self.stack_width(shown);
+        if count > shown {
+            width += self.arrow_gap + self.arrow;
+        }
+        width
+    }
+}
+
+#[cfg(test)]
+mod stack_layout_tests {
+    use super::{stroke_for, STACK_OVERLAP, TITLEBAR_STACK_LAYOUT};
+    use crate::ui::layout::title_bar::android_portrait_story_stack;
+
+    #[test]
+    fn stack_overlap_keeps_rings_merged_and_does_not_expose_previous_avatar() {
+        let desktop = TITLEBAR_STACK_LAYOUT;
+        let android = android_portrait_story_stack();
+        assert_eq!(desktop.overlap, STACK_OVERLAP);
+        assert_eq!(android.overlap, 5.5);
+        for layout in [desktop, android] {
+            // 叠放时两枚圆环必须仍相交，同时前一枚头像不能伸进后一枚的透明环隙。
+            assert!(layout.overlap > 0.0);
+            assert!(layout.overlap < layout.avatar);
+            assert!(layout.is_safe());
+            assert!(layout.overlap > stroke_for(layout.avatar));
+        }
+    }
+}
+
+/// 默认标题栏的叠加规格（22pt 头像、4pt 重叠、20pt 展开按钮）。
+pub const TITLEBAR_STACK_LAYOUT: TitlebarStackLayout = TitlebarStackLayout {
+    avatar: STACK_SIZE,
+    overlap: STACK_OVERLAP,
+    arrow: 20.0,
+    arrow_gap: 4.0,
+};
+
+/// 标题栏的动态头像叠加。
 ///
 /// rect 是可用区域（左对齐、纵向居中）；内部处理头像点击（打开对应会话的动态）
-/// 与右侧箭头点击（展开 / 收起「更多动态」），返回是否画了内容（供标题栏让位）。
-/// 超过 MAX_STORY_RINGS 个时显示 20pt 箭头；展开时箭头 200ms 旋转 180 度。
-pub fn titlebar_story_stack(ui: &Ui, rect: Rect) -> bool {
+/// 与箭头点击（展开 / 收起「更多动态」），返回是否画了内容（供标题栏让位）。
+/// 超过 MAX_STORY_RINGS 个时显示 `layout.arrow` 的箭头；展开时箭头 200ms 旋转 180 度。
+pub fn titlebar_story_stack(ui: &Ui, rect: Rect, layout: TitlebarStackLayout) -> bool {
+    debug_assert!(layout.is_safe(), "标题栏头像重叠量超过环隙遮挡上限");
     let snapshot = snapshot();
     if snapshot.chips.is_empty() {
         return false;
@@ -699,13 +775,12 @@ pub fn titlebar_story_stack(ui: &Ui, rect: Rect) -> bool {
     };
     let shown = snapshot.chips.len().min(cap);
     let center_y = rect.center().y;
+    let avatar = layout.avatar;
     for index in 0..shown {
         let chip = &snapshot.chips[index];
-        let x = rect.left() + index as f32 * (STACK_SIZE - STACK_OVERLAP);
-        let chip_rect = Rect::from_center_size(
-            Pos2::new(x + STACK_SIZE * 0.5, center_y),
-            Vec2::splat(STACK_SIZE),
-        );
+        let x = rect.left() + index as f32 * (avatar - layout.overlap);
+        let chip_rect =
+            Rect::from_center_size(Pos2::new(x + avatar * 0.5, center_y), Vec2::splat(avatar));
         paint_avatar_with_state(
             ui,
             chip_rect,
@@ -729,16 +804,19 @@ pub fn titlebar_story_stack(ui: &Ui, rect: Rect) -> bool {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
-    let width = stack_width(shown);
+    let width = layout.stack_width(shown);
     // 箭头旋转依赖展开进度：过渡中保持重绘（列表页也会请求，这里兜底标题栏路由）。
     if STRIP.with(|slot| slot.borrow().changed_at.is_some()) {
         ui.ctx().request_repaint();
     }
     if snapshot.chips.len() > shown {
-        // ml-1（4pt）后 20×20 圆形箭头按钮。
+        // 默认规格是 ml-1（4pt）后 20×20 圆形箭头按钮。
         let arrow = Rect::from_center_size(
-            Pos2::new(rect.left() + width + 4.0 + 10.0, center_y),
-            Vec2::splat(20.0),
+            Pos2::new(
+                rect.left() + width + layout.arrow_gap + layout.arrow * 0.5,
+                center_y,
+            ),
+            Vec2::splat(layout.arrow),
         );
         let resp = ui.interact(
             arrow,
@@ -747,11 +825,17 @@ pub fn titlebar_story_stack(ui: &Ui, rect: Rect) -> bool {
         );
         if resp.hovered() {
             ui.painter()
-                .circle_filled(arrow.center(), 10.0, theme::hover_bg());
+                .circle_filled(arrow.center(), layout.arrow * 0.5, theme::hover_bg());
         }
         // 展开进度驱动箭头旋转。
         let rotation = strip_fraction() * std::f32::consts::PI;
-        paint_chevron(ui, arrow.center(), 14.0, rotation, theme::text_muted());
+        paint_chevron(
+            ui,
+            arrow.center(),
+            layout.arrow * 0.7,
+            rotation,
+            theme::text_muted(),
+        );
         if resp.clicked() {
             toggle_stories_expanded();
         }
@@ -762,31 +846,13 @@ pub fn titlebar_story_stack(ui: &Ui, rect: Rect) -> bool {
     true
 }
 
-/// 标题栏叠加占用宽度（22n - 6(n-1)）。
-pub fn stack_width(count: usize) -> f32 {
-    if count == 0 {
-        0.0
-    } else {
-        count as f32 * STACK_SIZE - (count.saturating_sub(1)) as f32 * STACK_OVERLAP
-    }
-}
-
-/// 标题栏动态叠加的总宽度（头像叠加 + 超过 3 个时的「更多动态」箭头）。
-///
-/// 接线时用它给标题栏让位 / 同步原生 hit-test 热区；箭头是 ml-1(4) + 20 按钮。
-pub fn titlebar_stack_total_width(count: usize) -> f32 {
-    let shown = count.min(MAX_STORY_RINGS);
-    let mut width = stack_width(shown);
-    if count > shown {
-        width += 4.0 + 20.0;
-    }
-    width
-}
-
 /// 标题栏叠加头像尺寸。
 pub const STACK_SIZE: f32 = 22.0;
 /// 相邻头像重叠量。
-pub const STACK_OVERLAP: f32 = 6.0;
+///
+/// 上限为 `2 * stroke + gap`（22pt 时 4.5pt）：超过后前一枚头像会进入后一枚的透明环隙；
+/// 收到 4pt 保留 0.5pt 抗锯齿余量，同时两枚圆环仍保持相交。
+pub const STACK_OVERLAP: f32 = 4.0;
 /// 标题栏叠加最多显示几个。
 pub const MAX_STORY_RINGS: usize = 3;
 

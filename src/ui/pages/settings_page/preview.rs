@@ -128,7 +128,7 @@ pub(super) fn draw_window_mock(
     // 应用名：text-[10px] font-medium text-gray-500
     let title = p.layout_no_wrap(
         "TDEEEG".to_owned(),
-        egui::FontId::proportional(10.0),
+        theme::medium_font(10.0),
         theme::text_muted(),
     );
     let title_w = title.size().x;

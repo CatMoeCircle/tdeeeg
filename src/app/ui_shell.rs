@@ -24,6 +24,7 @@ impl App {
         let mobile_chrome = self.narrow_layout(ui.ctx()) && self.mobile_root_chrome_visible();
         let data = TitleBarData {
             height: self.title_bar_h,
+            android_portrait: false,
             native_caption: self.native_caption,
             // Android 触屏全屏没有最小化 / 最大化 / 关闭这些系统窗口操作：右上角按钮不画。
             window_controls: !cfg!(target_os = "android"),
