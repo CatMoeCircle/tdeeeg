@@ -2151,7 +2151,7 @@ impl App {
     /// 示例数据构建：Stars 流水夹具（列表行与交易详情弹窗的截图用）。
     ///
     /// 只在 `--features demo` 编译；真实数据由 `project_stars` 从 TDLib 投影，
-    /// 发布二进制里没有这些虚构交易（AGENTS §4）。
+    /// 发布二进制里没有这些虚构交易（AGENTS §2）。
     #[cfg(feature = "demo")]
     pub(crate) fn seed_demo_stars(&mut self) {
         use crate::settings::{Transaction, TxPlatform};

@@ -399,7 +399,7 @@ pub fn advanced_page(
 
 /// 只读键值行。
 fn kv_line(ui: &mut Ui, label: &str, value: &str) {
-    // 右侧值是裸 layout_no_wrap 绘制，不会自动 tr_owned（AGENTS §7.1）。
+    // 右侧值是裸 layout_no_wrap 绘制，不会自动 tr_owned（AGENTS §5.1）。
     let value = crate::i18n::tr_owned(value);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
     widgets::text(

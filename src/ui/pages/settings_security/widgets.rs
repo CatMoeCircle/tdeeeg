@@ -284,7 +284,7 @@ pub(super) fn input_row(ui: &mut Ui, input: &mut String, hint: &str, button: &st
         Stroke::new(1.0, theme::divider()),
         StrokeKind::Inside,
     );
-    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1），这里显式翻译一次。
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §5.1），这里显式翻译一次。
     let hint = crate::i18n::tr_owned(hint);
     let mut child = ui.new_child(
         egui::UiBuilder::new()

@@ -1,4 +1,4 @@
-//! 客户端内存状态；各模块职责见 `AGENTS.md` §2。
+//! 客户端内存状态；各模块职责见 `AGENTS.md` §3。
 
 pub mod attachment;
 pub mod bot_commands;

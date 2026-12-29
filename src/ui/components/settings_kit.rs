@@ -1903,7 +1903,7 @@ pub fn button_danger(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 
 fn button_impl(ui: &mut Ui, label: &str, primary: bool, enabled: bool, danger: bool) -> bool {
     // 按钮文案统一走 tr_owned：调用方传显式 key（官方 key 或 own.*）
-    // （见 AGENTS §7.1）。本地化后再量宽，否则英文按钮会被中文宽度撑开。
+    // （见 AGENTS §5.1）。本地化后再量宽，否则英文按钮会被中文宽度撑开。
     let label = crate::i18n::tr_owned(label);
     let g =
         ui.painter()

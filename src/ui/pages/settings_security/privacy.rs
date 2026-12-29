@@ -214,7 +214,7 @@ fn auto_delete_subtitle(settings: &Settings) -> String {
 }
 
 fn account_ttl_subtitle(days: u32) -> String {
-    // 模板串先翻译模板、再填参数，否则渲染后的整句查不到表项（AGENTS §7.1）。
+    // 模板串先翻译模板、再填参数，否则渲染后的整句查不到表项（AGENTS §5.1）。
     crate::i18n::tr_owned("own.settings.if_you_don_t_log_in_for_the_account_will_be_deleted")
         .replacen("{}", &ttl_duration(days), 1)
 }

@@ -745,7 +745,7 @@ fn field(ui: &mut Ui, value: &mut String, spec: FieldSpec<'_>) -> FieldReply {
 
 /// 截图夹具：`TD_POLL_MEDIA_DEMO=1` 时给草稿填满各类媒体，方便一次看全所有缩略图。
 ///
-/// 只在 demo 构建里生效（AGENTS.md §4 / H3：调试钩子不进入正式构建）。
+/// 只在 demo 构建里生效（AGENTS.md §2 / H3：调试钩子不进入正式构建）。
 #[cfg(feature = "demo")]
 fn seed_demo_media(draft: &mut PollDraft) {
     if std::env::var_os("TD_POLL_MEDIA_DEMO").is_none() {

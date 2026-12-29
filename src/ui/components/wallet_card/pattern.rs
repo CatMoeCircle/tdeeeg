@@ -4,7 +4,7 @@
 //! 位置完全一致，按设计稿尺寸缓存一次。
 //!
 //! 颜色只取 CardMaterial::pattern（由礼物 backdrop 推导，见 state::material_from_palette），
-//! 不写死常量（AGENTS §6.1）；默认蓝卡 pattern_opacity == 0，整层不画。
+//! 不写死常量（AGENTS §4.1）；默认蓝卡 pattern_opacity == 0，整层不画。
 
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Shape, Ui, Vec2};
 

@@ -12,7 +12,7 @@
 //!   预留），内容超过 288 时按整行截断，选中项的描述行优先保留。
 //!
 //! 缩略图复用 [crate::ui::pages::message::media_cache::paint]，剧透遮罩复用
-//! [crate::ui::components::spoiler::paint_media]（AGENTS.md 5.3），不另建解码 / 粒子路径。
+//! [crate::ui::components::spoiler::paint_media]（AGENTS.md §3.3），不另建解码 / 粒子路径。
 
 use std::path::Path;
 use std::sync::Arc;

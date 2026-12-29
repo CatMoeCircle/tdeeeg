@@ -579,7 +579,7 @@ impl AreaPosition {
 /// 礼物 backdrop 的四色（TDLib `upgradedGiftBackdropColors`，值域 0xRRGGBB）。
 ///
 /// 这是卡面配色的**唯一**来源：背景渐变、侧面厚度、极光、符号点阵都由它推导，
-/// 绘制层不另外写死颜色（AGENTS §6.1）。
+/// 绘制层不另外写死颜色（AGENTS §4.1）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WalletCardColors {
     pub center: u32,

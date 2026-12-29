@@ -37,7 +37,7 @@ const ROW_HEIGHT: f32 = 74.0;
 const ROW_PAD: f32 = 16.0;
 
 /// 本地副本丢失时的行内文案。的下载管理器（DownloadsPopup /
-/// FileDownloadCell）没有这个状态，按 AGENTS §7.2「 无对应界面时使用
+/// FileDownloadCell）没有这个状态，按 AGENTS §5.2「 无对应界面时使用
 /// 自有 key」登记，译文在 assets/lang/own.json。
 const MISSING_FILE_TEXT: &str = "own.downloads.file_deleted";
 
@@ -1349,7 +1349,7 @@ pub fn debug_demo_snapshot() -> Option<DownloadsSnapshot> {
             0.0,
         ),
         // 刻意登记一条「路径存在但文件已经不在」的已完成条目：缺失态（感叹号 +
-        // 「该文件已被删除」）只有 demo 截图看得到（demo 只用于样式验收，AGENTS §4）。
+        // 「该文件已被删除」）只有 demo 截图看得到（demo 只用于样式验收，AGENTS §2）。
         // 用 temp 下一个不会存在的深层路径，保证 is_file() 恒为 false。
         item(
             5,

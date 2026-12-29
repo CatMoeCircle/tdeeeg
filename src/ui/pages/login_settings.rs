@@ -812,7 +812,7 @@ fn field_label(ui: &mut Ui, label: &str) {
 
 /// 40pt 高的单行输入框（segmented_track 底 + 1px 描边 + 圆角 8）。
 fn input_field(ui: &mut Ui, hint: &str, value: &mut String) {
-    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1）。
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §5.1）。
     let hint = crate::i18n::tr_owned(hint);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::hover());

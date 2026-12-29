@@ -116,7 +116,7 @@ fn padded_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// 圆角单行输入框，返回内容是否变化。
 fn inline_field(ui: &mut Ui, rect: Rect, hint: &str, value: &mut String, font: f32) -> bool {
-    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §7.1）。
+    // 占位提示是自绘 hint_text，不会自动 tr_owned（AGENTS §5.1）。
     let hint = crate::i18n::tr_owned(hint);
     ui.painter().rect_filled(rect, 8.0, theme::card_bg());
     ui.painter().rect_stroke(
