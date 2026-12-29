@@ -56,7 +56,7 @@ impl App {
             .get(&chat_id)
             .and_then(|probe| probe.language.as_deref());
         let target = translate_target_code(&self.settings);
-        let excluded = translate_excluded_codes(&self.settings);
+        let excluded = self.translate_excluded_codes();
         chat_translate_gate(
             chat,
             self.chat_translate_provider_ready(),
@@ -195,6 +195,46 @@ impl App {
         crate::ui::components::toast::info("已隐藏翻译栏，可在设置 → 翻译里恢复");
     }
 
+    /// 聊天翻译栏「不再翻译」：把当前会话识别出的源语言持久化到排除规则，
+    /// 清掉语言门控缓存和自动译文；正在全部翻译时门控会立即关闭，重开后再按新规则扫描。
+    pub(crate) fn chat_translate_exclude_detected(&mut self, chat_id: i64) {
+        self.ai.chat_translate_menu_open = None;
+        let Some(language) = self
+            .ai
+            .chat_language
+            .get(&chat_id)
+            .and_then(|probe| probe.language.clone())
+        else {
+            crate::ui::components::toast::warning("own.common.couldn_t_detect_the_source_language");
+            return;
+        };
+        let mut legacy = self.settings.net_extra.do_not_translate.clone();
+        let mut extra = self.settings.translate.do_not_translate_codes.clone();
+        let changed = crate::translate::add_excluded_language(&mut legacy, &mut extra, &language);
+        self.settings.net_extra.do_not_translate = legacy;
+        self.settings.translate.do_not_translate_codes = extra;
+        self.ai.auto_gate_cache.clear();
+        self.ai_clear_auto_translations(chat_id);
+        if changed {
+            let label = crate::translate::language_display_label(&language);
+            let text = crate::i18n::tr_key_fmt("AddedToDoNotTranslate", &[("0", &label)])
+                .replace("**", "");
+            crate::ui::components::toast::success(text);
+        } else {
+            crate::ui::components::toast::info(
+                "own.common.language_is_already_in_the_do_not_translate_list",
+            );
+        }
+    }
+
+    /// 设置页移除排除语言后，立即让旧的语言门控缓存与当前会话自动译文失效。
+    pub(crate) fn translate_exclusions_changed(&mut self) {
+        self.ai.auto_gate_cache.clear();
+        if let Some(chat_id) = self.selected_chat {
+            self.ai_clear_auto_translations(chat_id);
+        }
+    }
+
     pub(crate) fn ai_clear_auto_translations(&mut self, chat_id: i64) {
         let keys: Vec<(i64, i64)> = self
             .chat_actions
@@ -287,7 +327,7 @@ impl App {
                 let should = match self.ai.auto_gate_cache.get(&cache_key) {
                     Some(value) => *value,
                     None => {
-                        let excluded = translate_excluded_codes(&self.settings);
+                        let excluded = self.translate_excluded_codes();
                         let decision = crate::translate::lang_detect::decide_should_translate(
                             &text,
                             target,
@@ -492,16 +532,69 @@ pub(crate) fn translate_target_code(settings: &crate::settings::Settings) -> &'s
     crate::translate::target_code(settings.translate.target, settings.language.index)
 }
 
-/// 翻译页「不翻译哪些语言」：设置里存的是 NetExtra::target_langs 下标，这里映射成语言码。
-fn translate_excluded_codes(settings: &crate::settings::Settings) -> Vec<String> {
-    const CODES: [&str; 12] = [
-        "zh-CN", "zh-TW", "en", "ja", "ru", "es", "de", "fr", "ko", "it", "pt", "ar",
-    ];
-    settings
-        .net_extra
-        .do_not_translate
-        .iter()
-        .filter_map(|index| CODES.get(*index).copied())
-        .map(str::to_string)
-        .collect()
+impl App {
+    /// 翻译页旧下标与聊天栏新增语言码合并后的统一排除列表。
+    pub(crate) fn translate_excluded_codes(&self) -> Vec<String> {
+        crate::translate::excluded_language_codes(
+            &self.settings.net_extra.do_not_translate,
+            &self.settings.translate.do_not_translate_codes,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{chat_translate_gate, chat_translate_mode_supported};
+    use crate::store::models::{ChatItem, ChatKind};
+
+    fn translatable_chat() -> ChatItem {
+        ChatItem {
+            is_translatable: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn translate_button_gate_requires_a_detectable_foreign_language() {
+        let chat = translatable_chat();
+        assert!(chat_translate_gate(&chat, true, Some("en"), "zh-CN", &[]));
+        assert!(!chat_translate_gate(&chat, true, None, "zh-CN", &[]));
+        assert!(!chat_translate_gate(
+            &chat,
+            true,
+            Some("zh-CN"),
+            "zh-CN",
+            &[]
+        ));
+        assert!(!chat_translate_gate(
+            &chat,
+            true,
+            Some("en"),
+            "zh-CN",
+            &["en".to_owned()]
+        ));
+    }
+
+    #[test]
+    fn translate_button_gate_hides_untranslatable_or_unsupported_chats() {
+        let mut chat = translatable_chat();
+        assert!(!chat_translate_gate(&chat, false, Some("en"), "zh-CN", &[]));
+        chat.is_translatable = false;
+        assert!(!chat_translate_gate(&chat, true, Some("en"), "zh-CN", &[]));
+        for kind in [ChatKind::Secret, ChatKind::Saved] {
+            let chat = ChatItem {
+                kind,
+                is_translatable: true,
+                ..Default::default()
+            };
+            assert!(!chat_translate_gate(&chat, true, Some("en"), "zh-CN", &[]));
+        }
+    }
+
+    #[test]
+    fn translate_bar_only_supported_for_inline_modes() {
+        assert!(!chat_translate_mode_supported(0));
+        assert!(chat_translate_mode_supported(1));
+        assert!(chat_translate_mode_supported(2));
+    }
 }

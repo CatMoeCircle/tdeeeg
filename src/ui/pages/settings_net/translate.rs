@@ -176,11 +176,16 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
     }
     let mut out = PageOutcome::default();
     let mut changed = false;
+    let mut note: Option<String> = None;
     let mut open: Option<SettingsPage> = None;
 
     out.back = kit::page_scaffold(ui, "TranslateMessages", |ui| {
         // ── 显示方式 ──
-        section_label_desc(ui, "own.common.display", "own.common.how_single_message_translations_are_shown");
+        section_label_desc(
+            ui,
+            "own.common.display",
+            "own.common.how_single_message_translations_are_shown",
+        );
         let mode = settings.translate.mode.min(2);
         let mut pick_mode: Option<usize> = None;
         if mode_card(
@@ -225,7 +230,11 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 基础行为 ──
-        section_label_desc(ui, "own.common.behavior", "own.common.control_the_message_translate_button_and_default_target_language");
+        section_label_desc(
+            ui,
+            "own.common.behavior",
+            "own.common.control_the_message_translate_button_and_default_target_language",
+        );
         let (eff_label, eff_code) = effective_target(settings);
         let current_target = settings.translate.target.min(12);
         card_frame(ui, false, |ui| {
@@ -272,37 +281,54 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
         block_gap(ui);
 
         // ── 不翻译的语言 ──
-        section_label_desc(ui, "DoNotTranslate", "own.common.messages_in_these_languages_are_never_auto_translated");
+        section_label_desc(
+            ui,
+            "DoNotTranslate",
+            "own.common.messages_in_these_languages_are_never_auto_translated",
+        );
         let mut add_lang: Option<usize> = None;
-        let mut remove_lang: Option<usize> = None;
+        let mut remove_lang: Option<String> = None;
         card_frame(ui, false, |ui| {
-            let items: Vec<(usize, &str)> = settings
-                .net_extra
-                .do_not_translate
-                .iter()
-                .map(|i| (*i, NetExtra::target_langs().get(*i).copied().unwrap_or("—")))
-                .collect();
+            let items: Vec<(String, String)> = crate::translate::excluded_language_codes(
+                &settings.net_extra.do_not_translate,
+                &settings.translate.do_not_translate_codes,
+            )
+            .into_iter()
+            .map(|code| {
+                let label = crate::translate::language_display_label(&code);
+                (code, label)
+            })
+            .collect();
             if items.is_empty() {
-                paragraph(ui, "own.common.no_excluded_languages", 12.0, theme::text_faint());
+                paragraph(
+                    ui,
+                    "own.common.no_excluded_languages",
+                    12.0,
+                    theme::text_faint(),
+                );
             } else if let Some(removed) = chips_remove(ui, &items) {
                 remove_lang = Some(removed);
             }
             ui.add_space(12.0);
-            let target_lang: Option<usize> = if current_target > 0
-                && !settings
-                    .net_extra
-                    .do_not_translate
-                    .contains(&(current_target - 1))
-            {
-                Some(current_target - 1)
+            let target_lang: Option<usize> = if current_target > 0 {
+                let target_code = target_lang_code(current_target - 1);
+                (!crate::translate::language_is_excluded(
+                    target_code,
+                    &settings.net_extra.do_not_translate,
+                    &settings.translate.do_not_translate_codes,
+                ))
+                .then_some(current_target - 1)
             } else {
                 None
             };
             let mut opts: Vec<(&str, bool)> = Vec::with_capacity(14);
             opts.push(("own.common.add_language", true));
             for (i, label) in NetExtra::target_langs().iter().enumerate() {
-                let blocked =
-                    settings.net_extra.do_not_translate.contains(&i) || target_lang == Some(i);
+                let blocked = crate::translate::language_is_excluded(
+                    target_lang_code(i),
+                    &settings.net_extra.do_not_translate,
+                    &settings.translate.do_not_translate_codes,
+                ) || target_lang == Some(i);
                 opts.push((label, !blocked));
             }
             if let Some(picked) =
@@ -314,15 +340,23 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             }
         });
         if let Some(i) = add_lang {
-            if !settings.net_extra.do_not_translate.contains(&i) {
-                settings.net_extra.do_not_translate.push(i);
-                settings.net_extra.do_not_translate.sort_unstable();
+            let code = target_lang_code(i);
+            if crate::translate::add_excluded_language(
+                &mut settings.net_extra.do_not_translate,
+                &mut settings.translate.do_not_translate_codes,
+                code,
+            ) {
                 changed = true;
             }
         }
-        if let Some(i) = remove_lang {
-            settings.net_extra.do_not_translate.retain(|v| *v != i);
+        if let Some(code) = remove_lang {
+            crate::translate::remove_excluded_language(
+                &mut settings.net_extra.do_not_translate,
+                &mut settings.translate.do_not_translate_codes,
+                &code,
+            );
             changed = true;
+            note = Some("own.common.language_removed_from_do_not_translate".to_string());
         }
         block_gap(ui);
 
@@ -461,7 +495,11 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 PURPLE,
                 "own.common.ai_translation",
                 "own.common.use_an_llm_for_translation",
-                if ai_ready { None } else { Some("own.common.not_configured") },
+                if ai_ready {
+                    None
+                } else {
+                    Some("own.common.not_configured")
+                },
                 ai_active,
             );
             ui.add_space(12.0);
@@ -575,7 +613,11 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 theme::text_muted(),
             );
             ui.add_space(8.0);
-            if kit::small_button(ui, "own.settings-account.restore_all_chat_translation_bars", false) {
+            if kit::small_button(
+                ui,
+                "own.settings-account.restore_all_chat_translation_bars",
+                false,
+            ) {
                 settings.translate.chat_bar_hidden.clear();
                 changed = true;
             }
@@ -593,5 +635,6 @@ pub fn translate_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
 
     out.changed = changed;
     out.open = open;
+    out.note = note;
     out
 }

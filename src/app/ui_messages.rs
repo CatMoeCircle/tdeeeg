@@ -773,12 +773,22 @@ impl App {
             });
         // 置顶/播放器/全部翻译栏共用一张顶部玻璃卡。
         let translate_label = self.settings.translate.target_label().to_string();
-        let translate = self.chat_translate_bar_visible(chat_id).then(|| {
+        let translate_detected = self
+            .ai
+            .chat_language
+            .get(&chat_id)
+            .and_then(|probe| probe.language.clone());
+        let translate_visible = self.chat_translate_bar_visible(chat_id);
+        let translate_active = self.chat_translate_enabled(chat_id);
+        let translate_menu_open = self.ai.chat_translate_menu_open == Some(chat_id);
+        let translate_target = self.settings.translate.target;
+        let translate = translate_visible.then(|| {
             crate::ui::components::chat_translate_bar::ChatTranslateBarData {
-                translating: self.chat_translate_enabled(chat_id),
+                translating: translate_active,
                 target_label: &translate_label,
-                menu_open: self.ai.chat_translate_menu_open == Some(chat_id),
-                target: self.settings.translate.target,
+                menu_open: translate_menu_open,
+                target: translate_target,
+                detected_language: translate_detected.as_deref(),
             }
         });
         let ai_composer_height = self.ai_composer_height();
@@ -1163,7 +1173,7 @@ impl App {
                             ui.ctx().request_repaint();
                         }
                         crate::ui::components::chat_translate_bar::ChatTranslateMenuAction::DoNotTranslate => {
-                            self.ai.chat_translate_menu_open = None;
+                            self.chat_translate_exclude_detected(chat_id);
                         }
                         crate::ui::components::chat_translate_bar::ChatTranslateMenuAction::Hide => {
                             self.chat_translate_hide(chat_id)

@@ -7349,6 +7349,24 @@
     "zh-TW": "隱藏翻譯欄",
     "ru": "Скрыть панель перевода"
   },
+  "own.common.couldn_t_detect_the_source_language": {
+    "en": "Couldn't detect the source language",
+    "zh-CN": "无法识别源语言",
+    "zh-TW": "無法辨識來源語言",
+    "ru": "Не удалось определить исходный язык"
+  },
+  "own.common.language_is_already_in_the_do_not_translate_list": {
+    "en": "Already in the Do Not Translate list",
+    "zh-CN": "该语言已在“不翻译”列表中",
+    "zh-TW": "此語言已在「不翻譯」清單中",
+    "ru": "Язык уже есть в списке «Не переводить»"
+  },
+  "own.common.language_removed_from_do_not_translate": {
+    "en": "Removed from the Do Not Translate list",
+    "zh-CN": "已从“不翻译”列表中移除",
+    "zh-TW": "已從「不翻譯」清單中移除",
+    "ru": "Удалено из списка «Не переводить»"
+  },
   "own.common.no_gifts_yet": {
     "en": "No gifts yet",
     "zh-CN": "还没有礼物",

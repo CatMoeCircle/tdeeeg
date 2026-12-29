@@ -28,7 +28,7 @@ pub enum ChatTranslateAction {
 pub enum ChatTranslateMenuAction {
     /// 显式选择目标语言下标（TranslateSettings::targets）
     SelectLanguage(usize),
-    /// 不再翻译检测到的源语言（暂未接入自动识别，保留菜单项）
+    /// 不再翻译检测到的源语言
     DoNotTranslate,
     Hide,
 }
@@ -150,14 +150,18 @@ pub fn chat_translate_bar(
     action
 }
 
-/// 目标语言下拉 + 隐藏翻译栏。
+/// 目标语言下拉 + 不再翻译检测到的源语言 + 隐藏翻译栏。
 ///
 /// 会话级自动翻译目标语言和单条翻译共用同一个目标语言设置，列表都是全量语言目录
 /// 不是单独的 5 项。原生版同样只维护一份目录：`crate::translate::option_labels()`
 /// （0 = 跟随语言包，1..=12 = 语言），菜单下标直接等于 `settings.translate.target`。
 ///
 /// 菜单自带顶部分隔线：在光标处横贯 ui.max_rect()，不占布局高度。
-pub fn chat_translate_menu(ui: &mut Ui, target: usize) -> Option<ChatTranslateMenuAction> {
+pub fn chat_translate_menu(
+    ui: &mut Ui,
+    target: usize,
+    detected_language: Option<&str>,
+) -> Option<ChatTranslateMenuAction> {
     let mut action = None;
     let y = ui.cursor().top();
     let rect = ui.max_rect();
@@ -167,73 +171,133 @@ pub fn chat_translate_menu(ui: &mut Ui, target: usize) -> Option<ChatTranslateMe
     );
     ui.add_space(4.0);
     let labels = crate::translate::option_labels();
-    for (index, label) in labels.iter().enumerate() {
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), MENU_ROW_H), Sense::hover());
-        let hovered = ui
-            .input(|input| input.pointer.hover_pos())
-            .is_some_and(|pos| rect.contains(pos));
-        if hovered {
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(4), theme::hover_bg());
-        }
-        let selected = index == target;
-        let color = if selected {
-            theme::brand()
-        } else {
-            theme::text_primary()
-        };
-        ui.painter().text(
-            Pos2::new(rect.left() + 12.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label.as_str(),
-            FontId::proportional(13.0),
-            color,
-        );
-        if selected {
-            icons::paint(
-                ui,
-                Icon::Check,
-                Rect::from_center_size(
-                    Pos2::new(rect.right() - 16.0, rect.center().y),
-                    Vec2::splat(16.0),
-                ),
-                theme::brand(),
+    let safe_bottom = crate::ui::components::toast::bottom_chrome_top(ui.ctx())
+        .unwrap_or_else(|| ui.ctx().content_rect().bottom() - 8.0)
+        - 8.0;
+    let max_height = (safe_bottom - ui.cursor().top()).max(MENU_ROW_H * 3.0);
+    egui::ScrollArea::vertical()
+        .id_salt("chat_translate_menu_scroll")
+        .max_height(max_height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if let Some(language) = detected_language {
+                let (rect, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), MENU_ROW_H),
+                    Sense::hover(),
+                );
+                let hovered = ui
+                    .input(|input| input.pointer.hover_pos())
+                    .is_some_and(|pos| rect.contains(pos));
+                if hovered {
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(4), theme::hover_bg());
+                }
+                let label = crate::i18n::tr_key_fmt(
+                    "DoNotTranslateLanguage",
+                    &[("0", &crate::translate::language_display_label(language))],
+                );
+                ui.painter().text(
+                    Pos2::new(rect.left() + 12.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    FontId::proportional(13.0),
+                    theme::text_primary(),
+                );
+                let response = ui.interact(
+                    rect,
+                    ui.scope_id().with("chat_translate_menu_do_not_translate"),
+                    Sense::click(),
+                );
+                if response.clicked() {
+                    action = Some(ChatTranslateMenuAction::DoNotTranslate);
+                }
+            }
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), MENU_ROW_H), Sense::hover());
+            let hovered = ui
+                .input(|input| input.pointer.hover_pos())
+                .is_some_and(|pos| rect.contains(pos));
+            if hovered {
+                ui.painter()
+                    .rect_filled(rect, egui::CornerRadius::same(4), theme::hover_bg());
+            }
+            ui.painter().text(
+                Pos2::new(rect.left() + 12.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                crate::i18n::tr_owned("own.common.hide_translation_bar"),
+                FontId::proportional(13.0),
+                theme::text_primary(),
             );
-        }
-        let response = ui.interact(
-            rect,
-            ui.scope_id().with(("chat_translate_lang", index)),
-            Sense::click(),
-        );
-        if response.clicked() {
-            action = Some(ChatTranslateMenuAction::SelectLanguage(index));
-        }
-    }
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), MENU_ROW_H), Sense::hover());
-    let hovered = ui
-        .input(|input| input.pointer.hover_pos())
-        .is_some_and(|pos| rect.contains(pos));
-    if hovered {
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(4), theme::hover_bg());
-    }
-    ui.painter().text(
-        Pos2::new(rect.left() + 12.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        crate::i18n::tr_owned("own.common.hide_translation_bar"),
-        FontId::proportional(13.0),
-        theme::text_primary(),
-    );
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with("chat_translate_menu_hide"),
-        Sense::click(),
-    );
-    if response.clicked() {
-        action = Some(ChatTranslateMenuAction::Hide);
-    }
+            let response = ui.interact(
+                rect,
+                ui.scope_id().with("chat_translate_menu_hide"),
+                Sense::click(),
+            );
+            if response.clicked() {
+                action = Some(ChatTranslateMenuAction::Hide);
+            }
+            let y = ui.cursor().top();
+            let rect = ui.max_rect();
+            ui.painter().line_segment(
+                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                egui::Stroke::new(1.0, theme::divider()),
+            );
+            ui.add_space(4.0);
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+            ui.painter().text(
+                Pos2::new(rect.left() + 12.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                crate::i18n::tr_owned("TranslateTo"),
+                FontId::proportional(11.5),
+                theme::text_faint(),
+            );
+            for (index, label) in labels.iter().enumerate() {
+                let (rect, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), MENU_ROW_H),
+                    Sense::hover(),
+                );
+                let hovered = ui
+                    .input(|input| input.pointer.hover_pos())
+                    .is_some_and(|pos| rect.contains(pos));
+                if hovered {
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(4), theme::hover_bg());
+                }
+                let selected = index == target;
+                let color = if selected {
+                    theme::brand()
+                } else {
+                    theme::text_primary()
+                };
+                ui.painter().text(
+                    Pos2::new(rect.left() + 12.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    label.as_str(),
+                    FontId::proportional(13.0),
+                    color,
+                );
+                if selected {
+                    icons::paint(
+                        ui,
+                        Icon::Check,
+                        Rect::from_center_size(
+                            Pos2::new(rect.right() - 16.0, rect.center().y),
+                            Vec2::splat(16.0),
+                        ),
+                        theme::brand(),
+                    );
+                }
+                let response = ui.interact(
+                    rect,
+                    ui.scope_id().with(("chat_translate_lang", index)),
+                    Sense::click(),
+                );
+                if response.clicked() {
+                    action = Some(ChatTranslateMenuAction::SelectLanguage(index));
+                }
+            }
+        });
     ui.add_space(4.0);
     action
 }
@@ -249,6 +313,8 @@ pub struct ChatTranslateBarData<'a> {
     pub menu_open: bool,
     /// 当前选中的目标语言下标（TranslateSettings::target）。
     pub target: usize,
+    /// 当前会话识别出的源语言码（None = 尚未识别，不显示「不再翻译」入口）。
+    pub detected_language: Option<&'a str>,
 }
 
 /// 组件一帧产出的动作；由业务层（App）分发。
@@ -271,7 +337,7 @@ pub fn entry(ui: &mut Ui, data: &ChatTranslateBarData<'_>) -> Vec<ChatTranslateE
         actions.push(ChatTranslateEntryAction::Bar(action));
     }
     if data.menu_open {
-        if let Some(action) = chat_translate_menu(ui, data.target) {
+        if let Some(action) = chat_translate_menu(ui, data.target, data.detected_language) {
             actions.push(ChatTranslateEntryAction::Menu(action));
         }
     }

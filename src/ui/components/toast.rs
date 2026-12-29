@@ -190,7 +190,7 @@ pub(crate) fn set_bottom_chrome(ctx: &egui::Context, rect: Rect) {
     });
 }
 
-fn bottom_chrome_top(ctx: &egui::Context) -> Option<f32> {
+pub(crate) fn bottom_chrome_top(ctx: &egui::Context) -> Option<f32> {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|data| data.get_temp::<(u64, f32)>(bottom_chrome_id()))
         .filter(|(stored_pass, _)| *stored_pass == pass)

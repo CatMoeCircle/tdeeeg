@@ -1,7 +1,7 @@
 //! 开发者选项页：发送 TDLib 方法、日志、Toast 预览、恢复 AI 预设、本地配置文件
 //! 导入导出、翻译门控测试、Option 状态。
 
-use crate::settings::net::{DevLangResult, NetExtra};
+use crate::settings::net::DevLangResult;
 use crate::settings::{persist, Settings};
 use crate::theme;
 use crate::ui::components::settings_kit::{self as kit, PageOutcome};
@@ -14,8 +14,7 @@ use eframe::egui::{
 };
 
 use super::common::{
-    card_soft_fill, ensure_seeded, inline_label, paragraph, section_sep, soft, target_lang_code,
-    RED,
+    card_soft_fill, ensure_seeded, inline_label, paragraph, section_sep, soft, RED,
 };
 use super::dev_kit::{
     dev_heading, dev_option_row, dev_update_row, input_with_button, lang_result_card, pill_inline,
@@ -234,11 +233,11 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             // ── Toast（预览）──
             dev_heading(ui, "own.common.toast_preview");
             paragraph(
-            ui,
-            "own.common.all_toast_success_error_warning_info_go_through_the_swipetoast_c",
-            12.0,
-            theme::text_muted(),
-        );
+                ui,
+                "own.common.all_toast_success_error_warning_info_go_through_the_swipetoast_c",
+                12.0,
+                theme::text_muted(),
+            );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 inline_label(ui, "own.common.position", 12.0, theme::text_muted());
@@ -260,7 +259,12 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                 inline_label(ui, "ms（0 = 不自动关闭）", 12.0, theme::text_faint());
             });
             ui.add_space(12.0);
-            paragraph(ui, "own.common.fire_a_real_toast", 12.0, theme::text_muted());
+            paragraph(
+                ui,
+                "own.common.fire_a_real_toast",
+                12.0,
+                theme::text_muted(),
+            );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 for (label, color) in [
@@ -291,7 +295,8 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                         Color32::WHITE,
                     );
                     if resp.clicked() {
-                        let sample = "own.common.toast_preview_hover_to_pause_swipe_down_to_dismiss";
+                        let sample =
+                            "own.common.toast_preview_hover_to_pause_swipe_down_to_dismiss";
                         match label {
                             "success" => toast::success(sample),
                             "error" => toast::error(sample),
@@ -477,16 +482,14 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             ui.horizontal(|ui| {
                 pill_inline(ui, &format!("目标语言：{} ({})", eff_label, eff_code));
                 ui.add_space(4.0);
-                let do_not = if settings.net_extra.do_not_translate.is_empty() {
+                let excluded = crate::translate::excluded_language_codes(
+                    &settings.net_extra.do_not_translate,
+                    &settings.translate.do_not_translate_codes,
+                );
+                let do_not = if excluded.is_empty() {
                     "—".to_owned()
                 } else {
-                    settings
-                        .net_extra
-                        .do_not_translate
-                        .iter()
-                        .map(|i| NetExtra::target_langs().get(*i).copied().unwrap_or("—"))
-                        .collect::<Vec<_>>()
-                        .join("、")
+                    excluded.iter().cloned().collect::<Vec<_>>().join("、")
                 };
                 pill_inline(ui, &format!("排除语言：{}", do_not));
             });
@@ -497,12 +500,10 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     if text.is_empty() {
                         note = Some("请输入待检测文本".to_owned());
                     } else {
-                        let do_not: Vec<String> = settings
-                            .net_extra
-                            .do_not_translate
-                            .iter()
-                            .map(|i| target_lang_code(*i).to_owned())
-                            .collect();
+                        let do_not = crate::translate::excluded_language_codes(
+                            &settings.net_extra.do_not_translate,
+                            &settings.translate.do_not_translate_codes,
+                        );
                         let (_, target_code) = effective_target(settings);
                         let result = match crate::translate::lang_detect::decide_should_translate(
                             &text,
@@ -576,11 +577,11 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
             });
             ui.add_space(4.0);
             paragraph(
-            ui,
-            "own.common.options_from_the_tdlib_cache_updateoption_pushes_merge_into_this",
-            12.0,
-            theme::text_muted(),
-        );
+                ui,
+                "own.common.options_from_the_tdlib_cache_updateoption_pushes_merge_into_this",
+                12.0,
+                theme::text_muted(),
+            );
             paragraph(
                 ui,
                 "选项说明来自官方 TDLib options 文档，仅展示、不提供修改。",
@@ -603,7 +604,8 @@ pub fn developer_page(ui: &mut Ui, settings: &mut Settings) -> PageOutcome {
                     StrokeKind::Inside,
                 );
                 let g = ui.painter().layout_no_wrap(
-                    "own.common.no_cached_options_yet_they_appear_as_you_interact_with_telegram".to_owned(),
+                    "own.common.no_cached_options_yet_they_appear_as_you_interact_with_telegram"
+                        .to_owned(),
                     FontId::proportional(12.0),
                     theme::text_faint(),
                 );

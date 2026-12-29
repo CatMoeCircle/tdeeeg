@@ -163,7 +163,12 @@ impl App {
                 crate::ui::pages::settings_net::proxy_page(ui, &mut self.settings)
             }
             SettingsPage::Translate => {
-                crate::ui::pages::settings_net::translate_page(ui, &mut self.settings)
+                let outcome =
+                    crate::ui::pages::settings_net::translate_page(ui, &mut self.settings);
+                if outcome.changed {
+                    self.translate_exclusions_changed();
+                }
+                outcome
             }
             SettingsPage::Advanced => {
                 let accounts = self.advanced_accounts();

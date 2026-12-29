@@ -196,26 +196,11 @@ pub(super) fn mode_card(
     soft_circle(ui, icon_center, 36.0, icon, color);
     let x = icon_center.x + 18.0 + 12.0;
     let top = rect.center().y - text_h * 0.5;
-    widgets::paint_wrapped(
-        ui,
-        Pos2::new(x, top),
-        &title_g,
-        theme::text_primary(),
-    );
+    widgets::paint_wrapped(ui, Pos2::new(x, top), &title_g, theme::text_primary());
     let desc_top = top + title_g.size().y + 2.0;
-    widgets::paint_wrapped(
-        ui,
-        Pos2::new(x, desc_top),
-        &desc_g,
-        theme::text_faint(),
-    );
+    widgets::paint_wrapped(ui, Pos2::new(x, desc_top), &desc_g, theme::text_faint());
     if let Some(g) = &warn_g {
-        widgets::paint_wrapped(
-            ui,
-            Pos2::new(x, desc_top + desc_g.size().y + 2.0),
-            g,
-            AMBER,
-        );
+        widgets::paint_wrapped(ui, Pos2::new(x, desc_top + desc_g.size().y + 2.0), g, AMBER);
     }
     paint_radio(
         ui,
@@ -391,8 +376,8 @@ pub(super) fn empty_block(ui: &mut Ui, text: &str) {
     );
 }
 
-/// 「不翻译语言」chips（每个带 × 删除）。返回被删除的语言下标。
-pub(super) fn chips_remove(ui: &mut Ui, items: &[(usize, &str)]) -> Option<usize> {
+/// 「不翻译语言」chips（每个带 × 删除）。返回被删除的语言码。
+pub(super) fn chips_remove(ui: &mut Ui, items: &[(String, String)]) -> Option<String> {
     if items.is_empty() {
         return None;
     }
@@ -401,9 +386,9 @@ pub(super) fn chips_remove(ui: &mut Ui, items: &[(usize, &str)]) -> Option<usize
     let mut x = start.x;
     let mut rows = 0usize;
     let mut removed = None;
-    for (idx, label) in items {
+    for (code, label) in items {
         let g = ui.painter().layout_no_wrap(
-            (*label).to_owned(),
+            label.clone(),
             FontId::proportional(12.0),
             theme::text_primary(),
         );
@@ -429,7 +414,7 @@ pub(super) fn chips_remove(ui: &mut Ui, items: &[(usize, &str)]) -> Option<usize
         );
         let resp = ui.interact(
             hit,
-            ui.scope_id().with(("chip_remove", idx)),
+            ui.scope_id().with(("chip_remove", code.as_str())),
             Sense::click(),
         );
         icons::paint(
@@ -443,7 +428,7 @@ pub(super) fn chips_remove(ui: &mut Ui, items: &[(usize, &str)]) -> Option<usize
             },
         );
         if resp.clicked() {
-            removed = Some(*idx);
+            removed = Some(code.clone());
         }
         x = chip.right() + 8.0;
     }

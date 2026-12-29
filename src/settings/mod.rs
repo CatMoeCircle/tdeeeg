@@ -34,9 +34,7 @@ pub mod server;
 pub mod storage;
 pub mod wallet;
 
-pub use account_scope::{
-    AccountSettings, ACCOUNT_SETTINGS_FILE, ACCOUNT_SETTINGS_REVISION,
-};
+pub use account_scope::{AccountSettings, ACCOUNT_SETTINGS_FILE, ACCOUNT_SETTINGS_REVISION};
 pub use emoji::EmojiPreferences;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -1034,6 +1032,10 @@ pub struct TranslateSettings {
     /// 用户手动隐藏了某个聊天的翻译栏。
     #[serde(default)]
     pub chat_bar_hidden: std::collections::HashMap<i64, bool>,
+    /// 聊天翻译栏「不再翻译」加入的源语言码（识别器返回的语言码，不限于 12 项目标目录）。
+    /// 旧的 `NetExtra::do_not_translate` 下标继续兼容，两者在门控处合并。
+    #[serde(default)]
+    pub do_not_translate_codes: Vec<String>,
 }
 
 impl Default for TranslateSettings {
@@ -1045,6 +1047,7 @@ impl Default for TranslateSettings {
             mode: 0,
             chat_translating: std::collections::HashMap::new(),
             chat_bar_hidden: std::collections::HashMap::new(),
+            do_not_translate_codes: Vec::new(),
         }
     }
 }
