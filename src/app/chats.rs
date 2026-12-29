@@ -1663,6 +1663,13 @@ impl App {
                     sender_chats.insert(story.poster_chat_id);
                     story_chats.insert(story.poster_chat_id);
                 }
+                // 贴纸区域 / 转帖来源指向的会话同样要补标题与头像。
+                if let Some(item) = story.item.as_ref() {
+                    for id in item.area_chat_ids() {
+                        sender_chats.insert(id);
+                        story_chats.insert(id);
+                    }
+                }
             }
             // 名称行附加后缀 / 转发来源头像所需实体，无论消息是否出站 / 在收藏夹里。
             if message.via_bot_user_id > 0 {
@@ -1816,6 +1823,50 @@ impl App {
                 }
             })
             .collect();
+        // 贴纸区域 / 转帖来源的会话展示信息（频道标记从会话表取）。
+        let story_targets: HashMap<i64, crate::store::stories::StoryAreaTarget> = story_chats
+            .iter()
+            .filter_map(|id| {
+                let chat = self
+                    .chats
+                    .get(*id)
+                    .or_else(|| self.archived_chats.iter().find(|chat| chat.id == *id));
+                let user = chat
+                    .and_then(|chat| chat.user_id)
+                    .and_then(|user_id| self.users.get(&user_id));
+                let is_channel = chat.is_some_and(|chat| chat.kind == ChatKind::Channel);
+                match (chat, user) {
+                    (Some(_), Some(user)) => Some((
+                        *id,
+                        crate::store::stories::StoryAreaTarget {
+                            title: user.display(),
+                            accent: user.accent,
+                            photo: user.photo.clone(),
+                            is_channel: false,
+                        },
+                    )),
+                    (Some(chat), None) => Some((
+                        *id,
+                        crate::store::stories::StoryAreaTarget {
+                            title: chat.title.clone(),
+                            accent: chat.accent,
+                            photo: chat.photo.clone(),
+                            is_channel,
+                        },
+                    )),
+                    (None, Some(user)) => Some((
+                        *id,
+                        crate::store::stories::StoryAreaTarget {
+                            title: user.display(),
+                            accent: user.accent,
+                            photo: user.photo.clone(),
+                            is_channel: false,
+                        },
+                    )),
+                    (None, None) => None,
+                }
+            })
+            .collect();
         let mut missing_users: Vec<i64> = Vec::new();
         let mut missing_chats: Vec<i64> = Vec::new();
         let mut missing_replies: Vec<(i64, i64)> = Vec::new();
@@ -1921,6 +1972,9 @@ impl App {
                     if let Some(story) = media.story.as_mut() {
                         if let Some(publisher) = story_publishers.get(&poster_chat_id) {
                             story.publisher = publisher.clone();
+                        }
+                        if let Some(item) = story.item.as_mut() {
+                            item.fill_area_targets(&story_targets);
                         }
                     }
                 }
