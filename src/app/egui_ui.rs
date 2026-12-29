@@ -190,6 +190,9 @@ impl App {
         // 真正开始的时间去扣已耗时。如果在 App::ui 中段才取基准，帧前半段的耗时仍会
         // 累加进下一帧周期，攒够一个 vsync 就整帧丢掉（安卓 60Hz 实测 ~54fps）。
         let frame_started = std::time::Instant::now();
+        if let Some(target_dark) = crate::ui::layout::theme_reveal::poll(ui.ctx()) {
+            self.set_theme_dark(ui.ctx(), target_dark);
+        }
         // 页面转场期间不再实时画可交互页面：等待帧抓旧页 UI（背景固定），预热帧抓新页
         // UI，播放帧只回放两张 UI 快照。若导航动作在本帧中途才发起，本帧仍按普通
         // 页面绘制，下一帧再进入该模式。
@@ -1185,6 +1188,7 @@ impl eframe::App for App {
         // egui-winit 随即 set_ime_allowed(false) 收起软键盘——表现就是点输入框后键盘闪现一下。
         show_ime_inset_panel(ui, bottom_reserve);
         self.ui_frame(ui, frame);
+        crate::ui::layout::theme_reveal::paint(ui.ctx());
         // 所有 TextEdit 通用：键盘已被系统收起（IME inset 为 0）时，点中输入框重新请求
         // 软键盘；键盘已显示时重复点击不重复请求，并抑制 egui 本帧的 IME interrupt
         // （否则 egui-winit 会 hide+show，键盘重复打开 / 闪一下）。桌面 no-op。

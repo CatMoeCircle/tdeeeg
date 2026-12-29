@@ -195,14 +195,11 @@ impl App {
                     crate::ui::overlays::account_menu::AccountMenuAction::Close => {
                         self.account_menu_open = false;
                     }
-                    crate::ui::overlays::account_menu::AccountMenuAction::ToggleTheme => {
+                    crate::ui::overlays::account_menu::AccountMenuAction::ToggleTheme {
+                        origin,
+                    } => {
                         // AccountMenu：太阳 / 月亮按钮切明暗，菜单保持打开
-                        self.settings.theme = if crate::theme::is_dark() {
-                            ThemeMode::Light
-                        } else {
-                            ThemeMode::Dark
-                        };
-                        self.apply_settings(ui.ctx());
+                        self.toggle_theme(ui.ctx(), origin);
                     }
                 }
             }

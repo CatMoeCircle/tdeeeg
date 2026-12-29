@@ -25,12 +25,12 @@ const SCREEN_EDGE: f32 = 8.0;
 const ITEM_COUNT: usize = 2;
 
 /// 菜单条目产生的动作。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MobileTitleMenuAction {
     /// 「下载」：开关下载管理器（与原 ToggleDownloads 同一语义）。
     ToggleDownloads,
     /// 「夜间模式」：切换明暗主题（与账户菜单 ToggleTheme 同一语义）。
-    ToggleTheme,
+    ToggleTheme { origin: Pos2 },
 }
 
 /// 菜单开合状态：绑定触发按钮矩形，旋转 / 缩放 / 换布局后旧状态自动失效。
@@ -169,7 +169,14 @@ fn paint_downloads_row(
         accent,
     );
     // 文案交给 widgets 统一走 tr_owned：语言包已有「下载」（DownloadsTabs），不另造 key。
-    widgets::text_left_vcenter(ui, row.left() + 38.0, row.center().y, "DownloadsTabs", 14.0, accent);
+    widgets::text_left_vcenter(
+        ui,
+        row.left() + 38.0,
+        row.center().y,
+        "DownloadsTabs",
+        14.0,
+        accent,
+    );
     if downloads_open {
         icons::paint(
             ui,
@@ -225,7 +232,9 @@ fn paint_night_mode_row(
         theme::text_primary(),
     );
     if resp.clicked() {
-        actions.push(MobileTitleMenuAction::ToggleTheme);
+        actions.push(MobileTitleMenuAction::ToggleTheme {
+            origin: row.center(),
+        });
         close(ctx);
     }
 }

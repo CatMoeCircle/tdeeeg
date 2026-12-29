@@ -56,7 +56,7 @@ fn sender_card_rect(anchor: Rect, screen: Rect, height: f32) -> Rect {
     Rect::from_min_size(min, size)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AccountMenuAction {
     OpenProfile,
     Switch(String),
@@ -64,7 +64,9 @@ pub enum AccountMenuAction {
     Remove(String),
     Close,
     /// 头部明暗快捷切换（头部的太阳 / 月亮按钮）。
-    ToggleTheme,
+    ToggleTheme {
+        origin: Pos2,
+    },
 }
 
 pub struct AccountMenuRow {
@@ -242,7 +244,9 @@ pub fn show(
                         theme::text_faint(),
                     );
                     if toggle_resp.clicked() {
-                        actions.push(AccountMenuAction::ToggleTheme);
+                        actions.push(AccountMenuAction::ToggleTheme {
+                            origin: toggle.center(),
+                        });
                     } else if response.clicked() {
                         actions.push(AccountMenuAction::OpenProfile);
                     }

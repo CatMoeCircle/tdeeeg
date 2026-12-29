@@ -382,7 +382,7 @@ pub enum ChatListHostAction {
     /// 下放的顶部栏：「更多」菜单的「下载」条目（开关下载面板）。
     ToggleDownloads,
     /// 下放的顶部栏：「更多」菜单的「夜间模式」条目（切换明暗主题）。
-    ToggleTheme,
+    ToggleTheme { origin: Pos2 },
     /// 下放的顶部栏：头像 / 名称组点击（打开账户菜单）。
     OpenAccountMenu,
 }
@@ -427,7 +427,7 @@ fn title_row_action(
     use crate::ui::layout::title_bar::TitleBarAction;
     match action {
         TitleBarAction::ToggleDownloads => Some(ChatListHostAction::ToggleDownloads),
-        TitleBarAction::ToggleTheme => Some(ChatListHostAction::ToggleTheme),
+        TitleBarAction::ToggleTheme { origin } => Some(ChatListHostAction::ToggleTheme { origin }),
         TitleBarAction::OpenAccountMenu => Some(ChatListHostAction::OpenAccountMenu),
         TitleBarAction::StartDrag
         | TitleBarAction::WindowClose

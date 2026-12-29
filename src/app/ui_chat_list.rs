@@ -304,7 +304,7 @@ impl App {
                 }
             }
             // 下放的顶部栏「更多」菜单：夜间模式，与账户菜单 ToggleTheme 同一逻辑。
-            ChatListHostAction::ToggleTheme => self.toggle_theme(ctx),
+            ChatListHostAction::ToggleTheme { origin } => self.toggle_theme(ctx, origin),
             // 下放的顶部栏：头像 / 名称组（桌面窄窗的 titlebar 模式才有）打开账户菜单。
             ChatListHostAction::OpenAccountMenu => self.account_menu_open = true,
         }

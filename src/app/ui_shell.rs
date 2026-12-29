@@ -77,7 +77,7 @@ impl App {
                         self.downloads_menu.close();
                     }
                 }
-                TitleBarAction::ToggleTheme => self.toggle_theme(ui.ctx()),
+                TitleBarAction::ToggleTheme { origin } => self.toggle_theme(ui.ctx(), origin),
                 TitleBarAction::SetClickZones(zones) => {
                     crate::window::set_titlebar_click_zones(&zones)
                 }
@@ -86,11 +86,30 @@ impl App {
     }
 
     /// 单栏标题栏「更多」菜单的夜间模式开关：与账户菜单 ToggleTheme 同一逻辑。
-    pub(crate) fn toggle_theme(&mut self, ctx: &egui::Context) {
-        self.settings.theme = if crate::theme::is_dark() {
-            ThemeMode::Light
-        } else {
+    pub(crate) fn toggle_theme(&mut self, ctx: &egui::Context, origin: egui::Pos2) {
+        // 过渡中再次点击：无论抓帧是否完成，都取消旧过渡并落到它的反方向。
+        if let Some(target_dark) = crate::ui::layout::theme_reveal::cancel(ctx) {
+            self.set_theme_dark(ctx, !target_dark);
+            return;
+        }
+        if crate::ui::components::settings_kit::reduced_motion(ctx) {
+            self.toggle_theme_immediately(ctx);
+            return;
+        }
+        if !crate::ui::layout::theme_reveal::begin(ctx, origin) {
+            self.toggle_theme_immediately(ctx);
+        }
+    }
+
+    fn toggle_theme_immediately(&mut self, ctx: &egui::Context) {
+        self.set_theme_dark(ctx, !crate::theme::is_dark());
+    }
+
+    pub(crate) fn set_theme_dark(&mut self, ctx: &egui::Context, dark: bool) {
+        self.settings.theme = if dark {
             ThemeMode::Dark
+        } else {
+            ThemeMode::Light
         };
         self.apply_settings(ctx);
     }

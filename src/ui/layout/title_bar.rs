@@ -155,7 +155,7 @@ pub enum TitleBarAction {
     /// 手机单栏标题栏右侧的「更多」按钮：开合浮层菜单（开合状态由菜单组件自己维护）。
     ToggleMoreMenu,
     /// 「更多」菜单的「夜间模式」条目：切换明暗主题。
-    ToggleTheme,
+    ToggleTheme { origin: Pos2 },
     /// 把 egui 自己绘制的可点击区间同步给原生标题栏 hit-test。
     SetClickZones(Vec<(f32, f32)>),
 }
@@ -429,7 +429,9 @@ pub fn show_row(
                     MobileTitleMenuAction::ToggleDownloads => {
                         actions.push(TitleBarAction::ToggleDownloads)
                     }
-                    MobileTitleMenuAction::ToggleTheme => actions.push(TitleBarAction::ToggleTheme),
+                    MobileTitleMenuAction::ToggleTheme { origin } => {
+                        actions.push(TitleBarAction::ToggleTheme { origin })
+                    }
                 }
             }
         }

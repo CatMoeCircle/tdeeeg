@@ -9,6 +9,7 @@ pub mod shell;
 pub mod side_nav;
 pub mod splash;
 pub mod splash_login;
+pub mod theme_reveal;
 pub mod title_bar;
 pub mod window_corners;
 
