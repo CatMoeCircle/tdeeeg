@@ -480,6 +480,53 @@ impl App {
 
     /// 对话列表点击一行：话题在列表里展开的会话先打开话题面板，其余直接进会话。
     pub(crate) fn open_chat_from_list(&mut self, chat_id: i64) {
+        if self.chat_needs_contact_confirm(chat_id).is_some() {
+            self.open_chat_from_list_now(chat_id);
+            return;
+        }
+        if self.chat_opens_topic_panel(chat_id) {
+            // 话题面板本身已有右侧滑入动画；从无到有时直接交给它，避免双重位移。
+            if self.topics.panel.is_none()
+                && self.profile_page.is_none()
+                && !self.group_edit_active()
+            {
+                self.open_chat_from_list_now(chat_id);
+                return;
+            }
+            if self.topics.panel == Some(chat_id)
+                && self.profile_page.is_none()
+                && !self.group_edit_active()
+            {
+                return;
+            }
+            if self.topics.panel.is_some() {
+                // 面板 A → 面板 B 属于顶层列表替换，左栏直接切换，不移动 UI。
+                self.open_chat_from_list_now(chat_id);
+                return;
+            }
+        }
+        // 从列表进入会话详情才滑动；宽屏只移动右栏，左栏保持固定。
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_chat_from_list_now(chat_id),
+        );
+    }
+
+    fn chat_opens_topic_panel(&self, chat_id: i64) -> bool {
+        let Some(item) = self.chats.get(chat_id) else {
+            return false;
+        };
+        if item.view_as_topics == Some(true) {
+            return true;
+        }
+        item.supergroup_id.is_some_and(|supergroup_id| {
+            self.membership
+                .supergroup(supergroup_id)
+                .is_some_and(|info| info.is_administered_direct_messages_group)
+        })
+    }
+
+    fn open_chat_from_list_now(&mut self, chat_id: i64) {
         let Some((view_as_topics, supergroup_id)) = self
             .chats
             .get(chat_id)
@@ -519,12 +566,25 @@ impl App {
         self.ensure_topic_list(topic.chat_id, topic.id.is_direct_messages());
     }
 
+    pub(crate) fn request_open_topic(&mut self, topic: TopicRef) {
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_topic(topic),
+        );
+    }
+
     /// 退出话题详情，回到会话的「全部消息」视图。
     pub(crate) fn close_topic(&mut self) {
         if let Some(chat_id) = self.selected_chat {
             // 只退出话题详情、保留左侧话题列表（回到「全部消息」视图）。
             self.open_chat_with_topic(chat_id, None);
         }
+    }
+
+    pub(crate) fn request_close_topic(&mut self) {
+        self.request_page_transition(crate::ui::layout::page_transition::Direction::Back, |app| {
+            app.close_topic()
+        });
     }
 
     /// 拉单个话题（getForumTopic / getDirectMessagesChatTopic）。

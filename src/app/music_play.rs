@@ -380,12 +380,17 @@ impl App {
                 if let Some(player) = self.music_player.as_mut() {
                     player.close_overlay();
                 }
-                self.close_profile();
-                self.route = Route::Chats;
-                if self.selected_chat != Some(chat_id) {
-                    self.open_chat(chat_id);
-                }
-                self.jump_to_message(message_id);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| {
+                        app.close_profile();
+                        app.route = Route::Chats;
+                        if app.selected_chat != Some(chat_id) {
+                            app.open_chat(chat_id);
+                        }
+                        app.jump_to_message(message_id);
+                    },
+                );
             }
             MusicContextAction::RevealFile { path } => {
                 if let Err(error) = crate::ui::overlays::downloads::reveal_path(&path) {
@@ -470,11 +475,15 @@ impl App {
                 ));
             } else {
                 let message = match result.error.as_str() {
-                    "permission_denied" => {
-                        crate::i18n::tr_owned("own.overlays.storage_permission_is_required_to_save_to_downloads")
+                    "permission_denied" => crate::i18n::tr_owned(
+                        "own.overlays.storage_permission_is_required_to_save_to_downloads",
+                    ),
+                    "source_missing" => {
+                        crate::i18n::tr_owned("own.overlays.the_local_file_no_longer_exists")
                     }
-                    "source_missing" => crate::i18n::tr_owned("own.overlays.the_local_file_no_longer_exists"),
-                    "no_activity" => crate::i18n::tr_owned("own.settings-misc.no_window_is_available_right_now"),
+                    "no_activity" => {
+                        crate::i18n::tr_owned("own.settings-misc.no_window_is_available_right_now")
+                    }
                     other => format!("另存为失败：{other}"),
                 };
                 crate::ui::components::toast::error(message);

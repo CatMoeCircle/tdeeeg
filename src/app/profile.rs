@@ -689,9 +689,8 @@ impl App {
     /// 「更多」菜单：发起秘密聊天。
     ///
     /// `createNewSecretChat` 的回复是 chatTypeSecret 的 chat 对象，走 `p0_create_secret:`
-    /// 的既有回包分支（chat_actions_ext）落库并打开聊天；这里先收起资料页。
+    /// 的既有回包分支（chat_actions_ext）落库并打开聊天；资料页留到回包后一起转场。
     pub(crate) fn start_profile_secret_chat(&mut self, user_id: i64) {
-        self.close_profile();
         self.create_secret_chat(user_id);
         crate::ui::components::toast::info("正在创建加密对话…");
     }
@@ -1085,7 +1084,7 @@ impl App {
             None
         };
         if let Some(chat_id) = chat_id {
-            self.open_group_edit(chat_id);
+            self.request_open_group_edit(chat_id);
             true
         } else {
             false
@@ -1112,14 +1111,14 @@ impl App {
                 .cloned();
             if let Some(item) = target {
                 self.debug_profile = None;
-                self.open_profile(profile_store::for_chat(&item));
+                self.open_profile_now(profile_store::for_chat(&item));
             }
             return;
         }
         if value.eq_ignore_ascii_case("self") {
             let photo = self.self_photo.clone();
             self.debug_profile = None;
-            self.open_profile(profile_store::for_self(
+            self.open_profile_now(profile_store::for_self(
                 &self.profile,
                 photo,
                 self.self_user_id,
@@ -1144,7 +1143,7 @@ impl App {
             });
         if let Some(data) = data {
             self.debug_profile = None;
-            self.open_profile(data);
+            self.open_profile_now(data);
         }
     }
 
@@ -1215,7 +1214,14 @@ impl App {
     }
 
     /// 自绘标题栏（替代 Windows 原生标题栏）：打开资料页。
-    pub(crate) fn open_profile(&mut self, mut data: ProfileData) {
+    pub(crate) fn open_profile(&mut self, data: ProfileData) {
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_profile_now(data),
+        );
+    }
+
+    pub(crate) fn open_profile_now(&mut self, mut data: ProfileData) {
         // 已经开着资料页 = 从资料页里再点进另一份资料（成员 / 消息发送者 / 故事）：
         // 先把上一页压栈，返回时回到它。同一个人的资料重复点不压栈，否则返回原地打转。
         if let Some(current) = self.profile_page.take() {
@@ -1658,17 +1664,14 @@ impl App {
         self.jump_to_message_in_chat(chat_id, message_id);
     }
 
-    /// 成员行点击：联系人缓存里有该用户就直接开资料页；
-    /// 否则提示（目前没有「按 user id 拉 full info 构造 ProfileData」的入口）。
-    pub(crate) fn open_profile_by_user_id(&mut self, user_id: i64) {
+    fn profile_data_for_user_id(&self, user_id: i64) -> Option<ProfileData> {
         if let Some(contact) = self
             .contacts
             .iter()
             .find(|contact| contact.id == user_id)
             .cloned()
         {
-            self.open_profile(crate::store::profile::for_contact(&contact));
-            return;
+            return Some(crate::store::profile::for_contact(&contact));
         }
         // 不是通讯录联系人（群成员 / 消息发送者）时，用 users 缓存里的整份 user 对象
         // 拼出资料页：群聊里点头像通常走这条，不需要先等 getContacts。
@@ -1684,7 +1687,16 @@ impl App {
                 status: user.status_text(unix_now()),
                 photo: user.photo.clone(),
             };
-            self.open_profile(crate::store::profile::for_contact(&contact));
+            return Some(crate::store::profile::for_contact(&contact));
+        }
+        None
+    }
+
+    /// 成员行点击：联系人缓存里有该用户就直接开资料页；
+    /// 否则提示（目前没有「按 user id 拉 full info 构造 ProfileData」的入口）。
+    pub(crate) fn open_profile_by_user_id(&mut self, user_id: i64) {
+        if let Some(data) = self.profile_data_for_user_id(user_id) {
+            self.open_profile(data);
             return;
         }
         // 缓存里也没有：补一次 getUser + getUserFullInfo，回包后用户再点一次即可打开。
@@ -1701,6 +1713,22 @@ impl App {
         crate::ui::components::toast::info(crate::i18n::tr_owned(
             "own.appdata.the_member_s_profile_is_still_loading_please_try_again_later",
         ));
+    }
+
+    /// 群编辑页点成员：先关掉编辑页，再在同一段右栏转场里显示资料页。
+    pub(crate) fn open_group_member_profile(&mut self, user_id: i64) {
+        if let Some(data) = self.profile_data_for_user_id(user_id) {
+            self.request_page_transition_in_scope(
+                crate::ui::layout::page_transition::Direction::Forward,
+                crate::ui::layout::page_transition::Scope::RightPane,
+                move |app| {
+                    app.close_group_edit();
+                    app.open_profile_now(data);
+                },
+            );
+            return;
+        }
+        self.open_profile_by_user_id(user_id);
     }
 
     /// 请求体：TDLib 1.8.70 的 JSON 接口里 `sender_id` / `topic_id` 可省略，省略即

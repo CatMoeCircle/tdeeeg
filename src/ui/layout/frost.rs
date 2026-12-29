@@ -109,6 +109,10 @@ impl Frost {
         !self.disabled.load(Ordering::Relaxed)
     }
 
+    fn suppressed_by_transition(&self, ui: &egui::Ui) -> bool {
+        crate::ui::layout::page_transition::PageTransition::frost_suppressed(ui.ctx())
+    }
+
     /// 在 rect（egui 逻辑点）上铺一层毛玻璃，coverage 全满。
     ///
     /// 调用位置有硬性要求：背景（列表行等）已经提交、页头控件尚未提交。
@@ -173,7 +177,7 @@ impl Frost {
         ui: &egui::Ui,
         passes: &[BackdropPass],
     ) -> Option<egui::Shape> {
-        if !self.available() {
+        if !self.available() || self.suppressed_by_transition(ui) {
             return None;
         }
         // 抓取 + 合成是裸 GL 绘制，绕开 egui 的裁剪矩形：不在这里夹一下，

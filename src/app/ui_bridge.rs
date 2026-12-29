@@ -18,12 +18,14 @@ impl App {
     /// 开着 → 插进输入框最前面（空格分隔，不发送）；关着 → 复制命令原文。
     fn handle_bot_command_click(&mut self, ctx: &egui::Context, command: String) {
         if self.settings.appearance_extra.bot_command_insert {
-            let leading = self.draft.len().saturating_sub(self.draft.trim_start().len());
+            let leading = self
+                .draft
+                .len()
+                .saturating_sub(self.draft.trim_start().len());
             if leading > 0 {
                 self.composer_replace_range(0..leading, "", None);
             }
-            let inserted = self
-                .composer_replace_range(0..0, &format!("{command} "), None);
+            let inserted = self.composer_replace_range(0..0, &format!("{command} "), None);
             ui::pages::message::input::set_composer_cursor(
                 ctx,
                 &self.draft,
@@ -40,16 +42,18 @@ impl App {
     /// 账户菜单里的「个人资料」：宽屏打开右栏资料页；窄屏 / 手机单栏回到个人资料根 tab。
     ///
     /// 窄屏下不能只调 `open_profile`：那只会塞一个资料页，路由仍停在原来的 tab；
-    /// 必须切到 `BottomNavRoute::Profile`（已经在 Profile 根页时幂等、不压栈）。
+    /// 从详情页返回个人资料根页走反向转场，根 tab 间直接切换。
     pub(crate) fn open_own_profile_from_account_menu(&mut self, ctx: &egui::Context) {
         if self.narrow_layout(ctx) {
-            self.ensure_mobile_profile_ready();
-            let now = ctx.input(|input| input.time);
-            self.switch_mobile_tab(crate::ui::layout::bottom_nav::BottomNavRoute::Profile, now);
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.switch_to_mobile_profile_root_from_detail(),
+            );
         } else {
             let p = self.profile.clone();
             let photo = self.self_photo.clone();
-            self.open_profile(profile_store::for_self(&p, photo, self.self_user_id));
+            let profile = profile_store::for_self(&p, photo, self.self_user_id);
+            self.open_profile(profile);
         }
         self.account_menu_open = false;
     }
@@ -466,13 +470,13 @@ impl App {
             Action::Select { host, value } => match host {
                 Host::Composer => {
                     let Some(text) = self.composer_emoji_text(&value) else {
-                        crate::ui::components::toast::warning("own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment");
+                        crate::ui::components::toast::warning(
+                            "own.appdata.custom_emoji_are_still_loading_try_again_in_a_moment",
+                        );
                         return;
                     };
-                    let range =
-                        ui::pages::message::input::composer_selection(ctx, &self.draft);
-                    let inserted =
-                        self.composer_replace_range(range, &text, value.as_custom());
+                    let range = ui::pages::message::input::composer_selection(ctx, &self.draft);
+                    let inserted = self.composer_replace_range(range, &text, value.as_custom());
                     ui::pages::message::input::set_composer_cursor(
                         ctx,
                         &self.draft,
@@ -528,7 +532,10 @@ impl App {
             P0Action::OpenNewChannel => self.p0_ui.open_new_channel(),
             P0Action::OpenChat(chat_id) => {
                 self.p0_ui.close_dialog();
-                self.open_chat(chat_id);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| app.open_chat(chat_id),
+                );
             }
             P0Action::CreateGroup {
                 title, member_ids, ..
@@ -879,7 +886,7 @@ impl App {
                     );
                 }
             }
-            MessageAction::Thread(id) => self.open_comment_thread(id),
+            MessageAction::Thread(id) => self.request_open_comment_thread(id),
             MessageAction::RecognizeSpeech(id) => {
                 if let Some(chat_id) = self.selected_chat {
                     // 已有识别文本：这一下只切展开 / 收起，不再重复请求识别。
@@ -1022,27 +1029,36 @@ impl App {
     pub(crate) fn handle_profile_action(&mut self, ctx: &egui::Context, action: ProfileUiAction) {
         match action {
             // 资料页返回：栈里有上一页就弹回去，栈空才回聊天（GoBack 语义）。
-            ProfileUiAction::Back => {
-                self.back_profile();
-            }
+            ProfileUiAction::Back => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| {
+                    app.back_profile();
+                },
+            ),
             ProfileUiAction::OpenAvatar => self.open_profile_avatar_viewer(ctx),
-            ProfileUiAction::OpenChat(chat_id) => {
-                self.close_profile();
-                self.route = Route::Chats;
-                self.open_chat(chat_id);
-            }
+            ProfileUiAction::OpenChat(chat_id) => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.close_profile();
+                    app.route = Route::Chats;
+                    app.open_chat(chat_id);
+                },
+            ),
             ProfileUiAction::StartChat(user_id) => self.create_private_chat(user_id),
             ProfileUiAction::ToggleMute(Some(chat_id)) => {
                 if let Some(chat) = self.chat_by_id(chat_id) {
                     self.set_chat_muted(chat_id, if chat.muted { 0 } else { -1 });
                 }
             }
-            ProfileUiAction::Search(Some(chat_id)) => {
-                self.close_profile();
-                self.route = Route::Chats;
-                self.open_chat(chat_id);
-                self.chat_actions.search.query.clear();
-            }
+            ProfileUiAction::Search(Some(chat_id)) => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.close_profile();
+                    app.route = Route::Chats;
+                    app.open_chat(chat_id);
+                    app.chat_actions.search.query.clear();
+                },
+            ),
             ProfileUiAction::More(Some(chat_id)) => {
                 let _ = self.chat_by_id(chat_id).cloned();
                 self.refresh_chat_for_menu(chat_id);
@@ -1062,16 +1078,13 @@ impl App {
                     .map(|info| info.linked_chat_id)
                     .filter(|id| *id != 0);
                 match linked {
-                    Some(target) => {
-                        self.close_profile();
-                        self.open_membership_chat(target);
-                    }
+                    Some(target) => self.open_membership_chat(target),
                     None => {
                         crate::ui::components::toast::info("此频道没有关联的讨论组");
                     }
                 }
             }
-            ProfileUiAction::EditChat(chat_id) => self.open_group_edit(chat_id),
+            ProfileUiAction::EditChat(chat_id) => self.request_open_group_edit(chat_id),
             ProfileUiAction::Report(chat_id) => self.open_report_chat(chat_id),
             ProfileUiAction::SubmitReportChat => self.submit_report_chat(),
             ProfileUiAction::CloseReportChat => self.close_report_chat(),
@@ -1093,10 +1106,23 @@ impl App {
             // 大卡浮层里的「钱包」按钮：收起浮层后进设置里的 Gram 钱包页。
             // 资料页的缩略卡只翻 `state.wallet_open`，不再产生动作。
             ProfileUiAction::OpenWalletSettings => {
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Wallet;
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Wallet;
+                    },
+                );
             }
-            ProfileUiAction::OpenPersonalChannel(Some(chat_id)) => self.open_chat(chat_id),
+            ProfileUiAction::OpenPersonalChannel(Some(chat_id)) => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.close_profile();
+                    app.route = Route::Chats;
+                    app.open_chat(chat_id);
+                },
+            ),
             ProfileUiAction::OpenBotMiniApp => self.open_miniapp(),
             // 机器人「添加到群组或频道」：打开选择对话弹窗（候选由 app::bot_add 过滤）。
             ProfileUiAction::AddBotToGroup(bot_user_id) => self.open_bot_add(bot_user_id),
@@ -1113,9 +1139,7 @@ impl App {
             ProfileUiAction::JumpToMessage {
                 chat_id,
                 message_id,
-            } => {
-                self.open_chat_jump_to_message(chat_id, message_id);
-            }
+            } => self.open_chat_jump_to_message(chat_id, message_id),
             ProfileUiAction::OpenUserProfile(user_id) => self.open_profile_by_user_id(user_id),
             ProfileUiAction::OpenChatProfile(chat_id) => self.open_profile_by_chat_id(chat_id),
             ProfileUiAction::LoadMore(tab) => self.request_profile_media_more(tab),

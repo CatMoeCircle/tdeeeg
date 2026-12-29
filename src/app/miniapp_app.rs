@@ -606,7 +606,9 @@ impl App {
             return;
         };
         if data.kind != ProfileKind::Bot {
-            crate::ui::components::toast::warning("own.appdata.only_a_bot_s_profile_has_a_mini_app_entry_point");
+            crate::ui::components::toast::warning(
+                "own.appdata.only_a_bot_s_profile_has_a_mini_app_entry_point",
+            );
             return;
         }
         let Some(bot) = data.bot.as_ref() else {
@@ -736,11 +738,15 @@ impl App {
         }
         let url = url.trim();
         if url.is_empty() {
-            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_button_has_no_url");
+            crate::ui::components::toast::error(
+                "own.appdata.couldn_t_open_the_mini_app_the_button_has_no_url",
+            );
             return;
         }
         let Some(chat_id) = self.selected_chat else {
-            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_no_chat_is_open");
+            crate::ui::components::toast::error(
+                "own.appdata.couldn_t_open_the_mini_app_no_chat_is_open",
+            );
             return;
         };
         let Some(message) = self
@@ -748,13 +754,17 @@ impl App {
             .iter()
             .find(|message| message.id == message_id)
         else {
-            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_message_with_this_button_wasn_t_f");
+            crate::ui::components::toast::error(
+                "own.appdata.couldn_t_open_the_mini_app_the_message_with_this_button_wasn_t_f",
+            );
             return;
         };
         let Some((bot_user_id, title, button_text)) =
             miniapp_web_app_button_target(message, &self.chats, chat_id, button_text)
         else {
-            crate::ui::components::toast::error("own.appdata.this_button_isn_t_associated_with_a_bot_so_the_mini_app_can_t_be");
+            crate::ui::components::toast::error(
+                "own.appdata.this_button_isn_t_associated_with_a_bot_so_the_mini_app_can_t_be",
+            );
             return;
         };
         self.miniapp.open_seq = self.miniapp.open_seq.wrapping_add(1);
@@ -826,7 +836,9 @@ impl App {
                     })),
                 );
                 if !queued {
-                    crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_the_web_app_couldn_t_be_found");
+                    crate::ui::components::toast::error(
+                        "own.appdata.couldn_t_open_the_mini_app_the_web_app_couldn_t_be_found",
+                    );
                     return;
                 }
                 link.extra = extra.clone();
@@ -863,7 +875,9 @@ impl App {
             crate::tdlib::api::TdRequest::from(request),
         );
         if !queued {
-            crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_tdlib_request_queue_is_unavailable");
+            crate::ui::components::toast::error(
+                "own.appdata.couldn_t_open_the_mini_app_tdlib_request_queue_is_unavailable",
+            );
             return;
         }
         link.extra = extra.clone();
@@ -2080,8 +2094,15 @@ impl App {
             "[miniapp] 内联查询：切到会话 {chat_id} 并预填（query 长度 {}）",
             prompt.query.len()
         );
-        self.open_chat_with_topic(chat_id, None);
-        self.miniapp_prefill_draft(&text);
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| {
+                app.close_profile();
+                app.route = Route::Chats;
+                app.open_chat_with_topic(chat_id, None);
+                app.miniapp_prefill_draft(&text);
+            },
+        );
         crate::ui::components::toast::success("已在输入框填入内联查询");
         self.miniapp_send_event(
             prompt.launch_id,
@@ -3348,9 +3369,9 @@ impl App {
             };
             match request {
                 Some(request) => self.miniapp_launch_request(request),
-                None => {
-                    crate::ui::components::toast::error("own.appdata.couldn_t_open_the_mini_app_tdlib_didn_t_return_a_usable_url")
-                }
+                None => crate::ui::components::toast::error(
+                    "own.appdata.couldn_t_open_the_mini_app_tdlib_didn_t_return_a_usable_url",
+                ),
             }
             return true;
         }

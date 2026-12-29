@@ -165,7 +165,11 @@ impl App {
         let is_action = is_settings_action_key(key);
         if is_action {
             if !queued && !self.queue.contains(&queue_key) {
-                self.handle_settings_error(&queue_key, "own.appdata.the_request_queue_is_busy_please_try_again_later", 429);
+                self.handle_settings_error(
+                    &queue_key,
+                    "own.appdata.the_request_queue_is_busy_please_try_again_later",
+                    429,
+                );
             }
             return;
         }
@@ -718,10 +722,14 @@ impl App {
                             }
                         }
                         self.apply_privacy_exception(index);
-                        crate::ui::components::toast::success("own.appdata.privacy_exception_submitted");
+                        crate::ui::components::toast::success(
+                            "own.appdata.privacy_exception_submitted",
+                        );
                     }
                 } else {
-                    crate::ui::components::toast::warning("own.appdata.only_users_can_be_added_as_privacy_exceptions_right_now");
+                    crate::ui::components::toast::warning(
+                        "own.appdata.only_users_can_be_added_as_privacy_exceptions_right_now",
+                    );
                 }
                 true
             }
@@ -776,7 +784,9 @@ impl App {
                 let chat = update.get("chat").unwrap_or(update);
                 match srv::chat_private_user_id(chat) {
                     Some(user_id) if user_id != 0 => self.set_business_bot_user(user_id),
-                    _ => crate::ui::components::toast::warning("own.appdata.choose_a_valid_bot_username"),
+                    _ => crate::ui::components::toast::warning(
+                        "own.appdata.choose_a_valid_bot_username",
+                    ),
                 }
                 true
             }
@@ -1075,7 +1085,9 @@ impl App {
                 true
             }
             "tonWalletTransferResult" if key == "wallet_send" => {
-                crate::ui::components::toast::success("own.appdata.transfer_broadcast_waiting_for_confirmation");
+                crate::ui::components::toast::success(
+                    "own.appdata.transfer_broadcast_waiting_for_confirmation",
+                );
                 // 上一单的收款人解析结果必须清掉：下一单若还用用户名，必须重新解析。
                 self.reset_wallet_recipient();
                 self.refresh_settings_page(SettingsPage::Wallet);
@@ -1414,9 +1426,15 @@ impl App {
             return;
         }
         let text = if is_action {
-            crate::i18n::tr_named("own.settings.couldn_t_change_settings_message", &[("message", &message)])
+            crate::i18n::tr_named(
+                "own.settings.couldn_t_change_settings_message",
+                &[("message", &message)],
+            )
         } else {
-            crate::i18n::tr_named("own.appdata.failed_to_load_settings_message", &[("message", &message)])
+            crate::i18n::tr_named(
+                "own.appdata.failed_to_load_settings_message",
+                &[("message", &message)],
+            )
         };
         crate::ui::components::toast::error(text);
     }
@@ -1696,9 +1714,11 @@ impl App {
             self.settings.account_extra.birthday = birthday.to_text();
             self.settings.account_extra.birthday_hide_year = birthday.year == 0;
         }
-        self.settings
-            .account_extra
-            .set_usernames(&p.username, &p.active_usernames, &p.disabled_usernames);
+        self.settings.account_extra.set_usernames(
+            &p.username,
+            &p.active_usernames,
+            &p.disabled_usernames,
+        );
         // 手机号展示：服务端格式化结果优先，没拿到时界面回落原始号码（先显示原值，
         // 格式化结果随后替换）。
         self.settings.account_extra.phone_display = p
@@ -1850,9 +1870,15 @@ impl App {
                     is_chat: sender.is_chat,
                     name: if sender.name.is_empty() {
                         if sender.is_chat {
-                            crate::i18n::tr_named("own.settings.channel_id", &[("id", &sender.id.to_string())])
+                            crate::i18n::tr_named(
+                                "own.settings.channel_id",
+                                &[("id", &sender.id.to_string())],
+                            )
                         } else {
-                            crate::i18n::tr_named("own.appdata.user_id", &[("id", &sender.id.to_string())])
+                            crate::i18n::tr_named(
+                                "own.appdata.user_id",
+                                &[("id", &sender.id.to_string())],
+                            )
                         }
                     } else {
                         sender.name.clone()
@@ -2811,8 +2837,13 @@ impl App {
                 self.ai_refresh_settings_conversations();
             }
             SettingsCommand::AiConversationOpen { chat_id } => {
-                self.route = super::Route::Chats;
-                self.open_chat(chat_id);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| {
+                        app.route = super::Route::Chats;
+                        app.open_chat(chat_id);
+                    },
+                );
             }
             SettingsCommand::AiConversationRename { chat_id, id, title } => {
                 let _ = self.ai.store.rename(chat_id, &id, &title);
@@ -3001,7 +3032,9 @@ impl App {
                 {
                     crate::ui::components::toast::info("TDLib 方法已发送");
                 } else {
-                    crate::ui::components::toast::error("own.appdata.the_request_queue_is_busy_please_try_again_later");
+                    crate::ui::components::toast::error(
+                        "own.appdata.the_request_queue_is_busy_please_try_again_later",
+                    );
                 }
             }
             SettingsCommand::LogOut => {
@@ -3805,8 +3838,12 @@ impl App {
         self.settings.proxy.enabled = applied;
         if !applied {
             match mode {
-                0 => crate::ui::components::toast::info("own.appdata.no_system_proxy_found_connected_directly"),
-                1 => crate::ui::components::toast::warning("own.appdata.no_system_proxy_found_connected_directly"),
+                0 => crate::ui::components::toast::info(
+                    "own.appdata.no_system_proxy_found_connected_directly",
+                ),
+                1 => crate::ui::components::toast::warning(
+                    "own.appdata.no_system_proxy_found_connected_directly",
+                ),
                 _ => {}
             }
         }
@@ -4018,7 +4055,10 @@ impl App {
     fn handle_wallet_failure(&mut self, message: &str) {
         // 解析阶段失败 = 还没开始转账，弹窗本来就开着，只清结果、留原因（可以改了再试）。
         if self.settings.wallet_extra.send_resolving {
-            let text = crate::i18n::tr_named("own.settings.couldn_t_resolve_recipient_message", &[("message", message)]);
+            let text = crate::i18n::tr_named(
+                "own.settings.couldn_t_resolve_recipient_message",
+                &[("message", message)],
+            );
             self.settings.wallet_extra.send_resolving = false;
             self.settings.wallet_extra.send_resolved_user_id = 0;
             self.settings.wallet_extra.send_resolved_address.clear();
@@ -4027,7 +4067,10 @@ impl App {
             eprintln!("[wallet] 收款人解析失败：{message}");
             return;
         }
-        let text = crate::i18n::tr_named("own.settings.transfer_failed_message", &[("message", message)]);
+        let text = crate::i18n::tr_named(
+            "own.settings.transfer_failed_message",
+            &[("message", message)],
+        );
         let retryable = ["COMMENT_UNAVAILABLE", "IN_PROGRESS", "ACCESS_DENIED"]
             .iter()
             .any(|code| message.contains(code));

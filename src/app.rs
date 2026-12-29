@@ -1058,6 +1058,8 @@ pub struct App {
     folder_swipe: egui_chat_list::FolderSwipe,
     /// 手机单栏的底部导航整页左右滑动状态。
     mobile_pager: crate::ui::layout::bottom_nav::MobilePager,
+    /// 窄屏详情 / 宽屏内容页的前进、返回滑动过渡。
+    page_transition: crate::ui::layout::page_transition::PageTransition,
     scroll_switch: egui_chat_list::ScrollFolderSwitch,
     spinner_until: Option<std::time::Instant>,
     logged_rect: bool,

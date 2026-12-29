@@ -200,8 +200,21 @@ impl App {
         );
     }
 
+    pub(super) fn request_open_comment_thread(&mut self, message_id: i64) {
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_comment_thread(message_id),
+        );
+    }
+
     pub(super) fn close_comment_thread(&mut self) {
         self.thread = None;
+    }
+
+    pub(super) fn request_close_comment_thread(&mut self) {
+        self.request_page_transition(crate::ui::layout::page_transition::Direction::Back, |app| {
+            app.close_comment_thread()
+        });
     }
 
     /// 评论线程相关的回包 / 错误统一入口；返回 true 表示已消费。
@@ -1226,12 +1239,13 @@ impl App {
         }
         for action in actions {
             match action {
-                crate::ui::pages::thread::ThreadAction::Back => self.thread = None,
+                crate::ui::pages::thread::ThreadAction::Back => self.request_close_comment_thread(),
                 crate::ui::pages::thread::ThreadAction::Send => self.send_thread_comment(),
                 crate::ui::pages::thread::ThreadAction::OpenProfile => {
                     // 与普通会话页头「更多」一致：打开当前频道资料页（线程状态保留）。
                     if let Some(item) = self.chat_by_id(channel_id).cloned() {
-                        self.open_profile(profile_store::for_chat(&item));
+                        let profile = profile_store::for_chat(&item);
+                        self.open_profile(profile);
                     }
                 }
             }

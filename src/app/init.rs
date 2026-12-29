@@ -294,6 +294,7 @@ impl App {
             perf: perf::PerfMonitor::new(),
             folder_swipe: egui_chat_list::FolderSwipe::default(),
             mobile_pager: crate::ui::layout::bottom_nav::MobilePager::default(),
+            page_transition: crate::ui::layout::page_transition::PageTransition::default(),
             scroll_switch: egui_chat_list::ScrollFolderSwitch::default(),
             spinner_until: Some(std::time::Instant::now() + std::time::Duration::from_millis(700)),
             logged_rect: false,

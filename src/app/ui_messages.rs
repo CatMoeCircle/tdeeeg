@@ -224,12 +224,27 @@ impl App {
         self.draw_chat_menu_confirm(ui.ctx());
         match outcome {
             crate::ui::pages::pinned_page::PinnedPageOutcome::None => {}
-            crate::ui::pages::pinned_page::PinnedPageOutcome::Back => self.pinned_close_page(),
-            crate::ui::pages::pinned_page::PinnedPageOutcome::Select(id) => self.pinned_select(id),
+            crate::ui::pages::pinned_page::PinnedPageOutcome::Back => {
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| app.pinned_close_page(),
+                );
+            }
+            crate::ui::pages::pinned_page::PinnedPageOutcome::Select(id) => {
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    move |app| app.pinned_select(id),
+                );
+            }
             crate::ui::pages::pinned_page::PinnedPageOutcome::Search => {
                 // 置顶页没有自己的搜索条：关页后用会话页的消息搜索。
-                self.pinned_close_page();
-                self.message_detail.search.open(Some(chat_id));
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    move |app| {
+                        app.pinned_close_page();
+                        app.message_detail.search.open(Some(chat_id));
+                    },
+                );
             }
             crate::ui::pages::pinned_page::PinnedPageOutcome::OpenProfile => {
                 self.open_profile(profile_data);
@@ -1520,9 +1535,12 @@ impl App {
                 ui::pages::message_view::MessageViewAction::Back => back = true,
                 ui::pages::message_view::MessageViewAction::OpenProfile => open_profile = true,
                 ui::pages::message_view::MessageViewAction::SelectTopic(Some(id)) => {
-                    self.open_topic(crate::store::topics::TopicRef { chat_id, id })
+                    let topic = crate::store::topics::TopicRef { chat_id, id };
+                    self.request_open_topic(topic);
                 }
-                ui::pages::message_view::MessageViewAction::SelectTopic(None) => self.close_topic(),
+                ui::pages::message_view::MessageViewAction::SelectTopic(None) => {
+                    self.request_close_topic();
+                }
                 ui::pages::message_view::MessageViewAction::LoadMoreTopics => {
                     self.load_more_topics(chat_id)
                 }
@@ -1570,7 +1588,12 @@ impl App {
                 },
                 ui::pages::message_view::MessageViewAction::Pinned(action) => match action {
                     ui::pages::message::pinned::PinnedAction::Cycle => self.pinned_cycle(),
-                    ui::pages::message::pinned::PinnedAction::OpenList => self.pinned_open_page(),
+                    ui::pages::message::pinned::PinnedAction::OpenList => {
+                        self.request_page_transition(
+                            crate::ui::layout::page_transition::Direction::Forward,
+                            |app| app.pinned_open_page(),
+                        );
+                    }
                     ui::pages::message::pinned::PinnedAction::Dismiss => self.pinned_dismiss(),
                     ui::pages::message::pinned::PinnedAction::Select(id) => self.pinned_select(id),
                     ui::pages::message::pinned::PinnedAction::InlineButton => {
@@ -1599,12 +1622,17 @@ impl App {
         if back {
             // 话题详情：第一次返回先回会话的「全部消息」，再返回才离开会话。
             if self.topics.current.is_some() {
-                self.close_topic();
+                self.request_close_topic();
             } else {
-                self.save_reading_position();
-                self.draft_leave_chat();
-                self.selected_chat = None;
-                self.messages.clear();
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| {
+                        app.save_reading_position();
+                        app.draft_leave_chat();
+                        app.set_selected_chat(None);
+                        app.messages.clear();
+                    },
+                );
             }
             return;
         }
@@ -2190,7 +2218,7 @@ impl App {
                 "own.appdata.user_blocked",
             ));
             if delete_chat {
-                self.close_chat_after_removed(chat_id);
+                self.request_close_chat_after_removed(chat_id);
             }
             return;
         }
@@ -2375,7 +2403,7 @@ impl App {
             "p0_stranger_delete" => {
                 if let Some(chat_id) = chat_id {
                     // 会话已删除：关掉当前对话并收起指向它的资料页（官方 showBackFromStack）。
-                    self.close_chat_after_removed(chat_id);
+                    self.request_close_chat_after_removed(chat_id);
                 }
             }
             "p0_stranger_dismiss" => {

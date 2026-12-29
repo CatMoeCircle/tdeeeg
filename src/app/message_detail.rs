@@ -45,6 +45,25 @@ impl App {
     /// 组合 `open_chat` + `jump_to_message` 时最容易漏掉会话快照（跳过去只有一个
     /// 转圈占位）和「跳转优先于阅读位置恢复」（目标贴在页头下面看不见）。
     pub(crate) fn jump_to_message_in_chat(&mut self, chat_id: i64, message_id: i64) {
+        if chat_id == 0
+            || self.chat_needs_contact_confirm(chat_id).is_some()
+            || (message_id > 0
+                && self.route == Route::Chats
+                && self.selected_chat == Some(chat_id)
+                && self.profile_page.is_none()
+                && !self.group_edit_active()
+                && !self.pinned.page_open)
+        {
+            self.jump_to_message_in_chat_now(chat_id, message_id);
+            return;
+        }
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.jump_to_message_in_chat_now(chat_id, message_id),
+        );
+    }
+
+    fn jump_to_message_in_chat_now(&mut self, chat_id: i64, message_id: i64) {
         if chat_id == 0 {
             // 资料页媒体行 / 链接可能拿不到来源会话（chat_id 缺省为 0）：
             // 定位不可能成立，必须给可见错误，不能静默 return（V3）。
@@ -455,9 +474,14 @@ impl App {
                 }
                 self.jump_to_message(id)
             }
-            crate::ui::pages::message::MessageUiEvent::OpenChat(id) => self.open_chat(id),
+            crate::ui::pages::message::MessageUiEvent::OpenChat(id) => {
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| app.open_chat(id),
+                );
+            }
             crate::ui::pages::message::MessageUiEvent::OpenComments(message_id) => {
-                self.open_comment_thread(message_id)
+                self.request_open_comment_thread(message_id)
             }
             crate::ui::pages::message::MessageUiEvent::SenderCard { sender_id, anchor } => {
                 self.open_sender_card(sender_id, anchor)

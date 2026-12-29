@@ -1,4 +1,4 @@
-//! 手机单栏的底部导航路由、个人资料根页与整页左右滑动渲染。
+//! 手机单栏的底部导航路由、个人资料根页与详情页滑动渲染。
 //!
 //! 这里只做动作分发、页面编排与底部渐隐背景；导航胶囊几何 / 手势在
 //! `src/ui/layout/bottom_nav.rs`，各页面本身仍由各自组件绘制。
@@ -9,12 +9,190 @@ use eframe::egui::{self, Pos2, Rect, Ui};
 
 use crate::ui::layout::backdrop::{self, CoverArgs};
 use crate::ui::layout::bottom_nav::{
-    self, BottomNavAction, BottomNavData, BottomNavLayout, BottomNavRoute, BottomNavUi, PageSlide,
+    self, BottomNavAction, BottomNavData, BottomNavLayout, BottomNavRoute, BottomNavUi,
 };
 use crate::ui::layout::frost;
 use crate::ui::layout::shell::{self, RightPaneData};
 
 impl App {
+    /// 页面级导航统一入口：能抓旧页时延后一帧提交，抓不到就直接提交，不能阻塞导航。
+    pub(crate) fn request_page_transition(
+        &mut self,
+        direction: crate::ui::layout::page_transition::Direction,
+        apply: impl FnOnce(&mut Self) + Send + 'static,
+    ) {
+        self.request_page_transition_in_scope(
+            direction,
+            crate::ui::layout::page_transition::Scope::RightPane,
+            apply,
+        );
+    }
+
+    /// 显式指定滑动区域。窄屏单栏始终整卡滑动；宽屏只允许详情页移动右栏，
+    /// 任何请求都不能让侧栏 / 列表 / 导航一起滑动。
+    pub(crate) fn request_page_transition_in_scope(
+        &mut self,
+        direction: crate::ui::layout::page_transition::Direction,
+        requested_scope: crate::ui::layout::page_transition::Scope,
+        apply: impl FnOnce(&mut Self) + Send + 'static,
+    ) {
+        let scope = self.page_transition.resolve_scope(requested_scope);
+        let wide_scope = !self.page_transition.is_narrow()
+            && !matches!(scope, crate::ui::layout::page_transition::Scope::RightPane);
+        if wide_scope {
+            self.page_transition.clear();
+            apply(self);
+            return;
+        }
+        if self
+            .page_transition
+            .context()
+            .is_some_and(|ctx| crate::ui::components::settings_kit::reduced_motion(&ctx))
+        {
+            self.page_transition.clear();
+            apply(self);
+            return;
+        }
+        if self.page_transition.is_applying_action() {
+            apply(self);
+            return;
+        }
+        if self.page_transition.is_busy() {
+            self.page_transition.clear();
+        }
+        if let Err(action) = self.page_transition.begin_last(direction, scope, apply) {
+            action(self);
+        }
+    }
+
+    /// 把当前内容页的绘制整体平移 `offset`，用于桌面页面转场。
+    ///
+    /// 只移动实时新页；输入命中仍落在屏幕矩形内，因此调用方会在转场期间额外吞掉点击。
+    pub(crate) fn with_page_offset<R>(
+        &mut self,
+        ui: &mut Ui,
+        clip: Rect,
+        offset: f32,
+        draw: impl FnOnce(&mut Self, &mut Ui) -> R,
+    ) -> R {
+        // 始终走同一个子 Ui：ScrollArea / Panel 的持久化 ID 依赖 scope_id，不能只在
+        // 动画帧临时多包一层，否则滚回旧页时状态会重置、动画结束再跳回去。
+        let moving = offset.abs() >= 0.01;
+        let offset = if moving { offset } else { 0.0 };
+        let base = ui.available_rect_before_wrap();
+        let shifted = base.translate(egui::vec2(offset, 0.0));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("page_transition_live_page")
+                .max_rect(shifted)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(clip.intersect(ui.clip_rect()));
+        let saved_card = self.content_card;
+        let saved_pane_left = self.pane_left;
+        let saved_global_card = backdrop::content_card(ui.ctx());
+        self.content_card = saved_card.translate(egui::vec2(offset, 0.0));
+        self.pane_left = saved_pane_left + offset;
+        backdrop::set_content_card(ui.ctx(), self.content_card);
+        let result = draw(self, &mut child);
+        self.content_card = saved_card;
+        if moving {
+            self.pane_left = saved_pane_left;
+        }
+        if let Some(card) = saved_global_card {
+            backdrop::set_content_card(ui.ctx(), card);
+        }
+        result
+    }
+
+    /// 桌面两栏的统一绘制路径。外层始终存在，保证左栏 `Panel` 与右栏滚动区的 ID
+    /// 在普通帧、整卡转场和右栏转场之间都不变化。
+    pub(crate) fn draw_wide_page(
+        &mut self,
+        ui: &mut Ui,
+        card: Rect,
+        right_clip: Rect,
+        outer_offset: f32,
+        inner_offset: f32,
+        paint_right_background: bool,
+    ) -> crate::ui::layout::page_transition::UiShapeMark {
+        let moving = outer_offset.abs() >= 0.01 || inner_offset.abs() >= 0.01;
+        let outer_offset = if outer_offset.abs() >= 0.01 {
+            outer_offset
+        } else {
+            0.0
+        };
+        let inner_offset = if inner_offset.abs() >= 0.01 {
+            inner_offset
+        } else {
+            0.0
+        };
+        let base = ui.available_rect_before_wrap();
+        let mut outer = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("page_transition_live_page")
+                .max_rect(base.translate(egui::vec2(outer_offset, 0.0)))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        outer.set_clip_rect(card.intersect(ui.clip_rect()));
+
+        let saved_card = self.content_card;
+        let saved_pane_left = self.pane_left;
+        let saved_global_card = backdrop::content_card(ui.ctx());
+        self.content_card = saved_card.translate(egui::vec2(outer_offset, 0.0));
+        self.pane_left = saved_pane_left + outer_offset;
+        backdrop::set_content_card(ui.ctx(), self.content_card);
+        self.left_panel(&mut outer, false);
+
+        let total_offset = outer_offset + inner_offset;
+        let right_rect = outer
+            .available_rect_before_wrap()
+            .translate(egui::vec2(inner_offset, 0.0));
+        let mut right = outer.new_child(
+            egui::UiBuilder::new()
+                .id_salt("page_transition_right_page")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_clip.intersect(ui.clip_rect()));
+        self.content_card = saved_card.translate(egui::vec2(total_offset, 0.0));
+        self.pane_left = saved_pane_left + total_offset;
+        backdrop::set_content_card(ui.ctx(), self.content_card);
+        let right_mark = self.right_pane(&mut right, false, paint_right_background);
+
+        let resulting_pane_left = self.pane_left;
+        self.content_card = saved_card;
+        self.pane_left = if moving {
+            saved_pane_left
+        } else {
+            resulting_pane_left
+        };
+        if let Some(card) = saved_global_card {
+            backdrop::set_content_card(ui.ctx(), card);
+        }
+        right_mark
+    }
+
+    /// 右栏转场的快速动画帧：左栏保持实时静态绘制，右栏旧/新 UI 都来自预固化 mesh。
+    pub(crate) fn draw_wide_left_static(&mut self, ui: &mut Ui, card: Rect) {
+        let base = ui.available_rect_before_wrap();
+        let mut outer = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("page_transition_live_page")
+                .max_rect(base)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        outer.set_clip_rect(card.intersect(ui.clip_rect()));
+        let saved_card = self.content_card;
+        let saved_pane_left = self.pane_left;
+        let saved_global_card = backdrop::content_card(ui.ctx());
+        self.left_panel(&mut outer, false);
+        self.content_card = saved_card;
+        self.pane_left = saved_pane_left;
+        if let Some(card) = saved_global_card {
+            backdrop::set_content_card(ui.ctx(), card);
+        }
+    }
     /// 当前底部导航应该高亮的一级页。
     pub(crate) fn mobile_active_tab(&self) -> BottomNavRoute {
         match self.route {
@@ -25,27 +203,9 @@ impl App {
         }
     }
 
-    /// 对话列表当前属于嵌套的多个分组页时，把 `(当前分组, 分组总数)` 交给整页手势：
-    /// 未到最后一页的左右滑优先切分组，只有最后一页继续左滑才切到底部导航。
-    /// 搜索态 / 话题面板 / 单个分组不构成嵌套翻页，保持整页导航原行为。
-    pub(crate) fn mobile_chat_folders_for_swipe(&self) -> Option<(usize, usize)> {
-        if self.route != Route::Chats
-            || self.narrow_detail_visible()
-            || self.search_mode
-            || self.topics.panel.is_some()
-        {
-            return None;
-        }
-        let count = self.folder_tabs.len();
-        if count <= 1 {
-            return None;
-        }
-        Some((self.active_tab.min(count - 1), count))
-    }
-
     /// 底部导航 / 手机标题栏（头像 + 下载）是否应显示。
-    pub(crate) fn mobile_root_chrome_visible(&self) -> bool {
-        self.mobile_pager.is_animating() || !self.narrow_detail_visible()
+    pub(crate) fn mobile_root_chrome_visible(&self, ctx: &egui::Context) -> bool {
+        !self.narrow_detail_visible(self.narrow_layout(ctx))
     }
 
     /// 组装自己的资料页数据并打开。进入「个人资料」tab 或横向滑到它之前调用。
@@ -61,7 +221,7 @@ impl App {
         // 需要跨调用拥有头像快照：for_self 接管所有权，open_profile 再存入资料页。
         let photo = self.self_photo.clone();
         let data = profile_store::for_self(&self.profile, photo, self.self_user_id);
-        self.open_profile(data);
+        self.open_profile_now(data);
         self.profile_root_tab = true;
     }
 
@@ -101,39 +261,44 @@ impl App {
         }
     }
 
-    /// 点击底部导航：先把状态切到目标页，再播放整页左右滑动。
-    pub(crate) fn switch_mobile_tab(&mut self, target: BottomNavRoute, now: f64) {
-        let from = self.mobile_active_tab();
-        if from == target {
+    /// 点击底部导航：根页面之间直接切换，不播放整页滑动。
+    pub(crate) fn switch_mobile_tab(&mut self, target: BottomNavRoute) {
+        if self.mobile_active_tab() == target {
             return;
         }
-        let keep_profile = from == BottomNavRoute::Profile && target != BottomNavRoute::Profile;
+        let keep_profile = false;
         self.mobile_pager.clear();
         if target == BottomNavRoute::Profile {
             self.ensure_mobile_profile_ready();
         }
         self.apply_mobile_tab_state(target, keep_profile);
-        self.mobile_pager.animate_to(from, target, now);
+        self.finish_mobile_transition();
     }
 
-    /// 横向滑动手势松手并越过阈值：路由立即切到目标页，页面跟手补完剩余动画。
-    pub(crate) fn commit_mobile_swipe(&mut self, target: BottomNavRoute) {
-        let from = self
-            .mobile_pager
-            .page_slide()
-            .map(|slide| slide.from)
-            .unwrap_or_else(|| self.mobile_active_tab());
-        if from == target {
-            return;
-        }
-        let keep_profile = from == BottomNavRoute::Profile && target != BottomNavRoute::Profile;
-        if target == BottomNavRoute::Profile {
-            self.ensure_mobile_profile_ready();
-        }
-        self.apply_mobile_tab_state(target, keep_profile);
+    /// 窄屏详情页（会话 / 设置二级页 / 他人资料等）直达自己的「个人资料」根页。
+    /// 个人资料是详情页，由外层转场滑入；根 tab 本身不滑动。
+    pub(crate) fn switch_to_mobile_profile_root_from_detail(&mut self) {
+        self.downloads_open = false;
+        self.downloads_menu.close();
+        self.save_reading_position();
+        self.draft_leave_chat();
+        self.set_selected_chat(None);
+        self.messages.clear();
+        self.messages_loaded = false;
+        self.thread = None;
+        self.topics.panel = None;
+        self.topics.current = None;
+        self.close_group_edit();
+        self.close_profile();
+        self.settings_page = SettingsPage::Home;
+        self.route = Route::Profile;
+        self.mobile_pager.clear();
+        self.ensure_mobile_profile_ready();
+        self.profile_root_tab = true;
+        self.account_menu_open = false;
     }
 
-    /// 滑动 / 点击过渡结束后清掉只为旧页保留的资料页预览。
+    /// 根 tab 直接切换后的资料页状态收尾。
     pub(crate) fn finish_mobile_transition(&mut self) {
         if self.profile_root_tab && self.route != Route::Profile {
             self.close_profile();
@@ -160,26 +325,19 @@ impl App {
             };
             bottom_nav::show(ui, &mut state, &data, layout)
         };
-        let now = ui.ctx().input(|input| input.time);
         for action in actions {
             match action {
-                BottomNavAction::Navigate(route) => self.switch_mobile_tab(route, now),
+                BottomNavAction::Navigate(route) => self.switch_mobile_tab(route),
                 // 触摸长按「个人资料」：打开账号切换浮层，页面路由保持不动。
                 BottomNavAction::OpenAccountMenu => self.account_menu_open = true,
             }
         }
     }
 
-    /// 画单个根页面（可带横向偏移），并在底部盖一层从透明到页面底色的渐隐带。
+    /// 画单个根页面（可带横向偏移）。
     ///
     /// 个人资料页是整页卡片 + 自身内容布局，不需要底部渐隐背景，直接在它上面浮胶囊。
-    fn render_mobile_root_page(
-        &mut self,
-        ui: &mut Ui,
-        page: BottomNavRoute,
-        offset_x: f32,
-        fade_height: f32,
-    ) {
+    fn render_mobile_root_page(&mut self, ui: &mut Ui, page: BottomNavRoute, offset_x: f32) {
         // 必须用面板分配后的可用区，不能用 max_rect（会包含标题栏）。
         let base = ui.available_rect_before_wrap();
         let rect = base.translate(egui::vec2(offset_x, 0.0));
@@ -214,14 +372,6 @@ impl App {
                 self.contacts_body(&mut child);
             }
             BottomNavRoute::Settings => {
-                // 背景同样铺到卡片顶边（状态栏后面），内容仍从安全区下沿起排。
-                let bg_rect = egui::Rect::from_min_max(
-                    egui::pos2(rect.left(), self.content_card.top().min(rect.top())),
-                    rect.max,
-                );
-                child
-                    .painter()
-                    .rect_filled(bg_rect, 0.0, theme::settings_bg());
                 self.settings_body(&mut child);
             }
             BottomNavRoute::Profile => {
@@ -240,24 +390,16 @@ impl App {
                         profile_page: true,
                         group_edit: false,
                         fullscreen_backdrop: backdrop::fullscreen_active(&self.settings),
-                        // 整页滑动时 child 的可见裁剪只覆盖屏幕内的一截；背景必须按整页宽度画，
-                        // 否则 cover 会跟着可见宽度逐帧重算，壁纸在滑入瞬间被缩放拉伸。
+                        // 转场只移动 UI；背景仍按整页宽度绘制，避免可见裁剪变化时
+                        // cover 随宽度重算而缩放拉伸。
                         page_rect: Some(rect),
                     };
-                    shell::right_pane_backdrop(&mut child, &data)
+                    shell::right_pane_backdrop(&mut child, &data, false)
                 };
                 self.pane_left = pane_left;
                 self.profile_body(&mut child);
             }
         }
-        paint_bottom_fade(
-            &child,
-            rect,
-            page,
-            &self.settings,
-            self.theme.content_bg(),
-            fade_height,
-        );
         self.content_card = saved_card;
         self.pane_left = saved_pane_left;
         if let Some(card) = saved_global_card {
@@ -265,42 +407,48 @@ impl App {
         }
     }
 
-    /// 根页面内容区：没有滑动时画当前页；滑动 / 补完动画时同时画两页并裁在视口内。
+    /// 根页面内容区：根 tab 直接切换，不再同时绘制两页滑动。
     pub(crate) fn render_mobile_root(
         &mut self,
         ui: &mut Ui,
-        slide: Option<PageSlide>,
         fade_height: f32,
-    ) {
-        if let Some(slide) = slide {
-            if (slide.from == BottomNavRoute::Profile || slide.to == BottomNavRoute::Profile)
-                && !self
-                    .profile_page
-                    .as_ref()
-                    .is_some_and(|page| page.kind == ProfileKind::Own)
-            {
-                self.ensure_mobile_profile_ready();
+        paint_background: bool,
+    ) -> crate::ui::layout::page_transition::UiShapeMark {
+        let base = ui.available_rect_before_wrap();
+        let background_page = self.mobile_active_tab();
+        if paint_background {
+            self.paint_mobile_root_background(ui, base, background_page);
+            if fade_height > 0.5 {
+                paint_bottom_fade(
+                    ui,
+                    base,
+                    background_page,
+                    &self.settings,
+                    self.theme.content_bg(),
+                    fade_height,
+                );
             }
-            let base = ui.available_rect_before_wrap();
-            let width = base.width();
-            let from_x = slide.offset_for(slide.from, width).unwrap_or(0.0);
-            let to_x = slide.offset_for(slide.to, width).unwrap_or(0.0);
-            let mut pages = [(slide.from, from_x), (slide.to, to_x)];
-            if from_x > to_x {
-                pages.swap(0, 1);
+        }
+        // 背景 / 渐隐带固定在根层，快照只抓其上的页面 UI。
+        let mark = crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx());
+        let active = self.mobile_active_tab();
+        self.render_mobile_root_page(ui, active, 0.0);
+        mark
+    }
+
+    fn paint_mobile_root_background(&mut self, ui: &mut Ui, base: Rect, page: BottomNavRoute) {
+        match page {
+            BottomNavRoute::Settings => {
+                let bg_rect = egui::Rect::from_min_max(
+                    egui::pos2(base.left(), self.content_card.top().min(base.top())),
+                    egui::pos2(base.right(), self.content_card.bottom().max(base.bottom())),
+                );
+                ui.painter().rect_filled(bg_rect, 0.0, theme::settings_bg());
             }
-            for (page, offset) in pages {
-                self.render_mobile_root_page(ui, page, offset, fade_height);
+            BottomNavRoute::Profile => {
+                self.paint_right_pane_backdrop_static(ui, self.content_card, true, true);
             }
-            // 过渡期间吞掉页面上的点击，避免旧页 / 半露的新页被误触。
-            let _ = ui.interact(
-                base,
-                ui.scope_id().with("mobile_page_slide_lock"),
-                egui::Sense::click(),
-            );
-        } else {
-            let active = self.mobile_active_tab();
-            self.render_mobile_root_page(ui, active, 0.0, fade_height);
+            BottomNavRoute::Chats | BottomNavRoute::Contacts => {}
         }
     }
 }

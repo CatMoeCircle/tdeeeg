@@ -4,6 +4,7 @@ pub mod backdrop;
 pub mod bottom_nav;
 pub mod debug_hud;
 pub mod frost;
+pub mod page_transition;
 pub mod shell;
 pub mod side_nav;
 pub mod splash;

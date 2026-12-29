@@ -978,7 +978,7 @@ pub fn slider_row_channel_u8(
 /// - egui 全局 `animation_time == 0`（宿主 / 无障碍可这样设置）时直接关闭动画。
 /// - Windows 读取系统「动画效果」开关（SPI_GETCLIENTAREAANIMATION，缓存一次）。
 /// - 其它平台目前只看 egui 的 `animation_time`；系统级 Reduced Motion 未接入（未验证）。
-fn reduced_motion(ctx: &egui::Context) -> bool {
+pub(crate) fn reduced_motion(ctx: &egui::Context) -> bool {
     if ctx.global_style().animation_time <= 0.0 {
         return true;
     }

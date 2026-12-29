@@ -82,9 +82,7 @@ impl PendingInviteJoin {
         let photo = info
             .get("photo")
             .filter(|photo| !photo.is_null())
-            .and_then(|photo| {
-                crate::store::models::AvatarPhoto::from_profile_photo(photo, 160)
-            });
+            .and_then(|photo| crate::store::models::AvatarPhoto::from_profile_photo(photo, 160));
         let accent_id = crate::store::models::int_field(info, "accent_color_id").unwrap_or(-1);
         let accent = crate::store::models::avatar_accent_index(
             accent_id.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
@@ -340,17 +338,23 @@ impl App {
                 let chat_id = crate::store::models::int_field(update, "chat_id").unwrap_or(0);
                 if chat_id != 0 {
                     eprintln!("[links] 邀请链接加入成功 chat={chat_id}");
-                    crate::ui::components::toast::success(crate::i18n::tr_owned("own.appdata.joined_the_chat"));
+                    crate::ui::components::toast::success(crate::i18n::tr_owned(
+                        "own.appdata.joined_the_chat",
+                    ));
                     self.finish_link_chat(chat_id, false, None);
                 }
             }
             "chatJoinResultRequestSent" => {
                 eprintln!("[links] 邀请链接加入申请已提交");
-                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.request_to_join_sent"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.request_to_join_sent",
+                ));
             }
             "chatJoinResultDeclined" => {
                 eprintln!("[links] 邀请链接加入申请被拒绝");
-                crate::ui::components::toast::error(crate::i18n::tr_owned("own.appdata.join_request_declined"));
+                crate::ui::components::toast::error(crate::i18n::tr_owned(
+                    "own.appdata.join_request_declined",
+                ));
             }
             "chatJoinResultGuardBotApprovalRequired" => {
                 eprintln!("[links] 邀请链接加入需要机器人审批");
@@ -553,7 +557,9 @@ impl App {
                 if let Some(user_id) = self.self_user_id {
                     self.link_open_private_chat(user_id, false);
                 } else {
-                    crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.your_own_profile_hasn_t_finished_loading_yet"));
+                    crate::ui::components::toast::info(crate::i18n::tr_owned(
+                        "own.appdata.your_own_profile_hasn_t_finished_loading_yet",
+                    ));
                 }
             }
             "internalLinkTypeMyProfilePage" => {
@@ -575,19 +581,34 @@ impl App {
                 self.route = Route::Contacts;
             }
             "internalLinkTypeLanguagePack" => {
-                self.close_profile();
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Language;
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Language;
+                    },
+                );
             }
             "internalLinkTypeProxy" => {
-                self.close_profile();
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Proxy;
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Proxy;
+                    },
+                );
             }
             "internalLinkTypePremiumFeaturesPage" => {
-                self.close_profile();
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Stars;
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Stars;
+                    },
+                );
             }
             "internalLinkTypeSearch" => {
                 self.close_profile();
@@ -603,7 +624,9 @@ impl App {
                 if link.starts_with("http://") || link.starts_with("https://") {
                     self.queue_open_external(&link);
                 } else {
-                    crate::ui::components::toast::warning(crate::i18n::tr_owned("own.appdata.couldn_t_open_this_link"));
+                    crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                        "own.appdata.couldn_t_open_this_link",
+                    ));
                 }
             }
             "internalLinkTypeOauth" | "internalLinkTypePassportDataRequest" => {
@@ -616,7 +639,9 @@ impl App {
             }
             other => {
                 eprintln!("[links] 暂不支持 {other}");
-                crate::ui::components::toast::info(crate::i18n::tr_owned("own.appdata.this_link_type_isn_t_supported_yet"));
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.this_link_type_isn_t_supported_yet",
+                ));
             }
         }
     }
@@ -685,15 +710,20 @@ impl App {
                 return;
             }
         }
-        self.close_profile();
-        self.route = Route::Chats;
-        self.open_chat(chat_id);
-        if let Some(draft) = draft {
-            if self.selected_chat == Some(chat_id) {
-                self.draft = draft;
-                self.clear_draft_entities();
-            }
-        }
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| {
+                app.close_profile();
+                app.route = Route::Chats;
+                app.open_chat(chat_id);
+                if let Some(draft) = draft {
+                    if app.selected_chat == Some(chat_id) {
+                        app.draft = draft;
+                        app.clear_draft_entities();
+                    }
+                }
+            },
+        );
     }
 }
 

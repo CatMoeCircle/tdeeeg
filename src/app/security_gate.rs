@@ -179,7 +179,10 @@ impl super::App {
         }
         self.pending_confirm = None;
         match pending {
-            PendingConfirm::OpenChat { chat_id, .. } => self.open_chat_with_topic(chat_id, None),
+            PendingConfirm::OpenChat { chat_id, .. } => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| app.open_chat_with_topic(chat_id, None),
+            ),
             PendingConfirm::OpenFile {
                 path, reveal_only, ..
             } => {

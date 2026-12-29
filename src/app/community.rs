@@ -673,7 +673,14 @@ impl App {
             CommunityDetailAction::OpenChat(chat_id) => {
                 close_community();
                 if chat_id > 0 {
-                    self.open_chat(chat_id);
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Forward,
+                        move |app| {
+                            app.close_profile();
+                            app.route = Route::Chats;
+                            app.open_chat(chat_id);
+                        },
+                    );
                 }
             }
             CommunityDetailAction::OpenSettings => {
@@ -689,7 +696,14 @@ impl App {
             CommunitySettingsAction::OpenChat(chat_id) => {
                 close_community();
                 if chat_id > 0 {
-                    self.open_chat(chat_id);
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Forward,
+                        move |app| {
+                            app.close_profile();
+                            app.route = Route::Chats;
+                            app.open_chat(chat_id);
+                        },
+                    );
                 }
             }
             CommunitySettingsAction::PickPhoto => self.pick_community_photo(),

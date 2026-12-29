@@ -206,7 +206,11 @@ impl App {
     }
 
     /// 窄窗下当前是否应显示详情页（否则显示列表 / 导航主页）。
-    pub(crate) fn narrow_detail_visible(&self) -> bool {
+    pub(crate) fn narrow_detail_visible(&self, narrow: bool) -> bool {
+        // 手机单栏的下载管理器是独立详情页，不再复用桌面悬浮卡片；宽屏仍走弹窗。
+        if self.downloads_open && narrow {
+            return true;
+        }
         if self.group_edit_active() {
             return true;
         }
@@ -763,7 +767,11 @@ impl App {
                     self.group_edit.state.confirm =
                         Some(crate::ui::pages::profile_edit::GroupConfirm::DiscardChanges);
                 } else {
-                    self.group_edit.state.page = self.group_edit.state.page.parent_page();
+                    let parent = self.group_edit.state.page.parent_page();
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Back,
+                        move |app| app.group_edit.state.page = parent,
+                    );
                 }
                 self.group_edit.state.menu = None;
                 crate::ui::pages::profile_edit::close_group_edit_menu();
@@ -778,7 +786,10 @@ impl App {
                     self.group_edit.state.confirm =
                         Some(crate::ui::pages::profile_edit::GroupConfirm::DiscardChanges);
                 } else {
-                    self.close_group_edit();
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Back,
+                        |app| app.close_group_edit(),
+                    );
                 }
             }
             BackTarget::ProfileBotAddRights => {
@@ -819,13 +830,26 @@ impl App {
             }
             BackTarget::ProfilePage => {
                 if self.profile_root_tab && self.profile_backstack.is_empty() {
-                    self.close_profile();
-                    self.route = Route::Chats;
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Back,
+                        |app| {
+                            app.close_profile();
+                            app.route = Route::Chats;
+                        },
+                    );
                     return;
                 }
-                self.back_profile();
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| {
+                        app.back_profile();
+                    },
+                );
             }
-            BackTarget::PinnedPage => self.pinned_close_page(),
+            BackTarget::PinnedPage => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.pinned_close_page(),
+            ),
             BackTarget::TextSelection => {
                 crate::ui::pages::message::text_selection::clear(ctx);
             }
@@ -834,7 +858,7 @@ impl App {
                     thread.search.close();
                 }
             }
-            BackTarget::Thread => self.thread = None,
+            BackTarget::Thread => self.request_close_comment_thread(),
             BackTarget::TopicsSidebar => self.topics.sidebar_open = false,
             BackTarget::MessageSearch => {
                 if self.message_detail.search.step_back() {
@@ -869,12 +893,20 @@ impl App {
                     self.chat_actions.composer.reply_poll_option = None;
                 }
             }
-            BackTarget::Topic => self.close_topic(),
+            BackTarget::Topic => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.close_topic(),
+            ),
             BackTarget::Chat => {
-                self.save_reading_position();
-                self.draft_leave_chat();
-                self.selected_chat = None;
-                self.messages.clear();
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| {
+                        app.save_reading_position();
+                        app.draft_leave_chat();
+                        app.set_selected_chat(None);
+                        app.messages.clear();
+                    },
+                );
             }
             BackTarget::ChatListContextMenu => {
                 crate::ui::pages::chat_list::close_chat_context_menu();
@@ -884,12 +916,23 @@ impl App {
                 self.topics.panel_search_focus = false;
                 self.topics.panel_query.clear();
             }
+            // 左栏话题面板自带滑出动画，直接改状态即可。
             BackTarget::TopicsPanel => self.close_topic_panel(),
             BackTarget::ListSearchMode => self.exit_search_mode(),
             BackTarget::SettingsPage => {
-                self.settings_page = self.settings_page.parent();
+                let page = self.settings_page.parent();
+                if page == SettingsPage::Home {
+                    self.settings_page = page;
+                } else {
+                    self.request_page_transition(
+                        crate::ui::layout::page_transition::Direction::Back,
+                        move |app| app.settings_page = page,
+                    );
+                }
             }
-            BackTarget::RouteRoot => self.route = Route::Chats,
+            BackTarget::RouteRoot => {
+                self.route = Route::Chats;
+            }
         }
     }
 

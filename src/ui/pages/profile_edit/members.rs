@@ -381,7 +381,6 @@ pub(super) fn draft_admin(
         existing,
         loaded: !existing || member.admin_rights.is_some(),
     });
-    state.page = GroupEditPage::AdminRights;
     state.menu = None;
 }
 
@@ -412,7 +411,6 @@ pub(super) fn draft_restricted(
         until_date,
         existing,
     });
-    state.page = GroupEditPage::RestrictedMember;
     state.menu = None;
 }
 

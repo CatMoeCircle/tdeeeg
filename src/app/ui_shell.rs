@@ -5,15 +5,15 @@
 
 use super::*;
 
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, Rect, Ui};
 
-use crate::ui::layout::debug_hud;
 use crate::ui::layout::shell::{
     self, ArchivedData, RightPaneContent, RightPaneData, ShellAction, ShellData, ShellRoute,
     ShellUi,
 };
 use crate::ui::layout::side_nav::{self, NavRoute, SideNavAction, SideNavData, SideNavUi};
 use crate::ui::layout::title_bar::{self, TitleBarAction, TitleBarData, TitleBarUi};
+use crate::ui::layout::{backdrop, debug_hud};
 use crate::ui::pages::profile::ProfileUiAction;
 
 impl App {
@@ -21,7 +21,8 @@ impl App {
         let me = self.self_user_id.and_then(|id| self.users.get(&id));
         // 连接异常时标题栏把应用名换成状态文案。
         let connection = self.connection.status_text();
-        let mobile_chrome = self.narrow_layout(ui.ctx()) && self.mobile_root_chrome_visible();
+        let mobile_chrome =
+            self.narrow_layout(ui.ctx()) && self.mobile_root_chrome_visible(ui.ctx());
         let data = TitleBarData {
             height: self.title_bar_h,
             android_portrait: false,
@@ -123,13 +124,14 @@ impl App {
                         NavRoute::Settings => Route::Settings,
                         NavRoute::Profile => Route::Profile,
                     };
-                    if route == Route::Settings {
-                        self.settings_page = SettingsPage::Home;
-                    }
-                    // 切换导航栏目会离开资料页（资料页是独立路由）
+                    // 侧栏导航 / 对话列表 / 联系人列表 / 设置主页都是顶层页面，
+                    // 左栏本身不参与滑动，直接切换目标状态。
                     self.mobile_pager.clear();
                     self.close_profile();
                     self.route = route;
+                    if route == Route::Settings {
+                        self.settings_page = SettingsPage::Home;
+                    }
                 }
                 SideNavAction::ToggleDownloads => {
                     self.downloads_open = !self.downloads_open;
@@ -265,7 +267,12 @@ impl App {
         self.frost.snapshot_ready()
     }
 
-    pub(crate) fn right_pane(&mut self, ui: &mut Ui, standalone: bool) {
+    pub(crate) fn right_pane(
+        &mut self,
+        ui: &mut Ui,
+        standalone: bool,
+        paint_background: bool,
+    ) -> crate::ui::layout::page_transition::UiShapeMark {
         let route = self.route;
         self.profile_ui.root_tab = false;
         let group_edit = self.group_edit_active();
@@ -285,7 +292,9 @@ impl App {
             fullscreen_backdrop,
             page_rect: None,
         };
-        self.pane_left = shell::right_pane_backdrop(ui, &data);
+        self.pane_left = shell::right_pane_backdrop(ui, &data, paint_background);
+        // 右栏背景 / 壁纸固定在根层，转场只移动其上的会话、资料、设置详情等 UI。
+        let mark = crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx());
 
         let content = if group_edit {
             RightPaneContent::GroupEdit
@@ -320,6 +329,44 @@ impl App {
         if std::env::var_os("TD_PROFILE_DEBUG").is_some() {
             eprintln!("[profile-debug] root right_pane returned");
         }
+        mark
+    }
+
+    /// 在当前窗口根层静态铺一块右栏背景；页面 UI 转场时只移动其上的内容。
+    pub(crate) fn paint_right_pane_backdrop_static(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        standalone: bool,
+        profile_root: bool,
+    ) {
+        let group_edit = self.group_edit_active();
+        let profile_page = profile_root || self.profile_page.is_some();
+        let fullscreen_backdrop = backdrop::fullscreen_active(&self.settings);
+        let chat_background = (!profile_root)
+            .then(|| {
+                self.selected_chat
+                    .and_then(|id| self.chat_by_id(id))
+                    .and_then(|item| item.background.as_ref())
+            })
+            .flatten();
+        let data = RightPaneData {
+            route: shell_route(self.route),
+            standalone,
+            settings: &self.settings,
+            chat_background,
+            profile_page,
+            group_edit: group_edit && !profile_root,
+            fullscreen_backdrop,
+            page_rect: None,
+        };
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let _ = shell::right_pane_backdrop(&mut child, &data, true);
     }
 
     pub(crate) fn contacts_body(&mut self, ui: &mut Ui) {
@@ -456,23 +503,39 @@ impl App {
     fn handle_shell_action(&mut self, ctx: &egui::Context, action: ShellAction) {
         match action {
             ShellAction::OpenProfile(data) => {
-                self.profile_root_tab = false;
-                self.open_profile(*data);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| {
+                        app.profile_root_tab = false;
+                        app.open_profile_now(*data);
+                    },
+                );
             }
-            ShellAction::BackToChats => self.route = Route::Chats,
-            ShellAction::OpenArchivedChat(chat_id) => {
-                self.close_profile();
-                self.open_chat(chat_id);
-            }
-            ShellAction::LoadMoreArchived => self.pending_chat_pages.push(true),
-            ShellAction::ProfileBack => {
-                self.back_profile();
-            }
-            ShellAction::ProfileOpenChat(chat_id) => {
-                self.close_profile();
+            ShellAction::BackToChats => {
                 self.route = Route::Chats;
-                self.open_chat(chat_id);
             }
+            ShellAction::OpenArchivedChat(chat_id) => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.close_profile();
+                    app.open_chat(chat_id);
+                },
+            ),
+            ShellAction::LoadMoreArchived => self.pending_chat_pages.push(true),
+            ShellAction::ProfileBack => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| {
+                    app.back_profile();
+                },
+            ),
+            ShellAction::ProfileOpenChat(chat_id) => self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.close_profile();
+                    app.route = Route::Chats;
+                    app.open_chat(chat_id);
+                },
+            ),
             ShellAction::ProfileNote(note) => crate::ui::components::toast::info(note),
             ShellAction::Profile(action) => match action {
                 // 资料页 hero 环 / 「故事」标签网格 → 打开全屏播放器。

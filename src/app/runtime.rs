@@ -646,7 +646,7 @@ impl App {
                 || key.starts_with("p0_read_chat_mentions:")
                 || key.starts_with("p0_read_chat_reactions:")
             {
-                eprintln!("[tdlib] 删除 / 管理操作超时：{key}");
+                eprintln!("[tdlib] 操作请求超时：{key}");
                 crate::ui::components::toast::error("操作超时，请重试");
             }
         }

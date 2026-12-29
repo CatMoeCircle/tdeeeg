@@ -201,6 +201,18 @@ impl App {
         }
     }
 
+    pub(crate) fn request_open_group_edit(&mut self, chat_id: i64) {
+        if !self.can_edit_chat_info_for(chat_id) {
+            // 让 open_group_edit 走同一份拒绝路径（toast + 日志），不启动一次没有页面变化的转场。
+            self.open_group_edit(chat_id);
+            return;
+        }
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_group_edit(chat_id),
+        );
+    }
+
     /// 会话 → 是否有权改群信息（[open_group_edit] 的第二层防御用）。
     ///
     /// 与资料页共用同一份判定：会话类型来自 ChatItem，成员身份 + 权限位来自
@@ -286,7 +298,10 @@ impl App {
         self.refresh_group_edit_event_opts();
         let outcome = pe::group_edit_page(ui, &self.group_edit.data, &mut self.group_edit.state);
         if outcome.back {
-            self.close_group_edit();
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.close_group_edit(),
+            );
             return;
         }
         self.group_edit_handle(&ctx, outcome.actions);
@@ -793,24 +808,69 @@ impl App {
             self.group_edit.root_save_failed = false;
         }
         for action in actions {
-            match &action {
-                GroupEditAction::OpenAdminRights(user_id) => {
-                    self.ensure_group_edit_admin_detail(*user_id, false);
-                }
-                GroupEditAction::OpenRestrictedMember(user_id) => {
-                    self.ensure_group_edit_restricted_detail(*user_id);
-                }
-                _ => {}
-            }
-            if group_edit_apply_navigation(&mut self.group_edit.state, &action) {
-                if let GroupEditAction::Open(page) = &action {
-                    let page = *page;
-                    self.ensure_group_edit_page(page);
+            if let GroupEditAction::Open(page) = &action {
+                let page = *page;
+                let current = self.group_edit.state.page;
+                if page != current {
+                    let direction = if page == current.parent_page() {
+                        crate::ui::layout::page_transition::Direction::Back
+                    } else {
+                        crate::ui::layout::page_transition::Direction::Forward
+                    };
+                    self.request_page_transition_in_scope(
+                        direction,
+                        crate::ui::layout::page_transition::Scope::RightPane,
+                        move |app| {
+                            app.group_edit.state.page = page;
+                            app.ensure_group_edit_page(page);
+                        },
+                    );
                 }
                 continue;
             }
+            if let GroupEditAction::BackToRoot = &action {
+                let page = self.group_edit.state.page.parent_page();
+                self.request_page_transition_in_scope(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    crate::ui::layout::page_transition::Scope::RightPane,
+                    move |app| {
+                        app.group_edit.state.page = page;
+                        app.ensure_group_edit_page(page);
+                    },
+                );
+                continue;
+            }
+            if let GroupEditAction::OpenAdminRights(user_id) = &action {
+                let user_id = *user_id;
+                if self.group_edit_can_open_admin_detail(user_id) {
+                    self.request_page_transition_in_scope(
+                        crate::ui::layout::page_transition::Direction::Forward,
+                        crate::ui::layout::page_transition::Scope::RightPane,
+                        move |app| app.ensure_group_edit_admin_detail(user_id, false),
+                    );
+                }
+                continue;
+            }
+            if let GroupEditAction::OpenRestrictedMember(user_id) = &action {
+                let user_id = *user_id;
+                if self.group_edit_can_open_restricted_detail(user_id) {
+                    self.request_page_transition_in_scope(
+                        crate::ui::layout::page_transition::Direction::Forward,
+                        crate::ui::layout::page_transition::Scope::RightPane,
+                        move |app| app.ensure_group_edit_restricted_detail(user_id),
+                    );
+                }
+                continue;
+            }
+            if group_edit_apply_navigation(&mut self.group_edit.state, &action) {
+                continue;
+            }
             match action {
-                GroupEditAction::Back => self.close_group_edit(),
+                GroupEditAction::Back => self.request_page_transition_in_scope(
+                    crate::ui::layout::page_transition::Direction::Back,
+                    crate::ui::layout::page_transition::Scope::RightPane,
+                    |app| app.close_group_edit(),
+                ),
                 GroupEditAction::OpenPhotoEditor => self.pick_group_edit_photo(),
                 GroupEditAction::SaveType { public, username } => {
                     self.save_group_edit_type(public, username)
@@ -830,8 +890,8 @@ impl App {
                 GroupEditAction::LoadMoreBoosters => self.load_more_group_edit_boosters(),
                 GroupEditAction::BoostChat => self.boost_group_edit_chat(),
                 GroupEditAction::OpenMemberProfile(user_id) => {
-                    // 成员行点击 / 右键「查看资料」：走资料页，不留在编辑页。
-                    self.open_profile_by_user_id(user_id);
+                    // 成员行点击 / 右键「查看资料」：先退出编辑页，再从右栏滑入资料页。
+                    self.open_group_member_profile(user_id);
                 }
                 GroupEditAction::ApplyEventFilters { filters, user_ids } => {
                     self.group_edit.state.event_filters_applied = filters;
@@ -847,6 +907,43 @@ impl App {
                 action => self.send_group_edit_action_requests(action),
             }
         }
+    }
+
+    fn group_edit_can_open_admin_detail(&self, user_id: i64) -> bool {
+        let Some((_, row)) = self.group_edit_member_row(user_id) else {
+            return false;
+        };
+        pe::can_promote_members(&self.group_edit.data)
+            && (pe::can_promote_target(&row) || pe::can_edit_admin(&row))
+    }
+
+    fn group_edit_can_open_restricted_detail(&self, user_id: i64) -> bool {
+        let Some((_, row)) = self.group_edit_member_row(user_id) else {
+            return false;
+        };
+        pe::can_restrict_members(&self.group_edit.data)
+            && pe::can_restrict_target(&self.group_edit.data, &row)
+    }
+
+    fn request_group_edit_page_change(
+        &mut self,
+        target: GroupEditPage,
+        direction: crate::ui::layout::page_transition::Direction,
+        apply: impl FnOnce(&mut Self) + Send + 'static,
+    ) {
+        if self.group_edit.state.page == target {
+            apply(self);
+            return;
+        }
+        self.request_page_transition_in_scope(
+            direction,
+            crate::ui::layout::page_transition::Scope::RightPane,
+            move |app| {
+                app.group_edit.state.page = target;
+                apply(app);
+                app.ensure_group_edit_page(target);
+            },
+        );
     }
 
     fn ensure_group_edit_admin_detail(&mut self, user_id: i64, preserve_pending: bool) {
@@ -1429,9 +1526,14 @@ impl App {
         }
         if key.contains(":act:admin_rights:") {
             if self.group_edit.state.page == GroupEditPage::AdminRights {
-                self.group_edit.state.page = GroupEditPage::Admins;
+                self.request_group_edit_page_change(
+                    GroupEditPage::Admins,
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| app.group_edit.state.admin_edit = None,
+                );
+            } else {
+                self.group_edit.state.admin_edit = None;
             }
-            self.group_edit.state.admin_edit = None;
         }
         // 其它动作请求超时与错误同口径：toast 原始超时文案。
         crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.save_failed"));
@@ -2389,9 +2491,14 @@ impl App {
     pub(super) fn handle_group_edit_response_error(&mut self, extra: &str, message: &str) {
         if extra.contains(":act:admin_rights:") {
             if self.group_edit.state.page == GroupEditPage::AdminRights {
-                self.group_edit.state.page = GroupEditPage::Admins;
+                self.request_group_edit_page_change(
+                    GroupEditPage::Admins,
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| app.group_edit.state.admin_edit = None,
+                );
+            } else {
+                self.group_edit.state.admin_edit = None;
             }
-            self.group_edit.state.admin_edit = None;
         }
         if extra.starts_with("group_edit:load:events:") {
             let generation = extra
@@ -2696,33 +2803,47 @@ impl App {
         } else if extra.starts_with("group_edit:act:admin:") {
             crate::ui::components::toast::success(crate::i18n::tr("EditAdminRights", "EditAdmin"));
             if self.group_edit.state.page == GroupEditPage::AdminRights {
-                self.group_edit.state.page = GroupEditPage::Admins;
+                self.request_group_edit_page_change(
+                    GroupEditPage::Admins,
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| app.group_edit.state.admin_edit = None,
+                );
+            } else {
+                self.group_edit.state.admin_edit = None;
             }
             self.reload_group_edit_members();
-            self.group_edit.state.admin_edit = None;
         } else if extra.starts_with("group_edit:act:admin_tag:") {
             // 管理员状态与头衔分别提交；成功提示由 admin 请求统一给出。
         } else if extra.starts_with("group_edit:act:restrict:") {
             crate::ui::components::toast::success(saved);
-            self.group_edit.state.restricted_edit = None;
-            self.group_edit.state.page = GroupEditPage::Permissions;
+            self.request_group_edit_page_change(
+                GroupEditPage::Permissions,
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.group_edit.state.restricted_edit = None,
+            );
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:unrestrict_member:") {
             crate::ui::components::toast::success(saved);
-            self.group_edit.state.restricted_edit = None;
-            self.group_edit.state.page =
-                if self.group_edit.state.page == GroupEditPage::RestrictedMember {
-                    GroupEditPage::Permissions
-                } else {
-                    GroupEditPage::Members
-                };
+            let target = if self.group_edit.state.page == GroupEditPage::RestrictedMember {
+                GroupEditPage::Permissions
+            } else {
+                GroupEditPage::Members
+            };
+            self.request_group_edit_page_change(
+                target,
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.group_edit.state.restricted_edit = None,
+            );
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:ban:") {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
                 "own.common.member_removed",
             ));
-            self.group_edit.state.restricted_edit = None;
-            self.group_edit.state.page = GroupEditPage::Permissions;
+            self.request_group_edit_page_change(
+                GroupEditPage::Permissions,
+                crate::ui::layout::page_transition::Direction::Back,
+                |app| app.group_edit.state.restricted_edit = None,
+            );
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:hidden_members:") {
             self.group_edit.data.has_hidden_members = key_flag_bool(extra);
@@ -2754,9 +2875,14 @@ impl App {
                 "撤销管理员",
             ));
             if self.group_edit.state.page == GroupEditPage::AdminRights {
-                self.group_edit.state.page = GroupEditPage::Admins;
+                self.request_group_edit_page_change(
+                    GroupEditPage::Admins,
+                    crate::ui::layout::page_transition::Direction::Back,
+                    |app| app.group_edit.state.admin_edit = None,
+                );
+            } else {
+                self.group_edit.state.admin_edit = None;
             }
-            self.group_edit.state.admin_edit = None;
             self.reload_group_edit_members();
         } else if extra.starts_with("group_edit:act:kick:") {
             crate::ui::components::toast::success(crate::i18n::tr_owned(
@@ -3057,10 +3183,18 @@ impl App {
 
     /// 退出 / 删除成功后：关页面、清会话 / 资料页上仍指向该会话的状态。
     fn after_group_edit_removed(&mut self, chat_id: i64) {
+        self.request_page_transition_in_scope(
+            crate::ui::layout::page_transition::Direction::Back,
+            crate::ui::layout::page_transition::Scope::RightPane,
+            move |app| app.finish_after_group_edit_removed(chat_id),
+        );
+    }
+
+    fn finish_after_group_edit_removed(&mut self, chat_id: i64) {
         self.close_group_edit();
         if self.selected_chat == Some(chat_id) {
             self.draft_forget_current();
-            self.selected_chat = None;
+            self.set_selected_chat(None);
             self.messages.clear();
             self.messages_loaded = false;
         }
@@ -3342,7 +3476,8 @@ impl App {
         let demo_long = "下周三下午三点进行版本评审，请各位提前把本周的改动说明、已知问题和验收步骤整理到文档里。\n\n".repeat(6);
         let demo_rights = format!(
             "{}\n\n+ {}\n- {}",
-            crate::i18n::tr("EventLogPromoted", "changed privileges of {0}").replace("{0}", "测试用户A"),
+            crate::i18n::tr("EventLogPromoted", "changed privileges of {0}")
+                .replace("{0}", "测试用户A"),
             crate::i18n::tr("EventLogPromotedDeleteMessages", "Delete messages"),
             crate::i18n::tr("EventLogPromotedPinMessages", "Pin messages"),
         );

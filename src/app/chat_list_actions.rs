@@ -317,8 +317,14 @@ impl App {
                 add,
             } => self.set_chat_in_folder(chat_id, folder_id, add),
             ChatListMenuAction::OpenFolderSettings => {
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Folders;
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Folders;
+                    },
+                );
             }
             ChatListMenuAction::LeaveChat(chat) | ChatListMenuAction::DeleteChat(chat) => {
                 self.delete_chat_from_list(&chat)
@@ -453,7 +459,24 @@ impl App {
     }
 
     fn demo_remove_chat(&mut self, chat_id: i64) {
-        self.close_chat_after_removed(chat_id);
+        self.request_close_chat_after_removed(chat_id);
+    }
+
+    /// 删除 / 屏蔽回包后的返回转场入口：当前正展示该会话时先抓旧页再返回列表。
+    pub(crate) fn request_close_chat_after_removed(&mut self, chat_id: i64) {
+        let visible = self.selected_chat == Some(chat_id)
+            || self
+                .profile_page
+                .as_ref()
+                .is_some_and(|data| data.chat_id == Some(chat_id));
+        if visible && !self.page_transition.is_applying_action() {
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                move |app| app.close_chat_after_removed(chat_id),
+            );
+        } else {
+            self.close_chat_after_removed(chat_id);
+        }
     }
 
     /// 会话被删除 / 移出列表后的收尾：关掉当前对话、丢弃草稿与分页，并收起指向它的资料页。
@@ -461,17 +484,7 @@ impl App {
     /// 真实模式由删除回包调用（屏蔽后删除会话 / 列表右键删除），demo 在本地直接调用；
     /// 与「返回列表」不同，这里不保存阅读位置，也不再提交草稿——会话本身已经没了。
     pub(crate) fn close_chat_after_removed(&mut self, chat_id: i64) {
-        if self.selected_chat == Some(chat_id) {
-            self.draft_forget_current();
-            self.selected_chat = None;
-            self.messages.clear();
-            self.messages_loaded = false;
-            self.history = HistoryPaging::default();
-            self.pinned = PinnedState::default();
-            self.thread = None;
-            self.topics.panel = None;
-            self.topics.current = None;
-        }
+        self.clear_chat_for_removed(chat_id);
         if self
             .profile_page
             .as_ref()
@@ -482,6 +495,21 @@ impl App {
         self.chats.remove(chat_id);
         self.archived_chats.retain(|item| item.id != chat_id);
         self.archive_count = self.archived_chats.len() as i32;
+    }
+
+    /// 只清当前对话状态；真实回包先走返回转场时由删除响应自行驱动会话列表更新。
+    pub(crate) fn clear_chat_for_removed(&mut self, chat_id: i64) {
+        if self.selected_chat == Some(chat_id) {
+            self.draft_forget_current();
+            self.set_selected_chat(None);
+            self.messages.clear();
+            self.messages_loaded = false;
+            self.history = HistoryPaging::default();
+            self.pinned = PinnedState::default();
+            self.thread = None;
+            self.topics.panel = None;
+            self.topics.current = None;
+        }
     }
 }
 

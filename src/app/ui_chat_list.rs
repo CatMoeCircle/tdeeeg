@@ -201,7 +201,7 @@ impl App {
             pane_left: self.pane_left,
             full_width,
             folder_swipe: &mut self.folder_swipe,
-            folder_swipe_enabled: !self.mobile_pager.is_animating(),
+            folder_swipe_enabled: true,
             scroll_switch: &mut self.scroll_switch,
             filters: &mut filters,
             archive_count: self.archive_count,
@@ -270,6 +270,7 @@ impl App {
                 crate::ui::components::toast::info("SearchPostsPremium")
             }
             ChatListHostAction::OpenStories(chat_id) => self.open_stories_for_chat(chat_id),
+            // 话题面板自带 0.25s 右侧滑入 / 滑出过渡，不能再叠一层整页抓帧。
             ChatListHostAction::TopicBack => self.close_topic_panel(),
             // 页头放大镜：展开 / 收起话题搜索框。
             ChatListHostAction::ToggleTopicSearch => {
@@ -286,8 +287,13 @@ impl App {
                 self.ensure_topic_list(chat_id, is_dm);
             }
             // 回到会话「全部消息」视图；话题面板保持打开。
-            ChatListHostAction::TopicAllMessages(chat_id) => self.open_chat(chat_id),
-            ChatListHostAction::TopicSelect(topic) => self.open_topic(topic),
+            ChatListHostAction::TopicAllMessages(chat_id) => {
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| app.open_chat_with_topic(chat_id, None),
+                );
+            }
+            ChatListHostAction::TopicSelect(topic) => self.request_open_topic(topic),
             ChatListHostAction::TopicLoadMore(chat_id) => self.load_more_topics(chat_id),
             ChatListHostAction::OpenArchive => self.route = Route::Archived,
             // 下放的顶部栏「更多」菜单：下载条目，与 App::title_bar 的 ToggleDownloads 同一语义。

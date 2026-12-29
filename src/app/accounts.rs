@@ -305,6 +305,7 @@ impl App {
         // 尺寸 / 内容：两台账户的 revision 计数会从 0 起撞上，必须一起丢。
         self.chat_list_ui = Default::default();
         self.overlay_snapshot = None;
+        self.page_transition.clear();
         self.archived_cache = ChatListFilterCache::default();
         self.folder_paging.clear();
         self.pending_folder_pages.clear();

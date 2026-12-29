@@ -12,8 +12,8 @@ use crate::theme;
 use crate::ui::components::avatars;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::page_swipe::{
-    decide_axis, drag_progress, ease_out_quint, fling_direction, release_commits, settle_seconds,
-    Axis, VelocityTracker, REVERSE_RATIO, VERTICAL_SLOP_PX,
+    decide_axis, drag_progress, fling_direction, release_commits, settle_seconds, Axis,
+    VelocityTracker, REVERSE_RATIO, VERTICAL_SLOP_PX,
 };
 use crate::ui::components::touch;
 use crate::ui::components::widgets;
@@ -642,6 +642,23 @@ impl MobilePager {
         })
     }
 
+    /// 当前根 tab 切换应固定铺底的页面背景。
+    ///
+    /// 拖动中保持起始页背景；松手确认或点击切页后切到目标页背景；回弹则保持/恢复起始页。
+    pub fn background_page(&self) -> Option<BottomNavRoute> {
+        if let Some(touch) = &self.touch {
+            if touch.axis.is_horizontal() && touch.t > 0.001 {
+                return Some(touch.from);
+            }
+        }
+        let anim = self.anim.as_ref()?;
+        (anim.t > 0.001 && anim.t < 0.999).then_some(if anim.end_t >= 0.5 {
+            anim.to
+        } else {
+            anim.from
+        })
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.touch.as_ref().is_some_and(|t| t.axis.is_horizontal())
     }
@@ -689,7 +706,8 @@ impl MobilePager {
             return;
         };
         let p = (((now - anim.start_time) as f32) / anim.duration).clamp(0.0, 1.0);
-        anim.t = anim.start_t + (anim.end_t - anim.start_t) * ease_out_quint(p);
+        anim.t = anim.start_t
+            + (anim.end_t - anim.start_t) * crate::ui::components::search_bar::ease_standard(p);
         if p >= 1.0 {
             self.anim = None;
         }

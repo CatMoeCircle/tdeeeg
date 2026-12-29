@@ -571,7 +571,6 @@ pub(super) fn sub_page(
         if page_dirty(data, state, page) {
             state.confirm = Some(GroupConfirm::DiscardChanges);
         } else {
-            state.page = parent;
             super::menu::close();
             if matches!(parent, GroupEditPage::Root) {
                 out.push(GroupEditAction::BackToRoot);
@@ -629,7 +628,6 @@ pub(super) fn sub_page(
             for action in out.actions.iter_mut().skip(before) {
                 if matches!(action, GroupEditAction::BackToRoot) {
                     *action = GroupEditAction::Open(page.parent_page());
-                    state.page = page.parent_page();
                 }
             }
         }

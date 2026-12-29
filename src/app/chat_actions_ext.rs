@@ -8,9 +8,7 @@ use super::*;
 use crate::app::chat_actions::local_file;
 use crate::app::chat_actions::{message_text_for_translation, parse_translate_extra};
 use crate::data::poll_media::PollMedia;
-use crate::store::models::{
-    unix_now, ChatItem, ChatKind, MessageSenderId, MessageView, UserInfo,
-};
+use crate::store::models::{unix_now, ChatItem, ChatKind, MessageSenderId, MessageView, UserInfo};
 use crate::tdlib::api::td_api as td;
 
 fn td_sender(sender: MessageSenderId) -> td::MessageSender {
@@ -357,16 +355,19 @@ impl App {
 
     /// 当前会话的搜索话题范围：论坛话题 / 频道私信话题只在本话题内搜，与消息流一致。
     fn message_search_topic(&self, chat_id: i64) -> Option<td::MessageTopic> {
-        let topic = self.topics.current.filter(|topic| topic.chat_id == chat_id)?;
+        let topic = self
+            .topics
+            .current
+            .filter(|topic| topic.chat_id == chat_id)?;
         match topic.id {
             crate::store::topics::TopicId::Forum(id) => {
                 Some(td::MessageTopic::messageTopicForum { forum_topic_id: id })
             }
-            crate::store::topics::TopicId::DirectMessages(id) => Some(
-                td::MessageTopic::messageTopicDirectMessages {
+            crate::store::topics::TopicId::DirectMessages(id) => {
+                Some(td::MessageTopic::messageTopicDirectMessages {
                     direct_messages_chat_topic_id: id,
-                },
-            ),
+                })
+            }
         }
     }
 
@@ -406,12 +407,7 @@ impl App {
     }
 
     /// `searchChatMembers` 回包：追加成员 id 并投影成选择器行。
-    pub(crate) fn on_p0_search_members(
-        &mut self,
-        generation: u64,
-        chat_id: i64,
-        update: &Value,
-    ) {
+    pub(crate) fn on_p0_search_members(&mut self, generation: u64, chat_id: i64, update: &Value) {
         if self.chat_actions.search.members_generation != generation
             || self.chat_actions.search.chat_id != Some(chat_id)
             || !self.message_detail.search.open
@@ -422,16 +418,20 @@ impl App {
             return;
         }
         let me = self.self_user_id;
-        let mut seen: std::collections::HashSet<MessageSenderId> =
-            self.chat_actions.search.member_ids.iter().copied().collect();
+        let mut seen: std::collections::HashSet<MessageSenderId> = self
+            .chat_actions
+            .search
+            .member_ids
+            .iter()
+            .copied()
+            .collect();
         for member in update
             .get("members")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
         {
-            let Some(sender) = member.get("member_id").and_then(MessageSenderId::from_json)
-            else {
+            let Some(sender) = member.get("member_id").and_then(MessageSenderId::from_json) else {
                 continue;
             };
             if matches!(sender, MessageSenderId::User(id) if Some(id) == me) {
@@ -525,8 +525,7 @@ impl App {
         use crate::ui::pages::message::search::SearchMember;
         let needle = query.to_lowercase();
         let mut rows: Vec<SearchMember> = Vec::new();
-        let mut seen: std::collections::HashSet<MessageSenderId> =
-            std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<MessageSenderId> = std::collections::HashSet::new();
         if needle.is_empty() {
             if let Some(me) = self.self_user_id {
                 if let Some(user) = self.users.get(&me) {
@@ -594,10 +593,9 @@ impl App {
                 .map(|message| message.id);
             match target {
                 Some(id) => self.jump_to_message(id),
-                None => crate::ui::components::toast::info(crate::i18n::tr(
-                    "NoResult",
-                    "No results",
-                )),
+                None => {
+                    crate::ui::components::toast::info(crate::i18n::tr("NoResult", "No results"))
+                }
             }
             return;
         }
@@ -612,12 +610,7 @@ impl App {
     }
 
     /// `getChatMessageByDate` 回包：message 对象直接定位；没有消息时提示。
-    pub(crate) fn on_p0_jump_date(
-        &mut self,
-        generation: u64,
-        chat_id: i64,
-        update: &Value,
-    ) {
+    pub(crate) fn on_p0_jump_date(&mut self, generation: u64, chat_id: i64, update: &Value) {
         if self.chat_actions.search.jump_generation != generation
             || self.selected_chat != Some(chat_id)
         {
@@ -654,7 +647,13 @@ impl App {
             chat.in_main = true;
             chat.last_message_date = unix_now();
             self.chats.insert(chat);
-            self.open_chat(id);
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.route = Route::Chats;
+                    app.open_chat(id);
+                },
+            );
             return;
         }
         let _ = self.queue.push(
@@ -679,7 +678,13 @@ impl App {
             chat.in_main = true;
             chat.last_message_date = unix_now();
             self.chats.insert(chat);
-            self.open_chat(id);
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.route = Route::Chats;
+                    app.open_chat(id);
+                },
+            );
             return;
         }
         let photo = self.chat_actions.new_chat.photo.clone();
@@ -710,7 +715,13 @@ impl App {
             chat.in_main = true;
             chat.last_message_date = unix_now();
             self.chats.insert(chat);
-            self.open_chat(id);
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Forward,
+                move |app| {
+                    app.route = Route::Chats;
+                    app.open_chat(id);
+                },
+            );
             return;
         }
         let photo = self.chat_actions.new_chat.photo.clone();
@@ -1474,7 +1485,14 @@ impl App {
                 {
                     apply_created_chat_details(self, chat_id, photo, description);
                 }
-                self.open_chat(chat_id);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| {
+                        app.close_profile();
+                        app.route = Route::Chats;
+                        app.open_chat(chat_id);
+                    },
+                );
             }
             return true;
         }
@@ -1501,7 +1519,14 @@ impl App {
                         apply_created_chat_details(self, chat_id, photo, String::new());
                     }
                 }
-                self.open_chat(chat_id);
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    move |app| {
+                        app.close_profile();
+                        app.route = Route::Chats;
+                        app.open_chat(chat_id);
+                    },
+                );
             }
             return true;
         }

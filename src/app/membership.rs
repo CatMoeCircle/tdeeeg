@@ -311,6 +311,10 @@ impl App {
 
     /// 底栏「删除并退出」（与列表右键删除同一实现）：
     pub(super) fn membership_delete_chat(&mut self, chat_id: i64) {
+        if self.mock {
+            self.request_close_chat_after_removed(chat_id);
+            return;
+        }
         if let Some(item) = self.chats.get(chat_id).cloned() {
             self.delete_chat_from_list(&item);
         } else if !self.mock {
@@ -320,10 +324,10 @@ impl App {
             );
         }
         if self.selected_chat == Some(chat_id) {
-            self.draft_forget_current();
-            self.selected_chat = None;
-            self.messages.clear();
-            self.messages_loaded = false;
+            self.request_page_transition(
+                crate::ui::layout::page_transition::Direction::Back,
+                move |app| app.clear_chat_for_removed(chat_id),
+            );
         }
     }
 
@@ -369,8 +373,13 @@ impl App {
                 td::get_chat(chat_id),
             );
         }
-        self.route = Route::Chats;
-        self.open_chat(chat_id);
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| {
+                app.route = Route::Chats;
+                app.open_chat(chat_id);
+            },
+        );
     }
 
     /// `joinChat` 的回包（TDLib `chatJoinResult*`）。

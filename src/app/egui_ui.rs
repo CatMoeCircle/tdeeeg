@@ -11,6 +11,7 @@ use crate::theme::{self};
 use crate::ui::components::avatars;
 use crate::ui::layout::backdrop;
 use crate::ui::layout::frost;
+use crate::ui::layout::page_transition::Scope;
 
 impl App {
     /// Android：预建视频直出的 SurfaceTexture / OES 纹理（失败就继续走 CPU 路径）。
@@ -123,8 +124,8 @@ impl App {
     }
 
     fn page_reveal(&mut self, now: std::time::Instant) -> f32 {
-        // 只有「视图」切换（登录流程 ↔ 主界面）才做淡入；应用内路由
-        // （对话 / 联系人 / 归档 / 设置 / 设置二级页）一律硬切。
+        // 只有「视图」切换（登录流程 ↔ 主界面）在这里做淡入；应用内路由由
+        // page_transition 做水平滑入 / 返回。
         // 整页从 alpha 0 淡入 = 新页面先整块发白再慢慢长回来，用户看到的就是
         // 「切路由整页闪一下」
         // 也没有路由过渡，切换本来就是瞬时的。
@@ -189,6 +190,17 @@ impl App {
         // 真正开始的时间去扣已耗时。如果在 App::ui 中段才取基准，帧前半段的耗时仍会
         // 累加进下一帧周期，攒够一个 vsync 就整帧丢掉（安卓 60Hz 实测 ~54fps）。
         let frame_started = std::time::Instant::now();
+        // 页面转场期间不再实时画可交互页面：等待帧抓旧页 UI（背景固定），预热帧抓新页
+        // UI，播放帧只回放两张 UI 快照。若导航动作在本帧中途才发起，本帧仍按普通
+        // 页面绘制，下一帧再进入该模式。
+        let transition_ui_only = self.page_transition.is_busy();
+        // 先收上一帧请求的旧页快照，再处理本帧输入 / 导航动作。
+        if let Some((_direction, _scope, action)) = self.page_transition.take_ready_action(ui.ctx())
+        {
+            self.page_transition.set_applying_action(true);
+            action(self);
+            self.page_transition.set_applying_action(false);
+        }
         // 本帧是否被「点空白 / 关闭钮」关掉选择器（同帧输入条 toggle 用）；每帧开头清零。
         self.emoji_picker_closed_this_frame = false;
         // 移动端：输入框重新拿到焦点（用户点了输入条 / 从表情抽屉切回键盘）时收起选择器，
@@ -225,7 +237,7 @@ impl App {
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack));
         #[cfg(not(target_os = "android"))]
         let key_back = false;
-        if system_back || key_back {
+        if (system_back || key_back) && !self.page_transition.is_busy() {
             if !self.handle_android_back(ui.ctx()) {
                 // 根页面返回 = 退到后台（moveTaskToBack），不结束 Activity / 进程：
                 // 页面状态与登录态保留；系统回调 onStop → TdeeegApp 通知 Rust 暂停视频，
@@ -258,7 +270,9 @@ impl App {
         // 媒体浮层（播放器 / 查看器）整窗盖住主界面时同样暂停：背景要么压在遮罩下，
         // 要么根本不画（冻结路径），继续按 16ms 推进只是白烧 CPU 与纹理上传。
         crate::ui::components::sticker::set_animations_paused(
-            self.profile_ui.wallet_open || self.overlay_covers_ui(),
+            self.profile_ui.wallet_open
+                || self.overlay_covers_ui()
+                || self.page_transition.is_busy(),
         );
         // 毛玻璃渲染器每帧放进 ctx：设置页头 / 资料页顶栏 / 音乐覆盖层都从这里取。
         // 只在这里放一次，页面层不用关心它是谁插进来的（漏插就等于该页没有模糊）。
@@ -500,7 +514,12 @@ impl App {
             .search_due_at
             .filter(|_| self.selected_chat.is_some())
             .map(|at| Duration::from_secs_f64((at - self.clock).max(0.0)));
-        let tier = if animating || bridge_busy || music_busy || self.wants_frames() {
+        let tier = if animating
+            || bridge_busy
+            || music_busy
+            || self.page_transition.is_busy()
+            || self.wants_frames()
+        {
             one_frame
         } else if let Some(interval) = sticker_interval {
             interval
@@ -521,6 +540,7 @@ impl App {
             && !animating
             && !music_busy
             && !bridge_busy
+            && !self.page_transition.is_busy()
             && !self.wants_frames()
             && video_state == 0
             && !self.overlay_covers_ui();
@@ -712,18 +732,17 @@ impl App {
             return;
         }
 
-        // 手机单栏：底部悬浮导航（聊天 / 联系人 / 设置）+ 整页左右滑动。
+        // 手机单栏：底部悬浮导航（聊天 / 联系人 / 设置）+ 详情页滑动。
         // 宽屏仍是桌面左侧栏；窄窗进入详情页（会话 / 设置二级页 / 其他资料页）时
         // 导航让出整屏，返回交给各页页头 / 系统返回键。归档是从会话列表下拉出来的
         // 二级页：保留左栏列表页头（返回钮），但不再占底部导航。
-        let mut mobile_slide: Option<crate::ui::layout::bottom_nav::PageSlide> = None;
         let narrow_detail: bool;
         let mut mobile_nav_visible = false;
         let mut mobile_nav_active = self.mobile_active_tab();
         let mut mobile_nav_panel_h = 0.0_f32;
         let mut mobile_fade_h = 0.0_f32;
         if narrow {
-            let root_chrome = self.mobile_root_chrome_visible();
+            let root_chrome = self.mobile_root_chrome_visible(ui.ctx());
             let area_now = ui.available_rect_before_wrap();
             let nav_probe = crate::ui::layout::bottom_nav::layout(
                 egui::Rect::from_min_size(area_now.min, egui::vec2(area_now.width(), 1.0)),
@@ -735,53 +754,19 @@ impl App {
             } else {
                 0.0
             };
-            let page_rect = egui::Rect::from_min_max(
-                area_now.min,
-                egui::pos2(
-                    area_now.right(),
-                    (area_now.bottom() - nav_h).max(area_now.top()),
-                ),
-            );
-            let active_before = self.mobile_active_tab();
-            let chat_folders = self.mobile_chat_folders_for_swipe();
-            let was_animating = self.mobile_pager.is_animating();
-            let commit = if root_chrome {
-                self.mobile_pager.update_with_nested(
-                    ui.ctx(),
-                    page_rect,
-                    active_before,
-                    chat_folders,
-                )
-            } else {
-                // 详情页（打开会话 / 设置二级页 / 他人资料页）不认整页切换手势。
-                self.mobile_pager.clear();
-                None
-            };
-            if was_animating && !self.mobile_pager.is_animating() {
-                self.finish_mobile_transition();
-            }
-            if let Some(target) = commit {
-                self.commit_mobile_swipe(target);
-            }
-            // 手指滑向「个人资料」时提前装好目标页数据（不必等松手才准备）。
-            if self.mobile_pager.drag_target()
-                == Some(crate::ui::layout::bottom_nav::BottomNavRoute::Profile)
-            {
-                self.ensure_mobile_profile_ready();
-            }
+            // 根 tab 之间不播放整页滑动：点击直接切换，横向拖动也不再驱动 MobilePager。
+            // 详情页进入 / 返回仍走 PageTransition 的整卡滑动。
+            self.mobile_pager.clear();
             let active_now = self.mobile_active_tab();
             if active_now == crate::ui::layout::bottom_nav::BottomNavRoute::Profile
                 && self.profile_page.is_none()
             {
                 self.ensure_mobile_profile_ready();
             }
-            let pager_busy = self.mobile_pager.is_animating();
+            let pager_busy = false;
             mobile_nav_active = active_now;
-            mobile_nav_visible = pager_busy || !self.narrow_detail_visible();
-            narrow_detail = !pager_busy && self.narrow_detail_visible();
-            if !narrow_detail {
-                mobile_slide = self.mobile_pager.page_slide();
-            }
+            mobile_nav_visible = pager_busy || !self.narrow_detail_visible(narrow);
+            narrow_detail = !pager_busy && self.narrow_detail_visible(narrow);
             if mobile_nav_visible {
                 mobile_fade_h = nav_h + crate::ui::layout::bottom_nav::FADE_EXTRA;
             }
@@ -804,6 +789,12 @@ impl App {
         // 是满宽页面，左右都没有边框或缝隙，顶部两角也随全宽卡片收成直角。
         let (card, card_corners) =
             crate::ui::content_card_geometry(area, narrow, edge_bottom, CONTENT_GAP);
+        let right_pane_rect = egui::Rect::from_min_max(
+            egui::pos2(self.pane_left.max(card.left()), card.top()),
+            card.max,
+        );
+        self.page_transition
+            .remember_geometry(ui.ctx(), card, right_pane_rect, narrow);
         let wallpaper_on_card = backdrop::fullscreen_active(&self.settings);
         // 壁纸设为「铺满内容区」：整张卡片先铺壁纸，左右两栏、设置页都透出来。
         // 设置页也要铺：壁纸页的「全屏显示 / 遮罩 / 图片模糊」调的就是这一层，
@@ -852,22 +843,84 @@ impl App {
                 0.0
             },
         );
-        if narrow {
+        if narrow && transition_ui_only && !narrow_detail {
+            let page = self.mobile_active_tab();
+            if page == crate::ui::layout::bottom_nav::BottomNavRoute::Settings {
+                ui.painter().rect_filled(card, 0.0, theme::settings_bg());
+            } else if page == crate::ui::layout::bottom_nav::BottomNavRoute::Profile {
+                self.paint_right_pane_backdrop_static(ui, card, true, true);
+            }
+        }
+        // 背景 / 壁纸只铺一次并固定在根层；转场快照从内容 UI 开始，绝不包含背景。
+        let root_page_mark =
+            crate::ui::layout::page_transition::PageTransition::mark_ui_start(ui.ctx());
+        let active_scope = self.page_transition.active_scope();
+        let transition_rect = if active_scope == Some(Scope::RightPane) {
+            right_pane_rect
+        } else {
+            card
+        };
+        let transition_offsets = self.page_transition.offsets(ui.ctx(), transition_rect);
+        // 结束 / 超时的 handoff 帧已经回到实时页面，立即恢复 Frost；仅等待抓帧与
+        // mesh 回放帧使用可固化的兜底层。
+        self.page_transition
+            .suppress_frost(ui.ctx(), self.page_transition.is_busy());
+        let fast_snapshot_animation = active_scope.is_some()
+            && transition_offsets.is_some()
+            && self.page_transition.has_new_snapshot();
+        let warmup_active = active_scope.is_some()
+            && transition_offsets.is_some()
+            && self.page_transition.warmup_scope().is_some();
+        if fast_snapshot_animation {
+            if let Some(offsets) = transition_offsets {
+                let clip = if active_scope == Some(Scope::RightPane) {
+                    right_pane_rect
+                } else {
+                    card
+                };
+                // 播放帧只回放两张 UI 快照：固定背景留在根层，UI 按方向进入 / 退出。
+                self.page_transition.replay_pages(ui.ctx(), clip, offsets);
+            }
+        }
+        let new_offset = transition_offsets.map_or(0.0, |offsets| offsets.new);
+        let live_offset = if warmup_active { 0.0 } else { new_offset };
+        let mut wide_mark = None;
+        if fast_snapshot_animation {
+            if !narrow && active_scope == Some(Scope::RightPane) {
+                self.draw_wide_left_static(ui, card);
+            }
+        } else if narrow {
             if self.route == Route::Archived
                 && self.selected_chat.is_none()
                 && self.profile_page.is_none()
                 && !self.group_edit_active()
             {
                 // 归档二级页：复用会话列表左栏组件（自带返回页头），不占底部导航。
-                self.left_panel(ui, true);
+                self.with_page_offset(ui, card, live_offset, |app, ui| app.left_panel(ui, true));
             } else if narrow_detail {
-                self.right_pane(ui, true);
+                self.with_page_offset(ui, card, live_offset, |app, ui| {
+                    app.right_pane(ui, true, true)
+                });
             } else {
-                self.render_mobile_root(ui, mobile_slide, mobile_fade_h);
+                self.with_page_offset(ui, card, live_offset, |app, ui| {
+                    app.render_mobile_root(ui, mobile_fade_h, !transition_ui_only)
+                });
             }
         } else {
-            self.left_panel(ui, false);
-            self.right_pane(ui, false);
+            let (outer_offset, inner_offset, right_clip) = if active_scope == Some(Scope::Content) {
+                (live_offset, 0.0, card)
+            } else {
+                (0.0, live_offset, right_pane_rect)
+            };
+            wide_mark =
+                Some(self.draw_wide_page(ui, card, right_clip, outer_offset, inner_offset, true));
+        }
+        if let Some(input_rect) = self.page_transition.block_rect() {
+            let _ = crate::ui::components::touch::block_rect(
+                ui,
+                input_rect,
+                ui.scope_id().with("page_transition_input_lock"),
+            );
         }
         if std::env::var_os("TD_PROFILE_DEBUG").is_some() {
             eprintln!("[profile-debug] root right_pane returned");
@@ -878,7 +931,9 @@ impl App {
 
         // 底部悬浮导航：页面内容之后绘制（压住渐隐带与列表），全局浮层之前绘制
         // （下载面板 / 账户菜单 / 弹窗 / Toast 仍盖在它上面）。
-        if narrow && mobile_nav_visible && !narrow_detail {
+        // 转场等待帧 / 预热帧仍把底栏画进页面，让它成为旧页或目标页快照的一部分随 UI
+        // 平移；只有回放快照的帧不再实时画（否则会叠在已经含底栏的 mesh 上）。
+        if narrow && mobile_nav_visible && !narrow_detail && !fast_snapshot_animation {
             let safe_for_nav = crate::ui::bottom_safe_inset(ui.ctx(), ui.max_rect().bottom());
             let strip = egui::Rect::from_min_max(
                 egui::pos2(area.left(), area.bottom() - mobile_nav_panel_h),
@@ -901,7 +956,45 @@ impl App {
                 )
                 .intersect(outer_clip);
                 nav_ui.set_clip_rect(nav_clip);
+                // 底栏是盖在当前页上的整条浮层：先挡住点击与拖动，
+                // 避免底栏胶囊四周 / 渐隐带里的触摸落到下面的会话行或页面滚动区；
+                // 四项导航按钮随后注册在屏障之上，仍正常可点、可长按。
+                let _ = crate::ui::components::touch::block_rect(
+                    &nav_ui,
+                    strip,
+                    nav_ui.scope_id().with("mobile_bottom_nav_block"),
+                );
                 self.mobile_bottom_nav(&mut nav_ui, mobile_nav_active, &layout);
+            }
+        }
+
+        // 抓帧放在页面与底栏都画完之后：快照包含内容与底栏，不包含固定背景 / 壁纸。
+        let capture_scope = self
+            .page_transition
+            .pending_scope()
+            .or_else(|| self.page_transition.warmup_scope());
+        let capture_mark = if narrow {
+            Some(root_page_mark)
+        } else {
+            // 宽屏右栏内部转场只抓右栏 UI；左栏与背景始终留在快照之外。
+            wide_mark
+        };
+        if let (Some(scope), Some(mark)) = (capture_scope, capture_mark) {
+            if self.page_transition.pending_scope() == Some(scope) {
+                self.page_transition
+                    .capture_pending_ui(ui.ctx(), mark, transition_ui_only);
+            } else if self.page_transition.warmup_scope() == Some(scope) {
+                self.page_transition.capture_new_ui(ui.ctx(), mark);
+            }
+        }
+        if warmup_active {
+            if let Some(offsets) = transition_offsets {
+                let clip = if active_scope == Some(Scope::RightPane) {
+                    right_pane_rect
+                } else {
+                    card
+                };
+                self.page_transition.replay_old(ui.ctx(), clip, offsets.old);
             }
         }
 
@@ -957,6 +1050,19 @@ impl App {
         // 前景层（spinner / 开屏淡出 / 登录设置 / 音乐覆盖层 / 故事 / Toast）：
         // 背景冻结路径与正常路径共用这一段。
         self.foreground_layers(ui, body_rect, now, splash_alpha);
+        if transition_ui_only {
+            self.page_transition.finish_frame(std::time::Instant::now());
+        }
+        let transition_phase = if self.page_transition.is_pending() {
+            1
+        } else if self.page_transition.active_scope().is_some() {
+            2
+        } else if transition_ui_only {
+            3
+        } else {
+            0
+        };
+        crate::app::perf_probe::page_transition_frame(transition_phase, frame_started.elapsed());
     }
 }
 
@@ -968,8 +1074,28 @@ impl eframe::App for App {
         let composer_focused = ctx
             .data(|data| data.get_temp::<egui::Id>(ui::pages::message::input::composer_field_key()))
             .is_some_and(|field_id| ctx.memory(|memory| memory.has_focus(field_id)));
+        let transition_block = self.page_transition.block_rect();
         let mut rewritten = Vec::with_capacity(raw_input.events.len());
         for event in raw_input.events.drain(..) {
+            if let Some(block) = transition_block {
+                let blocked = match &event {
+                    Event::PointerButton { pos, .. } => block.contains(*pos),
+                    Event::Touch { pos, .. } => block.contains(*pos),
+                    Event::MiddleClickPaste { pos, .. } => block.contains(*pos),
+                    Event::MouseWheel { .. } => ctx
+                        .input(|input| input.pointer.hover_pos())
+                        .is_some_and(|pos| block.contains(pos)),
+                    Event::Key {
+                        key: egui::Key::Escape | egui::Key::BrowserBack,
+                        pressed: true,
+                        ..
+                    } => true,
+                    _ => false,
+                };
+                if blocked {
+                    continue;
+                }
+            }
             let Some(shortcut) = crate::app_lifecycle::clipboard_shortcut(&event) else {
                 rewritten.push(event);
                 continue;
