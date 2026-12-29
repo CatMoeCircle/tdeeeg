@@ -322,6 +322,7 @@ impl App {
                 profile_name: &self.profile.0,
                 profile_accent: self.profile.2,
                 profile_photo: self.self_photo.as_ref(),
+                liquid_glass: self.settings.appearance_extra.liquid_glass,
             };
             bottom_nav::show(ui, &mut state, &data, layout)
         };

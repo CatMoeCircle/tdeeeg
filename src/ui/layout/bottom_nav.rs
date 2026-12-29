@@ -17,6 +17,7 @@ use crate::ui::components::page_swipe::{
 };
 use crate::ui::components::touch;
 use crate::ui::components::widgets;
+use crate::ui::layout::bottom_nav_glass;
 
 /// 底部导航栏里的一级页面。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +89,8 @@ pub struct BottomNavData<'a> {
     pub profile_name: &'a str,
     pub profile_accent: u8,
     pub profile_photo: Option<&'a AvatarPhoto>,
+    /// 外观设置中的液态玻璃开关；关闭时退回主题玻璃面。
+    pub liquid_glass: bool,
 }
 
 /// 底部导航产生的动作。
@@ -162,6 +165,11 @@ pub fn profile_highlight_rect(layout: &BottomNavLayout) -> Rect {
     layout.items[BottomNavRoute::Profile.index()].shrink2(Vec2::splat(ITEM_INSET))
 }
 
+fn item_avatar_rect(item: Rect) -> Rect {
+    let icon_center = Pos2::new(item.center().x, item.top() + 20.0);
+    Rect::from_center_size(icon_center, Vec2::splat(ICON + 1.0))
+}
+
 /// 底栏单项的头像 / 图标与标签排版；普通态和高亮态共用，不能各自另画一套。
 fn paint_item_content(
     ui: &mut Ui,
@@ -172,7 +180,7 @@ fn paint_item_content(
 ) {
     let icon_center = Pos2::new(item.center().x, item.top() + 20.0);
     if route == BottomNavRoute::Profile {
-        let avatar = Rect::from_center_size(icon_center, Vec2::splat(ICON + 1.0));
+        let avatar = item_avatar_rect(item);
         avatars::paint(
             ui,
             avatar,
@@ -213,8 +221,106 @@ fn paint_item_content(
 #[derive(Default)]
 pub struct BottomNavUi;
 
+/// 液态玻璃选中透镜的运动状态：位置用轻度过冲的弹簧，按压用更快的小弹簧。
+///
+/// 存在 egui temp data 里（与旧 `animate_value_with_time` 相同），不引入 App 字段；
+/// 位置跨 tab 不瞬移，按压松开后有回弹，速度让透镜短暂横向拉伸（液体跟手感）。
+/// 按住底栏左右滑：`dragging` 期间透镜跟着手指走，`drag_index` 只记录候选页，
+/// 真正 Navigate 等松手才返回，避免拖动途中页面跟着来回切。
+#[derive(Clone, Copy, Debug, Default)]
+struct NavGlassMotion {
+    pos: f32,
+    vel: f32,
+    press: f32,
+    press_vel: f32,
+    last_time: f64,
+    started: bool,
+    dragging: bool,
+    drag_origin_x: f32,
+    drag_from: f32,
+    press_item: Option<usize>,
+}
+
+impl NavGlassMotion {
+    /// 位置弹簧略欠阻尼：松手 / 松指后可见一次回弹（约 10% 过冲），不是硬停。
+    const POS_STIFFNESS: f32 = 420.0;
+    const POS_DAMPING: f32 = 24.0;
+    const PRESS_STIFFNESS: f32 = 760.0;
+    const PRESS_DAMPING: f32 = 32.0;
+
+    fn step(&mut self, target: f32, pressed: bool, now: f64, dt: f32) -> bool {
+        if !self.started {
+            self.pos = target;
+            self.press = 0.0;
+            self.last_time = now;
+            self.started = true;
+        }
+        // 离屏回来 / 卡顿后的巨大 dt 不能把弹簧积分炸掉：按 50ms 封顶，再切小步。
+        let dt = if self.last_time > 0.0 {
+            dt.clamp(0.0, 0.05)
+        } else {
+            0.0
+        };
+        self.last_time = now;
+        let press_target = if pressed { 1.0 } else { 0.0 };
+        let steps = (dt / 0.008).ceil().max(1.0) as usize;
+        let h = dt / steps as f32;
+        for _ in 0..steps {
+            let ax = -Self::POS_STIFFNESS * (self.pos - target) - Self::POS_DAMPING * self.vel;
+            self.vel += ax * h;
+            self.pos += self.vel * h;
+            let ap = -Self::PRESS_STIFFNESS * (self.press - press_target)
+                - Self::PRESS_DAMPING * self.press_vel;
+            self.press_vel += ap * h;
+            self.press += self.press_vel * h;
+        }
+        let moving = (self.pos - target).abs() > 0.002
+            || self.vel.abs() > 0.02
+            || (self.press - press_target).abs() > 0.002
+            || self.press_vel.abs() > 0.02;
+        if !moving {
+            self.pos = target;
+            self.vel = 0.0;
+            self.press = press_target;
+            self.press_vel = 0.0;
+        }
+        moving
+    }
+}
+
+/// 按住后开始跟手拖动所需的最小横向位移（逻辑点）。小于它仍按点击处理。
+const NAV_DRAG_START_PT: f32 = 6.0;
+
+/// 透镜中心在 tab 单位里的最近索引（0..=3）。
+fn nearest_tab_index(pos: f32) -> usize {
+    pos.round().clamp(0.0, 3.0) as usize
+}
+
+/// 本帧指针的只读快照；底栏的拖动读它，避免在 ctx.data_mut 闭包里再拿 ctx 锁。
+#[derive(Clone, Copy)]
+struct NavPointer {
+    pressed: bool,
+    down: bool,
+    released: bool,
+    pos: Option<Pos2>,
+    origin: Option<Pos2>,
+}
+
+/// 横坐标落在第几个底栏项里（调用方保证在 bar 内）。
+fn nav_item_index_at(bar: Rect, item_w: f32, x: f32) -> usize {
+    (((x - bar.left()) / item_w.max(1.0)).floor() as i32).clamp(0, 3) as usize
+}
+
+fn nav_glass_motion_id() -> Id {
+    Id::unique("mobile_bottom_nav_glass_motion")
+}
+
 /// 在底部导航浮层子 UI 内画悬浮胶囊。调用方负责裁剪到屏幕底部条带、并在页面
 /// 内容之后绘制（导航压在内容 / 渐隐带之上）。
+///
+/// 绘制顺序：外栏玻璃 → 普通导航内容 → 抓取「内容之后」的快照 → 品牌色的放大副本
+/// （只裁到气泡周围）→ 圆泡透镜。圆泡用这份快照做折射与色散，因此它像真的放大镜
+/// 一样放大并染色经过的图标、标签，而不仅是移动一个色块。
 pub fn show(
     ui: &mut Ui,
     _state: &mut BottomNavUi,
@@ -229,44 +335,200 @@ pub fn show(
     if ctx.input(|input| input.pointer.any_pressed()) {
         ctx.data_mut(|data| data.insert_temp(guard_id, false));
     }
-    let pointer_released = ctx.input(|input| input.pointer.any_released());
+    let pointer = ctx.input(|input| NavPointer {
+        pressed: input.pointer.any_pressed(),
+        down: input.pointer.any_down(),
+        released: input.pointer.any_released(),
+        pos: input
+            .pointer
+            .interact_pos()
+            .or_else(|| input.pointer.latest_pos()),
+        origin: input.pointer.press_origin(),
+    });
+    let pointer_released = pointer.released;
 
-    // 悬浮胶囊：底影 + 乳白玻璃面（深色主题走主题面）。
-    let radius = bar.height() * 0.5;
-    widgets::hover_shadow(ui, bar.translate(Vec2::new(0.0, 2.0)), radius);
-    ui.painter()
-        .rect_filled(bar, radius, theme::glass_surface());
-
-    // 选中项背景胶囊在 tab 之间平滑滑动。
-    let target = data.active.index() as f32;
-    let indicator =
-        ui.ctx()
-            .animate_value_with_time(Id::unique("mobile_bottom_nav_indicator"), target, 0.24);
-    if (indicator - target).abs() > 0.001 {
-        ui.ctx().request_repaint();
-    }
+    // 先把四项的命中层都注册好：玻璃必须在文字/图标之前提交（回调按顺序抓帧），
+    // 而按下反馈又需要先知道哪一项被按住。命中层的顺序与逐项绘制时完全一致。
+    // 用 click_and_drag：按下后移动超过 egui 的点击阈值即成为拖动，松手不再算 click。
+    let responses: Vec<_> = (0..BottomNavRoute::ALL.len())
+        .map(|i| {
+            let item = layout.items[i];
+            let id = ui.scope_id().with(("mobile_bottom_nav_item", i));
+            ui.interact(item, id, Sense::click_and_drag())
+        })
+        .collect();
+    let any_item_down = responses
+        .iter()
+        .any(|resp| resp.is_pointer_button_down_on());
     let item_w = layout.items[0].width();
+    let now = ctx.input(|input| input.time);
+    let dt = ctx.input(|input| input.stable_dt);
+    let mut release_target = None;
+    let mut drag_swallow_click = false;
+    let active_index = data.active.index();
+    let (indicator, press, moving, dragging) = ctx.data_mut(|data| {
+        let motion =
+            data.get_temp_mut_or_insert_with(nav_glass_motion_id(), NavGlassMotion::default);
+        let active = active_index;
+        if pointer.pressed {
+            motion.dragging = false;
+            motion.drag_origin_x = pointer.origin.or(pointer.pos).map_or(0.0, |p| p.x);
+            motion.drag_from = motion.pos;
+            // 底栏任何位置按住都能开始滑（用户要的是整条底栏的拖动）；但只有
+            // 按住当前选中项时圆泡才先胀起来，未选中项仍是普通点击、拖起来才跟手。
+            motion.press_item = pointer.pos.and_then(|p| {
+                (p.y >= bar.top() && p.y <= bar.bottom() && p.x >= bar.left() && p.x <= bar.right())
+                    .then(|| nav_item_index_at(bar, item_w, p.x))
+            });
+        }
+        if motion.press_item.is_some() && pointer.down {
+            if !motion.dragging
+                && pointer
+                    .pos
+                    .is_some_and(|p| (p.x - motion.drag_origin_x).abs() >= NAV_DRAG_START_PT)
+            {
+                motion.dragging = true;
+                motion.vel = 0.0;
+                // 从没被选中的项起手：一旦越过阈值，圆泡就在手指所在项出现，
+                // 再从那里继续跟手，而不是从旧的选中位置突然滑过来。
+                if let Some(idx) = motion.press_item {
+                    if idx != active {
+                        motion.pos = idx as f32;
+                        motion.drag_from = idx as f32;
+                    }
+                }
+            }
+            if motion.dragging {
+                if let Some(p) = pointer.pos {
+                    let raw = motion.drag_from + (p.x - motion.drag_origin_x) / item_w;
+                    motion.pos = raw.clamp(0.0, 3.0);
+                    motion.vel = 0.0;
+                }
+            }
+        }
+        let mut release_index = None;
+        if pointer.released {
+            if motion.dragging {
+                let idx = nearest_tab_index(motion.pos);
+                release_index = Some(idx);
+                release_target = (idx != active).then(|| BottomNavRoute::ALL[idx]);
+                motion.dragging = false;
+                drag_swallow_click = true;
+            }
+            motion.press_item = None;
+        } else if !pointer.down && !pointer.pressed {
+            motion.dragging = false;
+            motion.press_item = None;
+        }
+        // 松手帧就先朝候选索引收拢，不等下一帧 data.active 更新，避免先弹回旧项再跳。
+        let target = if motion.dragging {
+            motion.pos
+        } else if let Some(idx) = release_index {
+            idx as f32
+        } else {
+            active as f32
+        };
+        // 只有按住当前选中项（或已经拖起来）才胀圆泡，与参考录屏一致；
+        // 直接点别的项仍是松手即切换的普通点击，不先胀一颗在旧位置上的泡。
+        let is_pressed = motion.dragging || (any_item_down && motion.press_item == Some(active));
+        let moving = motion.step(target, is_pressed, now, dt);
+        (
+            motion.pos,
+            motion.press.clamp(0.0, 1.2),
+            moving,
+            motion.dragging,
+        )
+    });
+    if moving {
+        ctx.request_repaint();
+    }
     let slide = indicator.clamp(0.0, 3.0) * item_w;
-    let indicator_rect = Rect::from_min_size(
-        Pos2::new(bar.left() + slide, bar.top()) + Vec2::splat(ITEM_INSET),
+    let center = Pos2::new(bar.left() + slide + item_w * 0.5, bar.center().y);
+    let base_size = Vec2::new(
+        (item_w - ITEM_INSET * 2.0).max(1.0),
+        (bar.height() - ITEM_INSET * 2.0).max(1.0),
+    );
+    // 参考录屏：静止的选中底只是 52pt 胶囊；按住后整块按压缩放（约 1.39 倍），
+    // 高度超过外栏上下沿，成为一颗圆泡。宽度取同一缩放比，略窄于单项宽。
+    let rest = Rect::from_center_size(center, base_size);
+    let lens_press = if data.liquid_glass { press } else { 0.0 };
+    let mut lens = Rect::from_center_size(
+        center,
         Vec2::new(
-            (item_w - ITEM_INSET * 2.0).max(1.0),
-            (bar.height() - ITEM_INSET * 2.0).max(1.0),
+            base_size.x * (1.0 + 0.22 * lens_press),
+            base_size.y * (1.0 + 0.39 * lens_press),
         ),
     );
-    ui.painter().rect_filled(
-        indicator_rect,
-        (indicator_rect.height() * 0.5).max(0.0),
-        theme::brand_soft(),
-    );
+    // 没有底部手势区时圆泡下沿会略越过裁剪线：整体上移刚好留住，不裁掉圆角。
+    let clip_now = ui.clip_rect();
+    if lens.bottom() > clip_now.bottom() - 0.5 {
+        lens = lens.translate(Vec2::new(0.0, clip_now.bottom() - 0.5 - lens.bottom()));
+    }
+    // 按住时普通内容先让位给品牌色副本；松手回弹到 0.08 以下再恢复选中蓝。
+    // 液态玻璃关闭时不进入圆泡模式，避免普通选中胶囊被按压缩放。
+    let bubble_mode = data.liquid_glass && (press > 0.08 || dragging);
+    let paint = bottom_nav_glass::NavGlassPaint {
+        bar,
+        lens,
+        clip: ui.clip_rect(),
+        bar_radius: bar.height() * 0.5,
+        lens_radius: lens.height() * 0.5,
+        tint: theme::bottom_nav_glass_tint(),
+        shadow: theme::bottom_nav_glass_shadow(),
+        accent: theme::brand(),
+        press,
+        dark: theme::is_dark(),
+        avatar: Some(item_avatar_rect(
+            layout.items[BottomNavRoute::Profile.index()],
+        )),
+    };
+
+    let glass = data.liquid_glass.then(|| {
+        ctx.data(|data| {
+            data.get_temp::<bottom_nav_glass::BottomNavGlass>(bottom_nav_glass::handle_id())
+        })
+    });
+    // 整页转场时底栏会被抓成静态 mesh：液态玻璃是裸 GL callback，不进快照，
+    // 所以抓帧期间退回同一套主题色的实体玻璃面，等转场结束再恢复折射。
+    let snapshot = crate::ui::layout::page_transition::PageTransition::frost_suppressed(&ctx);
+    let glass_painted = !snapshot
+        && glass
+        .as_ref()
+        .and_then(|glass| glass.as_ref())
+        .is_some_and(|glass| glass.paint_bar(ui, paint));
+    if !glass_painted {
+        // 无 GL / 着色器不可用：沿用旧的乳白玻璃面 + 品牌浅底，不画没有背景的透明层。
+        let radius = bar.height() * 0.5;
+        widgets::hover_shadow(ui, bar.translate(Vec2::new(0.0, 2.0)), radius);
+        ui.painter()
+            .rect_filled(bar, radius, theme::glass_surface());
+    }
+    // 静止选中胶囊：参考录屏是中性灰膜（不是品牌色）。按压时灰膜让位给圆泡表面。
+    let rest_tint = if data.liquid_glass {
+        theme::bottom_nav_glass_rest_tint()
+    } else {
+        theme::brand_soft()
+    };
+    let rest_alpha = if data.liquid_glass {
+        (1.0 - press.clamp(0.0, 1.0)).max(0.0)
+    } else {
+        1.0
+    };
+    if rest_alpha > 0.01 {
+        let [r, g, b, a] = rest_tint.to_srgba_unmultiplied();
+        ui.painter().rect_filled(
+            rest,
+            (rest.height() * 0.5).max(0.0),
+            egui::Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * rest_alpha) as u8),
+        );
+    }
 
     for (i, route) in BottomNavRoute::ALL.iter().copied().enumerate() {
         let item = layout.items[i];
-        let id = ui.scope_id().with(("mobile_bottom_nav_item", i));
-        let resp = ui.interact(item, id, Sense::click());
+        let resp = &responses[i];
         let mut suppress_click = false;
         if route == BottomNavRoute::Profile {
-            if touch::long_press(&ctx, &resp).is_some() {
+            if touch::long_press(&ctx, resp).is_some() {
                 // 同一次按压已经变成「打开账号切换」：置位抑制，避免松手时再 Navigate。
                 suppress_click = true;
                 ctx.data_mut(|data| data.insert_temp(guard_id, true));
@@ -276,22 +538,37 @@ pub fn show(
             }
         }
         let active = route == data.active;
-        if resp.hovered() && !active {
-            ui.painter().rect_filled(
-                item.shrink2(Vec2::splat(ITEM_INSET)),
-                (item.height() * 0.5 - ITEM_INSET).max(0.0),
-                theme::brand_softer(),
-            );
+        if resp.hovered() && !active && !bubble_mode {
+            // 半透明品牌膜；圆角与透镜一致并裁在命中项内（V6），不能盖住液态透镜。
+            let hover = item.shrink2(Vec2::splat(ITEM_INSET));
+            ui.painter()
+                .with_clip_rect(item.intersect(ui.clip_rect()))
+                .rect_filled(
+                    hover,
+                    (hover.height() * 0.5).max(0.0),
+                    theme::bottom_nav_glass_hover(),
+                );
         }
-        let tint = if active {
+        let tint = if active && !bubble_mode {
             theme::brand()
         } else {
             theme::text_primary()
         };
         paint_item_content(ui, item, route, data, tint);
-        if resp.clicked() && !active && !suppress_click {
+        if resp.clicked() && !active && !suppress_click && !drag_swallow_click {
             actions.push(BottomNavAction::Navigate(route));
         }
+    }
+
+    if glass_painted && press > 0.005 {
+        // 圆泡本身在内容之后提交：抓帧已经包含底栏的图标 / 标签。着色器以泡心为轴
+        // 放大采样并把这些墨色像素染成强调色（参考录屏的放大染色重影）。
+        if let Some(Some(glass)) = glass.as_ref() {
+            glass.paint_bubble(ui, paint);
+        }
+    }
+    if let Some(route) = release_target {
+        actions.push(BottomNavAction::Navigate(route));
     }
     // 松手帧已经按抑制标记判断过点击，标记到此为止；下一次按下会再次清零。
     if pointer_released && ctx.data(|data| data.get_temp::<bool>(guard_id).unwrap_or(false)) {
@@ -759,4 +1036,28 @@ mod tests {
         output.textures_delta.clear();
     }
 
+    #[test]
+    fn drag_release_rounds_to_nearest_tab() {
+        // 录屏里手指在两项之间松手：必须吸附到最近的一项，而不是看起点或方向。
+        assert_eq!(nearest_tab_index(0.0), 0);
+        assert_eq!(nearest_tab_index(0.49), 0);
+        assert_eq!(nearest_tab_index(0.51), 1);
+        assert_eq!(nearest_tab_index(1.5), 2);
+        assert_eq!(nearest_tab_index(2.49), 2);
+        assert_eq!(nearest_tab_index(3.0), 3);
+        // 拖出两端时仍钳在 0..=3，不会越界取页。
+        assert_eq!(nearest_tab_index(-0.6), 0);
+        assert_eq!(nearest_tab_index(3.6), 3);
+    }
+
+    #[test]
+    fn drag_hit_index_uses_item_columns() {
+        let strip = Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 80.0));
+        let layout = layout(strip, 0.0);
+        let w = layout.items[0].width();
+        for i in 0..4 {
+            let x = layout.items[i].center().x;
+            assert_eq!(nav_item_index_at(layout.bar, w, x), i);
+        }
+    }
 }

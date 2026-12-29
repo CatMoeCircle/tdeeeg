@@ -161,6 +161,7 @@ impl App {
                     &rows,
                     &self.profile,
                     self.self_photo.as_ref(),
+                    self.settings.appearance_extra.liquid_glass,
                 )
             } else {
                 crate::ui::overlays::account_menu::show(

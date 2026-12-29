@@ -108,9 +108,13 @@ pub enum SemanticSlot {
 }
 
 /// 外观设置扩展状态（消息气泡/字体/贴纸/聊天列表/主题样式/壁纸模糊）。
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AppearanceExtra {
+    // ── 界面材质 ─────────────────────────────────────────────
+    /// 手机底栏液态玻璃效果（默认开启，可在外观设置中关闭）
+    pub liquid_glass: bool,
+
     // ── 聊天页面 · 消息气泡 / 字体 / 缩放 ───────────────────
     /// 消息气泡圆角 0..=24px；None = 默认 12px
     pub message_corner_radius: Option<u8>,
@@ -172,6 +176,36 @@ pub struct AppearanceExtra {
     // ── 视频播放器 ─────────────────────────────────────────
     /// 视频查看器控制条样式（默认经典悬浮卡）
     pub video_player_style: VideoPlayerStyle,
+}
+
+impl Default for AppearanceExtra {
+    fn default() -> Self {
+        Self {
+            liquid_glass: true,
+            message_corner_radius: None,
+            message_corner_symmetrical: false,
+            message_font_size: None,
+            message_scale_pct: None,
+            media_scale_pct: None,
+            bot_command_insert: false,
+            sticker_size: None,
+            scroll_switch_folder: false,
+            forum_avatar_follows_radius: false,
+            topic_tag_position: 0,
+            badge_on_left: false,
+            badge_on_left_muted_only: false,
+            unread_count_mode: UnreadCountMode::Chats,
+            success_color: None,
+            warning_color: None,
+            error_color: None,
+            semantic_slot: SemanticSlot::None,
+            wallpaper_blur: 0,
+            wallpaper_dark_mode: false,
+            saved_wallpapers: Vec::new(),
+            saved_wallpaper_selected: None,
+            video_player_style: VideoPlayerStyle::Classic,
+        }
+    }
 }
 
 impl AppearanceExtra {
@@ -246,5 +280,32 @@ impl AppearanceExtra {
 
         before_wallpapers != self.saved_wallpapers
             || before_selected != self.saved_wallpaper_selected
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppearanceExtra;
+
+    #[test]
+    fn liquid_glass_defaults_on() {
+        assert!(AppearanceExtra::default().liquid_glass);
+    }
+
+    #[test]
+    fn liquid_glass_old_settings_fallback_on() {
+        let extra: AppearanceExtra = serde_json::from_str("{}").expect("default extra");
+        assert!(extra.liquid_glass);
+    }
+
+    #[test]
+    fn liquid_glass_explicit_off_persists() {
+        let json = serde_json::to_string(&AppearanceExtra {
+            liquid_glass: false,
+            ..AppearanceExtra::default()
+        })
+        .expect("serialize extra");
+        let extra: AppearanceExtra = serde_json::from_str(&json).expect("deserialize extra");
+        assert!(!extra.liquid_glass);
     }
 }

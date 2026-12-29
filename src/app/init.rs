@@ -291,6 +291,7 @@ impl App {
             pane_left: 0.0,
             overlay_snapshot: None,
             frost: frost::Frost::new(),
+            bottom_nav_glass: crate::ui::layout::bottom_nav_glass::BottomNavGlass::new(),
             perf: perf::PerfMonitor::new(),
             folder_swipe: egui_chat_list::FolderSwipe::default(),
             mobile_pager: crate::ui::layout::bottom_nav::MobilePager::default(),

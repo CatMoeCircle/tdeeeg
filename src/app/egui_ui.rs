@@ -282,6 +282,14 @@ impl App {
         let frost = self.frost.clone();
         ui.ctx()
             .data_mut(|d| d.insert_temp(frost::handle_id(), frost));
+        // 底栏液态玻璃与 Frost 同生命周期：App 持有唯一一份，页面层从 ctx 取 clone。
+        let bottom_nav_glass = self.bottom_nav_glass.clone();
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                crate::ui::layout::bottom_nav_glass::handle_id(),
+                bottom_nav_glass,
+            )
+        });
         // 系统集成：关闭到托盘 / 窗口几何记忆（必须在任何 early-return 之前）。
         self.system_integration_tick(ui.ctx());
         // 钱包大卡拖拽：冻结整窗（快照 + 浮层）。放在最前面——这一帧连 TDLib 更新、
@@ -1246,6 +1254,7 @@ impl eframe::App for App {
         // GL 资源必须在上下文仍 current 时释放（crate 的 teardown 契约）
         if let Some(gl) = gl {
             self.frost.destroy(gl);
+            self.bottom_nav_glass.destroy(gl);
             crate::ui::layout::window_corners::destroy(gl);
             // 3D 钻石渲染器（thread_local 缓存）也必须在上下文仍 current 时释放
             crate::ui::components::diamond_gl::destroy(gl);

@@ -2,6 +2,7 @@
 
 pub mod backdrop;
 pub mod bottom_nav;
+pub mod bottom_nav_glass;
 pub mod debug_hud;
 pub mod frost;
 pub mod page_transition;

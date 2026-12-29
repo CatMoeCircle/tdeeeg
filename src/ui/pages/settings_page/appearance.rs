@@ -10,7 +10,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec
 
 use super::preview::{draw_loader, draw_window_mock};
 use super::{
-    card, divider, link_row, option_card, preview_card, section_header, PageOutcome, PreviewAccount,
+    card, divider, link_row, option_card, preview_card, section_header, switch_row, PageOutcome,
+    PreviewAccount,
 };
 
 /// E. 加载指示器样式（区块标题 + PreviewCard 三列网格）。
@@ -394,6 +395,15 @@ pub fn appearance_page(
             .show(ui, |ui| {
                 // A. 主题与壁纸：没有区块标题，第一块就是圆角卡（mb-8）
                 card(ui, |ui| {
+                    if switch_row(
+                        ui,
+                        "own.common.liquid_glass",
+                        None,
+                        &mut settings.appearance_extra.liquid_glass,
+                    ) {
+                        changed = true;
+                    }
+                    divider(ui);
                     if link_row(
                         ui,
                         Icon::Palette,

@@ -548,6 +548,7 @@ pub fn show_mobile(
     rows: &[AccountMenuRow],
     profile: &(String, String, u8),
     self_photo: Option<&AvatarPhoto>,
+    liquid_glass: bool,
 ) -> Vec<AccountMenuAction> {
     let mut actions = Vec::new();
     if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -601,6 +602,7 @@ pub fn show_mobile(
                 profile_name: &profile.0,
                 profile_accent: profile.2,
                 profile_photo: self_photo,
+                liquid_glass,
             };
             if crate::ui::layout::bottom_nav::show_profile_highlight(
                 &mut area_ui,

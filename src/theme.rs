@@ -718,6 +718,38 @@ pub fn glass_surface_active() -> Color32 {
     )
 }
 
+/// 手机底栏液态玻璃（regular）的外层膜：低饱和主题底上的一层薄白 / 深蓝灰。
+///
+/// 只给 `layout::bottom_nav_glass` 的片元着色器使用，颜色是 straight alpha；
+/// 实际明暗还由着色器里的背景饱和度、增益和边缘折射决定。
+pub fn bottom_nav_glass_tint() -> Color32 {
+    pick(
+        Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 0x5c),
+        Color32::from_rgba_unmultiplied(0x20, 0x29, 0x36, 0x74),
+    )
+}
+
+/// 液态玻璃选中项的静止底：参考 Kyant 底栏的选中胶囊是一层中性灰膜
+/// （浅色 black 10%、深色 white 10%），不再整颗染品牌蓝——品牌色只给图标与标签。
+pub fn bottom_nav_glass_rest_tint() -> Color32 {
+    if is_dark() {
+        Color32::from_white_alpha(26)
+    } else {
+        Color32::from_black_alpha(24)
+    }
+}
+
+/// 液态玻璃底栏的外投影（只用 alpha）。
+pub fn bottom_nav_glass_shadow() -> Color32 {
+    Color32::from_black_alpha(if is_dark() { 96 } else { 40 })
+}
+
+/// 玻璃上的未选中项 hover 膜：半透明品牌色，不能用不透明的 `brand_softer`。
+pub fn bottom_nav_glass_hover() -> Color32 {
+    let [r, g, b, _] = brand().to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, if is_dark() { 26 } else { 18 })
+}
+
 /// 分组栏 / 分类栏 soft 样式的选中胶囊底（浅色 `bg-blue-50`、深色 `bg-blue-500/20`）。
 ///
 /// 走主题色的浅底档位 [`brand_soft`]（与选中行同一档）：换主题色胶囊跟着变，不再写死蓝色。

@@ -1055,6 +1055,8 @@ pub struct App {
     /// 尺寸一变就丢快照重抓：GL 侧尺寸对不上会整帧丢弃快照，窗口看起来是空白的。
     overlay_snapshot: Option<(f32, f32, f32)>,
     frost: frost::Frost,
+    /// 安卓 / 窄屏底栏的液态玻璃 GL 渲染器（与 Frost 同样只在回调里碰 GL）。
+    bottom_nav_glass: crate::ui::layout::bottom_nav_glass::BottomNavGlass,
     folder_swipe: egui_chat_list::FolderSwipe,
     /// 手机单栏的底部导航整页左右滑动状态。
     mobile_pager: crate::ui::layout::bottom_nav::MobilePager,

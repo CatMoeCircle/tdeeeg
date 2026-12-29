@@ -4667,6 +4667,12 @@
     "zh-CN": "金额",
     "zh-TW": "金額"
   },
+  "own.common.liquid_glass": {
+    "en": "Liquid glass",
+    "ru": "Жидкое стекло",
+    "zh-CN": "液态玻璃",
+    "zh-TW": "液態玻璃"
+  },
   "own.common.animations": {
     "en": "Animations",
     "ru": "Анимации",
