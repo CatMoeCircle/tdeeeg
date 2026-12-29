@@ -517,9 +517,9 @@ fn blur_kernel(blur_points: f32, ppp: f32, src_w: u32) -> (f32, i32) {
 
 /// 一个渲染槽：纹理 + 它挂着的 FBO。
 #[derive(Clone, Copy)]
-struct Slot {
-    tex: glow::Texture,
-    fbo: glow::Framebuffer,
+pub(crate) struct Slot {
+    pub(crate) tex: glow::Texture,
+    pub(crate) fbo: glow::Framebuffer,
 }
 
 /// 当前抓取尺寸对应的全部纹理。
@@ -1191,7 +1191,7 @@ fn attach_fbo(gl: &glow::Context, tex: glow::Texture) -> Result<glow::Framebuffe
     }
 }
 
-fn create_slot(gl: &glow::Context, size: [u32; 2], float_rt: bool) -> Result<Slot, String> {
+pub(crate) fn create_slot(gl: &glow::Context, size: [u32; 2], float_rt: bool) -> Result<Slot, String> {
     let tex = create_texture(gl, size, float_rt)?;
     match attach_fbo(gl, tex) {
         Ok(fbo) => Ok(Slot { tex, fbo }),
@@ -1202,7 +1202,7 @@ fn create_slot(gl: &glow::Context, size: [u32; 2], float_rt: bool) -> Result<Slo
     }
 }
 
-fn destroy_slot(gl: &glow::Context, slot: Slot) {
+pub(crate) fn destroy_slot(gl: &glow::Context, slot: Slot) {
     unsafe {
         gl.delete_framebuffer(slot.fbo);
         gl.delete_texture(slot.tex);
@@ -1243,8 +1243,8 @@ unsafe fn uniform_vec4(
 
 /// 本渲染器改动的全部 GL 状态：进入前读一遍，结束后原样写回。
 /// egui 在 callback 前后都按自己的缓存重绑，但状态被我们改脏会直接影响后续 primitive。
-struct SavedState {
-    draw_fb: Option<glow::Framebuffer>,
+pub(crate) struct SavedState {
+    pub(crate) draw_fb: Option<glow::Framebuffer>,
     read_fb: Option<glow::Framebuffer>,
     viewport: [i32; 4],
     scissor_box: [i32; 4],
@@ -1264,7 +1264,7 @@ struct SavedState {
 }
 
 impl SavedState {
-    fn capture(gl: &glow::Context) -> Self {
+    pub(crate) fn capture(gl: &glow::Context) -> Self {
         unsafe {
             let mut viewport = [0_i32; 4];
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
@@ -1296,7 +1296,7 @@ impl SavedState {
         }
     }
 
-    fn restore(&self, gl: &glow::Context) {
+    pub(crate) fn restore(&self, gl: &glow::Context) {
         unsafe {
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.draw_fb);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.read_fb);

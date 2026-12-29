@@ -1,195 +1,390 @@
-//! 明暗主题切换的圆形揭示过渡。
-//!
-//! 点击入口只登记目标方向、圆心并请求抓取当前帧；下一帧拿到旧主题快照后，
-//! 才应用新主题，再把旧快照按圆形区域盖回去：
-//! - 切深色：旧画面在圆外，圆从按钮中心向外扩散；
-//! - 切浅色：旧画面在圆内，圆从四周向按钮中心收缩。
-//!
-//! 快照通过 `Context::request_screenshot` 获取，由 eframe 在当前帧绘制完成后
-//! 回传。过渡状态只存在 egui 临时数据里，不进入设置，也不依赖 App 字段。
+//! 在 GPU 上保存切换前后的画面，播放时只合成两张纹理。
 
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{
-    self, epaint::Vertex, Color32, Context, Mesh, Painter, Pos2, Rect, TextureHandle,
-    TextureOptions,
-};
+use eframe::egui::{self, Context, Pos2, Rect};
+use egui_glow::CallbackFn;
+use glow::HasContext;
 
+use super::frost::{self, SavedState, Slot};
 use crate::theme;
 
-/// 与 web 端 `setModeWithReveal` 对齐的时长。
 const DURATION: Duration = Duration::from_millis(340);
-/// 圆形边缘的羽化宽度（逻辑点）。
-const FEATHER: f32 = 1.0;
-/// 圆周分段数：大窗口下边缘仍保持平滑，成本只随一帧几何增长。
-const SEGMENTS: usize = 160;
-/// 抓帧异常时的兜底时间：超时后直接完成主题切换，不让界面卡在旧主题。
 const CAPTURE_TIMEOUT: Duration = Duration::from_millis(500);
-const UV_FULL: Rect = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0));
+const BACKGROUND_WAIT: Duration = Duration::from_millis(1200);
+const WAITING: u8 = 0;
+const READY: u8 = 1;
+const FAILED: u8 = 2;
 
-#[derive(Clone)]
-struct PendingCapture {
-    slot: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Old,
+    New,
+    Playing,
 }
 
 #[derive(Clone)]
-enum State {
-    Pending {
-        target_dark: bool,
-        origin: Pos2,
-        rect: Rect,
-        pixels_per_point: f32,
-        started: Instant,
-        capture: PendingCapture,
-    },
-    Animating {
-        target_dark: bool,
-        origin: Pos2,
-        rect: Rect,
-        pixels_per_point: f32,
-        started: Instant,
-        texture: TextureHandle,
-    },
-}
-
-impl State {
-    fn target_dark(&self) -> bool {
-        match self {
-            Self::Pending { target_dark, .. } | Self::Animating { target_dark, .. } => *target_dark,
-        }
-    }
+struct State {
+    target_dark: bool,
+    origin: Pos2,
+    rect: Rect,
+    ppp: f32,
+    stage: Stage,
+    started: Instant,
+    scheduled: bool,
+    // 绘制回调在帧结束后执行，跨帧共享抓取结果。
+    status: Arc<AtomicU8>,
 }
 
 fn state_id() -> egui::Id {
-    egui::Id::unique("tdeeeg_theme_reveal_state_v1")
+    egui::Id::unique("tdeeeg_theme_reveal_state_v2")
 }
 
-/// 开始一次揭示过渡。返回 `false` 表示当前视口不可用，调用方应直接切换。
 pub(crate) fn begin(ctx: &Context, origin: Pos2) -> bool {
     let rect = ctx.viewport_rect();
     if rect.width() < 2.0 || rect.height() < 2.0 {
         return false;
     }
-    let capture = PendingCapture {
-        slot: Arc::new(Mutex::new(None)),
-    };
-    let slot = Arc::clone(&capture.slot);
-    let repaint_ctx = ctx.clone();
-    ctx.request_screenshot(move |image| {
-        if let Ok(mut guard) = slot.lock() {
-            *guard = Some(image);
-        }
-        repaint_ctx.request_repaint();
-    });
-    let state = State::Pending {
+    let state = State {
         target_dark: !theme::is_dark(),
-        origin: clamp_origin(rect, origin),
+        origin: Pos2::new(
+            origin.x.clamp(rect.left(), rect.right()),
+            origin.y.clamp(rect.top(), rect.bottom()),
+        ),
         rect,
-        pixels_per_point: ctx.pixels_per_point(),
+        ppp: ctx.pixels_per_point(),
+        stage: Stage::Old,
         started: Instant::now(),
-        capture,
+        scheduled: false,
+        status: Arc::new(AtomicU8::new(WAITING)),
     };
-    ctx.data_mut(|data| data.insert_temp(state_id(), state));
+    ctx.data_mut(|data| data.insert_temp(state_id(), Some(state)));
     ctx.request_repaint();
     true
 }
 
-/// 取消进行中的过渡并返回原目标主题；迟到的截图回调会写入孤立槽位并被忽略。
 pub(crate) fn cancel(ctx: &Context) -> Option<bool> {
-    let state = ctx.data_mut(|data| {
-        let state = data.get_temp::<State>(state_id());
-        data.remove::<State>(state_id());
-        state
-    });
-    let target_dark = state.as_ref().map(State::target_dark);
+    let state = ctx.data_mut(|data| data.remove_temp::<Option<State>>(state_id()).flatten());
     if state.is_some() {
         ctx.request_repaint();
     }
-    target_dark
+    state.map(|state| state.target_dark)
 }
 
-/// 推进抓帧状态。返回 `Some(target_dark)` 时调用方应立即应用目标主题；
-/// 若快照已就绪，本函数同时把状态切到动画阶段。
+/// 在绘制前推进状态。只有旧画面抓取结束后才切换主题。
 pub(crate) fn poll(ctx: &Context) -> Option<bool> {
-    let state = ctx.data(|data| data.get_temp::<State>(state_id()))?;
-    match state {
-        State::Pending {
-            target_dark,
-            origin,
-            rect,
-            pixels_per_point,
-            started,
-            capture,
-        } => {
-            let image = capture.slot.lock().ok().and_then(|guard| guard.clone());
-            let ppp_changed = (ctx.pixels_per_point() - pixels_per_point).abs() > 0.01;
-            if ppp_changed || started.elapsed() >= CAPTURE_TIMEOUT {
-                let _ = cancel(ctx);
-                return Some(target_dark);
-            }
-            if let Some(image) = image.filter(|image| image.width() > 0 && image.height() > 0) {
-                let texture =
-                    ctx.load_texture("tdeeeg_theme_reveal_old", image, TextureOptions::LINEAR);
-                let state = State::Animating {
-                    target_dark,
-                    origin,
-                    rect,
-                    pixels_per_point: ctx.pixels_per_point(),
-                    started: Instant::now(),
-                    texture,
-                };
-                ctx.data_mut(|data| data.insert_temp(state_id(), state));
-                ctx.request_repaint();
-                return Some(target_dark);
-            }
-            ctx.request_repaint_after(Duration::from_millis(50));
-            None
+    let rect = ctx.viewport_rect();
+    let ppp = ctx.pixels_per_point();
+    let (target, repaint) = ctx.data_mut(|data| {
+        let slot = data.get_temp_mut_or_insert_with(state_id(), || None::<State>);
+        let Some(state) = slot.as_mut() else {
+            return (None, false);
+        };
+        let resized = rect != state.rect || (ppp - state.ppp).abs() > 0.01;
+        let status = state.status.load(Ordering::Acquire);
+        if resized
+            || status == FAILED
+            || (state.stage == Stage::Old && state.started.elapsed() >= CAPTURE_TIMEOUT)
+            || (state.stage == Stage::New
+                && state.started.elapsed() >= BACKGROUND_WAIT + CAPTURE_TIMEOUT)
+        {
+            let target = (state.stage == Stage::Old).then_some(state.target_dark);
+            *slot = None;
+            return (target, false);
         }
-        State::Animating { .. } => None,
+        match state.stage {
+            Stage::Old if status == READY => {
+                state.stage = Stage::New;
+                state.started = Instant::now();
+                state.scheduled = false;
+                state.status = Arc::new(AtomicU8::new(WAITING));
+                (Some(state.target_dark), true)
+            }
+            Stage::New if status == READY => {
+                state.stage = Stage::Playing;
+                state.started = Instant::now();
+                (None, true)
+            }
+            Stage::Playing if state.started.elapsed() >= DURATION => {
+                *slot = None;
+                (None, false)
+            }
+            _ => (None, true),
+        }
+    });
+    if repaint {
+        ctx.request_repaint();
     }
+    target
 }
 
-/// 在整帧绘制完成后提交旧主题快照的圆形蒙版。
+/// 播放期间跳过页面布局、贴纸和毛玻璃绘制。
+pub(crate) fn is_playing(ctx: &Context) -> bool {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_insert_with(state_id(), || None::<State>)
+            .as_ref()
+            .is_some_and(|state| state.stage == Stage::Playing)
+    })
+}
+
+enum Draw {
+    Capture(Stage, Arc<AtomicU8>),
+    Hold,
+    Play {
+        center: [f32; 2],
+        radius: f32,
+        dark: bool,
+    },
+}
+
+/// 在页面和浮层之后提交抓取或合成回调。
 pub(crate) fn paint(ctx: &Context) {
-    let Some(state) = ctx.data(|data| data.get_temp::<State>(state_id())) else {
-        return;
-    };
-    let State::Animating {
-        target_dark,
-        origin,
-        rect,
-        pixels_per_point,
-        started,
-        texture,
-    } = state
-    else {
-        ctx.request_repaint_after(Duration::from_millis(50));
-        return;
-    };
-    if ctx.viewport_rect() != rect || (ctx.pixels_per_point() - pixels_per_point).abs() > 0.01 {
-        let _ = cancel(ctx);
-        return;
-    }
-    let progress = (started.elapsed().as_secs_f32() / DURATION.as_secs_f32()).clamp(0.0, 1.0);
-    if progress >= 1.0 {
-        let _ = cancel(ctx);
-        return;
-    }
-    let eased = ease_reveal(progress);
-    let max_r = farthest_corner(rect, origin) + 2.0;
-    let radius = reveal_radius(max_r, eased, target_dark);
-    let layer = egui::LayerId::new(
+    let background_pending = crate::ui::components::chat_background::background_pending(ctx);
+    let command = ctx.data_mut(|data| {
+        let state = data
+            .get_temp_mut_or_insert_with(state_id(), || None::<State>)
+            .as_mut()?;
+        if state.stage == Stage::Playing {
+            let scale = state.ppp;
+            let center = [
+                (state.origin.x - state.rect.left()) * scale,
+                (state.rect.bottom() - state.origin.y) * scale,
+            ];
+            let max_r = farthest_corner(state.rect, state.origin) * scale + 2.0;
+            let progress = state.started.elapsed().as_secs_f32() / DURATION.as_secs_f32();
+            return Some(Draw::Play {
+                center,
+                radius: reveal_radius(max_r, ease_reveal(progress), state.target_dark),
+                dark: state.target_dark,
+            });
+        }
+        if state.scheduled {
+            return None;
+        }
+        if state.stage == Stage::New
+            && background_pending
+            && state.started.elapsed() < BACKGROUND_WAIT
+        {
+            return Some(Draw::Hold);
+        }
+        state.scheduled = true;
+        // 回调要在本帧 GPU 绘制时写回抓取结果。
+        Some(Draw::Capture(state.stage, Arc::clone(&state.status)))
+    });
+    let Some(command) = command else { return };
+    let callback = CallbackFn::new(move |info, painter| {
+        let gl = painter.gl();
+        match &command {
+            Draw::Capture(stage, status) => {
+                let result = GPU.with(|cell| {
+                    let Ok(mut gpu) = cell.try_borrow_mut() else {
+                        return Err("GPU busy".to_owned());
+                    };
+                    if gpu.is_none() {
+                        *gpu = Some(Gpu::new(gl)?);
+                    }
+                    let Some(gpu) = gpu.as_mut() else {
+                        return Err("GPU unavailable".to_owned());
+                    };
+                    gpu.capture(gl, info.screen_size_px, *stage)?;
+                    if *stage == Stage::New {
+                        // 预热帧先抓新画面，再显示旧画面，避免整窗提前闪到新主题。
+                        gpu.draw(gl, info.screen_size_px, None);
+                    }
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    eprintln!("[theme-reveal] 抓帧失败：{error}");
+                    status.store(FAILED, Ordering::Release);
+                } else {
+                    status.store(READY, Ordering::Release);
+                }
+            }
+            Draw::Hold => GPU.with(|cell| {
+                if let Ok(gpu) = cell.try_borrow() {
+                    if let Some(gpu) = gpu.as_ref() {
+                        gpu.draw(gl, info.screen_size_px, None);
+                    }
+                }
+            }),
+            Draw::Play {
+                center,
+                radius,
+                dark,
+            } => GPU.with(|cell| {
+                if let Ok(gpu) = cell.try_borrow() {
+                    if let Some(gpu) = gpu.as_ref() {
+                        gpu.draw(gl, info.screen_size_px, Some((*center, *radius, *dark)));
+                    }
+                }
+            }),
+        }
+    });
+    ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
         egui::Id::unique("tdeeeg_theme_reveal_layer"),
-    );
-    let painter = ctx.layer_painter(layer).with_clip_rect(rect);
-    if target_dark {
-        paint_outside(&painter, rect, &texture, origin, radius, max_r);
-    } else {
-        paint_inside(&painter, rect, &texture, origin, radius, max_r);
+    ))
+    .add(egui::Shape::Callback(egui::PaintCallback {
+        rect: ctx.viewport_rect(),
+        callback: Arc::new(callback),
+    }));
+}
+
+thread_local! {
+    static GPU: RefCell<Option<Gpu>> = const { RefCell::new(None) };
+}
+
+struct Gpu {
+    program: glow::Program,
+    vao: glow::VertexArray,
+    old: Option<(Slot, [u32; 2])>,
+    new: Option<(Slot, [u32; 2])>,
+}
+
+// 直接混合预乘 RGBA，并覆盖 framebuffer，保留窗口透明区域的 alpha。
+const FRAGMENT: &str = r#"
+in vec2 v_uv;
+out vec4 frag;
+uniform sampler2D u_old;
+uniform sampler2D u_new;
+uniform vec2 u_center;
+uniform float u_radius;
+uniform int u_dark;
+void main() {
+    float d = distance(gl_FragCoord.xy, u_center);
+    float outside = smoothstep(u_radius - 0.5, u_radius + 0.5, d);
+    float old_weight = u_dark == 1 ? outside : 1.0 - outside;
+    frag = mix(texture(u_new, v_uv), texture(u_old, v_uv), old_weight);
+}
+"#;
+
+impl Gpu {
+    fn new(gl: &glow::Context) -> Result<Self, String> {
+        let program = frost::compile_program(gl, FRAGMENT)?;
+        let vao = match unsafe { gl.create_vertex_array() } {
+            Ok(vao) => vao,
+            Err(error) => {
+                unsafe { gl.delete_program(program) };
+                return Err(format!("VAO: {error}"));
+            }
+        };
+        Ok(Self {
+            program,
+            vao,
+            old: None,
+            new: None,
+        })
     }
-    ctx.request_repaint();
+
+    fn capture(&mut self, gl: &glow::Context, size: [u32; 2], stage: Stage) -> Result<(), String> {
+        if size[0] < 2 || size[1] < 2 {
+            return Err("视口不可用".to_owned());
+        }
+        let saved = SavedState::capture(gl);
+        let slot = if stage == Stage::Old {
+            &mut self.old
+        } else {
+            &mut self.new
+        };
+        let result = (|| {
+            if slot.as_ref().is_none_or(|(_, previous)| *previous != size) {
+                if let Some((previous, _)) = slot.take() {
+                    frost::destroy_slot(gl, previous);
+                }
+                *slot = Some((frost::create_slot(gl, size, false)?, size));
+            }
+            if let Some((slot, _)) = slot.as_ref() {
+                unsafe {
+                    gl.disable(glow::SCISSOR_TEST);
+                    gl.bind_framebuffer(glow::READ_FRAMEBUFFER, saved.draw_fb);
+                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(slot.fbo));
+                    gl.blit_framebuffer(
+                        0,
+                        0,
+                        size[0] as i32,
+                        size[1] as i32,
+                        0,
+                        0,
+                        size[0] as i32,
+                        size[1] as i32,
+                        glow::COLOR_BUFFER_BIT,
+                        glow::NEAREST,
+                    );
+                }
+            }
+            Ok(())
+        })();
+        saved.restore(gl);
+        result
+    }
+
+    fn draw(&self, gl: &glow::Context, size: [u32; 2], reveal: Option<([f32; 2], f32, bool)>) {
+        let Some((old, old_size)) = &self.old else {
+            return;
+        };
+        let (new, new_size) = if reveal.is_some() {
+            let Some(snapshot) = &self.new else { return };
+            (&snapshot.0, &snapshot.1)
+        } else {
+            (old, old_size)
+        };
+        if *old_size != size || *new_size != size {
+            return;
+        }
+        let (center, radius, dark) = reveal.unwrap_or(([0.0, 0.0], 0.0, false));
+        let saved = SavedState::capture(gl);
+        unsafe {
+            gl.active_texture(glow::TEXTURE1);
+            let previous_unit1 = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
+            gl.bind_texture(glow::TEXTURE_2D, Some(new.tex));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(old.tex));
+            gl.disable(glow::BLEND);
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.viewport(0, 0, size[0] as i32, size[1] as i32);
+            gl.use_program(Some(self.program));
+            gl.bind_vertex_array(Some(self.vao));
+            gl.uniform_1_i32(gl.get_uniform_location(self.program, "u_old").as_ref(), 0);
+            gl.uniform_1_i32(gl.get_uniform_location(self.program, "u_new").as_ref(), 1);
+            gl.uniform_2_f32(
+                gl.get_uniform_location(self.program, "u_center").as_ref(),
+                center[0],
+                center[1],
+            );
+            gl.uniform_1_f32(
+                gl.get_uniform_location(self.program, "u_radius").as_ref(),
+                radius,
+            );
+            gl.uniform_1_i32(
+                gl.get_uniform_location(self.program, "u_dark").as_ref(),
+                i32::from(dark),
+            );
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, previous_unit1);
+        }
+        saved.restore(gl);
+    }
+}
+
+pub(crate) fn destroy(gl: &glow::Context) {
+    GPU.with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            if let Some(gpu) = slot.take() {
+                for (texture, _) in [gpu.old, gpu.new].into_iter().flatten() {
+                    frost::destroy_slot(gl, texture);
+                }
+                unsafe {
+                    gl.delete_program(gpu.program);
+                    gl.delete_vertex_array(gpu.vao);
+                }
+            }
+        }
+    });
 }
 
 fn reveal_radius(max_r: f32, eased: f32, target_dark: bool) -> f32 {
@@ -198,13 +393,6 @@ fn reveal_radius(max_r: f32, eased: f32, target_dark: bool) -> f32 {
     } else {
         max_r * (1.0 - eased)
     }
-}
-
-fn clamp_origin(rect: Rect, origin: Pos2) -> Pos2 {
-    Pos2::new(
-        origin.x.clamp(rect.left(), rect.right()),
-        origin.y.clamp(rect.top(), rect.bottom()),
-    )
 }
 
 fn farthest_corner(rect: Rect, origin: Pos2) -> f32 {
@@ -216,20 +404,15 @@ fn farthest_corner(rect: Rect, origin: Pos2) -> f32 {
     ]
     .into_iter()
     .map(|corner| corner.distance(origin))
-    .fold(0.0_f32, f32::max)
+    .fold(0.0, f32::max)
 }
 
-/// `cubic-bezier(0.22, 0.61, 0.36, 1)`，与 web 端 View Transitions 一致。
 fn ease_reveal(progress: f32) -> f32 {
     let x = progress.clamp(0.0, 1.0);
-    if x <= 0.0 {
-        return 0.0;
+    if x <= 0.0 || x >= 1.0 {
+        return x;
     }
-    if x >= 1.0 {
-        return 1.0;
-    }
-    let mut low = 0.0;
-    let mut high = 1.0;
+    let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..20 {
         let mid = (low + high) * 0.5;
         if cubic_bezier(mid, 0.22, 0.36) < x {
@@ -244,119 +427,6 @@ fn ease_reveal(progress: f32) -> f32 {
 fn cubic_bezier(t: f32, p1: f32, p2: f32) -> f32 {
     let u = 1.0 - t;
     3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
-}
-
-fn paint_full(painter: &Painter, rect: Rect, texture: &TextureHandle) {
-    painter.image(texture.id(), rect, UV_FULL, Color32::WHITE);
-}
-
-fn paint_inside(
-    painter: &Painter,
-    rect: Rect,
-    texture: &TextureHandle,
-    center: Pos2,
-    radius: f32,
-    max_r: f32,
-) {
-    if radius <= 0.1 {
-        return;
-    }
-    if radius >= max_r - 0.5 {
-        paint_full(painter, rect, texture);
-        return;
-    }
-    let mut mesh = Mesh::with_texture(texture.id());
-    let center_index = mesh.vertices.len() as u32;
-    mesh.vertices
-        .push(textured_vertex(center, rect, Color32::WHITE));
-    let inner_r = (radius - FEATHER).max(0.0);
-    let outer_index = add_ring(
-        &mut mesh,
-        center,
-        rect,
-        radius,
-        Color32::from_white_alpha(0),
-    );
-    if inner_r > 0.01 {
-        let inner_index = add_ring(&mut mesh, center, rect, inner_r, Color32::WHITE);
-        for i in 0..SEGMENTS as u32 {
-            mesh.add_triangle(center_index, inner_index + i, inner_index + i + 1);
-        }
-        add_ring_quads(&mut mesh, inner_index, outer_index);
-    } else {
-        for i in 0..SEGMENTS as u32 {
-            mesh.add_triangle(center_index, outer_index + i, outer_index + i + 1);
-        }
-    }
-    painter.add(egui::Shape::mesh(mesh));
-}
-
-fn paint_outside(
-    painter: &Painter,
-    rect: Rect,
-    texture: &TextureHandle,
-    center: Pos2,
-    radius: f32,
-    max_r: f32,
-) {
-    if radius <= 0.1 {
-        paint_full(painter, rect, texture);
-        return;
-    }
-    if radius >= max_r - 0.5 {
-        return;
-    }
-    let inner_r = (radius - FEATHER * 0.5).max(0.0);
-    let opaque_r = (radius + FEATHER * 0.5).min(max_r);
-    let mut mesh = Mesh::with_texture(texture.id());
-    let inner_index = add_ring(
-        &mut mesh,
-        center,
-        rect,
-        inner_r,
-        Color32::from_white_alpha(0),
-    );
-    let opaque_index = add_ring(&mut mesh, center, rect, opaque_r, Color32::WHITE);
-    if opaque_r - inner_r > 0.01 {
-        add_ring_quads(&mut mesh, inner_index, opaque_index);
-    }
-    if max_r - opaque_r > 0.01 {
-        let outer_index = add_ring(&mut mesh, center, rect, max_r, Color32::WHITE);
-        add_ring_quads(&mut mesh, opaque_index, outer_index);
-    }
-    painter.add(egui::Shape::mesh(mesh));
-}
-
-fn add_ring(mesh: &mut Mesh, center: Pos2, rect: Rect, radius: f32, color: Color32) -> u32 {
-    let start = mesh.vertices.len() as u32;
-    for index in 0..=SEGMENTS {
-        let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
-        let pos = center + egui::vec2(angle.cos(), angle.sin()) * radius;
-        mesh.vertices.push(textured_vertex(pos, rect, color));
-    }
-    start
-}
-
-fn add_ring_quads(mesh: &mut Mesh, inner: u32, outer: u32) {
-    for index in 0..SEGMENTS as u32 {
-        let a = inner + index;
-        let b = a + 1;
-        let c = outer + index;
-        let d = c + 1;
-        mesh.add_triangle(a, c, b);
-        mesh.add_triangle(b, c, d);
-    }
-}
-
-fn textured_vertex(pos: Pos2, rect: Rect, color: Color32) -> Vertex {
-    Vertex {
-        pos,
-        uv: Pos2::new(
-            (pos.x - rect.left()) / rect.width(),
-            (pos.y - rect.top()) / rect.height(),
-        ),
-        color,
-    }
 }
 
 #[cfg(test)]
@@ -385,17 +455,17 @@ mod tests {
     #[test]
     fn cancel_returns_pending_target_for_repeat_click() {
         let ctx = Context::default();
-        let state = State::Pending {
+        let state = State {
             target_dark: true,
             origin: Pos2::ZERO,
             rect: Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 100.0)),
-            pixels_per_point: 1.0,
+            ppp: 1.0,
+            stage: Stage::Old,
             started: Instant::now(),
-            capture: PendingCapture {
-                slot: Arc::new(Mutex::new(None)),
-            },
+            scheduled: false,
+            status: Arc::new(AtomicU8::new(WAITING)),
         };
-        ctx.data_mut(|data| data.insert_temp(state_id(), state));
+        ctx.data_mut(|data| data.insert_temp(state_id(), Some(state)));
         assert_eq!(cancel(&ctx), Some(true));
         assert_eq!(cancel(&ctx), None);
     }

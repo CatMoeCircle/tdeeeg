@@ -190,9 +190,6 @@ impl App {
         // 真正开始的时间去扣已耗时。如果在 App::ui 中段才取基准，帧前半段的耗时仍会
         // 累加进下一帧周期，攒够一个 vsync 就整帧丢掉（安卓 60Hz 实测 ~54fps）。
         let frame_started = std::time::Instant::now();
-        if let Some(target_dark) = crate::ui::layout::theme_reveal::poll(ui.ctx()) {
-            self.set_theme_dark(ui.ctx(), target_dark);
-        }
         // 页面转场期间不再实时画可交互页面：等待帧抓旧页 UI（背景固定），预热帧抓新页
         // UI，播放帧只回放两张 UI 快照。若导航动作在本帧中途才发起，本帧仍按普通
         // 页面绘制，下一帧再进入该模式。
@@ -1154,6 +1151,22 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if let Some(target_dark) = crate::ui::layout::theme_reveal::poll(ui.ctx()) {
+            self.set_theme_dark(ui.ctx(), target_dark);
+        }
+        if crate::ui::layout::theme_reveal::is_playing(ui.ctx()) {
+            // 新输入立即结束回放，让本帧恢复正常的控件命中与动作分发。
+            if ui
+                .ctx()
+                .input(|input| input.pointer.any_pressed() || !input.events.is_empty())
+            {
+                let _ = crate::ui::layout::theme_reveal::cancel(ui.ctx());
+            } else {
+                crate::ui::layout::theme_reveal::paint(ui.ctx());
+                crate::ui::layout::window_corners::paint(ui.ctx());
+                return;
+            }
+        }
         // Android 输入法桥：Kotlin InputConnection 提交的文本 / 预编辑 / 退格在绘制前
         // 注入本帧 egui 输入，页面里的 TextEdit 才能收到（桌面 no-op）。
         crate::app_lifecycle::inject_android_ime_events(ui.ctx());
@@ -1253,6 +1266,7 @@ impl eframe::App for App {
         // GL 资源必须在上下文仍 current 时释放（crate 的 teardown 契约）
         if let Some(gl) = gl {
             self.frost.destroy(gl);
+            crate::ui::layout::theme_reveal::destroy(gl);
             self.bottom_nav_glass.destroy(gl);
             crate::ui::layout::window_corners::destroy(gl);
             // 3D 钻石渲染器（thread_local 缓存）也必须在上下文仍 current 时释放
