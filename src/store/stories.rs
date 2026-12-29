@@ -94,6 +94,54 @@ impl StoryMediaFile {
     }
 }
 
+/// 故事贴纸区域的位置：中心点 + 宽高都用百分比（0..100）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StoryAreaPosition {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub rotation: f32,
+    pub corner_radius: f32,
+}
+
+/// 故事贴纸区域的类型：只保留可交互的消息 / 链接两类，其余按 Other 忽略。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoryAreaKind {
+    /// 指向某条消息（点击跳转到对应会话并定位消息）。
+    Message { chat_id: i64, message_id: i64 },
+    /// 外部链接（点击打开）。
+    Link { url: String },
+    Other,
+}
+
+/// 区域目标的展示信息（App 从 chats / users 表补全）。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StoryAreaTarget {
+    pub title: String,
+    pub accent: u8,
+    pub photo: Option<AvatarPhoto>,
+    pub is_channel: bool,
+}
+
+/// 故事上的一个可点击区域（TDLib `storyArea`）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoryArea {
+    pub position: StoryAreaPosition,
+    pub kind: StoryAreaKind,
+    /// 区域目标会话的标题 / 头像（App 回填；未解析时为空）。
+    pub target: StoryAreaTarget,
+}
+
+/// 转帖来源（`repost_info.origin`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoryOrigin {
+    /// 原故事属于某个公开会话（`storyOriginPublicStory`）。
+    PublicStory { chat_id: i64, story_id: i32 },
+    /// 原作者匿名（`storyOriginHiddenUser`）。
+    HiddenUser(String),
+}
+
 /// 一条完整故事（播放器条目）。
 #[derive(Debug, Clone, Default)]
 pub struct StoryItem {
@@ -135,6 +183,61 @@ pub struct StoryItem {
     pub gradient: u8,
     /// TDLib 侧标记的故事是否已过期（getStory 回包可能带该字段；老版本缺失按 false）。
     pub is_expired: bool,
+    /// 文案实体（`caption.entities`）：话题 / 链接 / 提及 / 粗斜体等。
+    pub caption_entities: Vec<crate::store::message::TextEntity>,
+    /// 故事上的可点击区域（消息 / 链接贴纸）。
+    pub areas: Vec<StoryArea>,
+    /// 转帖来源（`repost_info.origin`）。
+    pub origin: Option<StoryOrigin>,
+    /// 转帖来源会话的展示信息（App 回填）。
+    pub origin_target: StoryAreaTarget,
+    /// 是否已发布到会话主页（`is_posted_to_chat_page`）。
+    pub is_posted_to_chat_page: bool,
+    /// 是否允许转发（`can_be_forwarded`）。
+    pub can_be_forwarded: bool,
+    /// 是否允许切换「发布到主页」（`can_toggle_is_posted_to_chat_page`）。
+    pub can_toggle_posted: bool,
+}
+
+impl StoryItem {
+    /// 该故事里需要解析展示信息的会话 id（区域消息的会话 / 转帖来源会话）。
+    pub fn area_chat_ids(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> = self.area_target_chat_ids();
+        if let Some(StoryOrigin::PublicStory { chat_id, .. }) = &self.origin {
+            if *chat_id != 0 {
+                ids.push(*chat_id);
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    fn area_target_chat_ids(&self) -> Vec<i64> {
+        self.areas
+            .iter()
+            .filter_map(|area| match &area.kind {
+                StoryAreaKind::Message { chat_id, .. } if *chat_id != 0 => Some(*chat_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// 把会话表解析出的展示信息写进区域 / 转帖来源（卡片与播放器共用）。
+    pub fn fill_area_targets(&mut self, targets: &HashMap<i64, StoryAreaTarget>) {
+        for area in &mut self.areas {
+            if let StoryAreaKind::Message { chat_id, .. } = &area.kind {
+                if let Some(target) = targets.get(chat_id) {
+                    area.target = target.clone();
+                }
+            }
+        }
+        if let Some(StoryOrigin::PublicStory { chat_id, .. }) = &self.origin {
+            if let Some(target) = targets.get(chat_id) {
+                self.origin_target = target.clone();
+            }
+        }
+    }
 }
 
 /// 消息里 `messageStory` 卡片的拉取状态。
@@ -281,6 +384,28 @@ impl StoryItem {
                 .get("is_expired")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            caption_entities: crate::store::message::text_entities_from_json(
+                value.pointer("/caption/entities"),
+            ),
+            areas: parse_story_areas(value.get("areas")),
+            origin: parse_story_origin(
+                value
+                    .pointer("/repost_info/origin")
+                    .unwrap_or(&Value::Null),
+            ),
+            origin_target: StoryAreaTarget::default(),
+            is_posted_to_chat_page: value
+                .get("is_posted_to_chat_page")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_be_forwarded: value
+                .get("can_be_forwarded")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            can_toggle_posted: value
+                .get("can_toggle_is_posted_to_chat_page")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
     }
 
@@ -308,6 +433,13 @@ impl StoryItem {
             reaction_count: 0,
             gradient: tile.gradient,
             is_expired: false,
+            caption_entities: Vec::new(),
+            areas: Vec::new(),
+            origin: None,
+            origin_target: StoryAreaTarget::default(),
+            is_posted_to_chat_page: false,
+            can_be_forwarded: false,
+            can_toggle_posted: false,
         }
     }
 }
@@ -800,6 +932,74 @@ fn int_field_at(value: &Value, pointer: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// 解析故事贴纸区域数组（`story.areas`）。
+fn parse_story_areas(value: Option<&Value>) -> Vec<StoryArea> {
+    let Some(list) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|raw| {
+            let pos = raw.get("position")?;
+            let float = |key: &str| {
+                pos.get(key)
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0) as f32
+            };
+            let kind_raw = raw.get("type")?;
+            let kind = match kind_raw.get("@type").and_then(Value::as_str) {
+                Some("storyAreaTypeMessage") => StoryAreaKind::Message {
+                    chat_id: int_field(kind_raw, "chat_id").unwrap_or(0),
+                    message_id: int_field(kind_raw, "message_id").unwrap_or(0),
+                },
+                Some("storyAreaTypeLink") => {
+                    let url = kind_raw
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned();
+                    if url.is_empty() {
+                        StoryAreaKind::Other
+                    } else {
+                        StoryAreaKind::Link { url }
+                    }
+                }
+                _ => StoryAreaKind::Other,
+            };
+            Some(StoryArea {
+                position: StoryAreaPosition {
+                    x: float("x_percentage"),
+                    y: float("y_percentage"),
+                    width: float("width_percentage"),
+                    height: float("height_percentage"),
+                    rotation: float("rotation_angle"),
+                    corner_radius: float("corner_radius_percentage"),
+                },
+                kind,
+                target: StoryAreaTarget::default(),
+            })
+        })
+        .collect()
+}
+
+/// 解析转帖来源（`repost_info.origin`）。
+fn parse_story_origin(value: &Value) -> Option<StoryOrigin> {
+    match value.get("@type").and_then(Value::as_str)? {
+        "storyOriginPublicStory" => Some(StoryOrigin::PublicStory {
+            chat_id: int_field(value, "chat_id").unwrap_or(0),
+            story_id: int_field(value, "story_id").unwrap_or(0) as i32,
+        }),
+        "storyOriginHiddenUser" => Some(StoryOrigin::HiddenUser(
+            value
+                .get("poster_name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        _ => None,
+    }
+}
+
 /// 故事相对时间：
 /// 刚刚 / 12m / 5h / 3d / 2w / 4mo / 1y。
 pub fn story_relative_time(unix_seconds: i64) -> String {
@@ -1139,6 +1339,13 @@ fn demo_items(seed: DemoStoryChat, now: i64) -> Vec<StoryItem> {
                 animation: false,
                 gradient: ((seed.chat_id as usize + index * 3) % 7) as u8,
                 is_expired: false,
+                caption_entities: Vec::new(),
+                areas: Vec::new(),
+                origin: None,
+                origin_target: StoryAreaTarget::default(),
+                is_posted_to_chat_page: false,
+                can_be_forwarded: false,
+                can_toggle_posted: false,
             }
         })
         .collect()
