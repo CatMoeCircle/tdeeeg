@@ -101,9 +101,19 @@ pub fn decode(path: &std::path::Path, side: u32) -> Option<DecodedFrames> {
     }
     // 与视频查看器同一条「硬解优先、失败退软解」路径（Windows D3D11VA / Android
     // MediaCodec 只解码到内存，不做 Surface 直出——头像没有 Surface）。
-    session.codec = ffmpeg_decoder::open_decoder(params).ok()?.0;
+    let (codec, hardware) = ffmpeg_decoder::open_decoder(params).ok()?;
+    session.codec = codec;
+    session.hardware = hardware;
     if session.codec.is_null() {
         return None;
+    }
+    // 硬解协商出的帧落在显存里（hw_frames_ctx 非空），sws_scale 不认这种格式；
+    // 下载缓冲跟查看器播放器同一模式提前分配好，见 convert_frame → ensure_software_frame。
+    if session.hardware {
+        session.sw_frame = unsafe { sys::av_frame_alloc() };
+        if session.sw_frame.is_null() {
+            return None;
+        }
     }
     unsafe {
         (*session.codec).pkt_timebase = time_base;
@@ -190,6 +200,11 @@ struct Session {
     sws: SwsContext,
     /// 缩放目标尺寸（等比放大到短边 = 画布边长，再在 CPU 侧居中裁出正方形）。
     scale: Option<(u32, u32)>,
+    /// `open_decoder` 协商出的是否硬解；硬解帧要先转到 `sw_frame` 才能喂 `sws_scale`
+    /// （同 `ffmpeg_player.rs::VideoDecoder` 的模式，见 `ensure_software_frame`）。
+    hardware: bool,
+    /// 硬解帧下载缓冲（`av_hwframe_transfer_data` 目标），仅硬解时分配。
+    sw_frame: *mut sys::AVFrame,
 }
 
 impl Default for Session {
@@ -201,6 +216,8 @@ impl Default for Session {
             frame: ptr::null_mut(),
             sws: SwsContext::new(),
             scale: None,
+            hardware: false,
+            sw_frame: ptr::null_mut(),
         }
     }
 }
@@ -208,6 +225,9 @@ impl Default for Session {
 impl Drop for Session {
     fn drop(&mut self) {
         unsafe {
+            if !self.sw_frame.is_null() {
+                sys::av_frame_free(&mut self.sw_frame);
+            }
             if !self.frame.is_null() {
                 sys::av_frame_free(&mut self.frame);
             }
@@ -285,6 +305,37 @@ fn receive_frames(
     }
 }
 
+/// 硬解帧在显存里时先下载到系统内存；下载缓冲 `session.sw_frame` 由本会话独占。
+///
+/// 与 `ffmpeg_player.rs::VideoDecoder::ensure_software_frame` 同一模式：硬解协商出的
+/// hw_frames_ctx 非空的帧不能直接喂给 sws_scale（会报「不支持该像素格式」类错误），
+/// 必须先 av_hwframe_transfer_data 转成系统内存里的软件帧。
+fn ensure_software_frame(
+    session: &mut Session,
+    frame: *mut sys::AVFrame,
+) -> Result<*mut sys::AVFrame, String> {
+    if frame.is_null() {
+        return Err("解码帧为空".to_string());
+    }
+    if session.hardware && unsafe { !(*frame).hw_frames_ctx.is_null() } {
+        if session.sw_frame.is_null() {
+            return Err("硬解帧下载缓冲未分配".to_string());
+        }
+        unsafe {
+            sys::av_frame_unref(session.sw_frame);
+            let rc = sys::av_hwframe_transfer_data(session.sw_frame, frame, 0);
+            if rc < 0 {
+                return Err(format!(
+                    "硬解帧下载失败：{}",
+                    ffmpeg_decoder::error_text(rc)
+                ));
+            }
+        }
+        return Ok(session.sw_frame);
+    }
+    Ok(frame)
+}
+
 /// 一帧 AVFrame → 缩放到 `side × side` 的 RGBA（等比 cover 裁切，不拉伸）。
 fn convert_frame(
     session: &mut Session,
@@ -297,16 +348,24 @@ fn convert_frame(
     if src_w <= 0 || src_h <= 0 {
         return false;
     }
-    let (scaled_w, scaled_h) = *session
-        .scale
-        .get_or_insert_with(|| cover_scale(src_w, src_h, side));
-    let scaled = match ffmpeg_decoder::frame_to_rgba(frame, &mut session.sws, scaled_w, scaled_h) {
-        Ok(pixels) => pixels,
+    let scale_source = match ensure_software_frame(session, frame) {
+        Ok(f) => f,
         Err(reason) => {
             trace(&reason);
             return false;
         }
     };
+    let (scaled_w, scaled_h) = *session
+        .scale
+        .get_or_insert_with(|| cover_scale(src_w, src_h, side));
+    let scaled =
+        match ffmpeg_decoder::frame_to_rgba(scale_source, &mut session.sws, scaled_w, scaled_h) {
+            Ok(pixels) => pixels,
+            Err(reason) => {
+                trace(&reason);
+                return false;
+            }
+        };
     // 中间裁出正方形：等比缩放的短边已等于 side，两个方向上多出来的部分居中丢掉。
     let left = (scaled_w as usize - side as usize) / 2;
     let top = (scaled_h as usize - side as usize) / 2;
