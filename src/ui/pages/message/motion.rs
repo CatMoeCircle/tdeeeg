@@ -1,8 +1,9 @@
-//! 消息出现 / 消失动效（参考 Unigram）。
+//! 消息出现 / 消失动效。
 //!
-//! - 新消息：整段可见行按新行高度上推，默认 250ms；自己刚发出的文本 / 骰子
-//!   走 Unigram 的 sendout 节奏（500ms，首段几乎透明，随后与上推一起落位）。
-//! - 删除消息：Unigram 的 message dust。出站气泡向右吹散、入站向左；左侧先起波，
+//! - 新消息：正在贴底跟随时，整段可见行按新行高度上推，默认 250ms；自己刚发出的
+//!   文本 / 骰子走 sendout 节奏（500ms，首段几乎透明，随后与上推一起落位）。
+//!   在历史位置阅读时收到新消息不播上推，当前视口保持不动。
+//! - 删除消息：尘埃散开效果。出站气泡向右吹散、入站向左；左侧先起波，
 //!   260ms 扫过整条消息，每层再漂移 448~728ms。这里不截 GPU 快照，改为按气泡矩形
 //!   生成同样的确定性粒子（同样的扫描延迟、72/-28 漂移、随机速度 / 摆动 / 收缩 / 淡出）。
 //!
@@ -12,13 +13,13 @@ use eframe::egui::{self, Color32, Painter, Pos2, Rect, Vec2};
 
 use crate::store::message::{MessageContent, MessageView, SendingState};
 
-/// Unigram ChatView: 普通新增行的 Offset.Y 动画时长（毫秒）。
+/// 普通新增行的纵向推移动画时长（毫秒）。
 pub(super) const ENTER_PUSH_SECS: f32 = 0.25;
-/// Unigram ChatView: 本地待发消息 sendout 的 outer 时长（毫秒）。
+/// 本地待发消息 sendout 的外层动画时长（毫秒）。
 pub(super) const ENTER_SEND_OUT_SECS: f32 = 0.50;
-/// Unigram CompositionDustParticles / Layers: 扫描波从气泡一端到另一端。
+/// 尘埃扫描波从气泡一端扫到另一端。
 pub(super) const DUST_SWEEP_SECS: f32 = 0.26;
-/// Unigram CompositionDustParticles / Layers: 单层 / 单粒子的基准漂移时长。
+/// 单层 / 单粒子的基准漂移时长。
 pub(super) const DUST_LAYER_SECS: f32 = 0.56;
 /// 单层最长寿命倍率（StretchMin 0.8 + StretchRange 0.5）。
 const DUST_STRETCH_MAX: f32 = 1.3;
@@ -34,16 +35,16 @@ const DUST_SPEED_MIN: f32 = 0.45;
 const DUST_SPEED_RANGE: f32 = 1.3;
 const DUST_SCALE_MIN: f32 = 0.72;
 const DUST_SCALE_RANGE: f32 = 0.62;
-/// 自制合成粒子上限；Unigram 的粒子版是 800，这里减少绘制调用但保持同样密度感。
+/// 合成粒子上限；减少绘制调用同时保持足够的密度感。
 const DUST_MAX_PARTICLES: f32 = 420.0;
 const DUST_MIN_STEP: f32 = 4.0;
 
 /// 新消息入场种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EnterKind {
-    /// 普通新增消息：与 Unigram 的列表偏移一致，向上滑入。
+    /// 普通新增消息：按列表偏移向上滑入。
     Push,
-    /// 本地待发文本 / 骰子：Unigram 的 sendout，稍慢并带淡入。
+    /// 本地待发文本 / 骰子：sendout，稍慢并带淡入。
     SendOut,
 }
 
@@ -53,7 +54,8 @@ pub(super) struct EnterAnim {
     pub start: f64,
     pub duration: f32,
     pub kind: EnterKind,
-    /// 该行布局高度：所有可见行向下偏移它再归零，就是 Unigram 的 `Offset.Y: diff -> 0`。
+    /// 该行布局高度：与行间距一起组成贴底内容增量，入场推位移只按实际已发生的
+    /// 滚动增量释放，不再拿估算高度硬推可见行。
     pub height: f32,
 }
 
@@ -78,7 +80,7 @@ impl EnterAnim {
         ((now - self.start) as f32 / self.duration).clamp(0.0, 1.0)
     }
 
-    /// 整行透明度：Unigram 的普通新增不淡入；sendout 的 500ms 里在 1/3 处开始、
+    /// 整行透明度：普通新增不淡入；sendout 的 500ms 里在 1/3 处开始、
     /// 后 2/3 完成淡入，这里取等价平滑曲线。
     pub(super) fn alpha(&self, now: f64) -> f32 {
         let p = self.progress(now);
@@ -88,8 +90,8 @@ impl EnterAnim {
         }
     }
 
-    /// 发送中的气泡从右侧轻微收回，给 sendout 一点方向感（Unigram 是内容形态变换，
-    /// egui 立即模式下不做离屏栅格化，保留淡入 + 上推并把水平收束压到 8pt）。
+    /// 发送中的气泡从右侧轻微收回，给 sendout 一点方向感（egui 立即模式下不做
+    /// 离屏栅格化，保留淡入 + 上推并把水平收束压到 8pt）。
     pub(super) fn horizontal_shift(&self, now: f64) -> f32 {
         match self.kind {
             EnterKind::Push => 0.0,
@@ -98,7 +100,7 @@ impl EnterAnim {
     }
 }
 
-/// 是否走 Unigram sendout（仅自己发出的待发文本 / 骰子，单条非相册）。
+/// 是否走 sendout（仅自己发出的待发文本 / 骰子，单条非相册）。
 pub(super) fn enter_kind_for(messages: &[MessageView]) -> EnterKind {
     let [first] = messages else {
         return EnterKind::Push;
@@ -116,7 +118,7 @@ pub(super) fn enter_kind_for(messages: &[MessageView]) -> EnterKind {
     }
 }
 
-/// 删除尘埃的吹散方向：Unigram 出站向右、入站向左。
+/// 删除尘埃的吹散方向：出站向右、入站向左。
 pub(super) fn dust_direction(outgoing: bool) -> f32 {
     if outgoing {
         1.0
@@ -161,7 +163,7 @@ pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Unigram 的尘土缓动：cubic-bezier(0.1, 0.6, 0.2, 1)。
+/// 尘土缓动：cubic-bezier(0.1, 0.6, 0.2, 1)。
 pub(super) fn dust_ease(x: f32) -> f32 {
     cubic_bezier(0.1, 0.6, 0.2, 1.0, x.clamp(0.0, 1.0))
 }
@@ -307,8 +309,8 @@ pub(super) fn paint_dust(
                 direction * DUST_DRIFT_X * motion.speed,
                 DUST_DRIFT_Y * motion.speed + motion.swing * DUST_DRIFT_Y.abs() * DUST_SWING,
             ) * eased;
-            // Unigram Particles 缩到 0.2；Layers 的 0.72~1.34 是图层缩放。粒子用收缩
-            // 更接近“变成灰”的观感，同时保留 layer 的随机倍率让各层快慢不一。
+            // 粒子缩到 0.2；图层缩放倍率 0.72~1.34。粒子用收缩更接近“变成灰”的
+            // 观感，同时保留图层的随机倍率让各层快慢不一。
             let shrink =
                 (1.0 - (0.58 + (motion.scale - DUST_SCALE_MIN) * 0.4) * eased).clamp(0.15, 1.0);
             let base_size = (cell_w.min(cell_h) * 0.52).clamp(1.6, 5.0);

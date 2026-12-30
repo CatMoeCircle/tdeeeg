@@ -517,6 +517,7 @@ pub fn show(
         prefix_inset,
         data.scroll_offset,
         animate_messages,
+        data.stick_to_bottom,
     );
     if shift.abs() > 0.5 && std::env::var_os("TD_DEBUG_MSG").is_some() {
         eprintln!(

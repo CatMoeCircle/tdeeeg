@@ -182,6 +182,9 @@ pub(super) fn render_panel(
                     crate::ui::components::touch_scroll::prepare(ui, scroll_salt);
                     crate::ui::components::touch_scroll::vertical(scroll_salt)
                         .max_height(inner_size.y)
+                        // egui 默认 min_scrolled_size = 64：只有一两行的短菜单会被撑到 64 高，
+                        // 底部多出一大块空白。面板高度已由 rows_height 精确算出，这里不再设下限。
+                        .min_scrolled_height(0.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.set_width(inner_size.x);

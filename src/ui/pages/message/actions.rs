@@ -255,7 +255,30 @@ fn menu_entries_with_rights(
     // 真实菜单规划（单一出处，见 menu_entries_with_rights）
 
     if super::is_centered_message(msg) {
-        return Vec::new();
+        // 服务消息 / 未适配消息没有气泡，回复、编辑、转发、删除都不适用；
+        // 能取消息链接时给「复制链接」（回应入口是菜单上方的快捷胶囊）。
+        // 取不到链接（收藏 / 密聊）时退回「回应」，否则空菜单不会弹出、快捷回应胶囊也出不来。
+        let mut entries = Vec::new();
+        let saved_or_secret = matches!(kind, ChatKind::Saved | ChatKind::Secret);
+        if rights.props.can_get_link() && !saved_or_secret {
+            entries.push(item(
+                "FragmentUsernameCopy",
+                Icon::Link2,
+                MessageAction::CopyLink(msg.id),
+                false,
+            ));
+        } else if rights.can_react {
+            entries.push(item(
+                "DoubleClickReact",
+                Icon::Smile,
+                MessageAction::Reaction {
+                    id: msg.id,
+                    anchor: Rect::NOTHING,
+                },
+                false,
+            ));
+        }
+        return entries;
     }
 
     let id = msg.id;

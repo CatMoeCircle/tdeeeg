@@ -273,7 +273,17 @@ impl<'a> SendRights<'a> {
     /// 私聊 / 密聊 / 机器人 / 收藏默认允许；群 / 频道的管理员与创建者绕过
     /// `chat.permissions`；受限成员读本人的 permissions；其余读 chat.permissions。
     /// 权限位缺失（老 TDLib）按允许处理，避免误伤入口。
+    ///
+    /// 频道例外：TDLib 给频道订阅者的 `chat.permissions.can_react_to_messages`
+    /// 恒为 false（该位只描述群成员的发言权限），频道能否回应由
+    /// `chat.available_reactions` 决定——空列表才是禁止回应。只看权限位会把
+    /// 所有频道订阅者的回应入口全部误判为不可用；管理员 / 创建者仍按原路径放行。
     pub fn can_react(&self) -> bool {
+        if self.chat.kind == crate::store::models::ChatKind::Channel
+            && !member_status(self.chat, self.membership).is_admin()
+        {
+            return self.chat.available_reactions.allows_reactions();
+        }
         self.can(Capability::Reactions)
     }
 }
@@ -445,6 +455,16 @@ impl ChatReactions {
         match self {
             Self::Unknown | Self::All => true,
             Self::Some(list) => list.iter().any(|allowed| allowed == emoji),
+        }
+    }
+
+    /// 会话是否至少允许一种回应。
+    ///
+    /// `Unknown`（还没拿到）按允许处理，不误伤入口；`Some` 空列表 = 禁止回应。
+    pub fn allows_reactions(&self) -> bool {
+        match self {
+            Self::Unknown | Self::All => true,
+            Self::Some(list) => !list.is_empty(),
         }
     }
 }

@@ -128,7 +128,18 @@ impl App {
             .photo
             .as_ref()
             .is_some_and(|photo| photo.has_animation && photo.animation.is_none());
-        if !needs || !self.requested_avatar_full.insert((0, user_id)) {
+        if !needs {
+            return;
+        }
+        // getUserFullInfo 只对确有访问权限的用户有效：自己、联系人 / 双向联系人、机器人。
+        // 仅在频道贴文作者、消息发送者、回应者里出现的陌生人只有最小 access_hash，
+        // 请求 full info 会固定返回 400 "Have no access to the user"，这里直接跳过，
+        // 避免无意义地刷日志。
+        let has_access = self.self_user_id == Some(user_id)
+            || user.is_contact
+            || user.is_mutual_contact
+            || user.is_bot;
+        if !has_access || !self.requested_avatar_full.insert((0, user_id)) {
             return;
         }
         let pushed = self.queue.push(

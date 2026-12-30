@@ -123,6 +123,9 @@ struct MessageMotion {
     visible: Vec<LineSnapshot>,
     entering: Vec<Entering>,
     ghosts: Vec<Ghost>,
+    /// 连续入场序列开始前的滚动偏移。贴底滚动增量只在下一帧才写回，
+    /// 入场位移必须按“实际已经发生的滚动增量”计算，不能按估算行高硬推。
+    bottom_scroll_base: Option<f32>,
 }
 
 impl MessageMotion {
@@ -130,18 +133,43 @@ impl MessageMotion {
         *self = Self::default();
     }
 
+    fn cancel_entering(&mut self) {
+        self.entering.clear();
+        self.bottom_scroll_base = None;
+    }
+
     fn prune(&mut self, now: f64, live: impl Fn(RowKey) -> bool) {
         self.entering
             .retain(|entry| live(entry.key) && entry.anim.progress(now) < 1.0);
         self.ghosts
             .retain(|ghost| now - ghost.start < motion::DUST_MAX_AGE_SECS as f64);
+        if self.entering.is_empty() {
+            self.bottom_scroll_base = None;
+        }
     }
 
-    fn push_shift(&self, now: f64) -> f32 {
-        self.entering
+    /// 新消息入场时给所有已绘制行的视觉补偿。
+    ///
+    /// 贴底滚动区的 offset 要到帧末才跳到新底部，所以这里只补“实际已经发生的
+    /// 滚动增量”减去“动画已释放的距离”：首帧滚动尚未移动时为 0，下一帧滚动
+    /// 跳到新底部后再平滑衰减到 0。内容不足一屏、没有滚动增量时同样为 0，
+    /// 不会让旧消息无意义地下移再回弹。
+    fn push_shift(&self, now: f64, spacing: f32, current_offset: Option<f32>) -> f32 {
+        let (Some(base), Some(offset)) = (self.bottom_scroll_base, current_offset) else {
+            return 0.0;
+        };
+        let total: f32 = self
+            .entering
             .iter()
-            .map(|entry| entry.anim.height * (1.0 - entry.anim.progress(now)))
-            .sum()
+            .map(|entry| entry.anim.height + spacing)
+            .sum();
+        let applied = (offset - base).max(0.0).min(total);
+        let animated: f32 = self
+            .entering
+            .iter()
+            .map(|entry| (entry.anim.height + spacing) * entry.anim.progress(now))
+            .sum();
+        (applied - animated).max(0.0)
     }
 
     fn entering_for(&self, key: RowKey) -> Option<&EnterAnim> {
@@ -237,6 +265,9 @@ pub struct RowWindow {
     motion: MessageMotion,
     /// 本帧 `prepare(..., animate=true)` 允许播放动效。旧路径 / 测试保持静默。
     motion_enabled: bool,
+    /// 本帧是否真正跟随末尾：只有贴在末尾看消息时，新消息才把可见行推上去；
+    /// 在历史位置阅读时新消息不得让当前画面产生位移。
+    motion_follow_bottom: bool,
 }
 
 impl RowWindow {
@@ -260,6 +291,7 @@ impl RowWindow {
         self.full_frames = 0;
         self.motion.clear();
         self.motion_enabled = false;
+        self.motion_follow_bottom = false;
     }
 
     /// 首屏揭示后解除「上一帧滚动由定位决定」的补偿封锁：揭示后的第一帧
@@ -288,6 +320,8 @@ impl RowWindow {
     /// - `previous_offset` = 上一帧结束时的滚动偏移（滚轮已写回）。用它找回上一帧
     ///   真实视口顶部，避免拿滚轮前的旧锚点做补偿；直接调用方传 `None` 时退回
     ///   旧锚点差值。本帧的锚点由 `show()` 末尾按实际排版结果重新记录。
+    /// - `follow_bottom` = 当前确实在末尾跟随新消息（`at_bottom` / `stick_to_bottom`）。
+    ///   只有此时才播新消息入场；历史位置阅读时到达的新消息只更新行高，不做推移动画。
     ///
     /// 没有先调 `prepare()` 的直接调用方（会话线程视图 / 既有测试）由 `show()` 内部
     /// 走旧路径，不需要也不应该再调一次。
@@ -302,6 +336,7 @@ impl RowWindow {
         top_inset: f32,
         previous_offset: Option<f32>,
         animate: bool,
+        follow_bottom: bool,
     ) -> f32 {
         let previous_top_inset = self.top_inset;
         self.scrolling = !focused
@@ -320,6 +355,10 @@ impl RowWindow {
         crate::ui::pages::message::map_view::set_current_chat_id(ctx, chat_id);
         self.prepared = true;
         self.motion_enabled = animate;
+        self.motion_follow_bottom = animate && follow_bottom;
+        if !self.motion_follow_bottom {
+            self.motion.cancel_entering();
+        }
         if !self.rebuild(ctx, chat_id, messages, opts, unread) {
             return 0.0;
         }
@@ -438,6 +477,7 @@ impl RowWindow {
             self.scrolling = false;
             self.full_frames = 0;
             self.motion.clear();
+            self.motion_follow_bottom = false;
         }
         if messages.is_empty() {
             // 列表清空：行单元缓存不能留着（下次消息窗口长度可能恰好相同）。
@@ -445,6 +485,7 @@ impl RowWindow {
             self.units.clear();
             self.previous_layout.clear();
             self.motion.clear();
+            self.motion_follow_bottom = false;
             return false;
         }
 
@@ -677,8 +718,18 @@ impl RowWindow {
 
         // 只在列表尾部追加的、id 更大的单元才算新消息。向上补页 / 换窗的 id 更小，
         // 不进这里；首帧基线已在上面的 initialized 分支处理。
+        // 入场时整段可见行会向下借位再归零，只有正处于末尾跟随状态的用户才应该看到它。
+        // 在历史位置阅读时收到新消息：新行照常入列、行高照常更新，但不启动入场，
+        // 不能把当前视口里的消息整体向下推。
         let baseline = self.motion.last_message_id;
-        if baseline > 0 {
+        if baseline > 0 && self.motion_follow_bottom {
+            self.motion
+                .entering
+                .retain(|entry| entry.anim.progress(now) < 1.0);
+            if self.motion.entering.is_empty() {
+                self.motion.bottom_scroll_base = None;
+            }
+            let mut added = false;
             for unit in &self.units {
                 let key = RowKey {
                     album: unit.album,
@@ -696,7 +747,11 @@ impl RowWindow {
                         key,
                         anim: EnterAnim::new(kind, now, unit.height.max(1.0)),
                     });
+                    added = true;
                 }
+            }
+            if added && self.motion.bottom_scroll_base.is_none() {
+                self.motion.bottom_scroll_base = self.last_offset;
             }
         }
         self.motion.last_message_id = new_last_id.unwrap_or(baseline);
@@ -786,6 +841,7 @@ impl RowWindow {
             // 旧路径没有 `prepare()` 的动效开关：保持原有逐帧稳定，不播动画。
             self.motion.clear();
             self.motion_enabled = false;
+            self.motion_follow_bottom = false;
             // 旧路径：直接调用方（会话线程视图 / 既有测试）没有先调 `prepare()`。
             // 行结构与行高在这里本地重建，锚点补偿走 `scroll_with_delta_animation`
             // （egui 在内容布局之后才应用，下一帧生效）。
@@ -801,15 +857,17 @@ impl RowWindow {
         self.sync_width(ui.available_width().max(1.0));
 
         let motion_enabled = self.motion_enabled;
+        let motion_follow_bottom = self.motion_follow_bottom;
         let mut old_visible = if motion_enabled {
             std::mem::take(&mut self.motion.visible)
         } else {
             Vec::new()
         };
         let mut new_visible: Vec<LineSnapshot> = Vec::new();
-        // 新消息入场时整段可见行向下借位再归零（Unigram ChatView 的 Offset.Y: diff -> 0）。
-        let push_shift = if motion_enabled {
-            self.motion.push_shift(now)
+        let spacing_y = ui.spacing().item_spacing.y;
+        // 新消息入场时整段可见行向下借位再归零（列表偏移从内容增量平滑回到 0）。
+        let push_shift = if motion_follow_bottom {
+            self.motion.push_shift(now, spacing_y, self.last_offset)
         } else {
             0.0
         };
@@ -820,7 +878,6 @@ impl RowWindow {
         let visible_top = clip.min.y - content_top;
         let visible_bottom = clip.max.y - content_top;
 
-        let spacing_y = ui.spacing().item_spacing.y;
         // 视口附近的绘制窗口。这里必须和实际排版使用同一坐标系：每行占的是
         // `laid_out + item_spacing`。只用行高求前缀会在长列表里少算
         // `spacing × 行数`，窗口整体偏到视口下方，顶部一整段消息被当成「不用画」，
@@ -935,7 +992,7 @@ impl RowWindow {
                 album: unit.album,
                 id: unit.key,
             };
-            let enter = motion_enabled
+            let enter = motion_follow_bottom
                 .then(|| self.motion.entering_for(key).copied())
                 .flatten();
             let enter_alpha = enter.map(|anim| anim.alpha(now)).unwrap_or(1.0);
@@ -1070,7 +1127,7 @@ impl RowWindow {
                     height,
                 },
             );
-            if let Some(anim) = motion_enabled
+            if let Some(anim) = motion_follow_bottom
                 .then(|| {
                     self.motion
                         .entering
@@ -1082,7 +1139,9 @@ impl RowWindow {
                 // 首帧只有估计高度；量到真实高度后下一帧的借位不再跳。
                 anim.anim.height = height;
             }
-            let layout_height = if above_viewport || below_viewport || !hold_visible {
+            let layout_height = if enter.is_some() {
+                height
+            } else if above_viewport || below_viewport || !hold_visible {
                 unit.height
             } else {
                 slot_height
@@ -1799,6 +1858,328 @@ fn estimate_height(msg: &MessageView, album: bool) -> f32 {
 mod tests {
     use super::*;
     use crate::store::message::{MediaContent, MessageContent, MessageView};
+
+    fn motion_text(id: i64, text: &str) -> MessageView {
+        MessageView {
+            id,
+            date: 1_700_000_000 + id,
+            text: text.to_owned(),
+            content: MessageContent::Text(crate::store::message::TextContent {
+                text: text.to_owned(),
+                ..Default::default()
+            }),
+            ..MessageView::default()
+        }
+    }
+
+    fn render_motion_frame(
+        ctx: &egui::Context,
+        window: &mut RowWindow,
+        messages: &[MessageView],
+        now: f64,
+        follow_bottom: bool,
+        seek: Option<f32>,
+        last_offset: &mut f32,
+    ) -> (Vec<(i64, Rect)>, f32) {
+        let mut input = egui::RawInput::default();
+        input.screen_rect = Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 480.0),
+        ));
+        input.time = Some(now);
+        let previous = *last_offset;
+        let mut offset = previous;
+        let mut output = ctx.run_ui(input, |ui| {
+            let shift = window.prepare(
+                ui.ctx(),
+                1,
+                messages,
+                RowOpts::default(),
+                None,
+                false,
+                0.0,
+                Some(previous),
+                true,
+                follow_bottom,
+            );
+            let mut area = egui::ScrollArea::vertical()
+                .id_salt("motion-follow-probe")
+                .auto_shrink([false, false])
+                .max_height(480.0);
+            if let Some(seek) = seek {
+                area = area.vertical_scroll_offset(seek);
+            } else if follow_bottom {
+                area = area.stick_to_bottom(true);
+            } else if shift.abs() > 0.5 {
+                area = area.vertical_scroll_offset((previous + shift).max(0.0));
+            }
+            let shown = area.show(ui, |ui| {
+                window.show(
+                    ui,
+                    1,
+                    messages,
+                    RowOpts::default(),
+                    None,
+                    None,
+                    None,
+                    false,
+                    None,
+                    None,
+                );
+            });
+            offset = shown.state.clamped_offset().y;
+        });
+        output.textures_delta.clear();
+        *last_offset = offset;
+        (window.message_rects.clone(), offset)
+    }
+
+    #[test]
+    fn new_tail_message_while_following_bottom_slides_up_then_settles() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let mut messages: Vec<MessageView> = (1..=40)
+            .map(|id| motion_text(id, &format!("消息 {id} {}", "正文".repeat(id as usize % 5))))
+            .collect();
+        let mut offset = 0.0;
+        for step in 0..6 {
+            let _ = render_motion_frame(
+                &ctx,
+                &mut window,
+                &messages,
+                step as f64 / 60.0,
+                true,
+                None,
+                &mut offset,
+            );
+        }
+        assert!(window.motion.entering.is_empty());
+        for warm in 0..4 {
+            let _ = render_motion_frame(
+                &ctx,
+                &mut window,
+                &messages,
+                0.9 + warm as f64 / 60.0,
+                true,
+                None,
+                &mut offset,
+            );
+        }
+        let (before, _) =
+            render_motion_frame(&ctx, &mut window, &messages, 1.0, true, None, &mut offset);
+        let baseline_old_top = before
+            .iter()
+            .find(|(id, _)| *id == 40)
+            .map(|(_, rect)| rect.top())
+            .expect("贴底时最后一条旧消息应可见");
+
+        messages.push(motion_text(41, "新到的消息"));
+        let mut previous_old_top = baseline_old_top;
+        let mut previous_new_top = f32::INFINITY;
+        let mut early_new_top = None;
+        let mut late_new_top = 0.0;
+        for step in 0..20 {
+            let now = 1.0 + step as f64 / 60.0;
+            let (frame, _) =
+                render_motion_frame(&ctx, &mut window, &messages, now, true, None, &mut offset);
+            if step == 0 {
+                assert_eq!(window.motion.entering.len(), 1, "贴底新消息仍应入场");
+                assert_eq!(window.motion.entering[0].key.id, 41);
+            }
+            let old_top = frame
+                .iter()
+                .find(|(id, _)| *id == 40)
+                .map(|(_, rect)| rect.top())
+                .expect("旧消息应持续可见");
+            assert!(
+                old_top <= previous_old_top + 0.6,
+                "旧消息不能向下回跳：{previous_old_top:.1} → {old_top:.1}"
+            );
+            if step == 0 {
+                assert!(
+                    (old_top - baseline_old_top).abs() <= 0.6,
+                    "到达首帧旧消息不能跳：{baseline_old_top:.1} → {old_top:.1}"
+                );
+            } else {
+                assert!(
+                    previous_old_top - old_top <= 8.0,
+                    "旧消息上移出现跳帧：{previous_old_top:.1} → {old_top:.1}"
+                );
+            }
+            previous_old_top = old_top;
+
+            let new_top = frame
+                .iter()
+                .find(|(id, _)| *id == 41)
+                .map(|(_, rect)| rect.top())
+                .expect("新消息应画出");
+            if step == 0 {
+                early_new_top = Some(new_top);
+            } else {
+                assert!(
+                    previous_new_top - new_top <= 8.0,
+                    "新消息滑入出现跳帧：{previous_new_top:.1} → {new_top:.1}"
+                );
+            }
+            assert!(
+                new_top <= previous_new_top + 0.6,
+                "新消息不能向下回弹：{previous_new_top:.1} → {new_top:.1}"
+            );
+            previous_new_top = new_top;
+            late_new_top = new_top;
+        }
+        let early_new_top = early_new_top.expect("首帧应画出新消息");
+        assert!(
+            early_new_top > late_new_top + 20.0,
+            "新消息应从下方滑入：起点 {early_new_top:.1}，终点 {late_new_top:.1}"
+        );
+        assert!(window.motion.entering.is_empty(), "250ms 后动画应结束");
+    }
+
+    #[test]
+    fn bottom_arrival_without_scroll_room_does_not_push_existing_rows() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let mut messages: Vec<MessageView> = (1..=3)
+            .map(|id| motion_text(id, &format!("短消息 {id}")))
+            .collect();
+        let mut offset = 0.0;
+        let mut baseline = Vec::new();
+        for step in 0..8 {
+            let (rects, _) = render_motion_frame(
+                &ctx,
+                &mut window,
+                &messages,
+                step as f64 / 60.0,
+                true,
+                None,
+                &mut offset,
+            );
+            baseline = rects;
+        }
+        let baseline_tops: Vec<(i64, f32)> = baseline
+            .iter()
+            .map(|(id, rect)| (*id, rect.top()))
+            .collect();
+        messages.push(motion_text(4, "新到的消息"));
+        for step in 0..20 {
+            let now = 1.0 + step as f64 / 60.0;
+            let (frame, _) =
+                render_motion_frame(&ctx, &mut window, &messages, now, true, None, &mut offset);
+            for (id, baseline_top) in &baseline_tops {
+                let top = frame
+                    .iter()
+                    .find(|(frame_id, _)| frame_id == id)
+                    .map(|(_, rect)| rect.top())
+                    .unwrap_or(f32::NAN);
+                assert!(
+                    (top - baseline_top).abs() <= 0.5,
+                    "内容不足一屏时旧消息不能移动：{id} {baseline_top:.1} → {top:.1}"
+                );
+            }
+        }
+        assert!(
+            window.motion.entering.is_empty(),
+            "短会话入场状态也应正常收敛"
+        );
+    }
+
+    #[test]
+    fn new_tail_message_while_reading_history_does_not_move_viewport() {
+        let ctx = egui::Context::default();
+        let mut window = RowWindow::default();
+        let mut messages: Vec<MessageView> = (1..=60)
+            .map(|id| motion_text(id, &format!("消息 {id} {}", "正文".repeat(id as usize % 7))))
+            .collect();
+        let mut offset = 0.0f32;
+        let _ = render_motion_frame(
+            &ctx,
+            &mut window,
+            &messages,
+            0.0,
+            false,
+            Some(1800.0),
+            &mut offset,
+        );
+        let mut rects = Vec::new();
+        for step in 1..=10 {
+            let (next, _) = render_motion_frame(
+                &ctx,
+                &mut window,
+                &messages,
+                step as f64 / 60.0,
+                false,
+                None,
+                &mut offset,
+            );
+            rects = next;
+        }
+        let viewport = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 480.0));
+        let (anchor_id, baseline_top) = rects
+            .iter()
+            .find(|(_, rect)| rect.top() >= viewport.top() && rect.bottom() <= viewport.bottom())
+            .map(|(id, rect)| (*id, rect.top()))
+            .expect("历史位置应至少完整显示一条消息");
+        let baseline_offset = offset;
+        assert!(window.motion.entering.is_empty());
+
+        messages.push(motion_text(61, "刚收到的新消息"));
+        for (step, now) in [1.0, 1.05, 1.15, 1.30].into_iter().enumerate() {
+            let (current, current_offset) =
+                render_motion_frame(&ctx, &mut window, &messages, now, false, None, &mut offset);
+            let top = current
+                .iter()
+                .find(|(id, _)| *id == anchor_id)
+                .map(|(_, rect)| rect.top())
+                .unwrap_or(f32::NAN);
+            assert!(
+                (top - baseline_top).abs() <= 0.5,
+                "第 {} 帧历史阅读位置被新消息推走：{baseline_top:.1} → {top:.1}",
+                step
+            );
+            assert!(
+                (current_offset - baseline_offset).abs() <= 0.5,
+                "第 {} 帧滚动偏移被新消息改变：{baseline_offset:.1} → {current_offset:.1}",
+                step
+            );
+            assert!(
+                window.motion.entering.is_empty(),
+                "不在贴底跟随时不得启动新消息入场"
+            );
+        }
+        assert_eq!(
+            window.units.last().map(|unit| unit.first_id),
+            Some(61),
+            "上翻阅读时新消息仍必须进入列表"
+        );
+
+        let (scrolled, _) = render_motion_frame(
+            &ctx,
+            &mut window,
+            &messages,
+            1.4,
+            false,
+            Some(baseline_offset),
+            &mut offset,
+        );
+        assert!(
+            scrolled.iter().all(|(id, _)| *id != 61),
+            "61 不应出现在历史视口"
+        );
+
+        let (_, bottom_offset) =
+            render_motion_frame(&ctx, &mut window, &messages, 1.4, true, None, &mut offset);
+        assert!(
+            window.motion.entering.is_empty(),
+            "回到贴底时不能重播上翻期间的新消息"
+        );
+        let (_, settled_offset) =
+            render_motion_frame(&ctx, &mut window, &messages, 1.45, true, None, &mut offset);
+        assert!(
+            (settled_offset - bottom_offset).abs() <= 0.5,
+            "贴底跟随新消息不应再推一次：{bottom_offset:.1} → {settled_offset:.1}"
+        );
+    }
 
     fn album_media(id: i64, caption: &str) -> MessageView {
         MessageView {
