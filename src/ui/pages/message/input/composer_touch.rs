@@ -1227,13 +1227,15 @@ pub(super) fn after_edit(
     // 更新手柄范围；若用户已打出新文本并折叠光标，则收起触控工具条。
     let touch_frame = crate::ui::components::touch::touch_in_frame(&ctx)
         || ctx.input(|input| input.any_touches());
-    let output_has_selection = output.cursor_range.is_some_and(|cursor| {
+    // 指针点击 / 拖动只写 `output.state.cursor`，不会回填 `output.cursor_range`；
+    // 以 state 为准才能让触控选区跟住鼠标或触摸落点。
+    let output_has_selection = output.state.cursor.char_range().is_some_and(|cursor| {
         let (range, _) = super::cursor_bytes(draft, cursor);
         !range.is_empty()
     });
     if state.gesture.is_none() && (state.selection.is_some() || touch_frame || output_has_selection)
     {
-        if let Some(cursor) = output.cursor_range {
+        if let Some(cursor) = output.state.cursor.char_range() {
             let (range, primary) = super::cursor_bytes(draft, cursor);
             if range.is_empty() {
                 if state.selection.is_some() {

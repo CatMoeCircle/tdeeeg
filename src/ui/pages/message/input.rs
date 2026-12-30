@@ -1099,7 +1099,12 @@ pub fn bar_with_context(
     }
     // 光标 / 选区端点吸附到完整字素簇；同时把吸附结果写回 TextEditState，
     // 下一帧的方向键、复制和继续输入都从同一个合法位置出发。
-    if let Some(cursor_range) = output.cursor_range {
+    //
+    // 必须以 `output.state.cursor` 为准：`output.cursor_range` 只包含本帧键盘 / IME
+    // 事件处理后的区间，鼠标 / 触摸点击是在更晚的指针交互里直接写进 `state.cursor` 的。
+    // 用 `output.cursor_range` 会把点击前的旧位置（常见是末尾）写回去，点击后光标
+    // 下一帧又弹回原处。
+    if let Some(cursor_range) = output.state.cursor.char_range() {
         let (move_left, move_right) = ui.input(|input| {
             let pressed = |key| {
                 input.events.iter().any(|event| {
@@ -1134,13 +1139,6 @@ pub fn bar_with_context(
         }
         output.cursor_range = Some(snapped);
         store_selection_state(ui.ctx(), field_id, range, primary);
-    } else if output.response.gained_focus() {
-        // 首次点击聚焦发生在 TextEdit 内部：output.cursor_range 本帧仍为 None，
-        // 但 state 已经按点击位置写好。这里要同步快照，不能用上一帧的末尾光标覆盖。
-        if let Some(cursor) = output.state.cursor.char_range() {
-            let (range, primary) = cursor_bytes(draft, cursor);
-            store_selection_state(ui.ctx(), field_id, range, primary);
-        }
     } else if was_focused {
         if let Some(state) = load_selection_state(ui.ctx(), field_id) {
             output.state.cursor.set_char_range(Some(CCursorRange {
@@ -1227,7 +1225,9 @@ pub fn bar_with_context(
         0..0
     } else {
         output
-            .cursor_range
+            .state
+            .cursor
+            .char_range()
             .map(|range| {
                 let chars = range.as_sorted_char_range();
                 char_to_byte(draft, chars.start.0)..char_to_byte(draft, chars.end.0)
@@ -1458,7 +1458,9 @@ pub fn bar_with_context(
         composer_selection(ui.ctx(), draft).end
     } else {
         output
-            .cursor_range
+            .state
+            .cursor
+            .char_range()
             .map(|range| {
                 draft
                     .char_indices()
@@ -2025,7 +2027,7 @@ fn paint_composer_custom_emojis(
     );
     child.set_clip_rect(clip.intersect(ui.clip_rect()));
     emoji::paint_custom_emoji_spans(&child, output.galley_pos, &output.galley, 0, &spans);
-    let Some(cursor) = output.cursor_range else {
+    let Some(cursor) = output.state.cursor.char_range() else {
         return;
     };
     if cursor.is_empty() {
