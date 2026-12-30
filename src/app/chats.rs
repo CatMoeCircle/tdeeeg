@@ -1298,8 +1298,26 @@ impl App {
             && self
                 .users
                 .get(&id)
-                .map(|user| user.needs_fetch)
+                // `have_access == false` 的占位用户：TDLib 禁止把它的 id 传给任何方法，
+                // 补拉只会得到 400 "Have no access to the user"，不算待补全。
+                .map(|user| user.needs_fetch && !user.inaccessible)
                 .unwrap_or(true)
+    }
+
+    /// 用户对象已知不可访问（`have_access == false` / 补拉被 400 拒绝过）。
+    pub(super) fn user_inaccessible(&self, id: i64) -> bool {
+        self.users.get(&id).is_some_and(|user| user.inaccessible)
+    }
+
+    /// 记录用户不可访问：占位 `user` 还没进表时也要挡住后续补拉。
+    pub(super) fn mark_user_inaccessible(&mut self, id: i64) {
+        self.users.entry(id).or_default().id = id;
+        if let Some(user) = self.users.get_mut(&id) {
+            user.inaccessible = true;
+            user.needs_fetch = false;
+        }
+        self.requested_avatar_full.remove(&(0, id));
+        self.requested_peer_full.remove(&id);
     }
 
     pub(super) fn request_user(&mut self, id: i64, _extra: &str) {

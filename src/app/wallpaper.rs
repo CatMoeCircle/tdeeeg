@@ -205,6 +205,9 @@ impl super::App {
         let Some(user_id) = item.user_id else {
             return;
         };
+        if self.user_inaccessible(user_id) {
+            return;
+        }
         if !self.requested_peer_full.insert(user_id) {
             return;
         }

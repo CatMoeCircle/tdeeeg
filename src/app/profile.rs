@@ -441,6 +441,10 @@ impl App {
             }
             ProfileKind::User | ProfileKind::Bot | ProfileKind::Secret => {
                 let id = data.id;
+                // 不可访问的占位用户：id 不能传给任何方法，发了只会 400。
+                if self.user_inaccessible(id) {
+                    return;
+                }
                 // 列表里只带了 chat 标题；用户名 / 头像 / 在线状态在 user 对象上。
                 // 打开资料页立刻补一次 getUser，否则在 updateUser 推来之前页面只有 ID。
                 if self.user_needs_fetch(id) {
@@ -1697,6 +1701,12 @@ impl App {
     pub(crate) fn open_profile_by_user_id(&mut self, user_id: i64) {
         if let Some(data) = self.profile_data_for_user_id(user_id) {
             self.open_profile(data);
+            return;
+        }
+        if self.user_inaccessible(user_id) {
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.profile_unavailable",
+            ));
             return;
         }
         // 缓存里也没有：补一次 getUser + getUserFullInfo，回包后用户再点一次即可打开。

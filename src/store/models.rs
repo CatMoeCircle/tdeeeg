@@ -608,6 +608,13 @@ pub struct UserInfo {
     pub bot_verification: Option<BotVerificationView>,
     /// `userFullInfo.group_in_common_count`：与当前账号的共同群组数（0 不显示该行）。
     pub group_in_common_count: i32,
+    /// TDLib `user.have_access == false`：用户不可访问，对象里只有 id 等占位字段。
+    ///
+    /// 频道消息的转发来源 / via bot 常是这种占位用户（例如隐私设置不允许查看）。
+    /// `td_api.tl` 明确要求这种 id 不能传给任何方法，所以不能再对它发
+    /// `getUser` / `getUserFullInfo`，否则每次打开频道都会刷 400
+    /// "Have no access to the user"。
+    pub inaccessible: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -873,6 +880,7 @@ impl UserInfo {
             id,
             deleted,
             needs_fetch,
+            inaccessible: user.get("have_access").and_then(Value::as_bool) == Some(false),
             first_name: str_field(user, "first_name"),
             last_name: str_field(user, "last_name"),
             username,
@@ -2973,6 +2981,20 @@ mod subtitle_tests {
         assert_eq!(unknown.status_text(1_000), "");
         assert!(!is_support_account(47, false));
         assert!(is_support_account(4244000, false));
+    }
+
+    #[test]
+    fn inaccessible_placeholder_is_marked_and_not_deleted() {
+        let hidden = user(json!({
+            "id": 48,
+            "first_name": "",
+            "status": {"@type": "userStatusEmpty"},
+            "have_access": false,
+            "type": {"@type": "userTypeRegular"}
+        }));
+        assert!(hidden.inaccessible);
+        assert!(!hidden.needs_fetch);
+        assert!(!hidden.deleted);
     }
 
     #[test]

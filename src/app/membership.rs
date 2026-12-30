@@ -90,7 +90,7 @@ impl App {
         // 壁纸补拉，所以打开会话时就请求一次。与壁纸共用去重集合，同 key 不会重复发。
         if is_bot_chat {
             if let Some(user_id) = user_id {
-                if self.requested_peer_full.insert(user_id) {
+                if !self.user_inaccessible(user_id) && self.requested_peer_full.insert(user_id) {
                     self.queue.push(
                         format!("getUserFullInfo:{user_id}"),
                         Priority::Normal,

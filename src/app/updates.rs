@@ -758,6 +758,26 @@ impl App {
                 }
                 return;
             }
+            // 用户不可访问（`user.have_access == false` 的占位用户 / 隐私限制）：
+            // TDLib 拒绝对该 id 的任何方法调用，记下来不再补拉，避免每次打开频道都刷 400。
+            if code == 400 && message.contains("Have no access to the user") {
+                if let Some(id) = extra
+                    .strip_prefix("getUserFullInfo:")
+                    .and_then(|rest| rest.parse::<i64>().ok())
+                {
+                    eprintln!("[tdlib] 用户 {id} 不可访问，停止补拉资料 ({extra})");
+                    self.mark_user_inaccessible(id);
+                    return;
+                }
+                if let Some(id) = extra
+                    .strip_prefix("getUser:")
+                    .and_then(|rest| rest.parse::<i64>().ok())
+                {
+                    eprintln!("[tdlib] 用户 {id} 不可访问，停止补拉 ({extra})");
+                    self.mark_user_inaccessible(id);
+                    return;
+                }
+            }
             if extra.starts_with("profile_gifts:") || extra.starts_with("profile_gift_collections:")
             {
                 // 礼物拉取失败：清 loading 并标记已尝试，避免资料页每帧重发；

@@ -117,10 +117,16 @@ impl App {
         if self.mock || user_id <= 0 {
             return;
         }
-        let needs = self
-            .users
-            .get(&user_id)
-            .and_then(|user| user.photo.as_ref())
+        let Some(user) = self.users.get(&user_id) else {
+            return;
+        };
+        // `have_access == false`：用户不可访问，id 不能传给任何方法，头像动画也无从补拉。
+        if user.inaccessible {
+            return;
+        }
+        let needs = user
+            .photo
+            .as_ref()
             .is_some_and(|photo| photo.has_animation && photo.animation.is_none());
         if !needs || !self.requested_avatar_full.insert((0, user_id)) {
             return;

@@ -8255,6 +8255,12 @@
     "zh-CN": "该成员的资料加载中，请稍后再试",
     "zh-TW": "該成員的資料載入中，請稍後再試"
   },
+  "own.appdata.profile_unavailable": {
+    "en": "Profile unavailable",
+    "ru": "Профиль недоступен",
+    "zh-CN": "无法查看该资料",
+    "zh-TW": "無法查看該資料"
+  },
   "own.appdata.failed_to_start_tdlib_thread_error": {
     "en": "Failed to start TDLib thread: {error}",
     "ru": "Не удалось запустить поток TDLib: {error}",
