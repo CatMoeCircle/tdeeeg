@@ -2030,7 +2030,6 @@ impl App {
                         }
                         let item_id = item.id;
                         self.chats.insert_from_json(chat, &self.users);
-                        self.request_chat_avatar_animation(item_id);
                         self.draft_ingest_chat(chat);
                         // 共同群组：getChat 回来 → 按服务端顺序重建列表（之前只有 id）。
                         if extra.starts_with("profile_common_chat:") {
@@ -3173,11 +3172,6 @@ impl App {
                         // 换头像后旧的动态句柄不再有效；清掉缓存，列表下一轮会按
                         // 新头像的 has_animation 重新补 full info。
                         self.invalidate_chat_avatar_animation(chat_id);
-                        self.request_chat_avatar_animation(chat_id);
-                    }
-                } else if applied && kind == "updateNewChat" {
-                    if let Some(chat_id) = update.pointer("/chat/id").and_then(Value::as_i64) {
-                        self.request_chat_avatar_animation(chat_id);
                     }
                 }
                 if kind == "updateChatDraftMessage" {

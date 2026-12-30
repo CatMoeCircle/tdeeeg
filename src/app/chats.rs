@@ -1332,9 +1332,6 @@ impl App {
         self.chat_meta_revision = revision;
         let mut supergroup_ids: Vec<i64> = Vec::new();
         let mut user_ids: Vec<i64> = Vec::new();
-        let mut avatar_user_ids: Vec<i64> = Vec::new();
-        let mut avatar_supergroup_ids: Vec<i64> = Vec::new();
-        let mut avatar_basic_group_ids: Vec<i64> = Vec::new();
         {
             let users = &self.users;
             self.chats.for_each_ordered(|item| {
@@ -1353,30 +1350,6 @@ impl App {
                         && !user_ids.contains(&user_id)
                     {
                         user_ids.push(user_id);
-                    }
-                }
-                // 列表行只有 chatPhotoInfo / profilePhoto（has_animation 布尔）：
-                // 视频文件要补拉 full info。只对可见列表里有动态标记的行排队，
-                // 没有动态头像的绝大多数会话不受影响。
-                if item
-                    .photo
-                    .as_ref()
-                    .is_some_and(|photo| photo.has_animation && photo.animation.is_none())
-                {
-                    if let Some(user_id) = item.user_id.filter(|id| *id != 0) {
-                        if !avatar_user_ids.contains(&user_id) {
-                            avatar_user_ids.push(user_id);
-                        }
-                    }
-                    if let Some(supergroup_id) = item.supergroup_id {
-                        if !avatar_supergroup_ids.contains(&supergroup_id) {
-                            avatar_supergroup_ids.push(supergroup_id);
-                        }
-                    }
-                    if let Some(basic_group_id) = item.basic_group_id {
-                        if !avatar_basic_group_ids.contains(&basic_group_id) {
-                            avatar_basic_group_ids.push(basic_group_id);
-                        }
                     }
                 }
             });
@@ -1401,15 +1374,6 @@ impl App {
                     td::get_user(user_id),
                 );
             }
-        }
-        for user_id in avatar_user_ids {
-            self.request_user_avatar_animation(user_id);
-        }
-        for supergroup_id in avatar_supergroup_ids {
-            self.request_supergroup_avatar_animation(supergroup_id);
-        }
-        for basic_group_id in avatar_basic_group_ids {
-            self.request_basic_group_avatar_animation(basic_group_id);
         }
     }
 

@@ -319,6 +319,9 @@ impl App {
         // 会话行缺认证 / 会员 / 论坛等字段：列表版本变了就按会话排队一次 getUser /
         // getSupergroup 回填（在渲染时 ensureUser / ensureSupergroup 的同一口径）。
         self.chat_meta_bootstrap();
+        // 本帧真正画到屏幕上的头像里，有动态版本但还没视频句柄的，按需补拉
+        // full info（上一帧渲染时记录，这里统一入队）。
+        self.pump_avatar_animation_requests();
         // AI 运行时：drain 引擎事件 / 宿主请求，节流落盘活动条现场。
         self.pump_ai(ui.ctx());
         // AI 会话管理弹窗（输入框会话钮打开；全局前景层）。

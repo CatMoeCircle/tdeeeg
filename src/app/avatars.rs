@@ -14,6 +14,52 @@ use super::*;
 use crate::tdlib::api::td_api as td;
 
 impl App {
+    /// 本帧真正画到屏幕上的头像里，哪些还需要补拉动态头像的 full info。
+    ///
+    /// 只有画出来的头像才补拉：频道消息的转发来源 / via bot / 回应者对应的用户
+    /// 可能根本没有绘制头像，不能一收到 update 就去请求（官方也是按需加载）。
+    pub(super) fn pump_avatar_animation_requests(&mut self) {
+        for file_id in crate::ui::components::avatars::take_animation_requests() {
+            if let Some(user_id) = self.users.values().find_map(|user| {
+                user.photo
+                    .as_ref()
+                    .filter(|photo| photo.file_id == file_id)
+                    .map(|_| user.id)
+            }) {
+                self.request_user_avatar_animation(user_id);
+                continue;
+            }
+            // 群 / 频道头像：按会话行的静态 file_id 找回 supergroup / basicGroup。
+            let mut targets: Vec<(Option<i64>, Option<i64>)> = Vec::new();
+            self.chats.for_each_ordered(|item| {
+                if item
+                    .photo
+                    .as_ref()
+                    .is_some_and(|photo| photo.file_id == file_id)
+                {
+                    targets.push((item.supergroup_id, item.basic_group_id));
+                }
+            });
+            for item in &self.archived_chats {
+                if item
+                    .photo
+                    .as_ref()
+                    .is_some_and(|photo| photo.file_id == file_id)
+                {
+                    targets.push((item.supergroup_id, item.basic_group_id));
+                }
+            }
+            for (supergroup_id, basic_group_id) in targets {
+                if let Some(supergroup_id) = supergroup_id {
+                    self.request_supergroup_avatar_animation(supergroup_id);
+                }
+                if let Some(basic_group_id) = basic_group_id {
+                    self.request_basic_group_avatar_animation(basic_group_id);
+                }
+            }
+        }
+    }
+
     /// 写入用户缓存，并保留同一张照片已从 full info 拿到的动态头像句柄。
     ///
     /// `updateUser` / `getUser` 反复整份覆盖 `profile_photo`（只有静态文件），
@@ -60,11 +106,13 @@ impl App {
             }
         }
         self.users.insert(user_id, user.clone());
-        self.request_user_avatar_animation(user_id);
         user
     }
 
     /// 用户头像带 `has_animation` 但还没有视频句柄时，补拉一次 `getUserFullInfo`。
+    ///
+    /// 调用方是渲染侧的按需请求（[Self::pump_avatar_animation_requests]）与
+    /// 资料页等明确要显示该用户头像的入口；不能在收到 update 时无条件调用。
     pub(super) fn request_user_avatar_animation(&mut self, user_id: i64) {
         if self.mock || user_id <= 0 {
             return;
@@ -234,33 +282,6 @@ impl App {
             self.requested_avatar_full.remove(&(2, basic_group_id));
             self.membership
                 .clear_basic_group_avatar_animation(basic_group_id);
-        }
-    }
-
-    /// 某个会话行的头像带 `has_animation` 时，按其用户 / 群类型补拉 full info。
-    ///
-    /// 聊天列表的 `chat_meta_bootstrap` 只扫有序列表；消息里以频道 / 群身份发送、
-    /// 不在会话列表中的发送者要靠 getChat 回包后的这次直接检查。
-    pub(super) fn request_chat_avatar_animation(&mut self, chat_id: i64) {
-        let Some(item) = self.chats.get(chat_id) else {
-            return;
-        };
-        let Some(photo) = item.photo.as_ref() else {
-            return;
-        };
-        if !photo.has_animation || photo.animation.is_some() {
-            return;
-        }
-        let (user_id, supergroup_id, basic_group_id) =
-            (item.user_id, item.supergroup_id, item.basic_group_id);
-        if let Some(user_id) = user_id {
-            self.request_user_avatar_animation(user_id);
-        }
-        if let Some(supergroup_id) = supergroup_id {
-            self.request_supergroup_avatar_animation(supergroup_id);
-        }
-        if let Some(basic_group_id) = basic_group_id {
-            self.request_basic_group_avatar_animation(basic_group_id);
         }
     }
 }

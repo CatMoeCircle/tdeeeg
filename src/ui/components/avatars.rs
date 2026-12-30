@@ -221,6 +221,12 @@ thread_local! {
     /// 文件才没有 `updateFile` 回包，这条兜底保证那些头像也能直接解码。
     static ANIMATION_SNAPSHOTS: RefCell<HashMap<i32, PathBuf>> =
         RefCell::new(HashMap::new());
+    /// 本帧真正画到屏幕上的「有动态版本但还没有视频句柄」的静态头像
+    /// （`AvatarPhoto.file_id`）。
+    ///
+    /// 动态头像的 full info 只对这些用户补拉：频道消息里的转发来源 / via bot /
+    /// 回应者等字段对应的用户可能根本没有绘制头像，不能在收到 update 时就拉。
+    static VISIBLE_ANIMATION: RefCell<HashSet<i32>> = RefCell::new(HashSet::new());
 }
 
 /// 动态头像缓存里的一项：要么是能播的图集，要么是冷却截止时间。
@@ -340,6 +346,11 @@ pub fn take_requests() -> Vec<(i32, Priority)> {
         eprintln!("[avatar] take {} requests", out.len());
     }
     out
+}
+
+/// 取走本帧画到屏幕上的、还需要补拉动态头像 full info 的静态头像 file_id。
+pub fn take_animation_requests() -> Vec<i32> {
+    VISIBLE_ANIMATION.with(|set| set.borrow_mut().drain().collect())
 }
 
 /// 非绘制场景（图片查看器）请求某张照片的 TDLib 下载：只入队，不画占位。
@@ -886,6 +897,11 @@ pub fn paint(
     let mut painted = false;
 
     if let Some(photo) = photo {
+        // 有动态版本但还没有视频句柄：记下来，由 App 按需补拉 full info。
+        // 只有真的画到屏幕上（上面已过视口过滤）的头像才记录。
+        if photo.has_animation && photo.animation.is_none() && photo.file_id != 0 {
+            VISIBLE_ANIMATION.with(|set| set.borrow_mut().insert(photo.file_id));
+        }
         if let Some(key) = cache_key_or_mini(photo) {
             // 1) 大图已解码：按当前圆角档位烘焙后直接画。
             //
