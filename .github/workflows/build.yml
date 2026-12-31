@@ -228,7 +228,7 @@ jobs:
         if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             make
@@ -236,11 +236,11 @@ jobs:
             diffutils
             tar
             xz
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-libass
-            mingw-w64-x86_64-dav1d
-            mingw-w64-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libvpx
 
       - name: Build minimal Windows FFmpeg shared DLLs
         if: matrix.kind == 'win' && steps.hit_win.outputs.cache-hit != 'true'

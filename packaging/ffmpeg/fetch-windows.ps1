@@ -91,13 +91,13 @@ function Find-Msys2Bash {
 if ($Force -or -not (Test-Path -LiteralPath $marker) -or -not (Test-Path -LiteralPath $markerHeader)) {
     $bash = Find-Msys2Bash
     if (-not $bash) {
-        throw 'Trimmed Windows FFmpeg is not built. Install MSYS2, run packaging/ffmpeg/build-windows.sh inside its MINGW64 shell (required packages are listed in that script), or set MSYS2_BASH to its usr/bin/bash.exe.'
+        throw 'Trimmed Windows FFmpeg is not built. Install MSYS2, run packaging/ffmpeg/build-windows.sh inside its UCRT64 shell (required packages are listed in that script), or set MSYS2_BASH to its usr/bin/bash.exe.'
     }
     $posixRoot = ($root -replace '\\', '/')
     $oldMsystem = $env:MSYSTEM
     $oldChere = $env:CHERE_INVOKING
     try {
-        $env:MSYSTEM = 'MINGW64'
+        $env:MSYSTEM = 'UCRT64'
         $env:CHERE_INVOKING = '1'
         Write-Host "==> Building trimmed Windows FFmpeg via MSYS2: $bash"
         & $bash -lc "cd '$posixRoot' && packaging/ffmpeg/build-windows.sh"

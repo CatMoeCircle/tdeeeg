@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Build the trimmed FFmpeg 9.1 shared DLLs for Windows x64 with MSYS2 MinGW-w64.
 #
-# Run this inside an MSYS2 MINGW64 shell (GitHub Actions: msys2/setup-msys2@v2),
+# Run this inside an MSYS2 UCRT64 shell (GitHub Actions: msys2/setup-msys2@v2),
 # not in Windows PowerShell. The shared DLLs are the six runtime libraries the app
 # imports; MinGW also generates MSVC-compatible import libraries.
 #
 # Required MSYS2 packages:
 #   pacman -S --needed make nasm diffutils tar xz \
-#     mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf \
-#     mingw-w64-x86_64-libass mingw-w64-x86_64-dav1d \
-#     mingw-w64-x86_64-libvpx
+#     mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
+#     mingw-w64-ucrt-x86_64-libass mingw-w64-ucrt-x86_64-dav1d \
+#     mingw-w64-ucrt-x86_64-libvpx
 #
 # Output (kept in target/, never committed):
 #   target/ffmpeg-win/ffmpeg-minimal-win64-shared/bin   avcodec-*.dll ... + versioned .lib
@@ -91,7 +91,7 @@ fi
 
 for pkg in libass dav1d vpx; do
   if ! pkg-config --exists "$pkg"; then
-    echo "!! 未找到 pkg-config 包 ${pkg}（MSYS2 装 mingw-w64-x86_64-libass / -libdav1d / -libvpx）" >&2
+    echo "!! 未找到 pkg-config 包 ${pkg}（MSYS2 UCRT64 装 mingw-w64-ucrt-x86_64-libass / -dav1d / -libvpx）" >&2
     exit 2
   fi
   echo "==> pkg-config ${pkg}：$(pkg-config --modversion "$pkg")"
