@@ -2906,6 +2906,29 @@ pub fn apply_supergroup(data: &mut ProfileData, supergroup: &Value) {
     apply_supergroup_legacy(data, supergroup);
 }
 
+/// `usernames` 对象 → 资料页主用户名 + 附加用户名。
+///
+/// 主用户名取 `active_usernames[0]`；其余活跃用户名与 `collectible_usernames`
+/// 合并去重后作为附加用户名（见 docs/spec-profile-page.md §7.1）。没有活跃用户名
+/// 时退回第一个收藏用户名，两者都没有才清空。
+fn apply_usernames_json(data: &mut ProfileData, value: &Value) {
+    let (active, collectible) = crate::store::models::usernames_from_json(value);
+    let primary = active.first().or_else(|| collectible.first()).cloned();
+    let Some(primary) = primary else {
+        data.username = None;
+        data.extra_usernames.clear();
+        return;
+    };
+    let mut extras: Vec<String> = Vec::new();
+    for name in active.iter().chain(collectible.iter()) {
+        if *name != primary && !extras.iter().any(|existing| existing == name) {
+            extras.push(name.clone());
+        }
+    }
+    data.username = Some(primary);
+    data.extra_usernames = extras;
+}
+
 /// JSON 兼容路径（typed API 未覆盖的变体）。
 fn apply_supergroup_legacy(data: &mut ProfileData, supergroup: &Value) {
     if let Some(status) = VerificationStatus::from_json(supergroup.get("verification_status")) {
@@ -2924,12 +2947,9 @@ fn apply_supergroup_legacy(data: &mut ProfileData, supergroup: &Value) {
             };
         }
     }
-    if let Some(username) = supergroup
-        .pointer("/usernames/active_usernames/0")
-        .and_then(Value::as_str)
-        .filter(|username| !username.is_empty())
-    {
-        data.username = Some(username.to_owned());
+    // 用户名顺序 / 附加用户名（active_usernames[0] 是主用户名，其余与收藏用户名合并）。
+    if supergroup.get("usernames").is_some() {
+        apply_usernames_json(data, supergroup);
     }
     // 成员身份 + 改信息权限位：supergroup 对象自带完整 status
     // （creator / administrator{rights} / member / restricted{permissions} / left / banned），
@@ -3504,7 +3524,41 @@ pub fn apply_user(data: &mut ProfileData, user: &UserInfo) {
     if !name.trim().is_empty() {
         data.title = name;
     }
-    data.username = user.username.clone();
+    // 主用户名按 TDLib 语义取 active_usernames[0]（排序可调）；缺失时退回 user.username。
+    data.username = user
+        .active_usernames
+        .first()
+        .cloned()
+        .or_else(|| user.username.clone());
+    // 附加用户名：active_usernames 全量 + collectible_usernames，排除主用户名并去重。
+    // 示例构建的 UserInfo 没有填这两个列表（只有 username），此时保留 for_self /
+    // for_contact 里原有的示例附加用户名，避免 demo 资料页被清空。
+    let has_username_list =
+        !user.active_usernames.is_empty() || !user.collectible_usernames.is_empty();
+    if has_username_list || user.username.is_none() {
+        let primary = data
+            .username
+            .as_deref()
+            .map(|name| name.trim().trim_start_matches('@'))
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let mut extras: Vec<String> = Vec::new();
+        for name in user
+            .active_usernames
+            .iter()
+            .chain(user.collectible_usernames.iter())
+        {
+            let name = name.trim().trim_start_matches('@');
+            if name.is_empty()
+                || primary.as_deref() == Some(name)
+                || extras.iter().any(|existing| existing == name)
+            {
+                continue;
+            }
+            extras.push(name.to_owned());
+        }
+        data.extra_usernames = extras;
+    }
     // userFullInfo 在当前 TDLib schema 里没有 phone_number；自己的手机号只在
     // user 对象上（getMe / getUser），所以从 user 同步。
     if let Some(phone) = user.phone.clone().filter(|phone| !phone.trim().is_empty()) {

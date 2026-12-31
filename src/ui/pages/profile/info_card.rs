@@ -368,42 +368,49 @@ pub(super) fn info_card(
         }
         let mut extra_rects: Vec<Rect> = Vec::new();
         if !row.extra_usernames.is_empty() {
-            let mut x = text_x;
-            for (extra_index, username) in row.extra_usernames.iter().enumerate() {
-                // 同主用户名：图标已经表达 @，文字只画用户名；点击复制仍是完整账号。
-                let display = username.trim_start_matches('@');
-                let w = galley_w(ui, display, 12.0);
-                if x + w > text_x + max_w {
-                    break;
-                }
-                let r = Rect::from_min_size(Pos2::new(x, label_y), Vec2::new(w, 16.0));
-                extra_rects.push(r);
-                paint_text(
-                    ui,
-                    Pos2::new(x, label_y),
-                    display,
-                    12.0,
-                    theme::brand(),
-                    w + 1.0,
-                );
-                if ui
-                    .interact(
-                        r,
-                        ui.scope_id()
-                            .with(("profile_extra_username", i * 100 + extra_index)),
-                        Sense::click(),
-                    )
-                    .clicked()
-                {
-                    copy_text(ui, username, out);
-                }
-                x += w + 6.0;
-                if extra_index + 1 < row.extra_usernames.len() && x + 4.0 < text_x + max_w {
-                    paint_text(ui, Pos2::new(x, label_y), ",", 12.0, theme::brand(), 4.0);
-                    x += 4.0;
+            let layout = layout_extra_usernames(ui, &row.extra_usernames, max_w);
+            for (line_index, line) in layout.lines.iter().enumerate() {
+                let line_y = label_y + line_index as f32 * 18.0;
+                for &(extra_index, offset_x, w, comma_after) in line {
+                    let username = &row.extra_usernames[extra_index];
+                    // 附加用户名统一带 `@` 前缀（info_rows 已加好）；主用户名行首有 @ 图标，
+                    // 正文才不画前缀。
+                    let display = username.as_str();
+                    let x = text_x + offset_x;
+                    let r = Rect::from_min_size(Pos2::new(x, line_y), Vec2::new(w, 16.0));
+                    extra_rects.push(r);
+                    paint_text(
+                        ui,
+                        Pos2::new(x, line_y),
+                        display,
+                        12.0,
+                        theme::brand(),
+                        w + 1.0,
+                    );
+                    if comma_after {
+                        paint_text(
+                            ui,
+                            Pos2::new(x + w + 6.0, line_y),
+                            ",",
+                            12.0,
+                            theme::brand(),
+                            4.0,
+                        );
+                    }
+                    if ui
+                        .interact(
+                            r,
+                            ui.scope_id()
+                                .with(("profile_extra_username", i * 100 + extra_index)),
+                            Sense::click(),
+                        )
+                        .clicked()
+                    {
+                        copy_text(ui, username, out);
+                    }
                 }
             }
-            label_y += 18.0;
+            label_y += layout.lines.len().max(1) as f32 * 18.0;
         }
         // 整行复制：点在附加用户名上时由各自的点击区处理，不重复复制主用户名。
         if whole_row_copy {
@@ -666,7 +673,18 @@ fn info_row_height(
     let extras = if row.extra_usernames.is_empty() {
         0.0
     } else {
-        18.0
+        let pad = 14.0;
+        let right_reserved = match row.trailing {
+            InfoRowTrailing::CopyButton => 72.0,
+            InfoRowTrailing::ExternalLink | InfoRowTrailing::Chevron => 32.0,
+            InfoRowTrailing::None => 0.0,
+        };
+        let max_w = (card_w - pad * 2.0 - 20.0 - 12.0 - right_reserved).max(32.0);
+        let lines = layout_extra_usernames(ui, &row.extra_usernames, max_w)
+            .lines
+            .len()
+            .max(1);
+        lines as f32 * 18.0
     };
     let sub = if row.sub_value.is_some() { 18.0 } else { 0.0 };
     let mut h = pad + value_h + 2.0 + extras + sub + 16.0 + pad;
@@ -679,6 +697,35 @@ fn info_row_height(
                 .unwrap_or(0.0);
     }
     h
+}
+
+/// 附加用户名的换行布局：每项 `(index, 行内 x 偏移, 文字宽, 后面是否跟逗号)`。
+/// 宽度不足以放下当前用户名时换到下一行，不再直接丢弃后续用户名。
+struct ExtraUsernameLayout {
+    lines: Vec<Vec<(usize, f32, f32, bool)>>,
+}
+
+fn layout_extra_usernames(ui: &Ui, extras: &[String], max_w: f32) -> ExtraUsernameLayout {
+    let comma_w = galley_w(ui, ",", 12.0);
+    let mut lines: Vec<Vec<(usize, f32, f32, bool)>> = Vec::new();
+    let mut line: Vec<(usize, f32, f32, bool)> = Vec::new();
+    let mut x = 0.0_f32;
+    for (index, username) in extras.iter().enumerate() {
+        let display = username.as_str();
+        let w = galley_w(ui, display, 12.0);
+        let has_comma = index + 1 < extras.len();
+        let need = w + if has_comma { 6.0 + comma_w } else { 0.0 };
+        if !line.is_empty() && x + need > max_w {
+            lines.push(std::mem::take(&mut line));
+            x = 0.0;
+        }
+        line.push((index, x, w, has_comma));
+        x += need + if has_comma { 4.0 } else { 0.0 };
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    ExtraUsernameLayout { lines }
 }
 
 pub(super) fn copy_text(ui: &Ui, text: &str, out: &mut ProfileOutcome) {

@@ -550,6 +550,10 @@ pub struct UserInfo {
     /// `usernames.active_usernames` 的第一项：Unigram 的 `HasActiveUsername` 用它做
     /// 机器人类型后缀判定（`agent` / `ai` / `app` / `game` / `gay`），不看 `editable_username`。
     pub active_username: Option<String>,
+    /// `usernames.active_usernames` 全量顺序：第一项是主用户名，其余是资料页的附加用户名。
+    pub active_usernames: Vec<String>,
+    /// `usernames.collectible_usernames`：Fragment 收藏用户名，资料页与活跃用户名合并展示。
+    pub collectible_usernames: Vec<String>,
     /// 手机号（TDLib 只在联系人/自己且可见时返回；资料页 full info 接入后使用）。
     pub phone: Option<String>,
     /// 是否在通讯录里（资料页 / 搜索后续使用）。
@@ -857,17 +861,8 @@ impl UserInfo {
         } else {
             Presence::Empty
         };
-        let active_username = user
-            .pointer("/usernames/active_usernames")
-            .and_then(Value::as_array)
-            .and_then(|names| {
-                names
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::trim)
-                    .find(|name| !name.is_empty())
-            })
-            .map(str::to_owned);
+        let (active_usernames, collectible_usernames) = usernames_from_json(user);
+        let active_username = active_usernames.first().cloned();
         // `editable_username` 缺失时退回第一个活跃用户名：via bot 后缀只认同活跃用户名。
         let username = user
             .pointer("/usernames/editable_username")
@@ -885,6 +880,8 @@ impl UserInfo {
             last_name: str_field(user, "last_name"),
             username,
             active_username,
+            active_usernames,
+            collectible_usernames,
             phone: user
                 .get("phone_number")
                 .and_then(Value::as_str)
@@ -1958,6 +1955,29 @@ fn supergroup_has_active_username_legacy(supergroup: &Value) -> bool {
                 .iter()
                 .any(|name| name.as_str().is_some_and(|name| !name.trim().is_empty()))
         })
+}
+
+/// `usernames` 对象 → `(active_usernames, collectible_usernames)`。
+///
+/// 统一去空白、去掉 `@` 前缀、去空、保序去重。用户 / 超级群共用。
+pub(crate) fn usernames_from_json(value: &Value) -> (Vec<String>, Vec<String>) {
+    let parse = |field: &str| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let Some(names) = value
+            .pointer(&format!("/usernames/{field}"))
+            .and_then(Value::as_array)
+        else {
+            return out;
+        };
+        for name in names.iter().filter_map(Value::as_str) {
+            let name = name.trim().trim_start_matches('@');
+            if !name.is_empty() && !out.iter().any(|existing| existing == name) {
+                out.push(name.to_owned());
+            }
+        }
+        out
+    };
+    (parse("active_usernames"), parse("collectible_usernames"))
 }
 
 /// chat.positions.source → 菜单过滤用的来源标记。

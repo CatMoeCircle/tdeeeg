@@ -1164,6 +1164,11 @@ impl App {
         }
         if let Some(id) = self.self_user_id {
             data.id = id;
+            // 自己的附加用户名只存在于 user 对象：从设置页 / getMe 晚于打开时，
+            // 用缓存补一遍（apply_user 同时同步 username 与 extra_usernames）。
+            if let Some(info) = self.users.get(&id) {
+                crate::store::profile::apply_user(data, info);
+            }
         }
         let name = self.profile.0.trim();
         if !name.is_empty() {
@@ -1238,10 +1243,10 @@ impl App {
         // 先吃一遍 users 缓存：getUser 回来之前也不至于只剩 ID。
         if matches!(
             data.kind,
-            ProfileKind::User | ProfileKind::Bot | ProfileKind::Secret
+            ProfileKind::User | ProfileKind::Bot | ProfileKind::Secret | ProfileKind::Own
         ) {
-            if let Some(info) = self.users.get(&data.id).cloned() {
-                profile_store::apply_user(&mut data, &info);
+            if let Some(info) = self.users.get(&data.id) {
+                profile_store::apply_user(&mut data, info);
             }
         }
         let chat_mode = data.is_chat_mode();
