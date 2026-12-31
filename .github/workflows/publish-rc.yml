@@ -1,0 +1,63 @@
+name: Publish RC assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: '包含 tdeeeg-* artifacts 的 Build run id'
+        required: true
+        type: string
+      tag:
+        description: '要上传资产的 Release tag'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: tdeeeg-*
+          path: release
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify expected assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lR release
+          python3 - <<'PY'
+          import glob, re, sys
+          files = sorted(glob.glob('release/*'))
+          names = [f.split('/')[-1] for f in files]
+          expected = [
+              r'tdeeeg-0\.3\.0-windows-x64-portable\.zip',
+              r'tdeeeg-0\.3\.0-windows-x64-setup\.exe',
+              r'tdeeeg-0\.3\.0-linux-x86_64-portable\.tar\.gz',
+              r'tdeeeg-0\.3\.0-linux-x86_64\.deb',
+              r'tdeeeg-0\.3\.0-linux-aarch64-portable\.tar\.gz',
+              r'tdeeeg-0\.3\.0-linux-aarch64\.deb',
+              r'tdeeeg-0\.3\.0-macos-arm64\.dmg',
+              r'tdeeeg-0\.3\.0-macos-arm64-portable\.tar\.gz',
+              r'tdeeeg-0\.3\.0-android-arm64-v8a\.apk',
+          ]
+          missing = [p for p in expected if not any(re.fullmatch(p, n) for n in names)]
+          if missing:
+              sys.exit(f'missing assets: {missing}; got {names}')
+          print('assets OK:', len(names))
+          PY
+
+      - name: Upload assets to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" release/* --clobber
