@@ -23,6 +23,7 @@ use crate::store::chats::ChatStore;
 use crate::store::models::ChatItem;
 use crate::store::topics::{TopicId, TopicItem, TopicRef};
 use crate::theme::{self, Theme};
+use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::page_swipe::Axis;
 use crate::ui::components::widgets;
 use crate::ui::layout::backdrop;
@@ -33,6 +34,8 @@ use crate::ui::pages::music_player::{MusicEntryStyle, MusicPlayerEvent, MusicPla
 use crate::ui::pages::search_panel;
 use crate::ui::pages::topics_panel;
 use crate::ui::soft_divider;
+
+use crate::app::account_suggestions::AccountSuggestion;
 
 // ── 页头渐变毛玻璃 ──────────────────────────────────────────
 
@@ -79,6 +82,117 @@ fn show_top_card(ui: &mut Ui, player: &mut MusicPlayerState) -> Vec<MusicPlayerE
 fn top_card_height() -> f32 {
     let border = if theme::is_dark() { 0.0 } else { 2.0 };
     crate::ui::pages::music_player::entry_height(MusicEntryStyle::Merged) + border
+}
+
+/// Account suggestion shown above the chat list (Telegram's ChatListHintCard).
+///
+/// Kept separate from the music card: the music card wins when both exist so
+/// playback controls never disappear behind an onboarding hint.
+fn account_suggestion_height(suggestion: &AccountSuggestion) -> f32 {
+    if suggestion.subtitle().is_empty() {
+        52.0
+    } else {
+        62.0
+    }
+}
+
+fn show_account_suggestion(
+    ui: &mut Ui,
+    slot: Rect,
+    suggestion: &AccountSuggestion,
+) -> (bool, bool) {
+    let mut open = false;
+    let mut hide = false;
+    let card = slot.shrink2(Vec2::new(4.0, 4.0));
+    // Capsule: radius follows the card height, leaving generous breathing
+    // room above and below instead of a rounded rectangle.
+    let radius = card.height() * 0.5;
+    crate::ui::components::widgets::glass_shadow(ui, card, radius);
+    ui.painter()
+        .rect_filled(card, radius, theme::glass_surface());
+    if !theme::is_dark() {
+        ui.painter().rect_stroke(
+            card,
+            radius,
+            egui::Stroke::new(1.0, soft_divider()),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    let close = Rect::from_center_size(
+        Pos2::new(card.right() - 24.0, card.center().y),
+        Vec2::splat(36.0),
+    );
+    let body_right = if suggestion.can_hide {
+        close.left() - 4.0
+    } else {
+        card.right()
+    };
+    let body = Rect::from_min_max(card.min, Pos2::new(body_right, card.bottom()));
+    let id = ui.make_persistent_id(("chat_list_suggestion", &suggestion.kind.key()));
+    let body_resp = ui.interact(body, id.with("open"), Sense::click());
+    if body_resp.hovered() {
+        ui.painter()
+            .with_clip_rect(card.intersect(ui.clip_rect()))
+            .rect_filled(card, radius, theme::list_hover());
+    }
+    if body_resp.clicked() {
+        open = true;
+    }
+    if body_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let text_left = card.left() + 16.0;
+    let max_width = (body.right() - text_left - 12.0).max(40.0);
+    let title = suggestion.title();
+    let subtitle = suggestion.subtitle();
+    let title_galley = widgets::wrap_galley_weighted(
+        ui,
+        &title,
+        15.0,
+        theme::text_primary(),
+        max_width,
+        crate::theme::TextWeight::Medium,
+    );
+    let title_h = title_galley.size().y;
+    let subtitle_galley = if subtitle.is_empty() {
+        None
+    } else {
+        Some(widgets::wrap_galley_raw(
+            ui,
+            &subtitle,
+            13.0,
+            theme::text_muted(),
+            max_width,
+        ))
+    };
+    let text_h = title_h + subtitle_galley.as_ref().map_or(0.0, |g| g.size().y);
+    let mut y = card.center().y - text_h * 0.5;
+    widgets::paint_wrapped(
+        ui,
+        Pos2::new(text_left, y),
+        &title_galley,
+        theme::text_primary(),
+    );
+    y += title_h;
+    if let Some(galley) = subtitle_galley {
+        widgets::paint_wrapped(ui, Pos2::new(text_left, y), &galley, theme::text_muted());
+    }
+
+    if suggestion.can_hide {
+        let close_resp = ui.interact(close, id.with("close"), Sense::click());
+        if close_resp.hovered() {
+            ui.painter()
+                .with_clip_rect(card.intersect(ui.clip_rect()))
+                .circle_filled(close.center(), 18.0, theme::hover_bg());
+        }
+        if close_resp.clicked() {
+            hide = true;
+        }
+        icons::paint(ui, Icon::Close, close.shrink(10.0), theme::text_muted());
+    }
+    (open, hide)
 }
 
 // ── 组件状态 ────────────────────────────────────────────────
@@ -259,6 +373,8 @@ pub struct ChatListHostData<'a> {
     pub music: Option<&'a mut MusicPlayerState>,
     /// 音乐条是否真的有当前曲目。
     pub music_shown: bool,
+    /// Active TDLib account suggestion (shown when the music card is absent).
+    pub suggestion: Option<&'a AccountSuggestion>,
     pub content_card: egui::Rect,
     pub pane_left: f32,
     /// 窄屏单栏满宽布局：顶部毛玻璃 / 收起带也跟满宽卡片一样用直角，不留侧边圆角。
@@ -385,6 +501,10 @@ pub enum ChatListHostAction {
     ToggleTheme { origin: Pos2 },
     /// 下放的顶部栏：头像 / 名称组点击（打开账户菜单）。
     OpenAccountMenu,
+    /// Account suggestion card click.
+    SuggestionOpen,
+    /// Suggested action dismiss button.
+    SuggestionHide,
 }
 
 // ── 小工具 ──────────────────────────────────────────────────
@@ -598,23 +718,34 @@ pub fn show(
     // 页头先占位：列表页只落在内容区里，不伸到页头下面。
     ui.allocate_exact_size(egui::vec2(panel.width(), header_h), egui::Sense::hover());
 
-    // 本帧是否有列表顶部卡片（音乐条）。这里只占位、不画：毛玻璃的 grab-pass 抓的是
+    // 本帧是否有列表顶部卡片（音乐条，空闲槽位给账号建议）。这里只占位、不画：毛玻璃的 grab-pass 抓的是
     // 它之前提交的 framebuffer，卡片画在抓帧之前会被一起糊掉，页头下沿的渐隐带也会把
     // 卡片顶部压成一块实色。卡片内容等页头画完再补。
     let mut top_card: Option<Rect> = None;
-    if !search_mode && data.selected_chat.is_none() && data.music_shown {
+    let mut suggestion_slot: Option<Rect> = None;
+    if !search_mode && data.selected_chat.is_none() {
         // 没有分组栏时，搜索行自带的 4pt 下沿（ROW_H - BAR_H）已经提供了间距；
         // 有分组栏时页头下沿刚好是分组栏底边，音乐卡再按同一 4pt 节奏下移。
         if folder_h > 0.0 {
             ui.add_space(TOP_GAP);
         }
-        top_card = Some(
-            ui.allocate_exact_size(
-                egui::vec2(panel.width(), top_card_height()),
-                egui::Sense::hover(),
-            )
-            .0,
-        );
+        if data.music_shown {
+            top_card = Some(
+                ui.allocate_exact_size(
+                    egui::vec2(panel.width(), top_card_height()),
+                    egui::Sense::hover(),
+                )
+                .0,
+            );
+        } else if let Some(suggestion) = data.suggestion {
+            suggestion_slot = Some(
+                ui.allocate_exact_size(
+                    egui::vec2(panel.width(), account_suggestion_height(suggestion)),
+                    egui::Sense::hover(),
+                )
+                .0,
+            );
+        }
     }
 
     // 1) 常规列表 ↔ 搜索页：离开 0.1s、进入 0.14s，纯淡入淡出、位置不动。
@@ -1047,6 +1178,20 @@ pub fn show(
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             music_events.extend(show_top_card(&mut card_ui, player));
+        }
+    }
+    if let (Some(slot), Some(suggestion)) = (suggestion_slot, data.suggestion) {
+        let mut card_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(slot)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let (open, hide) = show_account_suggestion(&mut card_ui, slot, suggestion);
+        if open {
+            actions.push(ChatListHostAction::SuggestionOpen);
+        }
+        if hide {
+            actions.push(ChatListHostAction::SuggestionHide);
         }
     }
 

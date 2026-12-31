@@ -43,6 +43,7 @@ impl App {
             profile_root_tab: self.profile_root_tab,
             profile: std::mem::take(&mut self.profile),
             server_settings: std::mem::take(&mut self.server),
+            account_suggestions: std::mem::take(&mut self.account_suggestions),
             query: std::mem::take(&mut self.query),
             active_tab: std::mem::take(&mut self.active_tab),
             folder_tabs: std::mem::take(&mut self.folder_tabs),
@@ -99,6 +100,7 @@ impl App {
         self.profile_root_tab = projection.profile_root_tab;
         self.profile = projection.profile;
         self.server = projection.server_settings;
+        self.account_suggestions = projection.account_suggestions;
         self.query = projection.query;
         self.active_tab = projection.active_tab;
         self.folder_tabs = projection.folder_tabs;
@@ -185,6 +187,8 @@ impl App {
         // 只复位账号级设置；外观 / 代理 / 语言 / AI 供应商等应用级偏好保持不动。
         crate::settings::AccountSettings::reset(&mut self.settings);
         self.server = crate::settings::server::ServerSettings::default();
+        self.account_suggestions.clear();
+        self.account_suggestion_seq = 0;
         self.query.clear();
         self.reset_global_search();
         self.draft.clear();

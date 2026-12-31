@@ -610,6 +610,22 @@ impl App {
                     },
                 );
             }
+            "internalLinkTypePremiumGiftPurchase" => {
+                // The client has no in-app Premium gifting checkout. TDLib does
+                // not provide an HTTPS form for this link type, so keep the
+                // navigation inside the app instead of reporting a dead link.
+                self.request_page_transition(
+                    crate::ui::layout::page_transition::Direction::Forward,
+                    |app| {
+                        app.close_profile();
+                        app.route = Route::Settings;
+                        app.settings_page = SettingsPage::Stars;
+                    },
+                );
+                crate::ui::components::toast::info(crate::i18n::tr_owned(
+                    "own.appdata.this_link_type_isn_t_supported_yet",
+                ));
+            }
             "internalLinkTypeSearch" => {
                 self.close_profile();
                 self.route = Route::Chats;

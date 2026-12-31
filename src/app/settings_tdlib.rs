@@ -1332,6 +1332,9 @@ impl App {
             self.server.profile.business_bot_user_id = 0;
             self.server.profile.business_bot = None;
         }
+        if key == "act:avatar" {
+            self.account_suggestions.remove_completed("profile_photo");
+        }
         match page {
             SettingsPage::EditProfile => self.load_settings_profile(),
             SettingsPage::Privacy => self.load_settings_privacy(),

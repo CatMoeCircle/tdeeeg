@@ -728,6 +728,10 @@ impl App {
                 self.handle_settings_error(&extra, &message, code);
                 return;
             }
+            if extra.starts_with("account_suggestion:") {
+                self.fail_account_suggestion_hide(&extra, &message);
+                return;
+            }
             if extra.starts_with("debug_copy_json:") {
                 crate::ui::components::toast::error(format!("复制原始 JSON 失败：{message}"));
                 return;
@@ -1278,6 +1282,9 @@ impl App {
             return;
         }
         self.handle_settings_update(&kind, &update);
+        if kind == "updateSuggestedActions" {
+            self.on_account_suggestions_update(&update);
+        }
 
         // 2FA 恢复码：requestAuthenticationPasswordRecovery 的返回值（不是授权态）。
         if kind == "emailAddressAuthenticationCodeInfo" && extra == "auth_password_recovery" {

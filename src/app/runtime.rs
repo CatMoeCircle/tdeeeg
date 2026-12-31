@@ -602,7 +602,9 @@ impl App {
     pub(super) fn pump_queue(&mut self, now: f64) {
         self.clock = now;
         for key in self.queue.expire(now) {
-            if key.starts_with("draft_save:") {
+            if key.starts_with("account_suggestion:") {
+                self.fail_account_suggestion_hide(&key, "request timed out");
+            } else if key.starts_with("draft_save:") {
                 self.draft_on_save_error(&key, "请求超时");
             } else if key.starts_with("settings:") {
                 self.handle_settings_error(
@@ -705,6 +707,8 @@ impl App {
                     self.draft_on_save_error(&extra, &error);
                 } else if extra.starts_with("settings:") {
                     self.handle_settings_error(&extra, &error, 500);
+                } else if extra.starts_with("account_suggestion:") {
+                    self.fail_account_suggestion_hide(&extra, &error);
                 } else {
                     eprintln!("[tdlib] {error}");
                 }
@@ -957,6 +961,7 @@ impl App {
 
         self.close_active_runtime();
         self.queue = crate::tdlib::queue::RequestQueue::new();
+        self.account_suggestions.clear();
         self.auth = AuthSession::new();
         self.params_sent = false;
         self.reset_account_runtime();
