@@ -565,11 +565,13 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
                 Icon::MessageSquare,
             ));
         }
-        let muted = state.effective_muted(data);
+        let muted = data.muted;
         v.push(button(
             ProfileAction::ToggleMute,
-            if muted { "ChatsUnmute" } else { "ChatsMute" },
-            if muted { "UnmuteNotifications" } else { "Mute" },
+            // 静音态用 PlayerAudioUnmute（中文语言包=「取消静音」，与列表右键菜单同键）；
+            // ChatsUnmute / UnmuteNotifications 在 zh-hans 里是「开启通知」，与铃铛图标语义冲突。
+            if muted { "PlayerAudioUnmute" } else { "ChatsMute" },
+            if muted { "PlayerAudioUnmute" } else { "Mute" },
             if muted { Icon::BellOff } else { Icon::Bell },
         ));
         if data.is_channel() && state.has_discussion {
@@ -608,7 +610,7 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
         ));
         v
     } else {
-        let muted = state.effective_muted(data);
+        let muted = data.muted;
         vec![
             button(
                 ProfileAction::Message,
@@ -619,8 +621,8 @@ pub(super) fn actions_for(data: &ProfileData, state: &ProfileUiState) -> Vec<Act
             button(ProfileAction::Call, "Call", "Call", Icon::PhoneCall),
             button(
                 ProfileAction::ToggleMute,
-                if muted { "ChatsUnmute" } else { "ChatsMute" },
-                if muted { "UnmuteNotifications" } else { "Mute" },
+                if muted { "PlayerAudioUnmute" } else { "ChatsMute" },
+                if muted { "PlayerAudioUnmute" } else { "Mute" },
                 if muted { Icon::BellOff } else { Icon::Bell },
             ),
             button(ProfileAction::Search, "Search", "Search", Icon::Search),
@@ -663,7 +665,6 @@ pub(super) fn handle_action(
             ));
         }
         ProfileAction::ToggleMute => {
-            state.muted_override = Some(!state.effective_muted(data));
             out.push(ProfileUiAction::ToggleMute(chat_id));
         }
         ProfileAction::Search => {
@@ -708,5 +709,45 @@ pub(super) fn handle_action(
                 out.push(ProfileUiAction::Report(chat_id));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::models::{ChatItem, ChatKind};
+
+    fn group_profile(muted: bool) -> ProfileData {
+        let mut item = ChatItem {
+            id: 7,
+            title: "XiaoQvan的交流群".to_owned(),
+            kind: ChatKind::Group,
+            supergroup_id: Some(70),
+            ..ChatItem::default()
+        };
+        item.muted = muted;
+        crate::store::profile::for_chat(&item)
+    }
+
+    fn mute_button(data: &ProfileData) -> ActionButton {
+        let state = ProfileUiState::default();
+        actions_for(data, &state)
+            .into_iter()
+            .find(|button| button.action == ProfileAction::ToggleMute)
+            .expect("群资料页应有通知按钮")
+    }
+
+    #[test]
+    fn muted_group_uses_unmute_label_and_bell_off() {
+        let button = mute_button(&group_profile(true));
+        assert_eq!(button.key, "PlayerAudioUnmute");
+        assert_eq!(button.icon, Icon::BellOff);
+    }
+
+    #[test]
+    fn unmuted_group_uses_mute_label_and_bell() {
+        let button = mute_button(&group_profile(false));
+        assert_eq!(button.key, "ChatsMute");
+        assert_eq!(button.icon, Icon::Bell);
     }
 }

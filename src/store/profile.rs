@@ -1076,6 +1076,7 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
             data.community_id = community_id;
         }
     }
+    data.muted = item.muted;
     data.verified = item.verified;
     data.scam = item.scam;
     data.fake = item.fake;
@@ -3741,6 +3742,7 @@ pub fn apply_chat_profile_fields(data: &mut ProfileData, item: &ChatItem) {
         data.chat_id = Some(item.id);
     }
     data.protected_content = item.has_protected_content;
+    data.muted = item.muted;
     // 普通群的「管理员可改资料」位跟着 chat 对象走（updateChatPermissions 也会刷新）。
     // 与 [for_chat] 同一口径：只看普通群，超级群 / 频道走 supergroup.status（见
     // [ProfileData::can_edit_chat_info] 的成员分支说明）。
@@ -3928,6 +3930,26 @@ mod tests {
         assert_eq!(merged.id, 616);
         assert_eq!(merged.file_id, 1264);
         assert_eq!(merged.animation, Some(animation));
+    }
+
+    #[test]
+    fn chat_profile_fields_keep_muted_in_sync() {
+        let item = ChatItem {
+            id: 77,
+            kind: ChatKind::Channel,
+            title: "News".to_owned(),
+            muted: true,
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        assert!(data.muted);
+
+        let updated = ChatItem {
+            muted: false,
+            ..item
+        };
+        apply_chat_profile_fields(&mut data, &updated);
+        assert!(!data.muted);
     }
 
     #[test]

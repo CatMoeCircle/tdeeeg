@@ -197,7 +197,6 @@ pub struct ProfileUiState {
     pub more_anchor: Option<Pos2>,
     /// 刚打开的那一帧不响应「点外面关闭」，避免同一次点击把菜单立刻关掉。
     pub more_just_opened: bool,
-    pub muted_override: Option<bool>,
     pub joined_override: Option<bool>,
     /// 频道是否有对应讨论组（App 每帧按 `supergroupFullInfo.linked_chat_id` 投影）：
     /// 没有就不画「查看讨论」，避免点了只弹提示。
@@ -267,10 +266,6 @@ impl ProfileUiState {
         }
     }
 
-    pub fn effective_muted(&self, data: &ProfileData) -> bool {
-        self.muted_override.unwrap_or(data.muted)
-    }
-
     pub fn effective_joined(&self, data: &ProfileData) -> bool {
         self.joined_override.unwrap_or(data.joined)
     }
@@ -320,7 +315,6 @@ impl ProfileUiState {
         self.music_playing = false;
         self.more_open = false;
         self.more_just_opened = false;
-        self.muted_override = None;
         self.joined_override = None;
         self.auto_delete_override = None;
         self.tabs.clear();

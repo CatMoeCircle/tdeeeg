@@ -86,8 +86,10 @@ impl App {
     }
 
     pub(crate) fn set_chat_muted(&mut self, chat_id: i64, mute_for: i32) {
+        let muted = mute_for > 0;
+        self.chats.set_muted(chat_id, muted);
         if self.mock {
-            self.demo_update_chat(chat_id, |item| item.muted = mute_for > 0);
+            self.demo_update_chat(chat_id, |item| item.muted = muted);
             return;
         }
         // setChatNotificationSettings 要求完整对象；先取现值，避免静音时重置

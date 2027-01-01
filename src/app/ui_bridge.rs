@@ -1045,7 +1045,16 @@ impl App {
             ProfileUiAction::StartChat(user_id) => self.create_private_chat(user_id),
             ProfileUiAction::ToggleMute(Some(chat_id)) => {
                 if let Some(chat) = self.chat_by_id(chat_id) {
-                    self.set_chat_muted(chat_id, if chat.muted { 0 } else { -1 });
+                    // 与列表右键 / 顶栏菜单 / 底栏同一档：静音用 MUTE_FOREVER（> 366 天）。
+                    // -1 不满足 mute_for > 0，TDLib 会当作「未静音」，乐观状态会被回包翻回去。
+                    self.set_chat_muted(
+                        chat_id,
+                        if chat.muted {
+                            0
+                        } else {
+                            super::chat_list_actions::MUTE_FOREVER
+                        },
+                    );
                 }
             }
             ProfileUiAction::Search(Some(chat_id)) => self.request_page_transition(

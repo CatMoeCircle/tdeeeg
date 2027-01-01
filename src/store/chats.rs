@@ -173,6 +173,12 @@ impl ChatStore {
         self.with(id, |item| item.action_bar = action_bar);
     }
 
+    /// 本地乐观更新会话的静音状态；真实结果仍由 TDLib 的
+    /// `updateChatNotificationSettings` / `getChat` 回包收敛。
+    pub fn set_muted(&mut self, id: i64, muted: bool) {
+        self.with(id, |item| item.muted = muted);
+    }
+
     /// 数据版本号：供 UI 侧缓存「分组过滤 + 搜索」的结果。
     ///
     /// 惰性前进：写入只置脏，读取时合并成一次变化。同一帧里的 N 次写入
@@ -1749,5 +1755,40 @@ mod subtitle_chat_store_tests {
             item.status_text,
             crate::i18n::tr_plural_grouped("BotDAU", "{n} 位月活用户", 1200)
         );
+    }
+
+    #[test]
+    fn notification_settings_update_and_optimistic_mute_share_state() {
+        let mut store = ChatStore::new();
+        let users = HashMap::new();
+        assert!(store.insert_from_json(
+            &json!({
+                "id": 12,
+                "title": "Channel",
+                "type": {"@type": "chatTypeSupergroup", "supergroup_id": 5, "is_channel": true},
+                "positions": [],
+                "notification_settings": {
+                    "mute_for": 3600,
+                    "use_default_mute_for": false
+                }
+            }),
+            &users,
+        ));
+        assert!(store.get(12).expect("chat should exist").muted);
+
+        store.set_muted(12, false);
+        assert!(!store.get(12).expect("chat should exist").muted);
+        assert!(store.apply(
+            &json!({
+                "@type": "updateChatNotificationSettings",
+                "chat_id": 12,
+                "notification_settings": {
+                    "mute_for": 0,
+                    "use_default_mute_for": false
+                }
+            }),
+            &users,
+        ));
+        assert!(!store.get(12).expect("chat should exist").muted);
     }
 }

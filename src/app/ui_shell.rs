@@ -473,9 +473,15 @@ impl App {
         // 渲染期间把 ProfileData 从 self 里「借出」而不是深拷贝：整套资料（动态 / 礼物 /
         // 共享媒体都带 Vec，礼物还带贴纸与配色）每帧 clone 一次，滚动时直接摊在帧时间里。
         // 取出来 → 画 → 放回去，语义不变；下面的动作分发前已归还。
-        let Some(data) = self.profile_page.take() else {
+        let Some(mut data) = self.profile_page.take() else {
             return;
         };
+        // 静音状态以会话缓存为唯一来源：列表、顶栏与详情页共用
+        // `ChatItem.muted`，避免资料页保留打开时的旧快照。
+        // 走 `chat_by_id`（含归档缓存），与 `chat_menu_state` / 资料页 ToggleMute 同口径。
+        if let Some(item) = data.chat_id.and_then(|chat_id| self.chat_by_id(chat_id)) {
+            data.muted = item.muted;
+        }
         // 「禁用分享」是 Premium 功能：把当前账户的会员状态投影给页面，菜单据此画锁 / 拦截点击。
         let viewer_premium = self.composer_premium();
         self.profile_ui.viewer_premium = viewer_premium;

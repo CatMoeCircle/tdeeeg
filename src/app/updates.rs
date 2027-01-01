@@ -1086,6 +1086,42 @@ impl App {
                 self.on_delete_community_chats_error(&extra);
                 return;
             }
+            if let Some(pending) = extra.strip_prefix("chat_menu:mute_fetch:") {
+                if let Some((chat_id, mute_for)) = pending.rsplit_once(':') {
+                    if let (Ok(chat_id), Ok(mute_for)) =
+                        (chat_id.parse::<i64>(), mute_for.parse::<i32>())
+                    {
+                        let desired = mute_for > 0;
+                        if self
+                            .chats
+                            .get(chat_id)
+                            .is_some_and(|item| item.muted == desired)
+                        {
+                            self.chats.set_muted(chat_id, !desired);
+                        }
+                    }
+                }
+                crate::ui::components::toast::error(format!("操作失败：{message}"));
+                return;
+            }
+            if let Some(pending) = extra.strip_prefix("chat_menu:mute:") {
+                if let Some((chat_id, mute_for)) = pending.split_once(':') {
+                    if let (Ok(chat_id), Ok(mute_for)) =
+                        (chat_id.parse::<i64>(), mute_for.parse::<i32>())
+                    {
+                        let desired = mute_for > 0;
+                        if self
+                            .chats
+                            .get(chat_id)
+                            .is_some_and(|item| item.muted == desired)
+                        {
+                            self.chats.set_muted(chat_id, !desired);
+                        }
+                    }
+                }
+                crate::ui::components::toast::error(format!("操作失败：{message}"));
+                return;
+            }
             if extra == "send_message"
                 || extra.starts_with("p0_")
                 || extra.starts_with("chat_menu:")
@@ -1204,6 +1240,14 @@ impl App {
                     {
                         let Some(current) = update.pointer("/notification_settings").cloned()
                         else {
+                            if self
+                                .chats
+                                .get(chat_id)
+                                .is_some_and(|item| item.muted == (mute_for > 0))
+                            {
+                                self.chats.set_muted(chat_id, mute_for <= 0);
+                            }
+                            crate::ui::components::toast::error("操作失败：缺少通知设置");
                             return;
                         };
                         // 通知设置对象来自 TDLib 回复（字段完整）：复用 with_mute_for 只改
@@ -1213,7 +1257,7 @@ impl App {
                             "@type": "setChatNotificationSettings",
                             "chat_id": chat_id,
                             "notification_settings": settings,
-                            "@extra": format!("chat_menu:mute:{chat_id}"),
+                            "@extra": format!("chat_menu:mute:{chat_id}:{mute_for}"),
                         }));
                         return;
                     }
