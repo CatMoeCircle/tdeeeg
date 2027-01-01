@@ -127,6 +127,17 @@ impl App {
 
     pub(crate) fn open_reaction_picker(&mut self, message_id: i64, anchor: egui::Rect) {
         // V1 第二层防御：即便菜单入口被绕过，也在打开选择器前再判一次回应权限。
+        if self
+            .messages
+            .iter()
+            .find(|message| message.id == message_id)
+            .is_some_and(|message| message.ephemeral)
+        {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.message.ephemeral_action_unavailable",
+            ));
+            return;
+        }
         if !self.can_react_in_chat(self.selected_chat) {
             crate::ui::components::toast::error("当前会话无权添加回应");
             return;

@@ -3966,6 +3966,17 @@ pub fn apply_message_edited(view: &mut MessageView, edit_date: i64, reply_markup
     let Some(markup) = reply_markup else {
         return;
     };
+    // ephemeral 覆盖存在时，底层消息的键盘更新只能落回 base_*，不能盖掉覆盖层键盘。
+    if view.base_content.is_some() {
+        if markup.is_null() {
+            view.base_inline_keyboard = Some(Vec::new());
+            view.base_inline_keyboard_button = None;
+        } else {
+            view.base_inline_keyboard = Some(inline_keyboard(Some(markup)));
+            view.base_inline_keyboard_button = inline_keyboard_button(Some(markup));
+        }
+        return;
+    }
     if markup.is_null() {
         view.inline_keyboard.clear();
         view.inline_keyboard_button = None;
@@ -3973,6 +3984,54 @@ pub fn apply_message_edited(view: &mut MessageView, edit_date: i64, reply_markup
     }
     view.inline_keyboard = inline_keyboard(Some(markup));
     view.inline_keyboard_button = inline_keyboard_button(Some(markup));
+}
+
+/// 应用 `updateMessageContent`，返回是否更新了当前可见正文。
+///
+/// 有 ephemeral 覆盖时，底层消息的正文变化不能透出到覆盖层：只更新 `base_content`，
+/// 等 `updateMessageEphemeralContent` 清除覆盖后再显示。
+pub fn apply_message_content(view: &mut MessageView, content: &Value) -> bool {
+    let parsed = content_from_json(content);
+    if view.base_content.is_some() {
+        view.base_content = Some(parsed);
+        view.base_text = Some(content_text(content));
+        return false;
+    }
+    view.content = parsed;
+    view.text = content_text(content);
+    true
+}
+
+/// 应用 `message.ephemeral_content` / `updateMessageEphemeralContent`。
+///
+/// 有值时用 ephemeral 的正文与回复键盘替代普通内容，并保留底层快照；
+/// 值为空（TDLib 清除了覆盖）时恢复底层内容，同时保留「消息本身是 ephemeral」的标记。
+pub fn apply_message_ephemeral_content(view: &mut MessageView, ephemeral_content: Option<&Value>) {
+    let Some(payload) = ephemeral_content.filter(|value| value.is_object()) else {
+        if let Some(base) = view.base_content.take() {
+            view.content = base;
+            if let Some(text) = view.base_text.take() {
+                view.text = text;
+            }
+            view.inline_keyboard = view.base_inline_keyboard.take().unwrap_or_default();
+            view.inline_keyboard_button = view.base_inline_keyboard_button.take();
+        }
+        view.ephemeral = view.has_ephemeral_receiver;
+        return;
+    };
+    if view.base_content.is_none() {
+        // 覆盖期间必须留着底层正文与键盘，清除覆盖时要原样恢复；只在存在覆盖时保存一份。
+        view.base_content = Some(view.content.clone());
+        view.base_text = Some(view.text.clone());
+        view.base_inline_keyboard = Some(view.inline_keyboard.clone());
+        view.base_inline_keyboard_button = view.inline_keyboard_button.clone();
+    }
+    let content_value = payload.get("content").unwrap_or(&Value::Null);
+    view.content = content_from_json(content_value);
+    view.text = content_text(content_value);
+    view.inline_keyboard = inline_keyboard(payload.get("reply_markup"));
+    view.inline_keyboard_button = inline_keyboard_button(payload.get("reply_markup"));
+    view.ephemeral = true;
 }
 /// 从 TDLib message 对象抽出消息行视图。
 ///
@@ -4028,6 +4087,27 @@ fn message_from_json_legacy(
             .map(UserInfo::display)
             .unwrap_or_else(|| crate::i18n::tr_owned("own.common.them").to_owned())
     };
+    let has_ephemeral_receiver = message
+        .get("receiver_id")
+        .is_some_and(|value| !value.is_null());
+    let ephemeral_receiver_user_id = message
+        .pointer("/receiver_id/user_id")
+        .and_then(super::models::int_of)
+        .unwrap_or(0);
+    // 语言包模板 `EphemeralMessageVisibleToOther` 是「仅 @{0} 可见」，`@` 由模板带；
+    // 这里只存裸公开用户名，否则会拼出 `仅 @@bot 可见`。没有公开用户名时留空，
+    // 渲染端退回「仅你可见」（显示名放进 `@…` 位置会变成 `@张三`，语义不对）。
+    let ephemeral_receiver_label = users.get(&ephemeral_receiver_user_id).and_then(|user| {
+        user.username
+            .as_deref()
+            .map(str::trim)
+            .map(|username| username.trim_start_matches('@'))
+            .filter(|username| !username.is_empty())
+            .map(str::to_owned)
+    });
+    let ephemeral_content = message
+        .get("ephemeral_content")
+        .filter(|value| value.is_object());
     let content_value = message.get("content").cloned().unwrap_or(Value::Null);
     let mut content = content_from_json(&content_value);
     // 服务消息文案里的名字（被加进群的人等）在 UI 层查不到 users，这里顺手解好。
@@ -4131,7 +4211,7 @@ fn message_from_json_legacy(
     };
     let guest_bot_caller = users.get(&guest_bot_caller_id).map(UserInfo::short_display);
 
-    MessageView {
+    let mut view = MessageView {
         id,
         outgoing,
         sender,
@@ -4154,6 +4234,14 @@ fn message_from_json_legacy(
             .filter(|state| !state.is_null())
             .cloned(),
         content,
+        ephemeral: has_ephemeral_receiver || ephemeral_content.is_some(),
+        has_ephemeral_receiver,
+        ephemeral_receiver_user_id,
+        ephemeral_receiver_label,
+        base_content: None,
+        base_text: None,
+        base_inline_keyboard: None,
+        base_inline_keyboard_button: None,
         read: message
             .get("is_read")
             .and_then(Value::as_bool)
@@ -4224,7 +4312,11 @@ fn message_from_json_legacy(
             .to_owned(),
         generated_content_unread: false,
         reply_info: reply_info_of(message),
+    };
+    if let Some(ephemeral_content) = ephemeral_content {
+        apply_message_ephemeral_content(&mut view, Some(ephemeral_content));
     }
+    view
 }
 
 /// 频道帖子的 `message.interaction_info.reply_info` → 评论条数据。
@@ -4366,4 +4458,94 @@ fn reactions_from_json(value: Option<&Value>) -> Vec<Reaction> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod ephemeral_message_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn text_content(text: &str) -> Value {
+        json!({"@type": "messageText", "text": {"text": text, "entities": []}})
+    }
+
+    #[test]
+    fn ephemeral_content_overrides_base_and_restores_after_clear() {
+        let users = HashMap::new();
+        let message = json!({
+            "id": 42,
+            "chat_id": 1,
+            "is_outgoing": false,
+            "date": 100,
+            "sender_id": {"@type": "messageSenderUser", "user_id": 7},
+            "receiver_id": {"@type": "messageSenderUser", "user_id": 9},
+            "content": text_content("base"),
+            "reply_markup": {
+                "@type": "replyMarkupInlineKeyboard",
+                "rows": [[{
+                    "text": "Base",
+                    "type": {"@type": "inlineKeyboardButtonTypeCallback", "data": "YmFzZQ=="}
+                }]]
+            },
+            "ephemeral_content": {
+                "can_be_saved": true,
+                "has_timestamped_media": true,
+                "content": text_content("secret"),
+                "reply_markup": {
+                    "@type": "replyMarkupInlineKeyboard",
+                    "rows": [[{
+                        "text": "Secret",
+                        "type": {"@type": "inlineKeyboardButtonTypeCallback", "data": "c2VjcmV0"}
+                    }]]
+                }
+            }
+        });
+        let mut view = message_from_json(&message, &users);
+        assert!(view.ephemeral);
+        assert!(view.has_ephemeral_receiver);
+        assert_eq!(view.ephemeral_receiver_user_id, 9);
+        assert!(matches!(&view.content, MessageContent::Text(text) if text.text == "secret"));
+        assert_eq!(view.text, "secret");
+        assert_eq!(view.inline_keyboard[0][0].text, "Secret");
+
+        // 底层内容更新不能穿透覆盖层。
+        let base_update = text_content("base-updated");
+        assert!(!apply_message_content(&mut view, &base_update));
+        assert!(matches!(&view.content, MessageContent::Text(text) if text.text == "secret"));
+
+        apply_message_ephemeral_content(&mut view, None);
+        assert!(matches!(&view.content, MessageContent::Text(text) if text.text == "base-updated"));
+        assert_eq!(view.text, "base-updated");
+        assert_eq!(view.inline_keyboard[0][0].text, "Base");
+        // 消息自身仍带 receiver_id，清除覆盖后仍是 ephemeral 消息。
+        assert!(view.ephemeral);
+        assert!(view.has_ephemeral_receiver);
+    }
+
+    #[test]
+    fn anchored_ephemeral_without_receiver_returns_to_regular_message() {
+        let users = HashMap::new();
+        let message = json!({
+            "id": 7,
+            "chat_id": 1,
+            "is_outgoing": false,
+            "date": 100,
+            "sender_id": {"@type": "messageSenderUser", "user_id": 7},
+            "content": text_content("base"),
+            "ephemeral_content": {
+                "can_be_saved": true,
+                "has_timestamped_media": true,
+                "content": text_content("only for you"),
+                "reply_markup": null
+            }
+        });
+        let mut view = message_from_json(&message, &users);
+        assert!(view.ephemeral);
+        assert!(!view.has_ephemeral_receiver);
+        assert_eq!(view.text, "only for you");
+
+        apply_message_ephemeral_content(&mut view, None);
+        assert!(!view.ephemeral);
+        assert_eq!(view.text, "base");
+    }
 }

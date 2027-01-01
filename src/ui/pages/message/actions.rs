@@ -267,7 +267,7 @@ fn menu_entries_with_rights(
                 MessageAction::CopyLink(msg.id),
                 false,
             ));
-        } else if rights.can_react {
+        } else if rights.can_react && !msg.ephemeral {
             entries.push(item(
                 "DoubleClickReact",
                 Icon::Smile,
@@ -327,6 +327,7 @@ fn menu_entries_with_rights(
     // 不再只认纯文本：带 caption 的媒体 / 文件同样可编辑（发送时走 editMessageCaption）。
     if crate::store::permissions::chat_allows_message_edit(kind)
         && props.can_edit(msg.outgoing)
+        && !msg.ephemeral
         && msg.content.edit_target().is_some()
     {
         entries.push(item("Edit", Icon::Pencil, MessageAction::Edit(id), false));
@@ -344,7 +345,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if props.can_forward() {
+    if props.can_forward() && !msg.ephemeral {
         entries.push(item(
             "Forward",
             Icon::Share2,
@@ -352,7 +353,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if !saved_or_secret && props.can_save() {
+    if !saved_or_secret && !msg.ephemeral && props.can_save() {
         entries.push(item(
             "own.common.save_to_saved_messages",
             Icon::Bookmark,
@@ -372,7 +373,7 @@ fn menu_entries_with_rights(
         ));
     }
 
-    if show_translate && !copy_text.is_empty() {
+    if show_translate && !msg.ephemeral && !copy_text.is_empty() {
         if let Some(provider) = translated {
             entries.push(item(
                 "ShowOriginalButton",
@@ -397,7 +398,7 @@ fn menu_entries_with_rights(
             ));
         }
     }
-    if props.can_get_link() && !saved_or_secret {
+    if props.can_get_link() && !saved_or_secret && !msg.ephemeral {
         entries.push(item(
             "FragmentUsernameCopy",
             Icon::Link2,
@@ -405,7 +406,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if props.can_get_viewers() {
+    if props.can_get_viewers() && !msg.ephemeral {
         entries.push(item(
             "own.common.view_reactors",
             Icon::Eye,
@@ -413,7 +414,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if props.can_get_author() {
+    if props.can_get_author() && !msg.ephemeral {
         entries.push(item(
             "own.common.view_real_author",
             Icon::BadgeCheck,
@@ -421,7 +422,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if props.can_get_thread() {
+    if props.can_get_thread() && !msg.ephemeral {
         entries.push(item(
             "查看消息线程",
             Icon::MessageSquare,
@@ -429,7 +430,7 @@ fn menu_entries_with_rights(
             false,
         ));
     }
-    if props.can_recognize_speech() {
+    if props.can_recognize_speech() && !msg.ephemeral {
         entries.push(item(
             "PremiumPreviewVoiceToText",
             Icon::Mic,
@@ -460,12 +461,12 @@ fn menu_entries_with_rights(
             }
         }
     }
-    if !msg.outgoing && !saved_or_secret && props.can_report() {
+    if !msg.outgoing && !saved_or_secret && !msg.ephemeral && props.can_report() {
         entries.push(item("Report2", Icon::Flag, MessageAction::Report(id), true));
     }
     if !saved_or_secret {
         entries.push(MessageMenuEntry::Separator);
-        if props.can_pin() {
+        if props.can_pin() && !msg.ephemeral {
             entries.push(item(
                 if pinned { "Gift2Unpin" } else { "PinToTop" },
                 if pinned { Icon::PinOff } else { Icon::Pin },
@@ -598,7 +599,7 @@ impl MessageMenuController {
             menu = menu.header(edit_text);
         }
         // 顶部快捷回应栏：有回应权限时显示最近 emoji + 更多按钮。
-        if rights.can_react {
+        if rights.can_react && !msg.ephemeral {
             use crate::ui::components::context_menu::ReactionRow;
             let mut items = Vec::new();
             for emoji in rights.recent_emoji.iter().take(7).cloned() {

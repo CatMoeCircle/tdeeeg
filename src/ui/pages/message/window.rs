@@ -1693,6 +1693,8 @@ fn shape_fingerprint(
         message.content.kind().hash(&mut hasher);
         message.date.hash(&mut hasher);
         message.outgoing.hash(&mut hasher);
+        message.ephemeral.hash(&mut hasher);
+        message.ephemeral_receiver_label.hash(&mut hasher);
         message.channel_post.hash(&mut hasher);
         message.sender_id.hash(&mut hasher);
         message.sender_chat.hash(&mut hasher);
@@ -1795,6 +1797,8 @@ fn unit_signature(
         message.inline_keyboard.len().hash(&mut hasher);
         message.album_id.hash(&mut hasher);
         message.outgoing.hash(&mut hasher);
+        message.ephemeral.hash(&mut hasher);
+        message.ephemeral_receiver_label.hash(&mut hasher);
         message.sender.hash(&mut hasher);
         message.sender_id.hash(&mut hasher);
         message.sender_chat.hash(&mut hasher);
@@ -1835,7 +1839,7 @@ fn estimate_height(msg: &MessageView, album: bool) -> f32 {
     if album {
         return 300.0;
     }
-    match &msg.content {
+    let base = match &msg.content {
         MessageContent::Text(text) => {
             // 460 宽的正文行，14pt 中文一行约 30 字。
             let chars = text.text.chars().count() as f32;
@@ -1851,6 +1855,11 @@ fn estimate_height(msg: &MessageView, album: bool) -> f32 {
         MessageContent::Contact(_) | MessageContent::Location(_) => 160.0,
         MessageContent::Poll(_) => 140.0,
         _ => 96.0,
+    };
+    if msg.ephemeral {
+        base + 28.0
+    } else {
+        base
     }
 }
 

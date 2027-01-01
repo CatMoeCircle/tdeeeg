@@ -11,6 +11,8 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::store::models::{ChatItem, ChatKind, UserInfo};
+
 /// 一条 bot 命令（`/command` + 说明，以及是否隐藏消息命令）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BotCommandItem {
@@ -96,6 +98,72 @@ impl BotCommandsStore {
         }
     }
 
+    /// 当前会话里能接收这条 ephemeral 命令的机器人。
+    ///
+    /// 规则对齐官方安卓 `EphemeralMessagesHelper.getEphemeralCommandBotId`：
+    /// - `/cmd`：只有唯一一个机器人定义了该命令且标记 `is_ephemeral` 才返回它；多个机器人同名时不猜。
+    /// - `/cmd@bot`：只在公开用户名完全匹配的那个机器人里查命令。
+    pub fn ephemeral_command_bot(
+        &self,
+        chat: &ChatItem,
+        users: &HashMap<i64, UserInfo>,
+        text: &str,
+    ) -> Option<i64> {
+        let (command, mention) = parse_command_token(text)?;
+        let mut candidates: Vec<(i64, &BotCommandItem)> = Vec::new();
+        if chat.kind == ChatKind::Bot {
+            if let Some(user_id) = chat.user_id {
+                for item in self.user_commands(user_id) {
+                    candidates.push((user_id, item));
+                }
+            }
+        }
+        if let Some(group_id) = chat.basic_group_id {
+            for bot in self.basic_group_commands(group_id) {
+                for item in &bot.commands {
+                    candidates.push((bot.bot_user_id, item));
+                }
+            }
+        }
+        if let Some(supergroup_id) = chat.supergroup_id {
+            for bot in self.supergroup_commands(supergroup_id) {
+                for item in &bot.commands {
+                    candidates.push((bot.bot_user_id, item));
+                }
+            }
+        }
+        if let Some(mention) = mention {
+            for (bot_id, item) in candidates {
+                let username = users
+                    .get(&bot_id)
+                    .and_then(|user| user.username.as_deref())
+                    .map(str::trim)
+                    .map(|username| username.trim_start_matches('@'))
+                    .unwrap_or_default();
+                if !username.eq_ignore_ascii_case(mention) {
+                    continue;
+                }
+                if item.command.eq_ignore_ascii_case(command) && item.is_ephemeral {
+                    return Some(bot_id);
+                }
+            }
+            return None;
+        }
+        let mut found_bot: Option<i64> = None;
+        let mut found_ephemeral = false;
+        for (bot_id, item) in candidates {
+            if !item.command.eq_ignore_ascii_case(command) {
+                continue;
+            }
+            if found_bot.is_some_and(|existing| existing != bot_id) {
+                return None;
+            }
+            found_bot = Some(bot_id);
+            found_ephemeral = item.is_ephemeral;
+        }
+        found_ephemeral.then_some(found_bot).flatten()
+    }
+
     /// 示例构建（只有 `--features demo`）播种用：不经过 TDLib full info。
     #[cfg(feature = "demo")]
     pub fn set_user_commands(&mut self, user_id: i64, commands: Vec<BotCommandItem>) {
@@ -155,4 +223,124 @@ fn parse_command(value: &Value) -> Option<BotCommandItem> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     })
+}
+
+/// 从消息正文解析 `/command` 或 `/command@bot` 前缀。
+pub fn parse_command_token(text: &str) -> Option<(&str, Option<&str>)> {
+    let body = text.trim_start().strip_prefix('/')?;
+    let token = body.split_whitespace().next()?;
+    let (command, mention) = match token.split_once('@') {
+        Some((command, mention)) => {
+            let mention = mention.trim_start_matches('@');
+            if mention.is_empty() {
+                return None;
+            }
+            (command, Some(mention))
+        }
+        None => (token, None),
+    };
+    let command = command.trim();
+    (!command.is_empty()).then_some((command, mention))
+}
+
+#[cfg(test)]
+mod ephemeral_command_tests {
+    use super::*;
+
+    fn command(name: &str, is_ephemeral: bool) -> BotCommandItem {
+        BotCommandItem {
+            command: name.to_owned(),
+            description: String::new(),
+            is_ephemeral,
+        }
+    }
+
+    fn bot_chat(id: i64) -> ChatItem {
+        ChatItem {
+            kind: ChatKind::Bot,
+            user_id: Some(id),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn matches_ephemeral_private_bot_command_and_mention() {
+        let mut store = BotCommandsStore::default();
+        store
+            .users
+            .insert(7, vec![command("secret", true), command("plain", false)]);
+        let users = HashMap::from([(
+            7,
+            UserInfo {
+                username: Some("MyBot".to_owned()),
+                ..Default::default()
+            },
+        )]);
+        let chat = bot_chat(7);
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "/secret"),
+            Some(7)
+        );
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "  /secret"),
+            Some(7)
+        );
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "/SECRET@mybot arg"),
+            Some(7)
+        );
+        assert_eq!(store.ephemeral_command_bot(&chat, &users, "/plain"), None);
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "/secret@other"),
+            None
+        );
+        assert_eq!(store.ephemeral_command_bot(&chat, &users, "secret"), None);
+    }
+
+    #[test]
+    fn ambiguous_group_command_is_not_guessed_but_explicit_mention_works() {
+        let mut store = BotCommandsStore::default();
+        store.basic_groups.insert(
+            1,
+            vec![
+                ChatBotCommands {
+                    bot_user_id: 7,
+                    commands: vec![command("secret", true)],
+                },
+                ChatBotCommands {
+                    bot_user_id: 8,
+                    commands: vec![command("secret", true)],
+                },
+            ],
+        );
+        let users = HashMap::from([
+            (
+                7,
+                UserInfo {
+                    username: Some("BotA".to_owned()),
+                    ..Default::default()
+                },
+            ),
+            (
+                8,
+                UserInfo {
+                    username: Some("BotB".to_owned()),
+                    ..Default::default()
+                },
+            ),
+        ]);
+        let chat = ChatItem {
+            basic_group_id: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(store.ephemeral_command_bot(&chat, &users, "/secret"), None);
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "/secret@BotB"),
+            Some(8)
+        );
+        assert_eq!(
+            store.ephemeral_command_bot(&chat, &users, "/secret@missing"),
+            None
+        );
+    }
 }

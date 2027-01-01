@@ -9124,5 +9124,29 @@
     "ru": "Использовать эти обои для другой темы",
     "zh-CN": "将这套壁纸用于另一主题",
     "zh-TW": "將這套桌布用於另一主題"
+  },
+  "own.message.ephemeral_receiver_not_found": {
+    "en": "Couldn't find the bot for this message. Nothing was sent.",
+    "ru": "Не удалось найти бота для этого сообщения. Ничего не отправлено.",
+    "zh-CN": "找不到接收这条消息的机器人，未发送",
+    "zh-TW": "找不到接收這則訊息的機器人，未傳送"
+  },
+  "own.message.ephemeral_cannot_schedule": {
+    "en": "Only-you-see messages can't be scheduled.",
+    "ru": "Сообщения, видимые только вам, нельзя запланировать.",
+    "zh-CN": "仅你可见消息不能定时发送",
+    "zh-TW": "僅你可見訊息無法排程傳送"
+  },
+  "own.message.ephemeral_single_attachment_only": {
+    "en": "Only-you-see messages can include one attachment at a time.",
+    "ru": "Сообщение, видимое только вам, может содержать только одно вложение.",
+    "zh-CN": "仅你可见消息一次只能发送一个附件",
+    "zh-TW": "僅你可見訊息一次只能傳送一個附件"
+  },
+  "own.message.ephemeral_action_unavailable": {
+    "en": "This action isn't available for only-you-see messages.",
+    "ru": "Это действие недоступно для сообщений, видимых только вам.",
+    "zh-CN": "仅你可见消息不支持此操作",
+    "zh-TW": "僅你可見訊息不支援此操作"
   }
 }

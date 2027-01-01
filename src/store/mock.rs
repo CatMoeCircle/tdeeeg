@@ -794,6 +794,20 @@ fn catalog_messages(chat_id: i64, base: i64) -> Vec<MessageView> {
                 "【机器人】命令列表：/start /help /keyboard /cards /status",
                 base + 80,
             ),
+            ephemeral_demo_message(
+                44,
+                false,
+                "测试机器人",
+                "【机器人】这条消息只有你能看到（收到）",
+                base + 120,
+            ),
+            ephemeral_demo_message(
+                45,
+                true,
+                "own.common.me",
+                "【机器人】/secret 的仅你可见回复",
+                base + 160,
+            ),
         ],
         1007 => vec![
             message(
@@ -1478,6 +1492,24 @@ fn message(id: i64, outgoing: bool, sender: &str, text: &str, date: i64) -> Mess
         accent: id.rem_euclid(8) as u8,
         ..MessageView::default()
     }
+}
+
+/// 仅你可见（ephemeral）消息的演示视图：只供 `--features demo` 样式截图。
+fn ephemeral_demo_message(
+    id: i64,
+    outgoing: bool,
+    sender: &str,
+    text: &str,
+    date: i64,
+) -> MessageView {
+    let mut view = message(id, outgoing, sender, text, date);
+    view.ephemeral = true;
+    view.has_ephemeral_receiver = outgoing;
+    if outgoing {
+        view.ephemeral_receiver_user_id = DEMO_WEATHER_BOT_ID;
+        view.ephemeral_receiver_label = Some("demo_test_bot".to_owned());
+    }
+    view
 }
 
 /// 演示普通成员的自定义成员标签（超级群 `message.sender_tag`）。

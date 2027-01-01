@@ -2748,6 +2748,7 @@ impl App {
                 let chat_id = update.get("chat_id").and_then(Value::as_i64);
                 let message_id = update.get("message_id").and_then(Value::as_i64);
                 let mut story_content = false;
+                let mut applied_visible = false;
                 if chat_id == self.selected_chat {
                     if let (Some(message_id), Some(content)) = (
                         message_id,
@@ -2756,13 +2757,17 @@ impl App {
                         if let Some(view) =
                             self.messages.iter_mut().find(|view| view.id == message_id)
                         {
-                            view.content = crate::store::message::content_from_json(content);
-                            view.text = crate::store::models::content_text(content);
-                            story_content =
-                                crate::store::message::story_message_of(&view.content).is_some();
+                            applied_visible =
+                                crate::store::message::apply_message_content(view, content);
+                            if applied_visible {
+                                story_content =
+                                    crate::store::message::story_message_of(&view.content).is_some();
+                            }
                         }
                         // 语音 / 圆视频的识别结果随内容推回来（recognizeSpeech 只回 Ok）。
-                        self.note_speech_recognition(message_id, content);
+                        if applied_visible {
+                            self.note_speech_recognition(message_id, content);
+                        }
                     }
                 }
                 if story_content {
@@ -2778,6 +2783,35 @@ impl App {
                     update.get("new_content").filter(|content| !content.is_null()),
                 ) {
                     self.apply_content_to_thread(chat_id, message_id, content);
+                }
+            }
+            "updateMessageEphemeralContent" => {
+                // 仅自己可见覆盖层的正文 / 键盘变化（含清除覆盖）：只替换该消息的可见内容，
+                // 不重建整条消息，发送状态与发送者信息保持不动。
+                let chat_id = update.get("chat_id").and_then(Value::as_i64);
+                let Some(message_id) = update.get("message_id").and_then(Value::as_i64) else {
+                    return;
+                };
+                if chat_id == self.selected_chat {
+                    let ephemeral_content = update.get("ephemeral_content");
+                    if let Some(view) = self.messages.iter_mut().find(|view| view.id == message_id)
+                    {
+                        crate::store::message::apply_message_ephemeral_content(
+                            view,
+                            ephemeral_content,
+                        );
+                    }
+                    if let Some(view) = self
+                        .pinned
+                        .messages
+                        .iter_mut()
+                        .find(|view| view.id == message_id)
+                    {
+                        crate::store::message::apply_message_ephemeral_content(
+                            view,
+                            ephemeral_content,
+                        );
+                    }
                 }
             }
             "updateMessageEdited" => {

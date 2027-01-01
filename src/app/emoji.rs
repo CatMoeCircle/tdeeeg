@@ -600,6 +600,13 @@ impl App {
         else {
             return;
         };
+        // V1 第二层防御：仅你可见消息不允许回应，绕过菜单的快捷路径也必须拒绝。
+        if message.ephemeral {
+            crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                "own.message.ephemeral_action_unavailable",
+            ));
+            return;
+        }
         let available = self.message_reactions_available.get(&chat_id);
         if let Some(option) = available.and_then(|available| available.option(reaction)) {
             if option.needs_premium && !self.composer_premium() {

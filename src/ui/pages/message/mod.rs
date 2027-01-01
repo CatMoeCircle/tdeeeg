@@ -1036,6 +1036,8 @@ fn align_cache_key(msg: &MessageView) -> u64 {
     msg.content.edit_text().hash(&mut hasher);
     msg.date.hash(&mut hasher);
     msg.outgoing.hash(&mut hasher);
+    msg.ephemeral.hash(&mut hasher);
+    msg.ephemeral_receiver_label.hash(&mut hasher);
     msg.sender_chat.hash(&mut hasher);
     msg.channel_post.hash(&mut hasher);
     msg.album_id.hash(&mut hasher);
@@ -1781,6 +1783,10 @@ fn bubble_block(
         // 媒体贴着气泡内缘（左右上下各 2pt），时间等状态行压在图上。
         Shape::Media => media_bubble_block(ui, msg, max, sender_name, comments_allowed, opts),
         Shape::FullWidth | Shape::Standalone => {
+            if msg.ephemeral {
+                ephemeral_hint(ui, msg);
+                ui.add_space(4.0);
+            }
             content_column(ui, max, msg, comments_allowed, None, false, opts);
             draw_inline_translation(ui, msg.id);
             let bubble = ui.min_rect();
@@ -1835,6 +1841,14 @@ fn bubble_block(
                     .inner_margin(margin)
                     .corner_radius(bubble_corner(ui, msg.outgoing))
                     .show(ui, |ui| {
+                        if msg.ephemeral {
+                            if rich {
+                                indented(ui, rich::PAD_X, |ui| ephemeral_hint(ui, msg));
+                            } else {
+                                ephemeral_hint(ui, msg);
+                            }
+                            ui.add_space(4.0);
+                        }
                         if let Some(name) = sender_name {
                             if rich {
                                 indented(ui, rich::PAD_X, |ui| draw_sender_name(ui, msg, name));
@@ -2049,7 +2063,8 @@ fn media_bubble_content(
     opts: RowOpts,
 ) {
     let overlay_status = media_status_over_image(ui, msg, comments_allowed);
-    let has_header = sender_name.is_some() || msg.reply_to.is_some() || msg.forward.is_some();
+    let has_header =
+        sender_name.is_some() || msg.reply_to.is_some() || msg.forward.is_some() || msg.ephemeral;
     // 媒体气泡按媒体自身显示宽度收缩：小图 / 竖图不该被撑到 70% 上限、
     // 右边留一大片空白。头部（发送者名 / 引用块）和评论条各自给一个最小宽度。
     let natural = crate::ui::pages::message::media::natural_width(msg, max_width, media_factor(ui))
@@ -2076,9 +2091,16 @@ fn media_bubble_content(
         // 全局 item_spacing.y 是 6；这里用显式间距控制顶缘，否则 `add_space(2)`
         // 后面还会再吃一次 6pt，顶部实际会空出 8pt。
         ui.spacing_mut().item_spacing.y = 0.0;
-        let has_header = sender_name.is_some() || msg.reply_to.is_some() || msg.forward.is_some();
+        let has_header = sender_name.is_some()
+            || msg.reply_to.is_some()
+            || msg.forward.is_some()
+            || msg.ephemeral;
         if has_header {
             // 外框已经留 2pt；头信息再补 4pt，合计保持普通气泡的 6pt。
+            ui.add_space(4.0);
+        }
+        if msg.ephemeral {
+            indented(ui, text_pad, |ui| ephemeral_hint(ui, msg));
             ui.add_space(4.0);
         }
         if let Some(name) = sender_name {
@@ -2103,7 +2125,7 @@ fn media_bubble_content(
         // 媒体内容的顺序：说明文字 → 回应 → 时间。
         // 回应在时间上方，时间按「末行放得下就贴末行、放不下才另起一行」落位。
         let mut reactions_row = None;
-        if reactions::has_activity(msg) {
+        if !msg.ephemeral && reactions::has_activity(msg) {
             indented(ui, text_pad, |ui| {
                 reactions_row = reactions_bar(ui, msg);
             });
@@ -2615,6 +2637,72 @@ fn comments_bar(ui: &mut Ui, msg: &MessageView, comments_allowed: bool) {
     ui.add_space(2.0);
 }
 
+/// 仅你可见消息的顶部提示胶囊（对齐官方安卓：眼睛划掉图标 + 可见范围文案）。
+fn ephemeral_hint(ui: &mut Ui, msg: &MessageView) {
+    if !msg.ephemeral {
+        return;
+    }
+    let text = if msg.outgoing {
+        msg.ephemeral_receiver_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .map(|label| crate::i18n::tr_key_fmt("EphemeralMessageVisibleToOther", &[("0", label)]))
+            .unwrap_or_else(|| {
+                crate::i18n::tr("EphemeralMessageVisibleToYou", "Only visible to you")
+            })
+    } else {
+        crate::i18n::tr("EphemeralMessageVisibleToYou", "Only visible to you")
+    };
+    let color = theme::brand();
+    let icon = 14.0;
+    let gap = 4.0;
+    let pad_x = 6.0;
+    let height = 20.0;
+    let max_text_w = (ui.available_width() - icon - gap - pad_x * 2.0).max(36.0);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = max_text_w;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    job.append(
+        &text,
+        0.0,
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(11.0),
+            color,
+            valign: egui::Align::Center,
+            ..Default::default()
+        },
+    );
+    let galley = ui.painter().layout_job(job);
+    let width = (galley.size().x + icon + gap + pad_x * 2.0)
+        .min(ui.available_width())
+        .max(icon + gap + pad_x * 2.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    // 官方安卓是在气泡底色上叠品牌色 12% 透明（chat_ephemeralPaint alpha * 0.12），
+    // 不是混页面底的不透明浅底：自己绿气泡上也只轻微染色。
+    let [r, g, b, _] = theme::brand().to_srgba_unmultiplied();
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(8),
+        egui::Color32::from_rgba_unmultiplied(r, g, b, 31),
+    );
+    let icon_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + pad_x, rect.center().y - icon * 0.5),
+        egui::Vec2::splat(icon),
+    );
+    icons::paint(ui, Icon::EyeOff, icon_rect, color);
+    ui.painter().galley(
+        egui::pos2(
+            rect.left() + pad_x + icon + gap,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        color,
+    );
+}
+
 fn content_column(
     ui: &mut Ui,
     max_width: f32,
@@ -2671,7 +2759,7 @@ fn content_column(
         // 回应条先画：有回应时时间落在「回应那一行」的右下角（放不下才另起一行），
         // 回应条先画，时间随回应行落到右下角，避免贴在正文或链接末字后面。
         let mut reactions_row = None;
-        if reactions::has_activity(msg) {
+        if !msg.ephemeral && reactions::has_activity(msg) {
             if rich {
                 // 富文本气泡本身没有水平内边距（媒体块出血），回应条是普通内容行，
                 // 和块级文本一样内缩 [rich::PAD_X]，否则药丸会压在气泡圆角上。
@@ -3096,7 +3184,7 @@ impl StatusMeta {
         }
         let font = egui::FontId::proportional(11.0);
         let time = ui.painter().layout_no_wrap(meta, font.clone(), color);
-        let views = (msg.views > 0).then(|| {
+        let views = (!msg.ephemeral && msg.views > 0).then(|| {
             ui.painter()
                 .layout_no_wrap(msg.views.to_string(), font, color)
         });
@@ -3104,7 +3192,7 @@ impl StatusMeta {
         if let Some(galley) = &views {
             width += STATUS_GAP + galley.size().x + STATUS_GAP + STATUS_EYE_W;
         }
-        if msg.outgoing {
+        if shows_status_tick(msg) {
             width += STATUS_GAP + STATUS_TICK_W;
         }
         let translated = crate::ui::pages::message::translation::mode(ui.ctx()) == 2
@@ -3159,7 +3247,7 @@ impl StatusMeta {
             self.color,
         );
         x += self.time.size().x;
-        if msg.outgoing {
+        if shows_status_tick(msg) {
             x += STATUS_GAP;
             self.paint_tick(ui, msg, egui::pos2(x + 7.0, center_y));
         }
@@ -3167,6 +3255,9 @@ impl StatusMeta {
 
     /// 发送状态图标（定时 / 转圈 / 失败可重试 / 已发送对勾）。
     fn paint_tick(&self, ui: &mut Ui, msg: &MessageView, center: egui::Pos2) {
+        if msg.ephemeral && matches!(msg.sending, SendingState::Sent) {
+            return;
+        }
         let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(STATUS_TICK_W));
         if msg.scheduled {
             // 定时消息：不显示已发送/已读对勾。
@@ -3199,6 +3290,11 @@ impl StatusMeta {
             }
         }
     }
+}
+
+/// ephemeral 消息不显示已发送 / 已读对勾；仅发送中 / 失败仍要保留状态反馈。
+fn shows_status_tick(msg: &MessageView) -> bool {
+    msg.outgoing && (!msg.ephemeral || !matches!(msg.sending, SendingState::Sent))
 }
 
 /// 右下角时间区是否附带署名（与名称行的去重口径）。

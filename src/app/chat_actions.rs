@@ -574,6 +574,15 @@ struct SendChunk {
     contents: Vec<td::InputMessageContent>,
 }
 
+/// 本次发送应走普通消息还是 ephemeral 消息。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EphemeralSendTarget {
+    None,
+    Bot(i64),
+    /// 目标是 ephemeral 消息，但当前数据里解析不出接收机器人，不能冒险按普通消息发出去。
+    UnknownBot,
+}
+
 /// 附件列表 + 草稿正文 → 发送批次（纯函数，单测直接断言分批规则）。
 ///
 /// 分批由 `store::attachment::batches` 给出（图片 + 视频同组、音频 / 文档各自成组、
@@ -2586,6 +2595,64 @@ impl App {
         }
     }
 
+    /// 本次输入是否会按官方安卓的规则走 ephemeral 发送：
+    /// 1. 正在回复一条 ephemeral 消息：接收者是该消息的机器人；
+    /// 2. 正文 / 首条附件说明是当前会话唯一匹配的 ephemeral 机器人命令。
+    fn ephemeral_send_target(
+        &self,
+        chat_id: i64,
+        text: &str,
+        items: &[AttachmentItem],
+        reply_target: Option<i64>,
+    ) -> EphemeralSendTarget {
+        if let Some(target_id) = reply_target {
+            let target = self
+                .messages
+                .iter()
+                .find(|message| message.id == target_id)
+                .or_else(|| {
+                    self.pinned
+                        .messages
+                        .iter()
+                        .find(|message| message.id == target_id)
+                });
+            if let Some(target) = target {
+                if target.ephemeral {
+                    let receiver = if target.outgoing {
+                        if target.ephemeral_receiver_user_id > 0 {
+                            target.ephemeral_receiver_user_id
+                        } else {
+                            target.via_bot_user_id
+                        }
+                    } else if target.sender_id > 0 {
+                        target.sender_id
+                    } else {
+                        target.via_bot_user_id
+                    };
+                    return if receiver > 0 {
+                        EphemeralSendTarget::Bot(receiver)
+                    } else {
+                        EphemeralSendTarget::UnknownBot
+                    };
+                }
+            }
+        }
+        let command_text = if text.trim().is_empty() {
+            items
+                .first()
+                .map(|item| item.caption.as_str())
+                .unwrap_or_default()
+        } else {
+            text
+        };
+        self.chat_by_id(chat_id)
+            .and_then(|chat| {
+                self.bot_commands
+                    .ephemeral_command_bot(chat, &self.users, command_text)
+            })
+            .map_or(EphemeralSendTarget::None, EphemeralSendTarget::Bot)
+    }
+
     pub(crate) fn send_composer_message(&mut self) {
         let Some(chat_id) = self.selected_chat else {
             return;
@@ -2777,6 +2844,76 @@ impl App {
 
         let options = send_options(&self.chat_actions.composer);
         let reply = reply_to(&self.chat_actions.composer);
+        let ephemeral_target =
+            self.ephemeral_send_target(chat_id, &text, &items, self.chat_actions.composer.reply_to);
+        if matches!(ephemeral_target, EphemeralSendTarget::UnknownBot) {
+            eprintln!("[compose] 仅你可见消息无法确定接收机器人，保留草稿与附件");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.message.ephemeral_receiver_not_found",
+            ));
+            return;
+        }
+        if let EphemeralSendTarget::Bot(receiver_user_id) = ephemeral_target {
+            if self.chat_actions.composer.scheduling_state.is_some() {
+                crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                    "own.message.ephemeral_cannot_schedule",
+                ));
+                return;
+            }
+            if items.len() > 1 {
+                crate::ui::components::toast::warning(crate::i18n::tr_owned(
+                    "own.message.ephemeral_single_attachment_only",
+                ));
+                return;
+            }
+            let content = if items.is_empty() {
+                td::InputMessageContent::inputMessageText {
+                    text: formatted(&text, entities),
+                    link_preview_options: None,
+                    clear_draft: true,
+                }
+            } else {
+                let Some(item) = items.first() else {
+                    return;
+                };
+                let chat_title = self
+                    .chat_by_id(chat_id)
+                    .map(|chat| chat.title.clone())
+                    .unwrap_or_default();
+                self.queue
+                    .register_upload(&item.path.to_string_lossy(), &item.name, &chat_title);
+                let draft_caption = trim_draft_caption(&text, &entities);
+                let caption = join_formatted_caption(item.caption.trim(), &draft_caption);
+                attachment_content(item, formatted(&caption.text, caption.entities), false)
+            };
+            let mut request = td::send_ephemeral_message(
+                chat_id,
+                receiver_user_id,
+                0,
+                false,
+                false,
+                0,
+                false,
+                content,
+            );
+            if let Some(topic) = self.outgoing_topic_input() {
+                request = request.topic_id(topic);
+            }
+            if let Some(reply) = reply {
+                request = request.reply_to(reply);
+            }
+            let key = send_queue_key(chat_id);
+            if !self.queue.push(key.clone(), Priority::High, request) {
+                report_queue_rejected(&key);
+                return;
+            }
+            self.draft.clear();
+            self.clear_draft_entities();
+            self.chat_actions.composer = ComposerState::default();
+            self.chat_actions.composer_attachments.clear();
+            self.draft_after_send();
+            return;
+        }
         if items.is_empty() {
             let content = td::InputMessageContent::inputMessageText {
                 text: formatted(&text, entities),

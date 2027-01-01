@@ -1572,6 +1572,22 @@ pub struct MessageView {
     pub date: i64,
     /// 消息内容（13 个变体，见 store::message::MessageContent）
     pub content: MessageContent,
+    /// 是否为仅特定接收者可见的 ephemeral 消息：`receiver_id` 非空或带 `ephemeral_content`。
+    pub ephemeral: bool,
+    /// TDLib `message.receiver_id` 非空：消息本身是 ephemeral 消息（区别于普通消息挂载的覆盖）。
+    pub has_ephemeral_receiver: bool,
+    /// 收到 ephemeral 消息的用户 id（发出的命令 / 回复里是接收机器人）。
+    pub ephemeral_receiver_user_id: i64,
+    /// 接收者展示标签（优先 `@username`），发出消息的仅对谁可见提示用。
+    pub ephemeral_receiver_label: Option<String>,
+    /// `ephemeral_content` 覆盖前的底层正文；None = 当前没有 ephemeral 覆盖。
+    pub base_content: Option<MessageContent>,
+    /// 覆盖前的底层摘要文本，清除覆盖时恢复。
+    pub base_text: Option<String>,
+    /// 覆盖前的底层内联键盘，清除覆盖时恢复。
+    pub base_inline_keyboard: Option<Vec<Vec<InlineKeyboardButton>>>,
+    /// 覆盖前的底层顶栏单按钮文案，清除覆盖时恢复。
+    pub base_inline_keyboard_button: Option<String>,
     pub read: bool,
     pub sending: SendingState,
     pub views: i32,
@@ -1744,7 +1760,14 @@ fn chat_from_json_legacy(chat: &Value) -> Option<ChatItem> {
     let last = chat
         .get("last_message")
         .filter(|message| !message.is_null());
-    let content = last.and_then(|message| message.get("content"));
+    // 会话列表最后一条消息若带仅自己可见的覆盖正文，预览也显示覆盖正文而不是底层消息。
+    let content = last.and_then(|message| {
+        message
+            .get("ephemeral_content")
+            .filter(|value| value.is_object())
+            .and_then(|ephemeral| ephemeral.get("content"))
+            .or_else(|| message.get("content"))
+    });
     let preview = content.map(chat_preview_parts).unwrap_or_default();
     let positions = chat_positions_legacy(chat);
     let (has_position_source, is_public_service_announcement, is_mtproto_proxy) =
