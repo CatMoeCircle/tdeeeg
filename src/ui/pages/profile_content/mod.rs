@@ -64,6 +64,9 @@ pub fn tab_content_with_state(
     if let Some(error) = error {
         tab_error(ui, tab, &error, state, out);
         if tab_is_empty(data, tab) {
+            if tab == ProfileTabKey::Members && data.member_loading {
+                loading_more_row(ui);
+            }
             return;
         }
     }
@@ -72,8 +75,10 @@ pub fn tab_content_with_state(
         let groups_loading = tab == ProfileTabKey::Groups && data.common_groups_loading;
         // 计数在飞（标签栏还没出现）或这一页正在请求：画加载行。
         // 失败后 media_cursor 会被写成 0（已请求过），改由上面的错误行处理。
+        let members_loading = tab == ProfileTabKey::Members && data.member_loading;
         if groups_loading
             || data.media_pending.contains_key(&tab)
+            || members_loading
             || (data.counts_waiting > 0
                 && !data.media_cursor.contains_key(&tab)
                 && is_shared_media_tab(tab))
@@ -114,9 +119,16 @@ pub fn tab_content_with_state(
     // 置的 loading_more：请求没发出去 / 被队列拒绝时那个标记会永远停在 true。
     if tab == ProfileTabKey::Groups && data.common_groups_loading {
         loading_more_row(ui);
+    } else if tab == ProfileTabKey::Members && data.member_loading {
+        loading_more_row(ui);
     } else if data.media_pending.contains_key(&tab) {
         loading_more_row(ui);
-    } else if tab_has_more(data, tab) {
+    } else if tab_has_more(data, tab)
+        || (tab == ProfileTabKey::Members
+            && data.member_loaded
+            && !data.member_exhausted
+            && data.member_next_offset > 0)
+    {
         // 使用可见哨兵自动续页；保留 28pt 占位，避免内容底部高度塌缩。
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());

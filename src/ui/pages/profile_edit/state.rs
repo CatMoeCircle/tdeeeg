@@ -158,6 +158,10 @@ pub enum GroupEditAction {
     CopyBoostLink,
     /// 助推页「加载更多」：按 next_offset 再要一页 chatBoosts。
     LoadMoreBoosters,
+    /// 成员页「加载更多」：按 offset 再要一页 getSupergroupMembers。
+    LoadMoreMembers,
+    /// 成员页失败重试。
+    RetryMembers,
     /// 「用我的助推位助推」：getAvailableChatBoostSlots → 取一个空位 → boostChat。
     BoostChat,
     /// 新建邀请链接。

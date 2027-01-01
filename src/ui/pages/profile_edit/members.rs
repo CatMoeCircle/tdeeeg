@@ -277,6 +277,10 @@ pub(super) fn member_page(
             return;
         }
         if filtered.is_empty() {
+            if page == GroupEditPage::Members && data.members_loading {
+                loading_skeleton(ui, 3, true);
+                return;
+            }
             empty_hint(ui, &crate::i18n::tr_owned("NoResult"));
             return;
         }
@@ -336,6 +340,24 @@ pub(super) fn member_page(
             }
         }
     });
+
+    if page == GroupEditPage::Members && data.kind.is_supergroup() {
+        if data.members_loading {
+            ui.add_space(12.0);
+            loading_skeleton(ui, 2, true);
+        } else if data.members_error {
+            ui.add_space(12.0);
+            if prims::primary_button(ui, &crate::i18n::tr_owned("Retry"), true) {
+                out.push(GroupEditAction::RetryMembers);
+            }
+        } else if !data.members_exhausted {
+            ui.add_space(12.0);
+            let label = crate::i18n::tr("ShowMore", "own.common.load_more");
+            if prims::primary_button(ui, &label, true) {
+                out.push(GroupEditAction::LoadMoreMembers);
+            }
+        }
+    }
 }
 
 pub(super) fn admin_rights_page(

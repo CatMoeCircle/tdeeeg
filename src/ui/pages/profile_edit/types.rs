@@ -718,6 +718,14 @@ pub struct GroupEditData {
     pub photo: Option<crate::store::models::AvatarPhoto>,
     /// 超级群 / 频道 id（普通群为 0）：修改类接口大多要它而不是 chat id。
     pub supergroup_id: i64,
+    /// 成员列表当前已拿到的 offset（`getSupergroupMembers` 分页游标）。
+    pub members_next_offset: u32,
+    /// 成员列表请求在飞：底部显示加载中，禁止重复发起。
+    pub members_loading: bool,
+    /// 成员列表已经到底（或失败后停止自动续页，重试时清掉）。
+    pub members_exhausted: bool,
+    /// 成员列表加载失败：页面底部显示重试入口。
+    pub members_error: bool,
     /// 普通群 id（超级群 / 频道为 0）。
     pub basic_group_id: i64,
     /// `chat.accent_color_id`（名称色 / 消息强调色，-1 = 默认）。

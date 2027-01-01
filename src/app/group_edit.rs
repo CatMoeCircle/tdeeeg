@@ -522,7 +522,8 @@ impl App {
                 }
             }
             GroupEditPage::Members => {
-                // 成员页 = contacts + bots + recent 三路合并去重。
+                // 成员页 = contacts + bots + recent 三路合并去重。recent 作为主分页
+                // （offset 递增），contacts / bots 只补充首屏，续页由底部按钮触发。
                 if supergroup_id != 0
                     && !self.group_edit.data.kind.is_basic_group()
                     && self.group_edit_once(format!("members:{chat_id}"))
@@ -540,11 +541,9 @@ impl App {
                         td::get_supergroup_members(supergroup_id, 0, 100)
                             .filter(td::SupergroupMembersFilter::supergroupMembersFilterBots),
                     );
-                    let _ = self.group_edit_load(
-                        format!("group_edit:load:members_recent:{chat_id}"),
-                        td::get_supergroup_members(supergroup_id, 0, 100)
-                            .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
-                    );
+                    if !self.group_edit_members_first_page_started(chat_id) {
+                        let _ = self.request_group_edit_members_page(supergroup_id, 0);
+                    }
                 }
             }
             GroupEditPage::DirectMessages => self.request_group_edit_dm_price(),
@@ -740,6 +739,59 @@ impl App {
         self.group_edit.requested.insert(flag)
     }
 
+    /// 编辑页成员页：按 offset 拉一页 `getSupergroupMembers(Recent)`。
+    fn request_group_edit_members_page(&mut self, supergroup_id: i64, offset: i32) -> bool {
+        let chat_id = self.group_edit.data.chat_id;
+        let key = format!("group_edit:load:members_page:{chat_id}:{offset}");
+        let page_token = key
+            .strip_prefix("group_edit:load:")
+            .unwrap_or(&key)
+            .to_owned();
+        let pushed = self.group_edit_load(
+            key,
+            td::get_supergroup_members(supergroup_id, offset, 100)
+                .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
+        );
+        if pushed {
+            self.group_edit.requested.insert(page_token);
+            self.group_edit.data.members_loading = true;
+            self.group_edit.data.members_error = false;
+        }
+        pushed
+    }
+
+    /// 成员页底部「加载更多」：按已加载 offset 续拉下一页。
+    fn load_more_group_edit_members(&mut self) {
+        if self.group_edit.data.members_loading || self.group_edit.data.members_exhausted {
+            return;
+        }
+        let supergroup_id = self.group_edit.data.supergroup_id;
+        if supergroup_id == 0 {
+            return;
+        }
+        let offset = self
+            .group_edit
+            .data
+            .members_next_offset
+            .min(i32::MAX as u32) as i32;
+        let _ = self.request_group_edit_members_page(supergroup_id, offset);
+    }
+
+    /// 成员页首屏主分页是否已经在飞：已有成员数据或请求标记时不再补发。
+    fn group_edit_members_first_page_started(&self, chat_id: i64) -> bool {
+        self.group_edit
+            .requested
+            .contains(&format!("members_page:{chat_id}:0"))
+    }
+
+    /// 成员页失败重试：清错误与停止标记，从失败的 offset 重新拉。
+    fn retry_group_edit_members(&mut self) {
+        self.group_edit.data.members_error = false;
+        self.group_edit.data.members_exhausted = false;
+        self.group_edit.data.members_loading = false;
+        self.load_more_group_edit_members();
+    }
+
     /// 一条只读请求回包：清 pending，全部到齐后把数据灌进草稿。
     fn group_edit_load_done(&mut self, key: &str) {
         if !self.group_edit.pending.remove(key) {
@@ -888,6 +940,8 @@ impl App {
                 // 非 Premium 分支），不走纯映射表。
                 GroupEditAction::CopyBoostLink => self.copy_group_edit_boost_link(&ctx),
                 GroupEditAction::LoadMoreBoosters => self.load_more_group_edit_boosters(),
+                GroupEditAction::LoadMoreMembers => self.load_more_group_edit_members(),
+                GroupEditAction::RetryMembers => self.retry_group_edit_members(),
                 GroupEditAction::BoostChat => self.boost_group_edit_chat(),
                 GroupEditAction::OpenMemberProfile(user_id) => {
                     // 成员行点击 / 右键「查看资料」：先退出编辑页，再从右栏滑入资料页。
@@ -1491,6 +1545,16 @@ impl App {
     /// group_edit:* 请求超时：收敛加载态，否则页面永久停在「加载中」
     /// （pump_queue 只在有对应 key 分支时才会走到这里）。
     pub(super) fn group_edit_request_timeout(&mut self, key: &str) {
+        if key.contains("group_edit:load:members_page:") {
+            self.group_edit.pending.remove(key);
+            self.group_edit.data.loading = !self.group_edit.pending.is_empty();
+            self.group_edit.data.members_loading = false;
+            self.group_edit.data.members_error = true;
+            self.group_edit.data.members_exhausted = true;
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.failed_to_load"));
+            eprintln!("[tdlib] 编辑页成员列表请求超时 ({key})");
+            return;
+        }
         if key.starts_with("group_edit:load:") {
             // 与 handle_group_edit_response_error 同口径：清 pending，必要时显示错误行。
             self.group_edit.pending.remove(key);
@@ -2133,6 +2197,10 @@ impl App {
             data.admin_count = admins.len() as u32;
             data.admins = admins;
         }
+        // 基本群没有 getSupergroupMembers：full.members 是完整成员表，直接作为成员页。
+        data.members_exhausted = true;
+        data.members_loading = false;
+        data.members_error = false;
     }
 
     fn handle_group_edit_admins(&mut self, update: &Value) {
@@ -2176,6 +2244,7 @@ impl App {
         }
         let contacts = extra.contains(":load:members_contacts:");
         let bots = extra.contains(":load:members_bots:");
+        let page = extra.contains(":load:members_page:");
         let recent = extra.contains(":load:members_recent:");
         if contacts || bots || recent {
             if contacts {
@@ -2185,20 +2254,33 @@ impl App {
             } else {
                 self.group_edit.members_recent = rows;
             }
-            // 合并顺序 contacts → bots → recent，按 user id 去重。
-            let mut merged: Vec<GroupMemberRow> = Vec::new();
-            for row in self
-                .group_edit
-                .members_contacts
-                .iter()
-                .chain(self.group_edit.members_bots.iter())
-                .chain(self.group_edit.members_recent.iter())
-            {
-                if !merged.iter().any(|existing| existing.id == row.id) {
-                    merged.push(row.clone());
+            self.merge_group_edit_members();
+            return;
+        }
+        if page {
+            let offset = extra
+                .rsplit(':')
+                .next()
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            let append = offset > 0;
+            let received = rows.len() as u32;
+            let data = &mut self.group_edit.data;
+            if !append {
+                data.members.clear();
+                self.group_edit.members_recent.clear();
+            }
+            for row in rows {
+                if !data.members.iter().any(|existing| existing.id == row.id) {
+                    data.members.push(row);
                 }
             }
-            self.group_edit.data.members = merged;
+            data.member_count = data.member_count.max(total);
+            data.members_next_offset = offset.saturating_add(received);
+            data.members_exhausted = received == 0 || received < 100;
+            data.members_loading = false;
+            data.members_error = false;
+            self.merge_group_edit_members();
             return;
         }
         // 未识别的成员列表请求：按保守策略只增不减地替换。
@@ -2211,6 +2293,24 @@ impl App {
         }
     }
 
+    /// 编辑页成员页：把 contacts / bots 与 recent 主分页按 user id 合并去重。
+    fn merge_group_edit_members(&mut self) {
+        let mut merged: Vec<GroupMemberRow> = Vec::new();
+        for row in self
+            .group_edit
+            .data
+            .members
+            .iter()
+            .chain(self.group_edit.members_contacts.iter())
+            .chain(self.group_edit.members_bots.iter())
+            .chain(self.group_edit.members_recent.iter())
+        {
+            if !merged.iter().any(|existing| existing.id == row.id) {
+                merged.push(row.clone());
+            }
+        }
+        self.group_edit.data.members = merged;
+    }
     fn handle_group_edit_invite_links(&mut self, extra: &str, update: &Value) {
         let total = update
             .get("total_count")
@@ -2510,6 +2610,15 @@ impl App {
                 self.group_edit_load_done(extra);
                 return;
             }
+        }
+        if extra.contains("group_edit:load:members_page:") {
+            self.group_edit.pending.remove(extra);
+            self.group_edit.data.members_loading = false;
+            self.group_edit.data.members_error = true;
+            self.group_edit.data.members_exhausted = true;
+            crate::ui::components::toast::error(crate::i18n::tr_owned("own.common.failed_to_load"));
+            eprintln!("[tdlib] 编辑页成员列表加载失败 ({extra}): {message}");
+            return;
         }
         if extra.starts_with("group_edit:more_events:") {
             let generation = extra

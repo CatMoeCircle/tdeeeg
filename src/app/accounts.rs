@@ -237,6 +237,7 @@ impl App {
         self.profile_backstack.clear();
         self.profile_tab = 0;
         self.profile_synced = false;
+        self.profile_generation_seq = self.profile_generation_seq.wrapping_add(1).max(1);
         self.archived_chats.clear();
         self.chats.clear();
         self.users.clear();

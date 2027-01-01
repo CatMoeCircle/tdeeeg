@@ -717,6 +717,16 @@ pub struct ProfileData {
     pub story_unread_segments: u8,
     /// 成员 tab 已拉到的 user id（`getChatMembers` 后逐个 `getUser` 回来重建行）。
     pub member_ids: Vec<i64>,
+    /// 成员分页的下一页 offset（`getSupergroupMembers.offset`；0 表示从头）。
+    pub member_next_offset: i32,
+    /// 成员页请求在飞：列表底部画加载行。
+    pub member_loading: bool,
+    /// 成员页首屏已回包（或普通群 full info 的 members 已到）。
+    pub member_loaded: bool,
+    /// 成员页已没有更多；失败时也置 true 停止自动续页，点重试后清掉。
+    pub member_exhausted: bool,
+    /// 本次打开资料页的隔离代号：迟到回包按它丢弃，避免贴到重新打开的同一会话。
+    pub profile_generation: u64,
     /// /// 备注（`userFullInfo.note`，资料页单独一行显示）。
     pub note: Option<String>,
     pub member_count: Option<i32>,
@@ -1005,6 +1015,11 @@ pub fn for_self(
         story_segments: 0,
         story_unread_segments: 0,
         member_ids: Vec::new(),
+        member_next_offset: 0,
+        member_loading: false,
+        member_loaded: false,
+        member_exhausted: false,
+        profile_generation: 0,
         note: None,
     };
     #[cfg(not(feature = "demo"))]
@@ -1061,7 +1076,6 @@ pub fn for_chat(item: &ChatItem) -> ProfileData {
             data.community_id = community_id;
         }
     }
-    data.muted = item.muted;
     data.verified = item.verified;
     data.scam = item.scam;
     data.fake = item.fake;
@@ -1239,6 +1253,11 @@ pub fn for_contact(contact: &ContactItem) -> ProfileData {
         story_segments: 0,
         story_unread_segments: 0,
         member_ids: Vec::new(),
+        member_next_offset: 0,
+        member_loading: false,
+        member_loaded: false,
+        member_exhausted: false,
+        profile_generation: 0,
         note: None,
     };
     #[cfg(not(feature = "demo"))]
@@ -1288,6 +1307,10 @@ fn strip_demo_profile(data: &mut ProfileData) {
     data.story_unread = false;
     data.story_live = false;
     data.member_ids.clear();
+    data.member_next_offset = 0;
+    data.member_loading = false;
+    data.member_loaded = false;
+    data.member_exhausted = false;
     data.note = None;
 }
 
@@ -1565,6 +1588,11 @@ fn user_profile(item: &ChatItem) -> ProfileData {
         story_segments: 0,
         story_unread_segments: 0,
         member_ids: Vec::new(),
+        member_next_offset: 0,
+        member_loading: false,
+        member_loaded: false,
+        member_exhausted: false,
+        profile_generation: 0,
         note: None,
     }
 }
@@ -1696,6 +1724,11 @@ fn chat_profile(item: &ChatItem, kind: ProfileKind) -> ProfileData {
         story_segments: 0,
         story_unread_segments: 0,
         member_ids: Vec::new(),
+        member_next_offset: 0,
+        member_loading: false,
+        member_loaded: false,
+        member_exhausted: false,
+        profile_generation: 0,
         note: None,
     }
 }
@@ -1791,11 +1824,24 @@ fn build_tabs(data: &ProfileData) -> Vec<ProfileTab> {
                 ProfileTabKey::Gifts,
                 data.gifts.len().max(data.gift_count.max(0) as usize),
             );
+            push_if(
+                &mut tabs,
+                ProfileTabKey::Members,
+                data.members
+                    .len()
+                    .max(data.member_count.unwrap_or(0).max(0) as usize),
+            );
             shared(&mut tabs);
         }
         ProfileKind::Group | ProfileKind::Secret => {
             if data.kind == ProfileKind::Group {
-                push_if(&mut tabs, ProfileTabKey::Members, data.members.len());
+                push_if(
+                    &mut tabs,
+                    ProfileTabKey::Members,
+                    data.members
+                        .len()
+                        .max(data.member_count.unwrap_or(0).max(0) as usize),
+                );
             } else {
                 push_if(
                     &mut tabs,
@@ -2836,6 +2882,36 @@ pub fn apply_chat_full(data: &mut ProfileData, full: &Value) {
     apply_chat_full_legacy(data, full);
 }
 
+/// `basicGroupFullInfo.members` 是基本群完整成员表（TDLib 不提供 offset 分页）；
+/// 首屏和后续 update 都用它整体刷新成员 tab，已存在的成员不重复插入。
+pub fn apply_basic_group_members(data: &mut ProfileData, full: &Value) {
+    if data.basic_group_id.is_none() {
+        return;
+    }
+    let Some(list) = full.get("members").and_then(Value::as_array) else {
+        return;
+    };
+    data.member_ids.clear();
+    for member in list {
+        let Some(id) = member
+            .pointer("/member_id/user_id")
+            .and_then(Value::as_i64)
+            .filter(|id| *id > 0)
+        else {
+            continue;
+        };
+        if !data.member_ids.contains(&id) {
+            data.member_ids.push(id);
+        }
+    }
+    data.member_next_offset = 0;
+    data.member_exhausted = true;
+    data.member_loading = false;
+    data.member_loaded = true;
+    data.member_count = Some(data.member_ids.len() as i32);
+    data.tabs = build_tabs(data);
+}
+
 /// JSON 兼容路径（typed API 未覆盖的变体）。
 fn apply_chat_full_legacy(data: &mut ProfileData, full: &Value) {
     // 聊天描述在 TDLib 里是纯字符串（没有 entities）；仍按 formattedText 兼容解析，
@@ -3312,20 +3388,57 @@ fn story_tile_from_json(value: &Value) -> Option<StoryTile> {
     })
 }
 
-/// `getChatMembers` → 成员 tab：先记 user id，名字 / 头像等 `getUser` 回来重建。
-pub fn apply_members(data: &mut ProfileData, members: &Value) {
-    apply_members_legacy(data, members);
-}
-
-/// JSON 兼容路径（typed API 未覆盖的变体）。
-fn apply_members_legacy(data: &mut ProfileData, members: &Value) {
+/// `getSupergroupMembers` / `searchChatMembers` 的一页 → 成员 tab。
+///
+/// `append = false` 用于首屏（或基本群 full info 的整体替换），`true` 用于按
+/// `offset` 续页；两页重叠 / 成员在翻页期间变动时按 user id 去重，不重复插入。
+pub fn apply_members(data: &mut ProfileData, members: &Value, append: bool) {
     let Some(list) = members.get("members").and_then(Value::as_array) else {
         return;
     };
-    data.member_ids = list
-        .iter()
-        .filter_map(|member| member.pointer("/member_id/user_id").and_then(Value::as_i64))
-        .collect();
+    if !append {
+        data.member_ids.clear();
+    }
+    let mut inserted = 0usize;
+    for member in list {
+        let Some(id) = member
+            .pointer("/member_id/user_id")
+            .and_then(Value::as_i64)
+            .filter(|id| *id > 0)
+        else {
+            continue;
+        };
+        if !data.member_ids.contains(&id) {
+            data.member_ids.push(id);
+            inserted += 1;
+        }
+    }
+    let total = members
+        .get("total_count")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0);
+    let offset = members
+        .get("offset")
+        .and_then(Value::as_i64)
+        .unwrap_or(data.member_next_offset as i64)
+        .max(0);
+    let received = list.len() as i64;
+    let next = if received == 0 {
+        offset
+    } else {
+        offset.saturating_add(received)
+    };
+    data.member_next_offset = next.min(i32::MAX as i64) as i32;
+    // total_count 是近似值（隐藏成员 / 动态变动时可能偏小），不能拿来提前判到底。
+    // 只有空页、整页都重复、或服务端总数已知且确实收满时才停止自动续页；
+    // 否则继续按 offset 翻页，滚动哨兵才会把剩余成员拉完。
+    data.member_exhausted = received == 0
+        || received < 50
+        || (total > 0 && next >= total && inserted == 0)
+        || (inserted == 0 && append);
+    data.member_loading = false;
+    data.member_loaded = true;
     data.tabs = build_tabs(data);
 }
 
@@ -3816,4 +3929,79 @@ mod tests {
         assert_eq!(merged.file_id, 1264);
         assert_eq!(merged.animation, Some(animation));
     }
-}
+
+    #[test]
+    fn member_pages_append_dedupe_and_track_offset() {
+        let item = ChatItem {
+            id: -1002,
+            kind: ChatKind::Group,
+            supergroup_id: Some(42),
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        let member = |id: i64| {
+            json!({
+                "member_id": { "@type": "messageSenderUser", "user_id": id }
+            })
+        };
+        let first_ids: Vec<Value> = (1..=50).map(member).collect();
+        let first = json!({
+            "total_count": 51,
+            "members": first_ids
+        });
+        apply_members(&mut data, &first, false);
+        assert_eq!(data.member_ids.len(), 50);
+        assert_eq!(data.member_next_offset, 50);
+        assert!(!data.member_exhausted);
+
+        // 重叠一页的末尾成员（模拟成员在翻页期间变动）+ 一个新成员：去重后只追加新成员。
+        let second = json!({
+            "total_count": 51,
+            "members": [member(50), member(51)]
+        });
+        apply_members(&mut data, &second, true);
+        assert_eq!(data.member_ids.len(), 51);
+        assert_eq!(data.member_ids[49], 50);
+        assert_eq!(data.member_ids[50], 51);
+        assert_eq!(data.member_next_offset, 52);
+        assert!(data.member_exhausted);
+    }
+
+    #[test]
+    fn empty_member_page_stops_auto_paging() {
+        let item = ChatItem {
+            id: -1003,
+            kind: ChatKind::Group,
+            supergroup_id: Some(43),
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        data.member_next_offset = 50;
+        apply_members(&mut data, &json!({"total_count": 120, "members": []}), true);
+        assert!(data.member_exhausted);
+        assert_eq!(data.member_next_offset, 50);
+        assert!(!data.member_loading);
+    }
+
+    #[test]
+    fn basic_group_full_members_replace_and_dedupe() {
+        let item = ChatItem {
+            id: -1004,
+            kind: ChatKind::Group,
+            basic_group_id: Some(7),
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        let full = json!({
+            "members": [
+                { "member_id": { "@type": "messageSenderUser", "user_id": 11 } },
+                { "member_id": { "@type": "messageSenderUser", "user_id": 11 } },
+                { "member_id": { "@type": "messageSenderUser", "user_id": 12 } }
+            ]
+        });
+        apply_basic_group_members(&mut data, &full);
+        assert_eq!(data.member_ids, vec![11, 12]);
+        assert_eq!(data.member_count, Some(2));
+        assert!(data.member_loaded);
+        assert!(data.member_exhausted);
+    }

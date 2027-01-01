@@ -1147,6 +1147,8 @@ pub struct App {
     /// 正在请求可用回应的会话（避免每帧重复发请求）。
     message_reactions_requested: std::collections::HashSet<i64>,
     profile_ui: ui::pages::profile::ProfileUiState,
+    /// 资料页打开代号：成员等异步回包按它丢弃切页 / 切账号后的旧响应。
+    profile_generation_seq: u64,
     /// 贴纸 / GIF 面板的数据与本地文件缓存（emoji_media 胶水）。
     emoji_media: emoji_media::EmojiMediaState,
     /// 点击消息贴纸后打开的贴纸包详情（添加 / 分享 / 复制链接）。

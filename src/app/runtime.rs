@@ -612,7 +612,10 @@ impl App {
                     "own.appdata.request_timed_out_please_try_again",
                     408,
                 );
-            } else if key.starts_with("count:") || key.starts_with("profile_media:") {
+            } else if key.starts_with("count:")
+                || key.starts_with("profile_media:")
+                || key.starts_with("profile_members:")
+            {
                 // 资料页计数 / 共享媒体超时：收敛加载态，否则标签栏为空时
                 // 「加载中…」永远不消失，页面看起来像一直没加载完。
                 self.note_profile_request_timeout(&key);

@@ -1140,6 +1140,9 @@ impl App {
             } => self.open_chat_jump_to_message(chat_id, message_id),
             ProfileUiAction::OpenUserProfile(user_id) => self.open_profile_by_user_id(user_id),
             ProfileUiAction::OpenChatProfile(chat_id) => self.open_profile_by_chat_id(chat_id),
+            ProfileUiAction::LoadMore(ProfileTabKey::Members) => {
+                self.request_profile_members_more()
+            }
             ProfileUiAction::LoadMore(tab) => self.request_profile_media_more(tab),
             ProfileUiAction::RetryTab(tab) => self.retry_profile_tab(tab),
             ProfileUiAction::OpenDialog(dialog) => self.profile_dialog = dialog,

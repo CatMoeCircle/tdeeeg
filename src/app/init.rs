@@ -337,6 +337,7 @@ impl App {
             clipboard_pending: Vec::new(),
             message_reactions_requested: std::collections::HashSet::new(),
             profile_ui: ui::pages::profile::ProfileUiState::default(),
+            profile_generation_seq: 0,
             music_player: None,
             music_player_init: None,
             music_pending_play: None,

@@ -793,6 +793,14 @@ impl App {
                 eprintln!("[tdlib] 资料页礼物请求失败 ({extra}): {message}");
                 return;
             }
+            if let Some(basic_group_id) = extra
+                .strip_prefix("profile_basic_full:")
+                .and_then(|rest| rest.parse::<i64>().ok())
+            {
+                eprintln!("[tdlib] 普通群完整信息请求失败 {code} ({extra}): {message}");
+                self.note_profile_basic_members_failed(basic_group_id);
+                return;
+            }
             if extra.starts_with("profile_secret_chat:") {
                 // getSecretChat 失败（会话已关闭 / 已删除 / 无权限）：V3 要求有可见结果，
                 // 不能静默——否则加密密钥卡停在「暂时无法获取加密密钥」且毫无反馈。
@@ -832,6 +840,17 @@ impl App {
                     if let (Some(chat_id), Some(tab)) = (chat_id, tab) {
                         self.note_profile_media_failed(chat_id, tab);
                     }
+                }
+                return;
+            }
+            if let Some(rest) = extra.strip_prefix("profile_members:") {
+                let mut parts = rest.splitn(3, ':');
+                let supergroup_id = parts.next().and_then(|id| id.parse::<i64>().ok());
+                let _offset = parts.next().and_then(|id| id.parse::<i32>().ok());
+                let generation = parts.next().and_then(|id| id.parse::<u64>().ok());
+                if let (Some(supergroup_id), Some(generation)) = (supergroup_id, generation) {
+                    eprintln!("[tdlib] 资料页成员请求失败 {code} ({extra}): {message}");
+                    self.note_profile_members_failed(supergroup_id, generation);
                 }
                 return;
             }
@@ -1711,6 +1730,7 @@ impl App {
                 if let Some(data) = self.profile_page.as_mut() {
                     if target.is_some() && data.basic_group_id == target {
                         profile_store::apply_chat_full(data, &update);
+                        profile_store::apply_basic_group_members(data, &update);
                     }
                 }
             }
@@ -1782,7 +1802,13 @@ impl App {
                     };
                     if matches {
                         profile_store::apply_chat_full(data, full);
+                        if !is_supergroup {
+                            profile_store::apply_basic_group_members(data, full);
+                        }
                     }
+                }
+                if !is_supergroup && target.is_some() {
+                    self.rebuild_profile_members();
                 }
             }
             "foundChatMessages" => {
@@ -2553,34 +2579,49 @@ impl App {
                 }
             }
             "chatMembers" => {
-                // 成员 tab：getChatMembers 只给 user id，名字/头像靠 getUser 补。
-                // 同样按 chat id 过滤，避免上一个群的成员表贴到当前资料页。
-                let target = extra
+                // getSupergroupMembers 回包：按 supergroup id + 打开代号 + offset 校验，
+                // 避免切资料页 / 切账号后迟到的成员页贴到当前列表。
+                let mut parts = extra
                     .strip_prefix("profile_members:")
-                    .and_then(|rest| rest.parse::<i64>().ok());
-                if let Some(target) = target {
-                    if !self.profile_matches_chat(target) {
+                    .unwrap_or_default()
+                    .splitn(3, ':');
+                let supergroup_id = parts.next().and_then(|id| id.parse::<i64>().ok());
+                let offset = parts.next().and_then(|id| id.parse::<i32>().ok());
+                let generation = parts.next().and_then(|id| id.parse::<u64>().ok());
+                let (Some(supergroup_id), Some(offset), Some(generation)) =
+                    (supergroup_id, offset, generation)
+                else {
+                    return;
+                };
+                if !self.profile_members_match(supergroup_id, generation) {
+                    return;
+                }
+                let append = offset > 0;
+                if let Some(data) = self.profile_page.as_mut() {
+                    // 只有当前请求的 offset 与本地游标一致才合入：重复 / 过期响应不追加。
+                    if append && data.member_next_offset != offset {
                         return;
                     }
-                    if let Some(data) = self.profile_page.as_mut() {
-                        profile_store::apply_members(data, &update);
-                    }
-                    let ids = self
-                        .profile_page
-                        .as_ref()
-                        .map(|data| data.member_ids.clone())
-                        .unwrap_or_default();
-                    for id in ids {
-                        if self.user_needs_fetch(id) {
-                            self.queue.push(
-                                format!("profile_user:{id}"),
-                                Priority::Low,
-                                td::get_user(id),
-                            );
-                        }
-                    }
-                    self.rebuild_profile_members();
+                    profile_store::apply_members(data, &update, append);
                 }
+                let ids = self
+                    .profile_page
+                    .as_ref()
+                    .map(|data| data.member_ids.clone())
+                    .unwrap_or_default();
+                for id in ids {
+                    if self.user_needs_fetch(id) {
+                        self.queue.push(
+                            format!("profile_user:{id}"),
+                            Priority::Low,
+                            td::get_user(id),
+                        );
+                    }
+                }
+                self.profile_ui
+                    .set_tab_loading_more(ProfileTabKey::Members, false);
+                self.profile_ui.set_tab_error(ProfileTabKey::Members, None);
+                self.rebuild_profile_members();
             }
 
             "emojiStatusCustomEmojis" => {

@@ -541,17 +541,8 @@ impl App {
                     }
                     // 头像故事环 + 动态 tab。
                     self.request_profile_stories(chat_id);
-                    // 群组成员 tab（getChatMembers，按最近活跃）。
-                    if data.kind == ProfileKind::Group {
-                        self.queue.push(
-                            format!("profile_members:{chat_id}"),
-                            Priority::Normal,
-                            // TDLib 1.8.70 没有 getChatMembers / chatMembersFilterRecent：
-                            // 拉成员走 searchChatMembers（空 query 即浏览），按「所有成员」过滤。
-                            td::search_chat_members(chat_id, String::new(), 50)
-                                .filter(td::ChatMembersFilter::chatMembersFilterMembers),
-                        );
-                    }
+                    // 群组 / 频道的成员 tab 首屏由 open_profile_now 里的
+                    // request_profile_members 按资料页类型选择接口。
                 }
             }
         }
@@ -877,6 +868,164 @@ impl App {
         let users = &self.users;
         if let Some(data) = self.profile_page.as_mut() {
             data.members = profile_store::rebuild_member_rows(data, users);
+        }
+    }
+
+    /// 资料页成员 tab：首屏请求（只发一次）。超级群 / 频道走
+    /// `getSupergroupMembers(offset=0, limit=50, Recent)`；基本群不提供 offset 分页，
+    /// 完整成员表由 `getBasicGroupFullInfo.members` 回包整体投影（见 updates.rs）。
+    pub(crate) fn request_profile_members(&mut self) {
+        let Some(data) = self.profile_page.as_ref() else {
+            return;
+        };
+        if data.kind != ProfileKind::Group && data.kind != ProfileKind::Channel {
+            return;
+        }
+        if data.member_loaded || data.member_loading {
+            return;
+        }
+        if data.basic_group_id.is_some() {
+            // 基本群首屏已在 request_profile_details 里排了 profile_basic_full。
+            if let Some(data) = self.profile_page.as_mut() {
+                data.member_loading = true;
+            }
+            return;
+        }
+        let Some(supergroup_id) = data.supergroup_id else {
+            return;
+        };
+        let generation = data.profile_generation;
+        let key = format!("profile_members:{supergroup_id}:0:{generation}");
+        if self.queue.push(
+            key,
+            Priority::Normal,
+            td::get_supergroup_members(supergroup_id, 0, 50)
+                .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
+        ) {
+            if let Some(data) = self.profile_page.as_mut() {
+                data.member_loading = true;
+                data.member_next_offset = 0;
+                data.member_exhausted = false;
+            }
+        }
+    }
+
+    /// 成员 tab 滚动到底部：按上一页累计的 `offset` 续拉。
+    pub(crate) fn request_profile_members_more(&mut self) {
+        let Some(data) = self.profile_page.as_ref() else {
+            return;
+        };
+        if data.member_loading || data.member_exhausted || !data.member_loaded {
+            return;
+        }
+        if data.kind != ProfileKind::Group && data.kind != ProfileKind::Channel {
+            return;
+        }
+        let Some(supergroup_id) = data.supergroup_id else {
+            return;
+        };
+        let offset = data.member_next_offset.max(0);
+        if offset == 0 {
+            return;
+        }
+        let generation = data.profile_generation;
+        let key = format!("profile_members:{supergroup_id}:{offset}:{generation}");
+        if self.queue.push(
+            key,
+            Priority::Normal,
+            td::get_supergroup_members(supergroup_id, offset, 50)
+                .filter(td::SupergroupMembersFilter::supergroupMembersFilterRecent),
+        ) {
+            if let Some(data) = self.profile_page.as_mut() {
+                data.member_loading = true;
+            }
+        }
+    }
+
+    /// 当前资料页的成员请求是否属于它：supergroup id + 打开代号都要匹配。
+    /// 切页 / 重开同一会话 / 切账号后迟到的成员页会被丢弃，不能贴到当前列表。
+    pub(super) fn profile_members_match(&self, supergroup_id: i64, generation: u64) -> bool {
+        self.profile_page.as_ref().is_some_and(|data| {
+            data.supergroup_id == Some(supergroup_id)
+                && data.profile_generation == generation
+                && (data.kind == ProfileKind::Group || data.kind == ProfileKind::Channel)
+        })
+    }
+
+    /// 成员页失败 / 超时：收起加载态，停止自动续页，由标签区显示重试入口。
+    pub(super) fn note_profile_members_failed(&mut self, supergroup_id: i64, generation: u64) {
+        if !self.profile_members_match(supergroup_id, generation) {
+            return;
+        }
+        if let Some(data) = self.profile_page.as_mut() {
+            data.member_loading = false;
+            data.member_exhausted = true;
+        }
+        self.profile_ui
+            .set_tab_loading_more(ProfileTabKey::Members, false);
+        self.profile_ui.set_tab_error(
+            ProfileTabKey::Members,
+            Some(crate::i18n::tr_owned(
+                "own.appdata.failed_to_load_please_try_again",
+            )),
+        );
+    }
+
+    /// 基本群成员拉取失败 / 超时（profile_basic_full 请求）。
+    pub(super) fn note_profile_basic_members_failed(&mut self, basic_group_id: i64) {
+        let matches = self
+            .profile_page
+            .as_ref()
+            .is_some_and(|data| data.basic_group_id == Some(basic_group_id));
+        if !matches {
+            return;
+        }
+        if let Some(data) = self.profile_page.as_mut() {
+            data.member_loading = false;
+            data.member_exhausted = true;
+        }
+        self.profile_ui.set_tab_error(
+            ProfileTabKey::Members,
+            Some(crate::i18n::tr_owned(
+                "own.appdata.failed_to_load_please_try_again",
+            )),
+        );
+    }
+
+    /// 成员 tab「重试」：从失败的那一页重新拉，保留已拿到的成员（按 user id 去重）。
+    fn retry_profile_members(&mut self) {
+        self.profile_ui.set_tab_error(ProfileTabKey::Members, None);
+        self.profile_ui
+            .set_tab_loading_more(ProfileTabKey::Members, false);
+        let basic_group_id = self
+            .profile_page
+            .as_ref()
+            .and_then(|data| data.basic_group_id);
+        if let Some(basic_group_id) = basic_group_id {
+            let key = format!("profile_basic_full:{basic_group_id}");
+            self.queue.push(
+                key,
+                Priority::High,
+                td::get_basic_group_full_info(basic_group_id),
+            );
+            if let Some(data) = self.profile_page.as_mut() {
+                data.member_exhausted = false;
+                data.member_loading = true;
+            }
+            return;
+        }
+        let loaded = self
+            .profile_page
+            .as_ref()
+            .is_some_and(|data| data.member_loaded);
+        if let Some(data) = self.profile_page.as_mut() {
+            data.member_exhausted = false;
+            data.member_loading = false;
+        }
+        if loaded {
+            self.request_profile_members_more();
+        } else {
+            self.request_profile_members();
         }
     }
     /// 资料页标签计数：6 路并发 `searchChatMessages(limit=1).total_count`。
@@ -1208,11 +1357,16 @@ impl App {
     pub(crate) fn back_profile(&mut self) -> bool {
         match self.profile_backstack.pop() {
             Some(previous) => {
+                let generation = self.profile_generation_counter();
+                let mut previous = previous;
+                previous.profile_generation = generation;
+                previous.member_loading = false;
                 self.profile_page = Some(previous);
                 self.profile_tab = 0;
                 self.profile_media_chat = self.profile_page.as_ref().and_then(|data| data.chat_id);
                 // 弹回来的页面按需重取当前标签内容（数据仍在 store 上，命中时不发请求）。
                 self.request_profile_media_for_active_tab();
+                self.request_profile_members();
                 true
             }
             None => {
@@ -1290,6 +1444,8 @@ impl App {
             self.request_gram_usd_rate();
         }
         self.profile_media_chat = data.chat_id;
+        let generation = self.profile_generation_counter();
+        data.profile_generation = generation;
         self.profile_page = Some(data);
         self.profile_tab = 0;
         // 共享媒体计数：频道 / 群组 / 秘密聊天打开时就有自己的 chat id，装好页面后
@@ -1311,6 +1467,14 @@ impl App {
         self.ensure_profile_custom_emojis();
         // 共享媒体标签懒加载：先要当前标签（私聊要等 createPrivateChat 回来才有 chat id）。
         self.request_profile_media_for_active_tab();
+        self.request_profile_members();
+    }
+
+    /// 每次打开 / 弹回资料页生成新的隔离代号；旧请求的回包按它丢弃。
+    fn profile_generation_counter(&mut self) -> u64 {
+        let next = self.profile_generation_seq.wrapping_add(1).max(1);
+        self.profile_generation_seq = next;
+        next
     }
 
     /// 把成员身份缓存（store::membership）投影成资料页的权限位。
@@ -1869,6 +2033,16 @@ impl App {
 
     /// `counts_waiting` / `loading_more` 永远不收敛，页面就一直显示「加载中…」。
     pub(super) fn note_profile_request_timeout(&mut self, key: &str) {
+        if let Some(rest) = key.strip_prefix("profile_members:") {
+            let mut parts = rest.splitn(3, ':');
+            let supergroup_id = parts.next().and_then(|id| id.parse::<i64>().ok());
+            let _offset = parts.next().and_then(|id| id.parse::<i32>().ok());
+            let generation = parts.next().and_then(|id| id.parse::<u64>().ok());
+            if let (Some(supergroup_id), Some(generation)) = (supergroup_id, generation) {
+                self.note_profile_members_failed(supergroup_id, generation);
+            }
+            return;
+        }
         // 共同群组：超时同样要收敛加载行并给出重试（否则列表永远停在空态）。
         if let Some(rest) = key.strip_prefix("profile_groups_in_common:") {
             let target = rest.parse::<i64>().ok();
@@ -1954,6 +2128,8 @@ impl App {
     pub(crate) fn retry_profile_tab(&mut self, tab: ProfileTabKey) {
         if tab == ProfileTabKey::Groups {
             self.retry_profile_common_groups();
+        } else if tab == ProfileTabKey::Members {
+            self.retry_profile_members();
         } else {
             self.retry_profile_media(tab);
         }
