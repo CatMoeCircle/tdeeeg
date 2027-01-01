@@ -123,6 +123,8 @@ impl App {
             archive_count: 0,
             settings,
             server: crate::settings::server::ServerSettings::default(),
+            account_suggestions: Default::default(),
+            account_suggestion_seq: 0,
             i18n,
             lang_packs,
             data_dir: data_dir.clone(),

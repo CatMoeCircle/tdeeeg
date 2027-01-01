@@ -36,6 +36,7 @@ use crate::ui::layout::frost;
 use crate::ui::pages::chat_list as egui_chat_list;
 use eframe::egui;
 
+pub(crate) mod account_suggestions;
 mod accounts;
 mod ai_composer;
 // 截图调试钩子只属于开发者选项（H8）：release 构建不编译这个模块。
@@ -570,6 +571,7 @@ struct AccountProjection {
     profile_root_tab: bool,
     profile: (String, String, u8),
     server_settings: crate::settings::server::ServerSettings,
+    account_suggestions: account_suggestions::AccountSuggestions,
     query: String,
     active_tab: usize,
     folder_tabs: Vec<chat_list::FolderTab>,
@@ -638,6 +640,7 @@ impl AccountProjection {
             profile_root_tab: false,
             profile: initial_profile(),
             server_settings: crate::settings::server::ServerSettings::default(),
+            account_suggestions: Default::default(),
             query: String::new(),
             active_tab: 0,
             folder_tabs: if cfg!(feature = "demo") {
@@ -768,6 +771,9 @@ pub struct App {
     settings: Settings,
     /// TDLib 服务端设置快照（隐私 / 通知 / 会话 / 文件夹 / 钱包等）。
     server: crate::settings::server::ServerSettings,
+    /// TDLib suggested actions shown above the main chat list.
+    account_suggestions: account_suggestions::AccountSuggestions,
+    account_suggestion_seq: u64,
     /// 语言包 key-value：当前本地语言包 → 本地英文兜底 → 自有文案
     i18n: crate::i18n::I18n,
     /// scripts/fetch-langpack.py 落盘的语言包列表（App 不向 TDLib 请求语言）

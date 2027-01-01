@@ -80,6 +80,11 @@ impl App {
             .music_player
             .as_ref()
             .is_some_and(|player| player.current().is_some());
+        let birthday_missing = self.server.profile.birthday.is_none();
+        let photo_missing = self.self_photo.is_none();
+        let suggestion = self
+            .account_suggestions
+            .current(birthday_missing, photo_missing);
         let topic_chat = self.topics.panel.or(self.topics.panel_last);
         let member_count = topic_chat
             .and_then(|chat_id| self.chats.get(chat_id))
@@ -197,6 +202,7 @@ impl App {
                 None
             },
             music_shown: use_music,
+            suggestion,
             content_card: self.content_card,
             pane_left: self.pane_left,
             full_width,
@@ -304,6 +310,8 @@ impl App {
             ChatListHostAction::ToggleTheme { origin } => self.toggle_theme(ctx, origin),
             // 下放的顶部栏：头像 / 名称组（桌面窄窗的 titlebar 模式才有）打开账户菜单。
             ChatListHostAction::OpenAccountMenu => self.account_menu_open = true,
+            ChatListHostAction::SuggestionOpen => self.open_account_suggestion(ctx),
+            ChatListHostAction::SuggestionHide => self.hide_account_suggestion(),
         }
     }
 
