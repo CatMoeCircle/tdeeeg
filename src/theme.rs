@@ -560,6 +560,11 @@ pub fn member_tag_member() -> Color32 {
     )
 }
 
+/// 普通成员自定义标签的胶囊底色（文字色 15% 透明度，与群主 / 管理员胶囊一致）。
+pub fn member_tag_member_bg() -> Color32 {
+    with_alpha(member_tag_member(), 0.15)
+}
+
 /// 给任意主题色叠加透明度（`opacity` 0..=1，四舍五入到 0..=255）。
 pub(crate) fn with_alpha(color: Color32, opacity: f32) -> Color32 {
     let [r, g, b, _] = color.to_srgba_unmultiplied();
@@ -1008,6 +1013,16 @@ pub const ONLINE_GREEN: Color32 = Color32::from_rgb(0x2b, 0xc1, 0x6f);
 pub fn verified_blue() -> Color32 {
     pick(
         Color32::from_rgb(0x00, 0x7f, 0xea),
+        Color32::from_rgb(0x4c, 0xb2, 0xff),
+    )
+}
+
+/// 纯 Premium 会员的默认星标（Telegram 蓝星；浅色 #168acd / 深色 #4cb2ff）。
+///
+/// 不跟主题强调色走：换主题色后 Premium 星标仍是 Telegram 蓝，深浅两档保证可读。
+pub fn premium_star_blue() -> Color32 {
+    pick(
+        Color32::from_rgb(0x16, 0x8a, 0xcd),
         Color32::from_rgb(0x4c, 0xb2, 0xff),
     )
 }

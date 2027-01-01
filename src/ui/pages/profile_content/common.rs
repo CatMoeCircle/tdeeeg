@@ -92,8 +92,8 @@ pub(super) fn truncated_bold(
     size: f32,
     color: Color32,
     max_w: f32,
-) {
-    truncated_weighted(ui, pos, text, size, color, max_w, theme::TextWeight::Bold);
+) -> Rect {
+    truncated_weighted(ui, pos, text, size, color, max_w, theme::TextWeight::Bold)
 }
 
 /// 宫格可用宽度与单格宽度：cols 列、列间距 gap，按当前可用宽度均分。
@@ -123,7 +123,14 @@ pub(super) fn corner_pct(radius: f32, side: f32) -> u8 {
 }
 
 /// 左上角锚点的单行省略文字。
-pub(super) fn truncated(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color32, max_w: f32) {
+pub(super) fn truncated(
+    ui: &Ui,
+    pos: Pos2,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_w: f32,
+) -> Rect {
     truncated_weighted(
         ui,
         pos,
@@ -132,7 +139,7 @@ pub(super) fn truncated(ui: &Ui, pos: Pos2, text: &str, size: f32, color: Color3
         color,
         max_w,
         theme::TextWeight::Regular,
-    );
+    )
 }
 
 /// 同 `truncated`，并指定字重。
@@ -144,13 +151,15 @@ pub(super) fn truncated_weighted(
     color: Color32,
     max_w: f32,
     weight: theme::TextWeight,
-) {
+) -> Rect {
     if max_w <= 0.0 || text.is_empty() {
-        return;
+        return Rect::from_min_size(pos, Vec2::ZERO);
     }
     let job = ellipsis_job(text, size, color, max_w, weight);
     let galley = ui.painter().layout_job(job);
+    let rect = Rect::from_min_size(pos, galley.size());
     ui.painter().galley(pos, galley, color);
+    rect
 }
 
 fn ellipsis_job(

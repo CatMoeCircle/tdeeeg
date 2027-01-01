@@ -87,6 +87,7 @@ impl App {
         };
         if let Some(tags) = tags {
             self.member_tags.insert(chat_id, tags);
+            self.rebuild_profile_members();
             let thread_chat = self.thread.as_ref().map(|thread| thread.discussion_chat_id);
             if self.selected_chat == Some(chat_id) || thread_chat == Some(chat_id) {
                 // 管理员身份可能把已经显示出来的普通成员标签升级成彩色胶囊。

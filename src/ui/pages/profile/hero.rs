@@ -10,7 +10,7 @@ use crate::theme;
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::components::tg_icons::{self, TgIcon};
 use crate::ui::components::widgets;
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 // ── hero ────────────────────────────────────────────────────
 
@@ -423,7 +423,7 @@ pub(super) fn identity_column(
                     theme::brand(),
                 );
             } else {
-                tg_icons::paint(ui, TgIcon::Premium, chip, Color32::WHITE);
+                tg_icons::paint(ui, TgIcon::Star, chip, theme::premium_star_blue());
             }
         }
         if data.is_self() && resp.clicked() {

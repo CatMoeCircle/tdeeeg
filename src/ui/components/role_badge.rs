@@ -19,6 +19,10 @@ use crate::ui::components::toast;
 
 /// 角色徽标在昵称行里占的槽宽（pt，`scale = 1`），与原来认证 / 角色位一致。
 pub const SLOT: f32 = 24.0;
+/// 成员列表的文字胶囊高度与水平内边距（pt）。
+const CHIP_HEIGHT: f32 = 22.0;
+const CHIP_PAD_X: f32 = 9.0;
+const CHIP_FONT_SIZE: f32 = 11.0;
 /// 应用图标边长（pt）：与原来蓝 V 印章同尺寸。
 const ICON: f32 = 18.0;
 /// 右下角圆形角标直径（pt）。
@@ -48,6 +52,71 @@ pub const fn glyph(kind: RoleBadgeKind) -> RoleGlyph {
         RoleBadgeKind::Contributor => RoleGlyph::Telegram(TgIcon::Boost),
         RoleBadgeKind::OfficialGroup => RoleGlyph::Lucide(Icon::Users),
     }
+}
+
+/// 成员行的角色胶囊：背景、前景按角色区分，深浅主题分别取色。
+/// 开发者用主题色、贡献者用成功色、官方群组用警告色。
+pub fn chip_colors(kind: RoleBadgeKind, dark: bool) -> (Color32, Color32) {
+    let (base, light_foreground, dark_foreground) = match kind {
+        RoleBadgeKind::Developer => (
+            theme::brand(),
+            theme::blend(theme::brand(), Color32::BLACK, 0.38),
+            theme::blend(theme::brand(), Color32::WHITE, 0.30),
+        ),
+        RoleBadgeKind::Contributor => (
+            theme::success(),
+            Color32::from_rgb(0x17, 0x64, 0x47),
+            Color32::from_rgb(0x7b, 0xdd, 0xb1),
+        ),
+        RoleBadgeKind::OfficialGroup => (
+            theme::warning(),
+            Color32::from_rgb(0x91, 0x45, 0x0e),
+            Color32::from_rgb(0xfd, 0xba, 0x74),
+        ),
+    };
+    let background = if dark {
+        theme::blend(Color32::from_rgb(0x24, 0x24, 0x24), base, 0.22)
+    } else {
+        theme::blend(Color32::from_rgb(0xff, 0xff, 0xff), base, 0.14)
+    };
+    let foreground = if dark {
+        dark_foreground
+    } else {
+        light_foreground
+    };
+    (background, foreground)
+}
+
+/// 文字胶囊的几何：文字只占自身宽度，不换行、不截断；调用方用 [`chip_width`] 预留空间。
+fn chip_text(ui: &Ui, kind: RoleBadgeKind) -> std::sync::Arc<egui::Galley> {
+    let dark = theme::is_dark();
+    let (_, foreground) = chip_colors(kind, dark);
+    ui.painter().layout_no_wrap(
+        kind.label_text(),
+        theme::font(CHIP_FONT_SIZE, theme::TextWeight::Medium),
+        foreground,
+    )
+}
+
+pub fn chip_width(ui: &Ui, kind: RoleBadgeKind) -> f32 {
+    chip_text(ui, kind).size().x + CHIP_PAD_X * 2.0
+}
+
+/// 在行右侧绘制文字胶囊，返回整个胶囊的命中矩形。
+pub fn paint_chip(ui: &Ui, kind: RoleBadgeKind, right: f32, center_y: f32, scale: f32) -> Rect {
+    let scale = scale.max(0.0);
+    let galley = chip_text(ui, kind);
+    let width = galley.size().x + CHIP_PAD_X * 2.0 * scale;
+    let rect = Rect::from_center_size(
+        Pos2::new(right - width * 0.5, center_y),
+        Vec2::new(width, CHIP_HEIGHT * scale),
+    );
+    let (background, foreground) = chip_colors(kind, theme::is_dark());
+    ui.painter()
+        .rect_filled(rect, rect.height() * 0.5, background);
+    let text_pos = rect.center() - galley.size() * 0.5;
+    ui.painter().galley(text_pos, galley, foreground);
+    rect
 }
 
 /// 徽标各部分的矩形（全部随 `scale` 等比缩放，供绘制与单测共用）。
@@ -206,4 +275,53 @@ fn decode_app_icon() -> Option<egui::ColorImage> {
         [ICON_TEX as usize, ICON_TEX as usize],
         resized.as_raw(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channel(value: u8) -> f32 {
+        let value = value as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |color: Color32| {
+            0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+        };
+        let (light, dark) = (
+            luminance(a).max(luminance(b)),
+            luminance(a).min(luminance(b)),
+        );
+        (light + 0.05) / (dark + 0.05)
+    }
+
+    #[test]
+    fn role_chip_colors_are_distinct_and_readable_in_both_themes() {
+        let roles = [
+            RoleBadgeKind::Developer,
+            RoleBadgeKind::Contributor,
+            RoleBadgeKind::OfficialGroup,
+        ];
+        for dark in [false, true] {
+            let colors: Vec<_> = roles.iter().map(|&kind| chip_colors(kind, dark)).collect();
+            for (kind, (background, foreground)) in roles.iter().zip(&colors) {
+                let ratio = contrast(*background, *foreground);
+                assert!(
+                    ratio >= 4.5,
+                    "{kind:?} dark={dark}: {background:?} on {foreground:?}, contrast={ratio}"
+                );
+            }
+            for (index, (background, _)) in colors.iter().enumerate() {
+                assert!(colors[index + 1..]
+                    .iter()
+                    .all(|(other, _)| other != background));
+            }
+        }
+    }
 }

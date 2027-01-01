@@ -564,6 +564,7 @@ impl App {
                 ]
                 .into_iter()
                 .flatten()
+                .chain(data.members.iter().filter_map(|member| member.emoji_status))
                 .collect()
             })
             .unwrap_or_default();
@@ -866,9 +867,15 @@ impl App {
     /// 成员 tab：users 表更新后按已拉到的 user id 重建行。
     pub(super) fn rebuild_profile_members(&mut self) {
         let users = &self.users;
+        let tags = self
+            .profile_page
+            .as_ref()
+            .and_then(|data| data.chat_id)
+            .and_then(|chat_id| self.member_tags.get(chat_id));
         if let Some(data) = self.profile_page.as_mut() {
-            data.members = profile_store::rebuild_member_rows(data, users);
+            data.members = profile_store::rebuild_member_rows(data, users, tags);
         }
+        self.ensure_profile_custom_emojis();
     }
 
     /// 资料页成员 tab：首屏请求（只发一次）。超级群 / 频道走
@@ -1344,6 +1351,7 @@ impl App {
     /// 少写一处的表现就是聊天已经切走、右栏还挂着上一页资料，看着像浮层盖在聊天上。
     pub(crate) fn close_profile(&mut self) {
         self.profile_page = None;
+        self.profile_ui.reset_for_close();
         self.profile_backstack.clear();
         self.profile_root_tab = false;
         self.profile_viewer_chat = None;

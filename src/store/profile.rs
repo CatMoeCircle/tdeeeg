@@ -465,6 +465,12 @@ pub struct MemberRow {
     pub photo: Option<AvatarPhoto>,
     /// 成员 user id（点击成员打开其资料页）：示例数据没有真实 user id 时为 None。
     pub user_id: Option<i64>,
+    /// TDLib 成员标签（custom_title / tag / sender_tag），不是角色标识。
+    pub member_tag: Option<crate::store::member_tags::MemberTag>,
+    /// `user.emoji_status` 的自定义 emoji id，供成员行按需下载和绘制。
+    pub emoji_status: Option<i64>,
+    /// `user.is_premium`：没有自定义 emoji 状态时显示 Telegram 默认星标。
+    pub premium: bool,
 }
 
 /// 机器人资料区块（用户信息卡里的 bot 块：简介 / 命令 / 主 Mini App 按钮）。
@@ -1460,6 +1466,9 @@ fn member_rows(count: i32) -> Vec<MemberRow> {
                 status: c.status,
                 photo: c.photo,
                 user_id: None,
+                member_tag: None,
+                emoji_status: None,
+                premium: false,
             })
             .collect()
     }
@@ -3447,6 +3456,7 @@ pub fn apply_members(data: &mut ProfileData, members: &Value, append: bool) {
 pub fn rebuild_member_rows(
     data: &ProfileData,
     users: &std::collections::HashMap<i64, UserInfo>,
+    member_tags: Option<&crate::store::member_tags::ChatMemberTags>,
 ) -> Vec<MemberRow> {
     data.member_ids
         .iter()
@@ -3463,6 +3473,11 @@ pub fn rebuild_member_rows(
                     .unwrap_or_default(),
                 photo: user.and_then(|user| user.photo.clone()),
                 user_id: Some(*id),
+                member_tag: (!user.is_some_and(|user| user.deleted))
+                    .then(|| member_tags.and_then(|tags| tags.tag_for_member(*id)))
+                    .flatten(),
+                emoji_status: user.and_then(|user| user.emoji_status),
+                premium: user.is_some_and(|user| user.is_premium),
             }
         })
         .collect()
@@ -3933,6 +3948,54 @@ mod tests {
     }
 
     #[test]
+    fn member_rows_project_member_tag_and_premium_without_role_badge() {
+        let item = ChatItem {
+            id: -1001,
+            kind: ChatKind::Group,
+            ..Default::default()
+        };
+        let mut data = for_chat(&item);
+        let developer = profile_badges::DEVELOPER_USER_IDS[0];
+        data.member_ids = vec![developer];
+        let mut users = std::collections::HashMap::new();
+        users.insert(
+            developer,
+            UserInfo::from_json(&json!({
+                "id": developer,
+                "first_name": "Dev",
+                "is_premium": true,
+                "emoji_status": {
+                    "@type": "emojiStatus",
+                    "type": {
+                        "@type": "emojiStatusTypeCustomEmoji",
+                        "custom_emoji_id": 900_002
+                    }
+                }
+            }))
+            .expect("user"),
+        );
+        let tags = crate::store::member_tags::ChatMemberTags::from_chat_administrators(&json!({
+            "administrators": [{
+                "@type": "chatAdministrator",
+                "user_id": developer,
+                "custom_title": "FY",
+                "is_owner": false
+            }]
+        }));
+        let rows = rebuild_member_rows(&data, &users, Some(&tags));
+        assert_eq!(
+            rows[0].member_tag.as_ref().map(|tag| tag.text.as_str()),
+            Some("FY")
+        );
+        assert_eq!(
+            rows[0].member_tag.as_ref().map(|tag| tag.rank),
+            Some(crate::store::member_tags::MemberTagRank::Admin)
+        );
+        assert_eq!(rows[0].emoji_status, Some(900_002));
+        assert!(rows[0].premium);
+    }
+
+    #[test]
     fn chat_profile_fields_keep_muted_in_sync() {
         let item = ChatItem {
             id: 77,
@@ -4027,3 +4090,4 @@ mod tests {
         assert!(data.member_loaded);
         assert!(data.member_exhausted);
     }
+}

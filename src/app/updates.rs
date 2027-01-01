@@ -1472,6 +1472,13 @@ impl App {
                     }
                     // 会员 emoji 状态 / 机构认证图标可能在这次 updateUser 里变了
                     self.ensure_profile_custom_emojis();
+                    if self
+                        .profile_page
+                        .as_ref()
+                        .is_some_and(|data| data.member_ids.contains(&id))
+                    {
+                        self.rebuild_profile_members();
+                    }
                     // 自己的 is_premium 变化：贴纸面板的锁标与点击拦截立刻跟着变。
                     if is_me {
                         self.emoji_media_refresh_premium_user();
@@ -1569,6 +1576,13 @@ impl App {
                         self.rebuild_message_senders();
                     }
                     if extra.starts_with("profile_user:") {
+                        self.rebuild_profile_members();
+                    }
+                    if self
+                        .profile_page
+                        .as_ref()
+                        .is_some_and(|data| data.member_ids.contains(&id))
+                    {
                         self.rebuild_profile_members();
                     }
                     if extra.starts_with("search_member_user:") {
@@ -2622,6 +2636,24 @@ impl App {
                     }
                 }
             }
+            "updateChatMember" => {
+                if let Some(chat_id) = crate::store::models::int_field(&update, "chat_id") {
+                    if let Some(member) = update.get("new_chat_member") {
+                        if let Some(user_id) = member.pointer("/member_id/user_id").and_then(crate::store::models::int_of) {
+                            let tag = member.get("tag").and_then(Value::as_str).unwrap_or_default();
+                            let status = member.pointer("/status/@type").and_then(Value::as_str).unwrap_or_default();
+                            if let Some(tags) = self.member_tags.get_mut(chat_id) {
+                                match status {
+                                    "chatMemberStatusCreator" => tags.observe_admin_tag(user_id, tag, true),
+                                    "chatMemberStatusAdministrator" => tags.observe_admin_tag(user_id, tag, false),
+                                    _ => tags.observe_sender_tag(user_id, tag),
+                                }
+                            }
+                            self.rebuild_profile_members();
+                        }
+                    }
+                }
+            }
             "chatMembers" => {
                 // getSupergroupMembers 回包：按 supergroup id + 打开代号 + offset 校验，
                 // 避免切资料页 / 切账号后迟到的成员页贴到当前列表。
@@ -2647,6 +2679,10 @@ impl App {
                         return;
                     }
                     profile_store::apply_members(data, &update, append);
+                }
+                let chat_id = self.profile_page.as_ref().and_then(|data| data.chat_id);
+                if let Some(chat_id) = chat_id {
+                    self.request_member_tags(chat_id);
                 }
                 let ids = self
                     .profile_page

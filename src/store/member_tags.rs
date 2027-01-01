@@ -39,6 +39,8 @@ pub struct ChatMemberTags {
     admins: HashMap<i64, AdminTag>,
     /// 普通群的全量成员（超级群不走这里，普通成员直接读消息的 `sender_tag`）。
     members: HashMap<i64, String>,
+    /// 超级群普通成员：消息 `sender_tag` 按用户缓存，供成员列表投影。
+    observed: HashMap<i64, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -142,6 +144,38 @@ impl ChatMemberTags {
     }
 
     /// 取某位发送者的标签；普通群成员无标签时返回 `None`，不回退消息自带的 `sender_tag`。
+    /// 记录超级群消息里观察到的普通成员标签；空标签也要记下来，避免旧值残留。
+    pub fn observe_sender_tag(&mut self, user_id: i64, sender_tag: &str) {
+        if user_id <= 0 || self.admins.contains_key(&user_id) {
+            return;
+        }
+        self.observed.insert(user_id, sender_tag.trim().to_owned());
+    }
+
+    pub fn observe_admin_tag(&mut self, user_id: i64, custom_title: &str, is_owner: bool) {
+        if user_id <= 0 {
+            return;
+        }
+        self.admins.insert(
+            user_id,
+            AdminTag {
+                custom_title: custom_title.trim().to_owned(),
+                is_owner,
+            },
+        );
+    }
+
+    /// 成员列表用：不依赖消息，直接按用户取当前标签。
+    pub fn tag_for_member(&self, user_id: i64) -> Option<MemberTag> {
+        self.tag_for(
+            user_id,
+            self.observed
+                .get(&user_id)
+                .map(String::as_str)
+                .unwrap_or_default(),
+        )
+    }
+
     pub fn tag_for(&self, user_id: i64, sender_tag: &str) -> Option<MemberTag> {
         if let Some(admin) = self.admins.get(&user_id) {
             let rank = if admin.is_owner {
@@ -232,6 +266,10 @@ impl MemberTagCache {
 
     pub fn get(&self, chat_id: i64) -> Option<&ChatMemberTags> {
         self.chats.get(&chat_id)
+    }
+
+    pub fn get_mut(&mut self, chat_id: i64) -> Option<&mut ChatMemberTags> {
+        self.chats.get_mut(&chat_id)
     }
 
     pub fn clear(&mut self) {

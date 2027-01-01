@@ -123,7 +123,7 @@ impl App {
         }
         self.request_member_tags(chat_id);
         let selected_kind = self.chat_by_id(chat_id).map(|item| item.kind);
-        let member_tags = self.member_tags.get(chat_id);
+        let member_tags = self.member_tags.get(chat_id).cloned();
         for message in self
             .pinned
             .messages
@@ -131,7 +131,14 @@ impl App {
             .chain(self.pinned.latest.iter_mut())
         {
             if let Some(kind) = selected_kind {
-                super::member_tags::apply_member_tag(message, chat_id, kind, member_tags);
+                super::member_tags::apply_member_tag(message, chat_id, kind, member_tags.as_ref());
+                let observed = (message.sender_id > 0 && !message.sender_tag.is_empty())
+                    .then(|| (message.sender_id, message.sender_tag.clone()));
+                if let Some((sender_id, sender_tag)) = observed {
+                    if let Some(tags) = self.member_tags.get_mut(chat_id) {
+                        tags.observe_sender_tag(sender_id, &sender_tag);
+                    }
+                }
             } else {
                 message.member_tag = None;
             }

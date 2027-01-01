@@ -327,4 +327,10 @@ impl ProfileUiState {
         self.wallet_tilt = crate::ui::components::wallet_card::TiltState::default();
         close_shared_menu();
     }
+
+    /// 关闭资料页：清掉当前页的临时状态与身份，下一次打开重新同步。
+    pub fn reset_for_close(&mut self) {
+        self.reset_transient();
+        self.profile_id = None;
+    }
 }
