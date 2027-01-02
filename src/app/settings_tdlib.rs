@@ -2847,10 +2847,7 @@ impl App {
             SettingsCommand::AiConversationOpen { chat_id } => {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
-                    move |app| {
-                        app.route = super::Route::Chats;
-                        app.open_chat(chat_id);
-                    },
+                    move |app| app.open_chat_from_root(chat_id),
                 );
             }
             SettingsCommand::AiConversationRename { chat_id, id, title } => {

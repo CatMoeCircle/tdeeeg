@@ -532,7 +532,7 @@ impl App {
                 self.p0_ui.close_dialog();
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
-                    move |app| app.open_chat(chat_id),
+                    move |app| app.open_chat_from_root(chat_id),
                 );
             }
             P0Action::CreateGroup {
@@ -1037,8 +1037,6 @@ impl App {
             ProfileUiAction::OpenChat(chat_id) => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.close_profile();
-                    app.route = Route::Chats;
                     app.open_chat(chat_id);
                 },
             ),
@@ -1060,8 +1058,6 @@ impl App {
             ProfileUiAction::Search(Some(chat_id)) => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.close_profile();
-                    app.route = Route::Chats;
                     app.open_chat(chat_id);
                     app.chat_actions.search.query.clear();
                 },
@@ -1115,18 +1111,12 @@ impl App {
             ProfileUiAction::OpenWalletSettings => {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Wallet;
-                    },
+                    |app| app.navigate_settings_now(SettingsPage::Wallet),
                 );
             }
             ProfileUiAction::OpenPersonalChannel(Some(chat_id)) => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.close_profile();
-                    app.route = Route::Chats;
                     app.open_chat(chat_id);
                 },
             ),

@@ -1634,10 +1634,7 @@ impl App {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Back,
                     |app| {
-                        app.save_reading_position();
-                        app.draft_leave_chat();
-                        app.set_selected_chat(None);
-                        app.messages.clear();
+                        app.back_chat();
                     },
                 );
             }

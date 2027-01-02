@@ -52,7 +52,8 @@ impl App {
             archive_count: std::mem::take(&mut self.archive_count),
             settings_page: std::mem::replace(&mut self.settings_page, SettingsPage::Home),
             profile_page: self.profile_page.take(),
-            profile_backstack: std::mem::take(&mut self.profile_backstack),
+            detail_history: std::mem::take(&mut self.detail_history),
+            profile_origin: self.profile_origin.take(),
             profile_tab: std::mem::take(&mut self.profile_tab),
             contacts: std::mem::take(&mut self.contacts),
             archived_chats: std::mem::take(&mut self.archived_chats),
@@ -109,7 +110,8 @@ impl App {
         self.archive_count = projection.archive_count;
         self.settings_page = projection.settings_page;
         self.profile_page = projection.profile_page;
-        self.profile_backstack = projection.profile_backstack;
+        self.detail_history = projection.detail_history;
+        self.profile_origin = projection.profile_origin;
         self.profile_tab = projection.profile_tab;
         self.contacts = projection.contacts;
         self.archived_chats = projection.archived_chats;
@@ -234,7 +236,8 @@ impl App {
         self.settings_page = SettingsPage::Home;
         self.close_profile();
         self.wallpaper_apply_previous = None;
-        self.profile_backstack.clear();
+        self.detail_history.clear();
+        self.profile_origin = None;
         self.profile_tab = 0;
         self.profile_synced = false;
         self.profile_generation_seq = self.profile_generation_seq.wrapping_add(1).max(1);

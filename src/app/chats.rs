@@ -2386,12 +2386,43 @@ impl App {
         // 确认后由 security_gate 直接调 open_chat_with_topic，不会再回到这里。
         if let Some(name) = self.chat_needs_contact_confirm(chat_id) {
             self.pending_confirm =
-                Some(crate::app::security_gate::PendingConfirm::OpenChat { chat_id, name });
+                Some(crate::app::security_gate::PendingConfirm::OpenChat {
+                    chat_id,
+                    name,
+                    from_root: false,
+                });
             return;
         }
         // 普通打开会话 = 离开话题列表（话题详情走 open_chat_with_topic，不清面板）。
         self.topics.panel = None;
         self.open_chat_with_topic(chat_id, None);
+    }
+
+    /// 从会话列表 / 搜索结果主动打开会话：新入口，清空详情返回历史。
+    pub(crate) fn open_chat_from_root(&mut self, chat_id: i64) {
+        if let Some(name) = self.chat_needs_contact_confirm(chat_id) {
+            self.pending_confirm =
+                Some(crate::app::security_gate::PendingConfirm::OpenChat {
+                    chat_id,
+                    name,
+                    from_root: true,
+                });
+            return;
+        }
+        self.open_chat_from_root_now(chat_id);
+    }
+
+    /// 已通过安全确认的根入口打开：清空详情历史并直接切换，不再弹确认。
+    pub(crate) fn open_chat_from_root_now(&mut self, chat_id: i64) {
+        self.topics.panel = None;
+        self.clear_detail_history();
+        self.profile_origin = None;
+        self.route = if self.route == Route::Archived {
+            Route::Archived
+        } else {
+            Route::Chats
+        };
+        self.open_chat_with_topic_now(chat_id, None);
     }
 
     /// 同步当前选中的会话到 TDLib（`openChat` / `closeChat`）。
@@ -2429,9 +2460,24 @@ impl App {
         chat_id: i64,
         topic: Option<crate::store::topics::TopicRef>,
     ) {
-        // 换会话 = 离开资料页：资料页是右栏里的一页，不是盖在聊天上的浮层。
-        // 收口在这里，各调用点不必再自己清（漏一处的表现就是右栏挂着上一个会话的资料页）。
+        self.push_current_detail_for_chat(chat_id, topic);
+        // 从设置 / 联系人 / 个人资料根页进入会话时，根路由随详情页一起切到会话列表。
+        if matches!(self.route, Route::Settings | Route::Contacts | Route::Profile) {
+            self.route = Route::Chats;
+        }
+        self.open_chat_with_topic_now(chat_id, topic);
+    }
+
+    /// 不记录返回历史的会话切换；返回栈恢复和列表主动打开走这里。
+    pub(crate) fn open_chat_with_topic_now(
+        &mut self,
+        chat_id: i64,
+        topic: Option<crate::store::topics::TopicRef>,
+    ) {
+        // 换会话 = 离开资料页 / 群编辑：它们是右栏里的一页，不是盖在聊天上的浮层。
+        // 收口在这里，各调用点不必再自己清（漏一处的表现就是右栏挂着上一个详情页）。
         self.close_profile();
+        self.close_group_edit();
         self.thread = None;
         self.save_reading_position();
         // 切会话 / 话题前先提交旧会话尚未到防抖时间的草稿。

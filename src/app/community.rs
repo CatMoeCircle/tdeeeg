@@ -676,8 +676,6 @@ impl App {
                     self.request_page_transition(
                         crate::ui::layout::page_transition::Direction::Forward,
                         move |app| {
-                            app.close_profile();
-                            app.route = Route::Chats;
                             app.open_chat(chat_id);
                         },
                     );
@@ -699,8 +697,6 @@ impl App {
                     self.request_page_transition(
                         crate::ui::layout::page_transition::Direction::Forward,
                         move |app| {
-                            app.close_profile();
-                            app.route = Route::Chats;
                             app.open_chat(chat_id);
                         },
                     );

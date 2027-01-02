@@ -321,11 +321,7 @@ impl App {
             ChatListMenuAction::OpenFolderSettings => {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Folders;
-                    },
+                    |app| app.navigate_settings_now(SettingsPage::Folders),
                 );
             }
             ChatListMenuAction::LeaveChat(chat) | ChatListMenuAction::DeleteChat(chat) => {
@@ -486,6 +482,8 @@ impl App {
     /// 真实模式由删除回包调用（屏蔽后删除会话 / 列表右键删除），demo 在本地直接调用；
     /// 与「返回列表」不同，这里不保存阅读位置，也不再提交草稿——会话本身已经没了。
     pub(crate) fn close_chat_after_removed(&mut self, chat_id: i64) {
+        // 会话没了：返回历史里指向它的项也不能再弹回一个空会话。
+        self.detail_history.retain_chat_removed(chat_id);
         self.clear_chat_for_removed(chat_id);
         if self
             .profile_page

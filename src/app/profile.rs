@@ -1352,7 +1352,7 @@ impl App {
     pub(crate) fn close_profile(&mut self) {
         self.profile_page = None;
         self.profile_ui.reset_for_close();
-        self.profile_backstack.clear();
+        self.profile_origin = None;
         self.profile_root_tab = false;
         self.profile_viewer_chat = None;
         self.profile_viewer_messages.clear();
@@ -1363,25 +1363,25 @@ impl App {
     /// ProfilePage 是 detail 帧里的一页，在资料页里再点进别人的资料页
     /// 是压栈（`NavigationService.Navigate`），返回是 `GoBack` 回上一页而不是回聊天。
     pub(crate) fn back_profile(&mut self) -> bool {
-        match self.profile_backstack.pop() {
-            Some(previous) => {
-                let generation = self.profile_generation_counter();
-                let mut previous = previous;
-                previous.profile_generation = generation;
-                previous.member_loading = false;
-                self.profile_page = Some(previous);
-                self.profile_tab = 0;
-                self.profile_media_chat = self.profile_page.as_ref().and_then(|data| data.chat_id);
-                // 弹回来的页面按需重取当前标签内容（数据仍在 store 上，命中时不发请求）。
-                self.request_profile_media_for_active_tab();
-                self.request_profile_members();
-                true
-            }
-            None => {
-                self.close_profile();
-                false
-            }
+        if self.back_detail() {
+            return true;
         }
+        self.close_profile();
+        false
+    }
+
+    /// 把一份资料页快照恢复成当前页（返回历史弹栈用）。
+    pub(crate) fn restore_profile_page(&mut self, mut data: ProfileData) {
+        self.close_group_edit();
+        let generation = self.profile_generation_counter();
+        data.profile_generation = generation;
+        data.member_loading = false;
+        self.profile_media_chat = data.chat_id;
+        self.profile_page = Some(data);
+        self.profile_tab = 0;
+        self.profile_ui.reset_for_close();
+        self.request_profile_media_for_active_tab();
+        self.request_profile_members();
     }
 
     /// 自绘标题栏（替代 Windows 原生标题栏）：打开资料页。
@@ -1393,13 +1393,13 @@ impl App {
     }
 
     pub(crate) fn open_profile_now(&mut self, mut data: ProfileData) {
-        // 已经开着资料页 = 从资料页里再点进另一份资料（成员 / 消息发送者 / 故事）：
-        // 先把上一页压栈，返回时回到它。同一个人的资料重复点不压栈，否则返回原地打转。
-        if let Some(current) = self.profile_page.take() {
-            if current.id != data.id {
-                self.profile_backstack.push(current);
-            }
+        // 右栏同一时刻只显示一页：资料页替换群编辑页，并把当前可见页压入统一历史。
+        self.push_current_detail_for_profile(data.id);
+        if self.profile_origin.is_none() {
+            self.profile_origin = Some((self.route, self.settings_page));
         }
+        self.close_group_edit();
+        self.profile_ui.reset_for_close();
         // 打开资料页立刻排真实数据请求（getUserFullInfo / 头像 / getChat）；
         // 页面先用列表里已有的字段渲染，数据到了原地刷新。
         // 先吃一遍 users 缓存：getUser 回来之前也不至于只剩 ID。

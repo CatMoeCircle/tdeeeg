@@ -203,25 +203,10 @@ impl App {
             // 高级 → 账户 → 添加账户：切到登录页（返回时回到本页）
             self.open_add_account();
         } else if let Some(page) = outcome.open {
-            if page == SettingsPage::Home {
-                self.settings_page = page;
-            } else {
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Forward,
-                    move |app| app.settings_page = page,
-                );
-            }
+            self.open_settings_page(page);
         } else if outcome.back {
             // 返回上一级：主题/壁纸 → 外观，其余二级页 → 设置主页
-            let page = self.settings_page.parent();
-            if page == SettingsPage::Home {
-                self.settings_page = page;
-            } else {
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Back,
-                    move |app| app.settings_page = page,
-                );
-            }
+            self.back_settings_page();
         }
         if let Some(note) = outcome.note {
             crate::ui::components::toast::info(note);
@@ -249,14 +234,7 @@ impl App {
         match action {
             SettingsHostAction::Music(event) => self.handle_music_player_event(event),
             SettingsHostAction::Menu(SettingsAction::Open(page)) => {
-                if page == SettingsPage::Home {
-                    self.settings_page = page;
-                } else {
-                    self.request_page_transition(
-                        crate::ui::layout::page_transition::Direction::Forward,
-                        move |app| app.settings_page = page,
-                    );
-                }
+                self.open_settings_page(page);
             }
             SettingsHostAction::Menu(SettingsAction::OpenProfile) => {
                 let photo = self.self_photo.clone();

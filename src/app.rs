@@ -80,6 +80,7 @@ mod message_summary;
 mod miniapp_app;
 mod music_play;
 pub(crate) mod narrow;
+mod navigation;
 mod perf;
 mod perf_probe;
 mod profile;
@@ -581,7 +582,8 @@ struct AccountProjection {
     archive_count: i32,
     settings_page: SettingsPage,
     profile_page: Option<ProfileData>,
-    profile_backstack: Vec<ProfileData>,
+    detail_history: navigation::DetailHistory,
+    profile_origin: Option<(Route, SettingsPage)>,
     profile_tab: usize,
     contacts: Vec<ContactItem>,
     archived_chats: Vec<ChatItem>,
@@ -655,7 +657,8 @@ impl AccountProjection {
             chat_list_loading: false,
             settings_page: SettingsPage::Home,
             profile_page: None,
-            profile_backstack: Vec::new(),
+            detail_history: navigation::DetailHistory::default(),
+            profile_origin: None,
             profile_tab: 0,
             contacts: Vec::new(),
             archived_chats: Vec::new(),
@@ -789,9 +792,10 @@ pub struct App {
     settings_page: SettingsPage,
     /// 资料页（Some = 右侧内容区显示资料页；左栏保持进入前的栏目）
     profile_page: Option<ProfileData>,
-    /// 资料页返回栈：在资料页 A 里点进 B，返回回 A 而不是回聊天。
-    /// 只在 `profile_page` 由 None → Some 时压入上一页。
-    profile_backstack: Vec<ProfileData>,
+    /// 会话 / 资料页 / 话题共用的详情返回历史（后进先出）。
+    detail_history: navigation::DetailHistory,
+    /// 资料页打开时所在的根页面与设置页，返回时恢复。
+    profile_origin: Option<(Route, SettingsPage)>,
     /// 资料页当前标签下标
     profile_tab: usize,
     /// 资料页对应的 chat id：群的直接用 data.chat_id，私聊要等 createPrivateChat

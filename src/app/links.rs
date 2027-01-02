@@ -572,63 +572,31 @@ impl App {
                 self.open_profile(data);
             }
             "internalLinkTypeSettings" => {
-                self.close_profile();
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Home;
+                self.navigate_settings_now(SettingsPage::Home);
             }
             "internalLinkTypeContactsPage" => {
-                self.close_profile();
-                self.route = Route::Contacts;
+                self.navigate_root_now(Route::Contacts);
             }
             "internalLinkTypeLanguagePack" => {
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Language;
-                    },
-                );
+                self.open_settings_page(SettingsPage::Language);
             }
             "internalLinkTypeProxy" => {
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Proxy;
-                    },
-                );
+                self.open_settings_page(SettingsPage::Proxy);
             }
             "internalLinkTypePremiumFeaturesPage" => {
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Stars;
-                    },
-                );
+                self.open_settings_page(SettingsPage::Stars);
             }
             "internalLinkTypePremiumGiftPurchase" => {
                 // The client has no in-app Premium gifting checkout. TDLib does
                 // not provide an HTTPS form for this link type, so keep the
                 // navigation inside the app instead of reporting a dead link.
-                self.request_page_transition(
-                    crate::ui::layout::page_transition::Direction::Forward,
-                    |app| {
-                        app.close_profile();
-                        app.route = Route::Settings;
-                        app.settings_page = SettingsPage::Stars;
-                    },
-                );
+                self.open_settings_page(SettingsPage::Stars);
                 crate::ui::components::toast::info(crate::i18n::tr_owned(
                     "own.appdata.this_link_type_isn_t_supported_yet",
                 ));
             }
             "internalLinkTypeSearch" => {
-                self.close_profile();
-                self.route = Route::Chats;
+                self.navigate_root_now(Route::Chats);
             }
             "internalLinkTypeCallsPage" => {
                 crate::ui::components::toast::info(crate::i18n::tr_owned(
@@ -729,8 +697,6 @@ impl App {
         self.request_page_transition(
             crate::ui::layout::page_transition::Direction::Forward,
             move |app| {
-                app.close_profile();
-                app.route = Route::Chats;
                 app.open_chat(chat_id);
                 if let Some(draft) = draft {
                     if app.selected_chat == Some(chat_id) {

@@ -63,6 +63,38 @@ impl App {
         );
     }
 
+    /// 从对话列表 / 搜索结果的根入口跳到指定消息：先清空旧详情历史再打开目标。
+    pub(crate) fn open_chat_jump_to_message_from_root(&mut self, chat_id: i64, message_id: i64) {
+        if chat_id == 0 {
+            eprintln!("[jump] 目标会话 id 为 0，无法定位消息 {message_id}");
+            crate::ui::components::toast::error(crate::i18n::tr_owned(
+                "own.appdata.can_t_locate_this_message",
+            ));
+            return;
+        }
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_chat_jump_to_message_from_root_now(chat_id, message_id),
+        );
+    }
+
+    fn open_chat_jump_to_message_from_root_now(&mut self, chat_id: i64, message_id: i64) {
+        self.clear_detail_history();
+        self.profile_origin = None;
+        self.close_profile();
+        self.close_group_edit();
+        self.route = if self.route == Route::Archived {
+            Route::Archived
+        } else {
+            Route::Chats
+        };
+        self.topics.panel = None;
+        self.open_chat_with_topic_now(chat_id, None);
+        if message_id > 0 {
+            self.jump_to_message(message_id);
+        }
+    }
+
     fn jump_to_message_in_chat_now(&mut self, chat_id: i64, message_id: i64) {
         if chat_id == 0 {
             // 资料页媒体行 / 链接可能拿不到来源会话（chat_id 缺省为 0）：
@@ -73,10 +105,6 @@ impl App {
             ));
             return;
         }
-        // 跳消息一律离开资料页：资料页是右栏里的一页，不关掉的话用户看不到会话内容
-        // （资料页共享内容点「在聊天中查看」时最明显）。
-        self.close_profile();
-        self.route = Route::Chats;
         if message_id <= 0 {
             // 只指向会话 / 话题（没有具体消息）：普通打开即可。
             self.open_chat(chat_id);

@@ -383,8 +383,6 @@ impl App {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
                     move |app| {
-                        app.close_profile();
-                        app.route = Route::Chats;
                         if app.selected_chat != Some(chat_id) {
                             app.open_chat(chat_id);
                         }

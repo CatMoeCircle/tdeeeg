@@ -3,6 +3,7 @@
 //! 绘制全部在 src/ui/title_bar.rs、src/ui/side_nav.rs、src/ui/shell.rs；本文件只
 //! 构造只读数据快照、调用组件、分发动作。
 
+use super::navigation::DetailPage;
 use super::*;
 
 use eframe::egui::{self, Rect, Ui};
@@ -156,11 +157,7 @@ impl App {
                     // 侧栏导航 / 对话列表 / 联系人列表 / 设置主页都是顶层页面，
                     // 左栏本身不参与滑动，直接切换目标状态。
                     self.mobile_pager.clear();
-                    self.close_profile();
-                    self.route = route;
-                    if route == Route::Settings {
-                        self.settings_page = SettingsPage::Home;
-                    }
+                    self.navigate_root_now(route);
                 }
                 SideNavAction::ToggleDownloads => {
                     self.toggle_downloads(ui.ctx());
@@ -181,8 +178,9 @@ impl App {
         // 非设置路由保持卡片底色（列表自带磨砂行），不铺色以免盖住圆角。
         // 壁纸铺满内容卡片时设置页也不例外（菜单卡片本身是半透明玻璃，压在壁纸上正合适）。
         let wallpaper_on_card = crate::ui::layout::backdrop::fullscreen_active(&self.settings);
-        let settings_bg =
-            route == Route::Settings && self.profile_page.is_none() && !wallpaper_on_card;
+        let settings_bg = self.route == Route::Settings
+            && self.visible_detail_page() == DetailPage::Settings(self.settings_page)
+            && !wallpaper_on_card;
         let data = ShellData {
             route: shell_route(route),
             settings_bg,
@@ -299,10 +297,11 @@ impl App {
         standalone: bool,
         paint_background: bool,
     ) -> crate::ui::layout::page_transition::UiShapeMark {
-        let route = self.route;
         self.profile_ui.root_tab = false;
-        let group_edit = self.group_edit_active();
-        let profile_page = self.profile_page.is_some();
+        let visible = self.visible_detail_page();
+        let group_edit = visible == DetailPage::GroupEdit;
+        let profile_page = visible == DetailPage::Profile;
+        let route = self.route;
         let fullscreen_backdrop = crate::ui::layout::backdrop::fullscreen_active(&self.settings);
         let chat_background = self
             .selected_chat
@@ -579,13 +578,12 @@ impl App {
                 );
             }
             ShellAction::BackToChats => {
-                self.route = Route::Chats;
+                self.navigate_root_now(Route::Chats);
             }
             ShellAction::OpenArchivedChat(chat_id) => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.close_profile();
-                    app.open_chat(chat_id);
+                    app.open_chat_from_root(chat_id);
                 },
             ),
             ShellAction::LoadMoreArchived => self.pending_chat_pages.push(true),
@@ -598,8 +596,6 @@ impl App {
             ShellAction::ProfileOpenChat(chat_id) => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.close_profile();
-                    app.route = Route::Chats;
                     app.open_chat(chat_id);
                 },
             ),

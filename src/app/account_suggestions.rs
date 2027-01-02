@@ -258,8 +258,7 @@ impl App {
         };
         match suggestion.kind {
             SuggestionKind::SetBirthdate => {
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::EditProfile;
+                self.navigate_settings_now(SettingsPage::EditProfile);
                 self.settings.account_extra.birthday_panel_open = true;
             }
             SuggestionKind::SetProfilePhoto => {
@@ -275,8 +274,7 @@ impl App {
                 }
             }
             SuggestionKind::SetPassword => {
-                self.route = Route::Settings;
-                self.settings_page = SettingsPage::Privacy;
+                self.navigate_settings_now(SettingsPage::Privacy);
                 let extra = &mut self.settings.security_extra;
                 extra.two_step_open = true;
                 extra.two_step_step = 0;

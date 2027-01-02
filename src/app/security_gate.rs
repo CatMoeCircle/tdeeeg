@@ -29,7 +29,12 @@ const EXECUTABLE_EXTENSIONS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub(crate) enum PendingConfirm {
     /// 陌生私聊：确认后才真正打开。
-    OpenChat { chat_id: i64, name: String },
+    OpenChat {
+        chat_id: i64,
+        name: String,
+        /// 是否来自会话列表 / 新建会话等根入口：确认后清空详情返回历史。
+        from_root: bool,
+    },
     /// 风险文件：确认后打开，可执行类只允许在文件夹中定位。
     OpenFile {
         path: PathBuf,
@@ -179,9 +184,17 @@ impl super::App {
         }
         self.pending_confirm = None;
         match pending {
-            PendingConfirm::OpenChat { chat_id, .. } => self.request_page_transition(
+            PendingConfirm::OpenChat {
+                chat_id, from_root, ..
+            } => self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
-                move |app| app.open_chat_with_topic(chat_id, None),
+                move |app| {
+                    if from_root {
+                        app.open_chat_from_root_now(chat_id);
+                    } else {
+                        app.open_chat_with_topic(chat_id, None);
+                    }
+                },
             ),
             PendingConfirm::OpenFile {
                 path, reveal_only, ..

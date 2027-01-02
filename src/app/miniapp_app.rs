@@ -2097,8 +2097,6 @@ impl App {
         self.request_page_transition(
             crate::ui::layout::page_transition::Direction::Forward,
             move |app| {
-                app.close_profile();
-                app.route = Route::Chats;
                 app.open_chat_with_topic(chat_id, None);
                 app.miniapp_prefill_draft(&text);
             },

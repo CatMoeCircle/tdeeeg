@@ -650,7 +650,6 @@ impl App {
             self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.route = Route::Chats;
                     app.open_chat(id);
                 },
             );
@@ -681,8 +680,7 @@ impl App {
             self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.route = Route::Chats;
-                    app.open_chat(id);
+                    app.open_chat_from_root(id);
                 },
             );
             return;
@@ -718,8 +716,7 @@ impl App {
             self.request_page_transition(
                 crate::ui::layout::page_transition::Direction::Forward,
                 move |app| {
-                    app.route = Route::Chats;
-                    app.open_chat(id);
+                    app.open_chat_from_root(id);
                 },
             );
             return;
@@ -1488,9 +1485,7 @@ impl App {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
                     move |app| {
-                        app.close_profile();
-                        app.route = Route::Chats;
-                        app.open_chat(chat_id);
+                        app.open_chat_from_root(chat_id);
                     },
                 );
             }
@@ -1519,12 +1514,17 @@ impl App {
                         apply_created_chat_details(self, chat_id, photo, String::new());
                     }
                 }
+                // 频道来自「新建会话」弹窗，是根入口；私聊 / 秘密聊天由资料页发起，
+                // 要把资料页留在返回历史里。
+                let from_root = extra.starts_with("p0_create_channel:");
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
                     move |app| {
-                        app.close_profile();
-                        app.route = Route::Chats;
-                        app.open_chat(chat_id);
+                        if from_root {
+                            app.open_chat_from_root(chat_id);
+                        } else {
+                            app.open_chat(chat_id);
+                        }
                     },
                 );
             }

@@ -266,9 +266,7 @@ impl App {
                     self.downloads_open = false;
                     self.downloads_menu.close();
                     self.downloads_page_was_mobile = false;
-                    self.route = Route::Settings;
-                    self.settings_page = SettingsPage::Storage;
-                    self.close_profile();
+                    self.navigate_settings_now(SettingsPage::Storage);
                     self.mobile_pager.clear();
                     self.account_menu_open = false;
                     self.draft_leave_chat();
@@ -317,35 +315,29 @@ impl App {
         self.profile_root_tab = true;
     }
 
-    /// 把「当前一级页」切到 target。`keep_profile` = 正在从个人资料页滑出，
-    /// 旧页还要参与本段动画，等过渡结束再清理（见 finish_mobile_transition）。
-    fn apply_mobile_tab_state(&mut self, target: BottomNavRoute, keep_profile: bool) {
+    /// 把「当前一级页」切到 target；根 tab 是顶层页面，离开其上的详情层。
+    fn apply_mobile_tab_state(&mut self, target: BottomNavRoute) {
         match target {
             BottomNavRoute::Chats => {
-                if !keep_profile {
-                    self.close_profile();
-                    self.draft_leave_chat();
-                    self.set_selected_chat(None);
-                }
-                self.profile_root_tab = keep_profile;
-                self.route = Route::Chats;
+                self.draft_leave_chat();
+                self.set_selected_chat(None);
+                self.topics.current = None;
+                self.profile_root_tab = false;
+                self.navigate_root_now(Route::Chats);
             }
             BottomNavRoute::Contacts => {
-                if !keep_profile {
-                    self.close_profile();
-                }
-                self.profile_root_tab = keep_profile;
-                self.route = Route::Contacts;
+                self.profile_root_tab = false;
+                self.navigate_root_now(Route::Contacts);
             }
             BottomNavRoute::Settings => {
-                if !keep_profile {
-                    self.close_profile();
-                }
-                self.profile_root_tab = keep_profile;
-                self.settings_page = SettingsPage::Home;
-                self.route = Route::Settings;
+                self.profile_root_tab = false;
+                self.navigate_root_now(Route::Settings);
             }
             BottomNavRoute::Profile => {
+                self.close_profile();
+                self.close_group_edit();
+                self.detail_history.clear();
+                self.profile_origin = None;
                 self.ensure_mobile_profile_ready();
                 self.settings_page = SettingsPage::Home;
                 self.route = Route::Profile;
@@ -358,12 +350,8 @@ impl App {
         if self.mobile_active_tab() == target {
             return;
         }
-        let keep_profile = false;
         self.mobile_pager.clear();
-        if target == BottomNavRoute::Profile {
-            self.ensure_mobile_profile_ready();
-        }
-        self.apply_mobile_tab_state(target, keep_profile);
+        self.apply_mobile_tab_state(target);
         self.finish_mobile_transition();
     }
 
@@ -381,13 +369,9 @@ impl App {
         self.thread = None;
         self.topics.panel = None;
         self.topics.current = None;
-        self.close_group_edit();
-        self.close_profile();
-        self.settings_page = SettingsPage::Home;
-        self.route = Route::Profile;
+        self.navigate_root_now(Route::Profile);
         self.mobile_pager.clear();
         self.ensure_mobile_profile_ready();
-        self.profile_root_tab = true;
         self.account_menu_open = false;
     }
 
@@ -470,7 +454,7 @@ impl App {
             }
             BottomNavRoute::Profile => {
                 self.profile_ui.root_tab = self.profile_root_tab
-                    && self.profile_backstack.is_empty()
+                    && self.detail_history.is_empty()
                     && self
                         .profile_page
                         .as_ref()

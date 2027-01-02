@@ -274,8 +274,8 @@ impl App {
                 }
             },
             ChatListHostAction::OpenMessage(chat_id, message_id) => {
-                // 搜索结果点消息：统一走 App 层跳转（打开会话 + 按目标拉历史 + 居中高亮）。
-                self.open_chat_jump_to_message(chat_id, message_id);
+                // 列表搜索结果点消息：先回根页，再打开会话并定位到目标消息。
+                self.open_chat_jump_to_message_from_root(chat_id, message_id);
             }
             ChatListHostAction::EnterSearch => self.enter_search_mode(),
             ChatListHostAction::ExitSearch => self.exit_search_mode(),
@@ -308,13 +308,13 @@ impl App {
             ChatListHostAction::TopicAllMessages(chat_id) => {
                 self.request_page_transition(
                     crate::ui::layout::page_transition::Direction::Forward,
-                    move |app| app.open_chat_with_topic(chat_id, None),
+                    move |app| app.open_all_messages_from_root(chat_id),
                 );
             }
-            ChatListHostAction::TopicSelect(topic) => self.request_open_topic(topic),
+            ChatListHostAction::TopicSelect(topic) => self.request_open_topic_from_root(topic),
             ChatListHostAction::TopicLoadMore(chat_id) => self.load_more_topics(chat_id),
             ChatListHostAction::OpenArchive => {
-                self.route = Route::Archived;
+                self.navigate_root_now(Route::Archived);
             }
             // 下放的顶部栏「更多」菜单：下载条目，与 App::title_bar 的 ToggleDownloads 同一语义。
             ChatListHostAction::ToggleDownloads => self.toggle_downloads(ctx),

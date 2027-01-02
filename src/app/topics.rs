@@ -473,6 +473,20 @@ impl App {
         self.ensure_topic_list(chat_id, info.is_direct_messages);
     }
 
+    /// 从对话列表打开话题面板：这是根页替换，不保留上一会话的详情返回历史。
+    fn open_topic_panel_from_root(&mut self, chat_id: i64) {
+        self.close_profile();
+        self.close_group_edit();
+        self.clear_detail_history();
+        self.profile_origin = None;
+        self.route = if self.route == Route::Archived {
+            Route::Archived
+        } else {
+            Route::Chats
+        };
+        self.open_topic_panel(chat_id);
+    }
+
     /// 关闭左栏话题面板。
     pub(crate) fn close_topic_panel(&mut self) {
         self.topics.panel = None;
@@ -533,13 +547,12 @@ impl App {
             .map(|item| (item.view_as_topics, item.supergroup_id))
         else {
             self.topics.panel = None;
-            self.open_chat(chat_id);
+            self.open_chat_from_root(chat_id);
             return;
         };
         // 列表话题模式：TDLib 直接给了 view_as_topics，不用等 supergroup。
         if view_as_topics == Some(true) {
-            self.close_profile();
-            self.open_topic_panel(chat_id);
+            self.open_topic_panel_from_root(chat_id);
             return;
         }
         // 受管理的频道私信群：supergroup 缓存命中时也走话题面板（直通消息群组展示）。
@@ -549,14 +562,13 @@ impl App {
                 .supergroup(supergroup_id)
                 .is_some_and(|info| info.is_administered_direct_messages_group)
             {
-                self.close_profile();
-                self.open_topic_panel(chat_id);
+                self.open_topic_panel_from_root(chat_id);
                 return;
             }
         }
         self.close_profile();
         self.topics.panel = None;
-        self.open_chat(chat_id);
+        self.open_chat_from_root(chat_id);
     }
 
     /// 打开一个话题（话题详情页）：切到该话题的历史，并拉话题信息。
@@ -564,6 +576,47 @@ impl App {
         self.open_chat_with_topic(topic.chat_id, Some(topic));
         self.request_topic_info(topic);
         self.ensure_topic_list(topic.chat_id, topic.id.is_direct_messages());
+    }
+
+    /// 从对话列表的话题面板打开话题：清掉上一个会话的详情历史，只留下话题这一页。
+    pub(crate) fn open_topic_from_root(&mut self, topic: TopicRef) {
+        self.clear_detail_history();
+        self.profile_origin = None;
+        self.close_profile();
+        self.close_group_edit();
+        self.route = if self.route == Route::Archived {
+            Route::Archived
+        } else {
+            Route::Chats
+        };
+        self.topics.panel = Some(topic.chat_id);
+        self.topics.panel_last = Some(topic.chat_id);
+        self.open_chat_with_topic_now(topic.chat_id, Some(topic));
+        self.request_topic_info(topic);
+        self.ensure_topic_list(topic.chat_id, topic.id.is_direct_messages());
+    }
+
+    pub(crate) fn request_open_topic_from_root(&mut self, topic: TopicRef) {
+        self.request_page_transition(
+            crate::ui::layout::page_transition::Direction::Forward,
+            move |app| app.open_topic_from_root(topic),
+        );
+    }
+
+    /// 对话列表的话题面板点「全部消息」：保留面板，右侧回到该会话的全部消息。
+    pub(crate) fn open_all_messages_from_root(&mut self, chat_id: i64) {
+        self.clear_detail_history();
+        self.profile_origin = None;
+        self.close_profile();
+        self.close_group_edit();
+        self.route = if self.route == Route::Archived {
+            Route::Archived
+        } else {
+            Route::Chats
+        };
+        self.topics.panel = Some(chat_id);
+        self.topics.panel_last = Some(chat_id);
+        self.open_chat_with_topic_now(chat_id, None);
     }
 
     pub(crate) fn request_open_topic(&mut self, topic: TopicRef) {
@@ -577,7 +630,10 @@ impl App {
     pub(crate) fn close_topic(&mut self) {
         if let Some(chat_id) = self.selected_chat {
             // 只退出话题详情、保留左侧话题列表（回到「全部消息」视图）。
-            self.open_chat_with_topic(chat_id, None);
+            if self.back_detail() {
+                return;
+            }
+            self.open_chat_with_topic_now(chat_id, None);
         }
     }
 
