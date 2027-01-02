@@ -11,7 +11,11 @@ pub(crate) fn note_avatar_file(file: &Value) {
         if std::env::var_os("TD_TRACE").is_some() {
             eprintln!("[avatar] file ready {file_id}");
         }
-        crate::ui::components::avatars::note_file(file_id, path);
+        let unique_id = file
+            .pointer("/remote/unique_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        crate::ui::components::avatars::note_file_with_id(file_id, unique_id, path);
         return;
     }
     let file_id = file.get("id").and_then(Value::as_i64).unwrap_or(0) as i32;

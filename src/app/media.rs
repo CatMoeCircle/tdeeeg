@@ -2851,6 +2851,7 @@ fn push_rich_document_photo(
         id: i64::from(document.file_id.max(0)),
         mini: None,
         file_id: document.file_id.max(0),
+        file_unique_id: String::new(),
         local_path: document.local_path.clone(),
         has_animation: false,
         animation: None,

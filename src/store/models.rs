@@ -44,7 +44,8 @@ impl MessageSenderId {
 ///
 /// 注意身份字段：TDLib 1.8.70 里 `photo` / `chatPhotoInfo` 都**没有 `id` 字段**，
 /// 只有 `profilePhoto` 有；消息图片和群/频道头像的 `id` 恒为 0。缓存键一律优先用
-/// `file_id`（同一会话内唯一），`id` 只作为没有 file 时的兜底，且不能截断成 i32。
+/// `file_unique_id`（`file.remote.unique_id`，跨客户端重建也稳定），没有时退回
+/// `file_id`（只在当前 TDLib 会话内唯一），`id` 只作为没有 file 时的兜底且不能截断成 i32。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AvatarPhoto {
     /// `profilePhoto.id`；`photo` / `chatPhotoInfo` 没有该字段，为 0。
@@ -53,6 +54,11 @@ pub struct AvatarPhoto {
     pub mini: Option<Vec<u8>>,
     /// 选中的 `photo.sizes` 档位的 `file.id`（0 = 没有可下载文件）。
     pub file_id: i32,
+    /// TDLib `file.remote.unique_id`：跨重启、跨账号都稳定的文件标识（可能为空）。
+    ///
+    /// `file_id` 只是当前 TDLib 客户端会话内的局部句柄，同一个数字可能在会话内被
+    /// 回收后指向另一张照片；`unique_id` 才真正标识这份文件内容。贴图缓存键优先用它。
+    pub file_unique_id: String,
     /// 该文件已经**完整**缓存到的本地路径（TDLib 下载完成 / 命中缓存）。
     pub local_path: Option<std::path::PathBuf>,
     /// 动态头像（MPEG4 循环视频）；只有 `chatPhoto` 形态带，见 [AvatarAnimation]。
@@ -117,12 +123,14 @@ impl AvatarPhoto {
         let file_id = int_at(photo_file, "/photo/id")
             .or_else(|| int_field(photo_file, "id"))
             .unwrap_or(0) as i32;
+        let file_unique_id = file_unique_id_of(photo_file);
         let local_path = local_path_from_file(photo_file);
         let animation = animation_of(photo);
         Some(Self {
             id,
             mini,
             file_id,
+            file_unique_id,
             local_path,
             // `chatPhoto`（`userFullInfo.photo` / `supergroupFullInfo.photo`，动态头像的
             // 唯一来源）**同时**带 `sizes`（静态档位）和 `animation` / `small_animation`
@@ -153,6 +161,7 @@ impl AvatarPhoto {
             id: 0,
             mini: mini_b64.and_then(decode_base64),
             file_id,
+            file_unique_id: file_unique_id_of(file),
             local_path: local_path_from_file(file),
             has_animation: false,
             animation: None,
@@ -194,12 +203,14 @@ impl AvatarPhoto {
             small.or(big)
         }?;
         let file_id = int_field(selected, "id").unwrap_or(0) as i32;
+        let file_unique_id = file_unique_id_of(selected);
         let local_path = local_path_from_file(selected);
         let animation = animation_of(value);
         Some(Self {
             id,
             mini,
             file_id,
+            file_unique_id,
             local_path,
             has_animation: animation.is_some()
                 || value
@@ -236,6 +247,15 @@ fn animation_of(value: &Value) -> Option<AvatarAnimation> {
         });
     }
     None
+}
+
+/// `file.remote.unique_id`：TDLib 保证「同一个文件永远同一个值、跨用户跨重启稳定」。
+/// 未知构造器 / 字段缺失 / 空串返回空串，调用方据此退回 `file_id`。
+fn file_unique_id_of(file: &Value) -> String {
+    file.pointer("/remote/unique_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// 解 TDLib 的 minithumbnail（标准 base64）；
@@ -2792,6 +2812,35 @@ mod tests {
         assert!(photo.has_animation);
         assert!(photo.animation.is_none());
         assert_eq!(photo.file_id, 1);
+    }
+
+    #[test]
+    fn avatar_photo_reads_remote_unique_id() {
+        let value = json!({
+            "@type": "profilePhoto",
+            "id": 99,
+            "small": {"id": 1, "remote": {"unique_id": "unique-small"}},
+            "big": {"id": 2, "remote": {"unique_id": "unique-big"}},
+            "has_animation": false
+        });
+        let photo = AvatarPhoto::from_profile_photo(&value, 160).expect("profilePhoto");
+        assert_eq!(photo.file_unique_id, "unique-small");
+
+        let chat_photo = json!({
+            "@type": "chatPhoto",
+            "id": "7",
+            "sizes": [{
+                "width": 160,
+                "height": 160,
+                "photo": {"id": 11, "remote": {"unique_id": "unique-chat"}}
+            }]
+        });
+        let photo = AvatarPhoto::from_profile_photo(&chat_photo, 160).expect("chatPhoto");
+        assert_eq!(photo.file_unique_id, "unique-chat");
+
+        let thumbnail = json!({"id": 12, "remote": {"unique_id": "unique-file"}});
+        let photo = AvatarPhoto::from_file(&thumbnail, None).expect("file");
+        assert_eq!(photo.file_unique_id, "unique-file");
     }
 
     #[test]

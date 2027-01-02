@@ -1224,6 +1224,7 @@ impl App {
                 track.cover = Some(crate::store::models::AvatarPhoto {
                     id: 0,
                     file_id: 0,
+                    file_unique_id: String::new(),
                     local_path: Some(cover_path.clone()),
                     mini: None,
                     has_animation: false,

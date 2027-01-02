@@ -1657,6 +1657,7 @@ fn rich_slideshow_fixture(id: i64, sender: &str, date: i64) -> MessageView {
                 id: 0,
                 mini: None,
                 file_id: 0,
+                file_unique_id: String::new(),
                 local_path: Some(path),
                 has_animation: false,
                 animation: None,
@@ -2549,6 +2550,7 @@ fn reaction_fixture(id: i64, sender: &str, date: i64) -> MessageView {
             id: 0,
             mini: None,
             file_id: 0,
+            file_unique_id: String::new(),
             local_path: Some(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app/icon-512.png"),
             ),

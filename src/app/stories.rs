@@ -379,6 +379,7 @@ impl App {
                             id: 0,
                             mini: None,
                             file_id: 0,
+                            file_unique_id: String::new(),
                             local_path: Some(path.clone()),
                             has_animation: false,
                             animation: None,

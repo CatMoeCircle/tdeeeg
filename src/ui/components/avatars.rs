@@ -90,6 +90,12 @@ struct Entry {
     source: Option<PathBuf>,
     /// 已提交给后台线程、还没回来的文件路径。
     pending: Option<PathBuf>,
+    /// 这条缓存最近一次是由哪个 TDLib `file_id` 命中的：`note_file` / `forget_file`
+    /// 只拿得到 `file_id`，靠它反查需要作废的条目。
+    file_id: i32,
+    /// 这条缓存对应的稳定文件身份（`file.remote.unique_id`，可能为空）。
+    /// 同一 `photo.id` 的不同尺寸档位复用高清贴图时，用它确认是同一份文件。
+    unique_id: String,
     /// 上次读盘失败的时刻（暂时不再重试，新的 updateFile 会清掉）。
     failed_at: Option<Instant>,
     /// 文件内容解码失败（永久，直到换了新路径 / 重新下载）。
@@ -193,6 +199,9 @@ thread_local! {
     static ENTRIES: RefCell<HashMap<i64, Entry>> = RefCell::new(HashMap::new());
     /// updateFile / file 回复确认「下载完成」的本地路径（file_id → path）。
     static FILES: RefCell<HashMap<i32, PathBuf>> = RefCell::new(HashMap::new());
+    /// 落盘路径对应的文件身份（file_id → remote.unique_id）：`file_id` 被 TDLib
+    /// 回收后重新分配给另一份文件时，用它识别出旧路径已经不属于当前照片。
+    static FILE_IDS: RefCell<HashMap<i32, String>> = RefCell::new(HashMap::new());
     /// 本帧需要下载的文件（file_id → 优先级）。
     static REQUESTS: RefCell<HashMap<i32, Priority>> = RefCell::new(HashMap::new());
     /// 已发过下载请求的文件（file_id → 请求时刻），避免每帧重复入队。
@@ -235,11 +244,17 @@ enum AnimatedFrame {
     Cooling(Instant),
 }
 
-/// 头像缓存键：`file_id` 在同一个 TDLib 会话内唯一且为正，优先用它；没有文件
-/// （只能画 minithumbnail）时退回 `-photo.id` 命名空间（`file_id` 恒为正，不会撞）。
-/// 两者都没有时返回 `None`——宁可不画缩略图，也不能拿 0 当键让所有头像共用一张图。
+/// 头像缓存键（优先级从稳定到易失）：
+/// 1. `file.remote.unique_id` 的 64 位哈希（`-` 命名空间）：TDLib 保证同一文件跨重启、
+///    跨账号都相同，`file_id` 被回收复用时不会撞键；
+/// 2. `file_id`（正数命名空间）：`unique_id` 缺失时的旧路径兼容，只在当前 TDLib
+///    会话内唯一；
+/// 3. `-photo.id`：没有文件、只能画 minithumbnail 时用稳定照片 id。
+/// 都没有返回 `None`——宁可不画缩略图，也不能拿 0 当键让所有头像共用一张图。
 fn cache_key(photo: &AvatarPhoto) -> Option<i64> {
-    if photo.file_id != 0 {
+    if !photo.file_unique_id.is_empty() {
+        Some(unique_key(&photo.file_unique_id))
+    } else if photo.file_id != 0 {
         Some(photo.file_id as i64)
     } else if photo.id != 0 {
         Some(-photo.id)
@@ -248,42 +263,109 @@ fn cache_key(photo: &AvatarPhoto) -> Option<i64> {
     }
 }
 
+/// 稳定文件标识 → 缓存键：FNV-1a 64 位哈希后映射到负数命名空间，与 `file_id`
+/// （正数）和 `-photo.id` 天然隔离；再兜底成 `i64::MIN`，避免哈希成 0 撞空键。
+fn unique_key(unique_id: &str) -> i64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in unique_id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let positive = (hash & 0x7fff_ffff_ffff_ffff).max(1);
+    -(positive as i64)
+}
+
 /// TDLib `updateFile` / `file` 回复：下载完成后把本地路径交给贴图管线。
 ///
 /// **必须确认 `local.is_downloading_completed`**：下载中的文件 `path` 也可能非空，
 /// 读它会得到半张 JPEG（解码成灰边图），而且 RGBA 缓存后不会自动刷新。
 pub fn note_file(file_id: i32, path: &Path) {
+    note_file_inner(file_id, None, path);
+}
+
+/// 同 [note_file]，但带上 TDLib `file.remote.unique_id`：把「这个 file_id 当前指向
+/// 哪份文件」记下来，供 [ready_local_path] 在 `file_id` 被回收后识别旧路径。
+pub fn note_file_with_id(file_id: i32, unique_id: &str, path: &Path) {
+    note_file_inner(file_id, Some(unique_id), path);
+}
+
+fn note_file_inner(file_id: i32, unique_id: Option<&str>, path: &Path) {
     if file_id == 0 || path.as_os_str().is_empty() {
         return;
     }
-    FILES.with(|files| {
-        files.borrow_mut().insert(file_id, path.to_path_buf());
-    });
+    // 同一个 file_id 的落盘路径变了，说明它对应的已经不是同一份本地文件。
+    let previous_path = FILES.with(|files| files.borrow_mut().insert(file_id, path.to_path_buf()));
+    let previous_unique = FILE_IDS.with(|ids| ids.borrow().get(&file_id).cloned());
+    let unique_id = unique_id.filter(|id| !id.is_empty());
+    if let Some(unique_id) = unique_id {
+        FILE_IDS.with(|ids| {
+            ids.borrow_mut().insert(file_id, unique_id.to_owned());
+        });
+    }
     REQUESTS.with(|reqs| {
         reqs.borrow_mut().remove(&file_id);
     });
     REQUESTED.with(|requested| {
         requested.borrow_mut().remove(&file_id);
     });
-    // 文件重新落盘：之前的「本地已删除」判定作废。
     STALE.with(|stale| {
         stale.borrow_mut().remove(&file_id);
     });
-    // 同一个文件重新下载 / 换了落盘路径：旧 RGBA 作废，下一帧按新文件重新解码。
-    // 但「同一路径」的重复 updateFile 不能打断进行中的解码、也不能丢掉已解好的像素。
+    let path_changed = previous_path.as_deref() != Some(path);
+    let identity_changed = matches!(
+        (previous_unique.as_deref(), unique_id),
+        (Some(old), Some(new)) if old != new
+    );
+    // 同一路径、同一文件身份的重复 updateFile 不能打断进行中的解码、也不能丢掉已解好的像素。
+    if !path_changed && !identity_changed {
+        return;
+    }
+    // 路径变了但这次没带文件身份：旧登记不再可信，清掉等下次带 unique_id 的调用重登。
+    if path_changed && unique_id.is_none() {
+        FILE_IDS.with(|ids| {
+            ids.borrow_mut().remove(&file_id);
+        });
+    }
+    invalidate_by_file_id(file_id, path);
+}
+
+/// 把 `file_id` 当前对应的缓存条目作废（路径换了 / 文件身份变了）。
+///
+/// 缓存键现在是稳定文件标识而不是 `file_id`，所以遍历条目按 `entry.file_id` 匹配；
+/// 找不到就什么都不做——新键的条目本来就不存在，下一帧会按新文件重新解码。
+fn invalidate_by_file_id(file_id: i32, path: &Path) {
+    let mut released_keys: Vec<i64> = Vec::new();
     ENTRIES.with(|entries| {
-        if let Some(entry) = entries.borrow_mut().get_mut(&(file_id as i64)) {
-            if entry.source.as_deref() == Some(path) || entry.pending.as_deref() == Some(path) {
-                return;
+        for (key, entry) in entries.borrow_mut().iter_mut() {
+            if entry.file_id != file_id {
+                continue;
+            }
+            // 同一路径的重复确认且像素已属于它：保留。
+            if entry.source.as_deref() == Some(path) && entry.pending.is_none() {
+                continue;
             }
             entry.rgba = None;
             entry.source = None;
-            entry.pending = None;
+            if entry.pending.as_deref() != Some(path) {
+                // 旧路径的在飞解码结果不会再被接受，立刻作废并释放「正在解码」标记。
+                entry.pending = None;
+                released_keys.push(*key);
+            }
             entry.failed_at = None;
             entry.decode_failed = false;
             entry.textures.clear();
+            entry.mini_texture = None;
+            entry.mini_failed = false;
         }
     });
+    if !released_keys.is_empty() {
+        DECODING.with(|set| {
+            let mut set = set.borrow_mut();
+            for key in released_keys {
+                set.remove(&key);
+            }
+        });
+    }
 }
 
 /// TDLib 报告某个文件的本地完整副本已经不存在（存储优化删缓存 / 文件被清理）。
@@ -301,6 +383,9 @@ pub fn forget_file(file_id: i32) {
     FILES.with(|files| {
         files.borrow_mut().remove(&file_id);
     });
+    FILE_IDS.with(|ids| {
+        ids.borrow_mut().remove(&file_id);
+    });
     REQUESTS.with(|reqs| {
         reqs.borrow_mut().remove(&file_id);
     });
@@ -308,10 +393,12 @@ pub fn forget_file(file_id: i32) {
     REQUESTED.with(|requested| {
         requested.borrow_mut().remove(&file_id);
     });
+    // 在飞的解码结果来自旧路径，清掉 pending 让 [pump] 丢弃它。
     ENTRIES.with(|entries| {
-        if let Some(entry) = entries.borrow_mut().get_mut(&(file_id as i64)) {
-            // 在飞的解码结果来自旧路径，清掉 pending 让 [pump] 丢弃它。
-            entry.pending = None;
+        for entry in entries.borrow_mut().values_mut() {
+            if entry.file_id == file_id {
+                entry.pending = None;
+            }
         }
     });
 }
@@ -644,6 +731,57 @@ fn full_pixels_ready(key: i64, bucket: u8) -> bool {
     })
 }
 
+/// 绘制前校验：这条缓存里的像素是否仍属于当前照片的本地文件。
+///
+/// `paint()` 在进入 `schedule_from_local` 之前会先经 `ready_full_key()` 直接命中
+/// `entry.textures`；如果本地路径已经换了（TDLib 把同一个 `file_id` 指向了新照片、
+/// 或同一 `unique_id` 的落盘路径变了），必须先在这里把旧像素/贴图作废，否则那一帧
+/// 仍会画出上一张照片。返回 `true` 表示刚刚作废过。
+///
+/// 只在 `source` 有值且与当前期望路径不同时才动手：`source` 为空表示还没解码过，
+/// 没有旧图可画；`pending` 在飞时也一并清掉，让 [pump] 丢弃旧路径的结果。
+fn drop_stale_pixels(photo: &AvatarPhoto, key: i64) -> bool {
+    let Some(path) = ready_local_path(photo) else {
+        return false;
+    };
+    ENTRIES.with(|entries| {
+        let mut borrowed = entries.borrow_mut();
+        let Some(entry) = borrowed.get_mut(&key) else {
+            return false;
+        };
+        let has_pixels = entry.rgba.is_some() || !entry.textures.is_empty();
+        let path_changed = entry
+            .source
+            .as_deref()
+            .is_some_and(|source| source != path.as_path());
+        let pending_stale = entry
+            .pending
+            .as_deref()
+            .is_some_and(|pending| pending != path.as_path());
+        if !(has_pixels && path_changed) && !pending_stale {
+            return false;
+        }
+        if has_pixels && path_changed {
+            entry.rgba = None;
+            entry.source = None;
+            entry.textures.clear();
+            entry.mini_texture = None;
+            entry.mini_failed = false;
+            entry.decode_failed = false;
+            entry.failed_at = None;
+        }
+        if pending_stale {
+            entry.pending = None;
+            // 旧路径的解码结果已经不会被接受：立刻释放「正在解码」标记，
+            // 否则新文件要等到 READ_RETRY 冷却结束才允许重新读盘。
+            DECODING.with(|set| {
+                set.borrow_mut().remove(&key);
+            });
+        }
+        true
+    })
+}
+
 /// 本帧该用哪个缓存键的完整贴图：当前档位优先，其次同一张照片已经就绪的其它档位。
 ///
 /// 返回 None 表示这张头像还没有任何可用完整像素（调用方才允许退回 minithumbnail）。
@@ -655,7 +793,24 @@ fn ready_full_key(photo: &AvatarPhoto, key: i64, bucket: u8) -> Option<i64> {
         return None;
     }
     let alias = PHOTO_FULL.with(|map| map.borrow().get(&photo.id).copied())?;
-    (alias != key && full_pixels_ready(alias, bucket)).then_some(alias)
+    if alias == key || !full_pixels_ready(alias, bucket) {
+        return None;
+    }
+    // 同一张照片的其它尺寸档位可以复用高清贴图，但必须是同一份文件：
+    // `unique_id` 都存在且不同时，说明这个 `photo.id` 已经被复用给了另一张照片。
+    if !photo.file_unique_id.is_empty() {
+        let alias_identity = ENTRIES.with(|entries| {
+            entries
+                .borrow()
+                .get(&alias)
+                .map(|entry| entry.unique_id.clone())
+                .unwrap_or_default()
+        });
+        if !alias_identity.is_empty() && alias_identity != photo.file_unique_id {
+            return None;
+        }
+    }
+    Some(alias)
 }
 
 /// 记录「这张照片的完整像素在哪个缓存键上」，供同一张照片的其它尺寸档位复用。
@@ -903,6 +1058,9 @@ pub fn paint(
             VISIBLE_ANIMATION.with(|set| set.borrow_mut().insert(photo.file_id));
         }
         if let Some(key) = cache_key_or_mini(photo) {
+            // 0) 止血：本地文件已经换了（或同一个 file_id 被 TDLib 指向了新照片），
+            //    先作废旧像素 / 贴图，再进入下面的「命中旧贴图直接画」分支。
+            drop_stale_pixels(photo, key);
             // 1) 大图已解码：按当前圆角档位烘焙后直接画。
             //
             //    当前档位的文件还没下载、但同一张照片的其它档位已经有完整像素时
@@ -1285,17 +1443,28 @@ fn is_large_circle(rect: Rect, radius_pct: u8) -> bool {
 
 /// 本地已完整下载的头像文件路径：`updateFile` 确认过的最新路径（`FILES`）优先；
 /// 没有更新时用创建 `AvatarPhoto` 时的快照，但被 `STALE` 标记的作废。
+///
+/// `file_id` 只是会话内句柄：TDLib 回收后重新分配时，`FILES` 里的旧路径已经属于
+/// 另一张照片。用 [FILE_IDS] 里记录的文件身份校验，对不上就当作没有落盘路径。
 fn ready_local_path(photo: &AvatarPhoto) -> Option<PathBuf> {
     let stale = STALE.with(|stale| stale.borrow().contains(&photo.file_id));
-    FILES
-        .with(|files| files.borrow().get(&photo.file_id).cloned())
-        .or_else(|| {
-            if stale {
-                None
-            } else {
-                photo.local_path.clone()
-            }
-        })
+    let known_path = FILES.with(|files| files.borrow().get(&photo.file_id).cloned());
+    let known_identity = FILE_IDS.with(|ids| ids.borrow().get(&photo.file_id).cloned());
+    let path_matches = match (known_identity.as_deref(), photo.file_unique_id.as_str()) {
+        // 两边都知道文件身份：必须一致，否则这个 file_id 已经被回收给了别的文件。
+        (Some(known), current) if !known.is_empty() && !current.is_empty() => known == current,
+        // 任一方没有身份信息：只能沿用旧行为，靠路径本身兜底。
+        _ => true,
+    };
+    if path_matches {
+        if let Some(path) = known_path {
+            return Some(path);
+        }
+    }
+    if stale {
+        return None;
+    }
+    photo.local_path.clone()
 }
 
 /// 大圆头像首帧同步解码：本地文件已经下载完成时，当帧读盘 + 解码，让第一帧就是真实
@@ -1311,6 +1480,10 @@ fn sync_decode_ready_file(photo: &AvatarPhoto, key: i64, frame: u64) -> bool {
         let mut entries = entries.borrow_mut();
         let entry = entries.entry(key).or_default();
         entry.used = frame;
+        entry.file_id = photo.file_id;
+        if !photo.file_unique_id.is_empty() {
+            entry.unique_id = photo.file_unique_id.clone();
+        }
         if entry.rgba.is_some() || entry.decode_failed || entry.pending.is_some() {
             return false;
         }
@@ -1399,7 +1572,7 @@ fn schedule(photo: &AvatarPhoto, key: i64, priority: Priority, frame: u64) {
     // 这时不能再用快照路径读盘，直接落到下面重新排队下载。
     let path = ready_local_path(photo);
     if let Some(path) = path {
-        if schedule_from_local(photo.file_id, key, &path, frame) {
+        if schedule_from_local(photo.file_id, &photo.file_unique_id, key, &path, frame) {
             trim(frame);
             return;
         }
@@ -1432,15 +1605,49 @@ fn schedule(photo: &AvatarPhoto, key: i64, priority: Priority, frame: u64) {
 
 /// 把本地完整文件交给后台解码。返回 `false` 表示这份文件已经不可用（读不到 / 空文件），
 /// 调用方应作废旧路径并按 `file_id` 重新排队下载。
-fn schedule_from_local(file_id: i32, key: i64, path: &Path, frame: u64) -> bool {
+///
+/// **路径变了就立刻丢旧像素**：`entry.textures` 里还是上一份文件的烘焙结果，若等到
+/// 后台解码落地才清，中间每一帧 `full_texture()` 都会把那张不相关的旧图原样画出来
+/// （后台队列越忙窗口越长，表现为偶发串图）。宁可退回 minithumbnail，也不画旧图。
+fn schedule_from_local(file_id: i32, unique_id: &str, key: i64, path: &Path, frame: u64) -> bool {
     // 只有「没有可用像素、不在解码、不在读盘失败冷却期」才需要读盘。
     let need_read = ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
         let entry = entries.entry(key).or_default();
         entry.used = frame;
+        entry.file_id = file_id;
+        if !unique_id.is_empty() {
+            entry.unique_id = unique_id.to_owned();
+        }
+        // 止血：缓存里的像素/贴图已经属于另一份文件时，先立刻作废，再决定要不要重读。
+        // 不能等后台解码结果落地才清——中间每一帧 `full_texture()` 都会把旧图原样画出来。
+        // 注意 `rgba` 可能已被 `full_texture()` 烘成贴图后仍保留，也可能为空但 `textures`
+        // 非空，所以判断依据是 `source` 而不是 `rgba.is_some()`。
+        let has_pixels = entry.rgba.is_some() || !entry.textures.is_empty();
+        let path_changed = entry.source.as_deref().is_some_and(|source| source != path);
+        if has_pixels && path_changed {
+            entry.rgba = None;
+            entry.source = None;
+            entry.textures.clear();
+            entry.mini_texture = None;
+            entry.mini_failed = false;
+            entry.decode_failed = false;
+            entry.failed_at = None;
+            // 只作废来自旧路径的在飞解码；新路径已经在解码中时保留 pending。
+            if entry
+                .pending
+                .as_deref()
+                .is_some_and(|pending| pending != path)
+            {
+                entry.pending = None;
+                DECODING.with(|set| {
+                    set.borrow_mut().remove(&key);
+                });
+            }
+        }
         if entry.rgba.is_some() {
-            // 已有像素：只有换了文件（且没有别的解码在飞）才需要重解。
-            return entry.source.as_deref() != Some(path) && entry.pending.is_none();
+            // 已有当前路径的像素：不用重读。
+            return false;
         }
         if entry.decode_failed || entry.pending.is_some() {
             return false;
@@ -1459,12 +1666,24 @@ fn schedule_from_local(file_id: i32, key: i64, path: &Path, frame: u64) -> bool 
         Ok(bytes) if !bytes.is_empty() => {
             if queue_decode(key, path.to_path_buf(), bytes) {
                 ENTRIES.with(|entries| {
-                    entries.borrow_mut().entry(key).or_default().pending = Some(path.to_path_buf());
+                    let mut borrowed = entries.borrow_mut();
+                    let entry = borrowed.entry(key).or_default();
+                    entry.pending = Some(path.to_path_buf());
+                    entry.file_id = file_id;
+                    if !unique_id.is_empty() {
+                        entry.unique_id = unique_id.to_owned();
+                    }
                 });
             } else {
                 // 同一个 key 已有解码在飞（它的结果会被当成旧路径丢掉）：别每帧重复读盘。
                 ENTRIES.with(|entries| {
-                    entries.borrow_mut().entry(key).or_default().failed_at = Some(Instant::now());
+                    let mut borrowed = entries.borrow_mut();
+                    let entry = borrowed.entry(key).or_default();
+                    entry.failed_at = Some(Instant::now());
+                    entry.file_id = file_id;
+                    if !unique_id.is_empty() {
+                        entry.unique_id = unique_id.to_owned();
+                    }
                 });
             }
             true
@@ -1520,6 +1739,7 @@ fn trim(frame: u64) {
 pub fn reset() {
     ENTRIES.with(|entries| entries.borrow_mut().clear());
     FILES.with(|files| files.borrow_mut().clear());
+    FILE_IDS.with(|ids| ids.borrow_mut().clear());
     REQUESTS.with(|reqs| reqs.borrow_mut().clear());
     REQUESTED.with(|requested| requested.borrow_mut().clear());
     STALE.with(|stale| stale.borrow_mut().clear());
@@ -1530,4 +1750,82 @@ pub fn reset() {
     ANIMATED_PENDING.with(|slot| *slot.borrow_mut() = None);
     ANIMATED_READY.with(|ready| ready.borrow_mut().clear());
     ANIMATION_SNAPSHOTS.with(|snapshots| snapshots.borrow_mut().clear());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn photo(file_id: i32, unique_id: &str, id: i64) -> AvatarPhoto {
+        AvatarPhoto {
+            id,
+            file_id,
+            file_unique_id: unique_id.to_owned(),
+            ..AvatarPhoto::default()
+        }
+    }
+
+    #[test]
+    fn cache_key_prefers_stable_unique_id_over_recyclable_file_id() {
+        let before = photo(42, "stable-a", 0);
+        let reused = photo(42, "stable-b", 0);
+        let first = cache_key(&before).expect("key");
+        let second = cache_key(&reused).expect("key");
+        assert_ne!(
+            first, second,
+            "同一个 file_id 被回收给新文件后必须落到不同缓存键"
+        );
+        // 文件 id 换号（重新下载后 TDLib 给新 file_id）但内容没变：仍应命中同一缓存。
+        let renamed = photo(77, "stable-a", 0);
+        assert_eq!(first, cache_key(&renamed).expect("key"));
+    }
+
+    #[test]
+    fn cache_key_falls_back_to_file_id_then_photo_id() {
+        assert_eq!(cache_key(&photo(42, "", 0)), Some(42));
+        assert_eq!(cache_key(&photo(0, "", 99)), Some(-99));
+        assert_eq!(cache_key(&photo(0, "", 0)), None);
+    }
+
+    #[test]
+    fn unique_key_is_stable_negative_and_never_zero() {
+        let a = unique_key("photo-a");
+        assert_eq!(a, unique_key("photo-a"));
+        assert!(a < 0);
+        assert_ne!(a, unique_key("photo-b"));
+        // 与 file_id 的正数命名空间天然隔离。
+        assert_ne!(a, 42);
+    }
+
+    #[test]
+    fn drop_stale_pixels_clears_old_pixels_immediately_when_path_changed() {
+        // 模拟：同一个缓存键上已经有上一份文件的像素，但当前照片的本地路径已经变了。
+        let key = unique_key("stable-a");
+        ENTRIES.with(|entries| {
+            let mut entries = entries.borrow_mut();
+            let entry = entries.entry(key).or_default();
+            entry.rgba = Some(vec![1, 2, 3, 4]);
+            entry.source = Some(PathBuf::from("old.jpg"));
+            entry.pending = Some(PathBuf::from("old.jpg"));
+            entry.decode_failed = false;
+        });
+        let current = AvatarPhoto {
+            id: 0,
+            file_id: 42,
+            file_unique_id: "stable-a".to_owned(),
+            local_path: Some(PathBuf::from("new.jpg")),
+            ..AvatarPhoto::default()
+        };
+        // 缓存里还有旧像素，而当前文件路径已经变了：必须在绘制前立刻作废。
+        assert!(drop_stale_pixels(&current, key));
+        ENTRIES.with(|entries| {
+            let entries = entries.borrow();
+            let entry = entries.get(&key).expect("entry");
+            assert!(entry.rgba.is_none());
+            assert!(entry.source.is_none());
+            assert!(entry.textures.is_empty());
+            assert!(entry.mini_texture.is_none());
+            assert!(entry.pending.is_none());
+        });
+    }
 }

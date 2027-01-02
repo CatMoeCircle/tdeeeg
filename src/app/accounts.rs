@@ -434,6 +434,7 @@ impl App {
                     self.self_photo = Some(AvatarPhoto {
                         id: record.tg_id.unwrap_or(0),
                         file_id: 0,
+                        file_unique_id: String::new(),
                         mini: None,
                         local_path: Some(path),
                         has_animation: false,
@@ -463,6 +464,7 @@ impl App {
         Some(crate::store::models::AvatarPhoto {
             id: tg_id,
             file_id: 0,
+            file_unique_id: String::new(),
             mini: None,
             local_path: Some(path),
             has_animation: false,
