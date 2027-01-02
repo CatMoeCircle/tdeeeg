@@ -191,6 +191,8 @@ pub struct ProfileUiState {
     pub bot_add: BotAddState,
     pub hours_expanded: bool,
     pub music_playing: bool,
+    /// 音乐正在后台建流 / 解码：卡片封面显示加载指示器，而不是暂停 / 播放图标。
+    pub music_preparing: bool,
     /// 用户/机器人资料的「更多」菜单是否展开（聊天资料走 App 的会话菜单）。
     pub more_open: bool,
     /// 菜单锚点：点「更多」磁贴时的鼠标位置。
@@ -313,6 +315,7 @@ impl ProfileUiState {
         self.close_dialog();
         self.hours_expanded = false;
         self.music_playing = false;
+        self.music_preparing = false;
         self.more_open = false;
         self.more_just_opened = false;
         self.joined_override = None;

@@ -291,6 +291,8 @@ fn same_music_row(track: &MusicTrack, row: &MusicRow) -> bool {
 /// 资料页音乐卡点击后的动作；拆成纯函数便于单测。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProfileMusicAction {
+    /// 正在准备这首：只切换完成后的播放意图，不重建播放列表。
+    TogglePrepare,
     /// 当前正在播的就是这一首：点封面控制暂停。
     TogglePause,
     /// 就是这一首但已暂停：打开播放器并从暂停位置继续。
@@ -303,8 +305,10 @@ fn profile_music_action(
     current: Option<&MusicTrack>,
     row: &MusicRow,
     active: bool,
+    preparing: bool,
 ) -> ProfileMusicAction {
     match current {
+        Some(track) if preparing && same_music_row(track, row) => ProfileMusicAction::TogglePrepare,
         Some(track) if same_music_row(track, row) => {
             if active {
                 ProfileMusicAction::TogglePause
@@ -734,12 +738,7 @@ impl App {
         for command in commands {
             match command {
                 MediaCommand::Play => {
-                    player.resume();
-                    // Stop 会清掉 ended_armed（见 state.rs），之后 resume 不生效；
-                    // 系统媒体面板的播放键必须真的开播，所以补一次 toggle_play。
-                    if !player.playing {
-                        player.toggle_play();
-                    }
+                    player.request_play();
                 }
                 MediaCommand::Pause => player.pause(),
                 MediaCommand::Stop => player.stop(),
@@ -870,12 +869,17 @@ impl App {
         let action = match self.music_player.as_ref() {
             Some(player) => {
                 let active = player.playing || player.downloading();
-                profile_music_action(player.current(), &row, active)
+                profile_music_action(player.current(), &row, active, player.preparing)
             }
             // 播放器还没建好：首次点击必然是「换歌 / 首次播放」，交给异步初始化排队。
             None => ProfileMusicAction::Play,
         };
         match action {
+            ProfileMusicAction::TogglePrepare => {
+                if let Some(player) = self.music_player.as_mut() {
+                    player.toggle_play();
+                }
+            }
             // 当前正在播这首：封面按钮只控制暂停。
             ProfileMusicAction::TogglePause => {
                 if let Some(player) = self.music_player.as_mut() {
@@ -895,12 +899,7 @@ impl App {
                 self.play_profile_audios(file_id);
             }
         }
-        // 下载等待也算「播放中」：卡片图标与播放意图一致（下载进度画在播放进度条的缓存段里）。
-        let playing = self
-            .music_player
-            .as_ref()
-            .is_some_and(|player| player.playing || player.downloading());
-        self.profile_ui.music_playing = playing;
+        self.sync_profile_music_playing();
     }
 
     /// 资料页音乐卡其它区域：只打开播放器，不改变播放 / 暂停状态。
@@ -924,11 +923,7 @@ impl App {
             if let Some(player) = self.music_player.as_mut() {
                 player.open_overlay();
             }
-            let playing = self
-                .music_player
-                .as_ref()
-                .is_some_and(|player| player.playing || player.downloading());
-            self.profile_ui.music_playing = playing;
+            self.sync_profile_music_playing();
             return;
         }
         let file_id = row.file_id.filter(|id| *id > 0).unwrap_or(0);
@@ -1196,11 +1191,13 @@ impl App {
         if self.profile_page.is_none() {
             return;
         }
-        let playing = self
+        let (playing, preparing) = self
             .music_player
             .as_ref()
-            .is_some_and(|player| player.playing || player.downloading());
+            .map(|player| (player.playing || player.downloading(), player.preparing))
+            .unwrap_or((false, false));
         self.profile_ui.music_playing = playing;
+        self.profile_ui.music_preparing = preparing;
     }
 
     fn music_demo_hook(&mut self) {

@@ -279,11 +279,7 @@ mod android {
     fn apply_command(player: &mut MusicPlayerState, command: MediaCommand) {
         match command {
             MediaCommand::Play => {
-                player.resume();
-                // Stop 会清掉 ended_armed，之后 resume 不生效；系统播放键要真的开播。
-                if !player.playing {
-                    player.toggle_play();
-                }
+                player.request_play();
             }
             MediaCommand::Pause => player.pause(),
             MediaCommand::Stop => player.stop(),

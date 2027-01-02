@@ -19,12 +19,20 @@ use super::types::{MusicPlayerEvent, RepeatMode};
 use super::with_alpha;
 use crate::theme;
 use crate::ui::components::icons;
+use crate::ui::components::widgets;
 use eframe::egui;
 use eframe::egui::{Color32, Pos2, Rect, Sense, Ui, Vec2};
 
 /// 播放键（w-16 h-16 圆钮 + 26 号图标，暂停图标不额外偏移）。
 /// 底色跟随主题色但半透明、图标用主题色，不铺渐变的实心品牌圆。
-pub(super) fn paint_play_button(ui: &Ui, rect: Rect, playing: bool, hovered: bool, icon_size: f32) {
+pub(super) fn paint_play_button(
+    ui: &Ui,
+    rect: Rect,
+    preparing: bool,
+    playing: bool,
+    hovered: bool,
+    icon_size: f32,
+) {
     let center = rect.center();
     let radius = rect.width() * 0.5;
     // 轻投影只做层次，不带主题色。
@@ -35,6 +43,13 @@ pub(super) fn paint_play_button(ui: &Ui, rect: Rect, playing: bool, hovered: boo
     );
     ui.painter()
         .circle_filled(center, radius, button_fill(hovered));
+    if preparing {
+        widgets::spinner_at(
+            ui,
+            Rect::from_center_size(center, Vec2::splat((icon_size + 2.0).max(14.0))),
+        );
+        return;
+    }
     let icon = if playing {
         icons::Icon::Pause
     } else {
@@ -231,6 +246,7 @@ pub(super) fn overlay_left(
     paint_play_button(
         &child,
         buttons[2],
+        state.preparing,
         state.playing,
         play_response.hovered(),
         26.0,

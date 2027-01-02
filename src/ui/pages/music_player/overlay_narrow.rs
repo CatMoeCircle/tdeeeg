@@ -360,6 +360,7 @@ fn overlay_compact_bar(
     paint_play_button(
         ui,
         play,
+        state.preparing,
         state.playing,
         play_response
             .as_ref()

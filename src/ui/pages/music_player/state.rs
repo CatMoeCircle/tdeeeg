@@ -3,8 +3,8 @@
 use super::backend::RodioBackend;
 use super::clamp_unit;
 use super::types::{
-    AudioBackend, AudioError, MusicContextAction, MusicDownload, MusicPlayerEvent, MusicTrack,
-    RepeatMode,
+    AudioBackend, AudioBackendEvent, AudioError, MusicContextAction, MusicDownload,
+    MusicPlayerEvent, MusicTrack, RepeatMode,
 };
 use crate::tdlib::stream_source::ByteSource;
 use crate::ui::components::icons;
@@ -60,6 +60,8 @@ pub struct MusicPlayerState {
     pub playlist: Vec<MusicTrack>,
     pub index: Option<usize>,
     pub playing: bool,
+    /// 已交给后台解码线程、还没拿到加载成功结果。期间按钮显示准备中，重复点击不会重建后端。
+    pub preparing: bool,
     pub position: Duration,
     pub duration: Duration,
     pub volume: f32,
@@ -93,6 +95,7 @@ impl MusicPlayerState {
             playlist: Vec::new(),
             index: None,
             playing: false,
+            preparing: false,
             position: Duration::ZERO,
             duration: Duration::ZERO,
             volume: 0.8,
@@ -135,6 +138,7 @@ impl MusicPlayerState {
             Some(current) if current > index => self.index = Some(current - 1),
             Some(current) if current == index => {
                 self.index = Some(index.min(self.playlist.len() - 1));
+                self.autoplay_pending = true;
                 self.start_current();
             }
             _ => {}
@@ -342,7 +346,7 @@ impl MusicPlayerState {
     }
 
     pub fn wants_animation(&self) -> bool {
-        self.playing || self.downloading()
+        self.playing || self.preparing || self.downloading()
     }
 
     /// 开始播放一组曲目；越界 index 收敛到最后一首，空列表不改变当前状态。
@@ -363,6 +367,7 @@ impl MusicPlayerState {
         self.playlist = tracks;
         self.index = Some(index.min(self.playlist.len() - 1));
         self.last_error = None;
+        self.autoplay_pending = true;
         self.overlay_open = open_overlay;
         if open_overlay {
             self.overlay_session = self.overlay_session.wrapping_add(1);
@@ -405,6 +410,7 @@ impl MusicPlayerState {
             return;
         }
         self.last_error = None;
+        self.autoplay_pending = true;
         self.start_current();
     }
 
@@ -416,6 +422,7 @@ impl MusicPlayerState {
         self.backend.stop();
         self.index = Some(index);
         self.last_error = None;
+        self.autoplay_pending = true;
         self.start_current();
     }
 
@@ -424,7 +431,20 @@ impl MusicPlayerState {
             return;
         }
         if self.index.is_none() {
+            self.autoplay_pending = true;
             self.select(0);
+            return;
+        }
+        // 准备中（等头部 / 建解码器）：点击只切换「完成后是否自动开播」的意图，
+        // 绝不重建音频管线；重复点击不会叠出多条解码线程或设备流。
+        if self.preparing {
+            self.autoplay_pending = !self.autoplay_pending;
+            self.playing = false;
+            if self.autoplay_pending {
+                self.backend.resume().ok();
+            } else {
+                self.backend.pause();
+            }
             return;
         }
         // 下载等待期间没有可暂停的音频，点击不改变状态。
@@ -436,6 +456,7 @@ impl MusicPlayerState {
         // 点暂停会把当前流丢掉重新起播，所以这里单独处理暂停/继续。
         if self.streaming_file.is_some() {
             if !self.ended_armed {
+                self.autoplay_pending = true;
                 self.start_current_at(self.position);
                 return;
             }
@@ -478,6 +499,7 @@ impl MusicPlayerState {
             } else {
                 self.position
             };
+            self.autoplay_pending = true;
             self.start_current_at(start);
             return;
         }
@@ -498,6 +520,12 @@ impl MusicPlayerState {
     }
 
     pub fn pause(&mut self) {
+        if self.preparing {
+            // 准备中暂停：取消自动开播，解码线程停着；等 Loaded 事件收掉准备态后保持暂停。
+            self.autoplay_pending = false;
+            self.backend.pause();
+            return;
+        }
         if self.playing {
             self.playing = false;
             self.backend.pause();
@@ -505,7 +533,23 @@ impl MusicPlayerState {
     }
 
     pub fn resume(&mut self) {
-        if !self.playing && self.ended_armed && !self.downloading() {
+        if !self.playing && !self.preparing && self.ended_armed && !self.downloading() {
+            self.toggle_play();
+        }
+    }
+
+    /// 系统媒体键 / 外部控制的「播放」：只表达播放意图，不把准备中的曲目反向取消。
+    pub fn request_play(&mut self) {
+        if self.playlist.is_empty() {
+            return;
+        }
+        if self.preparing {
+            self.autoplay_pending = true;
+            self.playing = false;
+            self.backend.resume().ok();
+            return;
+        }
+        if !self.playing && !self.downloading() {
             self.toggle_play();
         }
     }
@@ -513,6 +557,7 @@ impl MusicPlayerState {
     /// 停止输出但保留列表和当前曲目。
     pub fn stop(&mut self) {
         self.playing = false;
+        self.preparing = false;
         self.autoplay_pending = false;
         self.ended_armed = false;
         self.backend.stop();
@@ -565,6 +610,18 @@ impl MusicPlayerState {
             0.0
         };
         let position = Duration::from_secs_f32(fraction * self.duration.as_secs_f32());
+        if self.preparing {
+            // 解码线程还没打开完成：把目标位置交给后端排队，打开完成后由解码线程执行，
+            // 期间 UI 线程不等待任何解码 / 网络读取。
+            if let Err(error) = self.backend.seek(position) {
+                self.last_error = Some(error.clone());
+                self.events
+                    .push_back(MusicPlayerEvent::PlaybackError(error));
+                return;
+            }
+            self.position = position;
+            return;
+        }
         if self.ended_armed {
             if let Err(error) = self.backend.seek(position) {
                 self.last_error = Some(error.clone());
@@ -684,6 +741,11 @@ impl MusicPlayerState {
     /// 每帧调用：同步真实音频位置，并处理一次自然结束事件。
     pub fn tick(&mut self) -> Vec<MusicPlayerEvent> {
         self.poll_stream();
+        // 解码线程异步回传的建流 / 失败 / 寻址结果；只处理当前曲目的事件（旧曲目停止后
+        // 后端已丢弃它的 TrackControl，事件不会串到新曲目）。
+        for event in self.backend.take_events() {
+            self.handle_backend_event(event);
+        }
         self.update_stream_buffered();
         if self.download.is_none() && self.ended_armed {
             self.position = self.backend.position();
@@ -702,6 +764,46 @@ impl MusicPlayerState {
             }
         }
         self.drain_events()
+    }
+
+    fn handle_backend_event(&mut self, event: AudioBackendEvent) {
+        match event {
+            AudioBackendEvent::Loaded { duration } => {
+                if !duration.is_zero() {
+                    self.duration = duration;
+                    if let Some(index) = self.valid_index() {
+                        if let Some(track) = self.playlist.get_mut(index) {
+                            track.duration = duration;
+                        }
+                    }
+                }
+                if self.preparing {
+                    // 准备期间用户可能已经点了暂停 / 再次点击取消：autoplay_pending 是唯一意图。
+                    // 为真才继续出声；否则解码线程保持暂停，准备态收掉后按钮显示播放。
+                    self.preparing = false;
+                    self.ended_armed = true;
+                    if self.autoplay_pending {
+                        self.playing = true;
+                        self.backend.resume().ok();
+                    } else {
+                        self.playing = false;
+                        self.backend.pause();
+                    }
+                }
+            }
+            AudioBackendEvent::Failed(error) => {
+                self.preparing = false;
+                // 流式解码中途失败：释放该曲目占用的 TDLib 窗口，避免状态停在「缓冲中」。
+                self.cancel_stream();
+                self.fail(error);
+            }
+            AudioBackendEvent::SeekFailed(error) => {
+                // 与同步 seek 失败同口径：报错但不停止正在播放的音频，解码线程会回到原位置。
+                self.last_error = Some(error.clone());
+                self.events
+                    .push_back(MusicPlayerEvent::PlaybackError(error));
+            }
+        }
     }
 
     pub fn drain_events(&mut self) -> Vec<MusicPlayerEvent> {
@@ -789,7 +891,6 @@ impl MusicPlayerState {
         if spawned.is_err() {
             return false;
         }
-        self.autoplay_pending = true;
         self.stream = Some(PendingStream {
             file_id,
             message_id,
@@ -798,6 +899,7 @@ impl MusicPlayerState {
             source,
             outcome,
         });
+        self.preparing = true;
         true
     }
 
@@ -832,29 +934,23 @@ impl MusicPlayerState {
                 .map_err(|error| error.to_string())
         });
         match loaded {
-            Ok(decoded_duration) => {
+            Ok(_) => {
+                // 流式音源已登记：后续缓冲进度与取消都按这个 file_id。
+                // 解码线程仍在打开流 / 等头部，preparing 等 Loaded 事件再收，
+                // 期间 playing 不置真，避免第一次点击就显示「正在播放」却没有声音。
                 self.streaming_file = Some(pending.file_id);
-                if !decoded_duration.is_zero() {
-                    self.duration = decoded_duration;
-                    if let Some(track) = self.playlist.get_mut(pending.track_index) {
-                        track.duration = decoded_duration;
-                    }
-                }
-                self.ended_armed = true;
+                self.preparing = true;
                 if self.autoplay_pending {
-                    self.playing = true;
+                    self.backend.resume().ok();
                 } else {
-                    // 等缓冲期间用户点了暂停：解码器已就位，停在起播位置。
                     self.backend.pause();
-                    self.playing = false;
                 }
-                self.autoplay_pending = false;
             }
             Err(_) => {
                 // 流式失败（格式不支持 seek / 超时）→ 退回整文件下载，下载完成后照常自动开播。
                 self.streaming_file = None;
                 self.stream_buffered = 0.0;
-                self.autoplay_pending = true;
+                self.preparing = false;
                 self.download = Some(MusicDownload {
                     file_id: pending.file_id,
                     message_id: pending.message_id,
@@ -872,6 +968,7 @@ impl MusicPlayerState {
         if let Some(file_id) = self.streaming_file.take() {
             crate::tdlib::file_stream::shared().cancel(file_id);
         }
+        self.preparing = false;
         self.stream_buffered = 0.0;
     }
 
@@ -913,10 +1010,16 @@ impl MusicPlayerState {
         let path = track.local_path.clone();
         let metadata_duration = track.duration;
         let file_size = u64::try_from(track.file_size).unwrap_or(0);
+        // cancel_stream / 旧下载清理不能改写用户这一次「要播放还是保持暂停」的意图。
+        let should_autoplay = self.autoplay_pending;
 
         self.backend.stop();
+        if should_autoplay {
+            self.backend.resume().ok();
+        } else {
+            self.backend.pause();
+        }
         self.playing = false;
-        self.autoplay_pending = false;
         self.ended_armed = false;
         self.download = None;
         self.download_progress = None;
@@ -924,12 +1027,15 @@ impl MusicPlayerState {
         self.position = start;
         self.duration = metadata_duration;
         self.last_error = None;
+        self.autoplay_pending = should_autoplay;
 
         let Some(path) = path else {
             if file_id > 0 && self.begin_stream(index, file_id, message_id, file_size, start) {
+                self.autoplay_pending = should_autoplay;
                 // 边下边播：头部缓冲由后台线程等待，tick 里就绪后交给 rodio。
             } else if file_id > 0 {
-                self.autoplay_pending = true;
+                self.autoplay_pending = should_autoplay;
+                self.preparing = false;
                 self.download = Some(MusicDownload {
                     file_id,
                     message_id,
@@ -944,19 +1050,16 @@ impl MusicPlayerState {
             return;
         };
 
+        self.preparing = true;
         match self.backend.load(&path, start, self.volume) {
-            Ok(decoded_duration) => {
-                if !decoded_duration.is_zero() {
-                    self.duration = decoded_duration;
-                    // 播放列表行用每首的元数据时长；TDLib 没给（如本地调试样例）时用解码时长补上。
-                    if let Some(track) = self.playlist.get_mut(index) {
-                        track.duration = decoded_duration;
-                    }
-                }
-                self.playing = true;
-                self.ended_armed = true;
+            Ok(_) => {
+                // 解码在后台线程进行，真实时长由 AudioBackendEvent::Loaded 回填；
+                // 起播前保持 preparing，按钮显示加载指示器而不是假的暂停图标。
             }
-            Err(error) => self.fail(error),
+            Err(error) => {
+                self.preparing = false;
+                self.fail(error);
+            }
         }
     }
 
@@ -984,6 +1087,7 @@ impl MusicPlayerState {
 
     fn stop_at_end(&mut self) {
         self.playing = false;
+        self.preparing = false;
         self.autoplay_pending = false;
         self.ended_armed = false;
         self.position = self.duration;
@@ -993,6 +1097,7 @@ impl MusicPlayerState {
 
     fn fail(&mut self, error: AudioError) {
         self.playing = false;
+        self.preparing = false;
         self.autoplay_pending = false;
         self.last_error = Some(error.clone());
         self.events

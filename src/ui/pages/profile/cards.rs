@@ -143,16 +143,23 @@ fn music_card_at(
         ui.scope_id().with("profile_music_cover"),
         Sense::click(),
     );
-    icons::paint(
-        ui,
-        if state.music_playing {
-            Icon::Pause
-        } else {
-            Icon::Play
-        },
-        Rect::from_center_size(cover.center(), Vec2::splat(20.0)),
-        Color32::WHITE,
-    );
+    if state.music_preparing {
+        widgets::spinner_at(
+            ui,
+            Rect::from_center_size(cover.center(), Vec2::splat(22.0)),
+        );
+    } else {
+        icons::paint(
+            ui,
+            if state.music_playing {
+                Icon::Pause
+            } else {
+                Icon::Play
+            },
+            Rect::from_center_size(cover.center(), Vec2::splat(20.0)),
+            Color32::WHITE,
+        );
+    }
     let text_x = cover.right() + 12.0;
     let max_w = (card.right() - MUSIC_CARD_PAD - text_x).max(24.0);
     // 标题 `text-sm font-semibold`、作者 `text-xs text-gray-500`，行内垂直居中

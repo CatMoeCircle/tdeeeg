@@ -9,6 +9,7 @@ use super::types::MusicPlayerEvent;
 use super::with_alpha;
 use crate::theme;
 use crate::ui::components::icons;
+use crate::ui::components::widgets;
 use eframe::egui;
 use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Sense, Ui, Vec2};
 
@@ -258,6 +259,51 @@ pub(super) fn icon_button_at(
     response
 }
 
+/// 播放键：准备中显示统一加载指示器，避免把「还没出声」画成暂停 / 可暂停。
+pub(super) fn play_button_at(
+    ui: &Ui,
+    rect: Rect,
+    id: egui::Id,
+    preparing: bool,
+    playing: bool,
+    filled: bool,
+    icon_size: f32,
+    color: Color32,
+) -> egui::Response {
+    if !preparing {
+        return icon_button_at(
+            ui,
+            rect,
+            id,
+            if playing {
+                icons::Icon::Pause
+            } else {
+                icons::Icon::Play
+            },
+            filled,
+            icon_size,
+            color,
+        );
+    }
+    let response = ui.interact(rect, id, Sense::click());
+    if response.hovered() || filled {
+        ui.painter().circle_filled(
+            rect.center(),
+            rect.width() * 0.5,
+            if filled {
+                button_fill(response.hovered())
+            } else {
+                theme::list_hover()
+            },
+        );
+    }
+    widgets::spinner_at(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(icon_size.max(12.0))),
+    );
+    response
+}
+
 pub(super) fn truncated_text(
     ui: &mut Ui,
     pos: Pos2,
@@ -442,15 +488,12 @@ pub fn show_entry(
     {
         state.prev();
     }
-    if icon_button_at(
+    if play_button_at(
         ui,
         play_rect,
         ui.scope_id().with("music-entry-play"),
-        if state.playing {
-            icons::Icon::Pause
-        } else {
-            icons::Icon::Play
-        },
+        state.preparing,
+        state.playing,
         true,
         14.0,
         theme::text_primary(),

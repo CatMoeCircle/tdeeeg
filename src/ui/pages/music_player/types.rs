@@ -11,6 +11,17 @@ pub struct AudioError {
     pub message: String,
 }
 
+/// 音频后端异步上报的状态变化：解码线程负责建流 / 解码 / 寻址，UI 线程只收结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudioBackendEvent {
+    /// 解码器已打开并知道真实时长（0 表示未知）。
+    Loaded { duration: Duration },
+    /// 建流 / 解码失败，当前曲目无法继续播放。
+    Failed(AudioError),
+    /// 一次拖动 / 跳转失败；解码线程会尽量回到原来的播放位置，播放状态不因此停止。
+    SeekFailed(AudioError),
+}
+
 impl AudioError {
     pub fn new(operation: &'static str, message: impl Into<String>) -> Self {
         Self {
@@ -57,6 +68,11 @@ pub trait AudioBackend: Send {
             "stream audio",
             "backend does not support streaming",
         ))
+    }
+
+    /// 取走后端线程产生的状态事件；默认空（测试 / 不支持异步的后端不需要实现）。
+    fn take_events(&mut self) -> Vec<AudioBackendEvent> {
+        Vec::new()
     }
 }
 
