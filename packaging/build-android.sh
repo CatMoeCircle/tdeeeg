@@ -6,6 +6,7 @@
 #   bash packaging/build-android.sh --skip-ffmpeg    # 复用已有 FFmpeg 静态库
 #   bash packaging/build-android.sh --abi x86_64     # 模拟器
 #   bash packaging/build-android.sh --install        # 出包后直接 adb install -r
+#   bash packaging/build-android.sh --keystore path  # 指定 APK 签名库（透传 package-android.sh）
 #   bash packaging/build-android.sh --force-ffmpeg   # 强制重新编译 FFmpeg
 #
 # 环境（都能自动探测；探测不到就报错退出）：
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     --force-ffmpeg) FORCE_FFMPEG=1; shift ;;
     --ffmpeg-dir) FFMPEG_DIR="${2:?--ffmpeg-dir 需要目录}"; shift 2 ;;
     --abi) ABI="${2:?--abi 需要 ABI}"; PASSTHRU+=("--abi" "$2"); shift 2 ;;
+    --keystore) PASSTHRU+=("--keystore" "${2:?--keystore 需要路径}"); shift 2 ;;
     --install|--skip-build) PASSTHRU+=("$1"); shift ;;
     -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "未知参数：$1" >&2; exit 2 ;;

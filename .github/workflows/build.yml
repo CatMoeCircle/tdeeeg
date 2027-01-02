@@ -586,9 +586,22 @@ jobs:
           FFMPEG_DIR: ${{ github.workspace }}/${{ matrix.ffmpeg_prefix }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TD_ANDROID_KS_PASS: pass:${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TD_ANDROID_KEY_PASS: pass:${{ secrets.ANDROID_KEY_PASSWORD }}
+          TD_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "缺少 ANDROID_KEYSTORE_BASE64 secret" >&2
+            exit 1
+          fi
+          KEYSTORE="$RUNNER_TEMP/android-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
           # fetch-libass.sh 由打包脚本自动调用（Maven Central 固定 sha256）。
-          bash packaging/build-android.sh --skip-ffmpeg --abi arm64-v8a --ffmpeg-dir "$FFMPEG_DIR"
+          bash packaging/build-android.sh --skip-ffmpeg --abi arm64-v8a \
+            --ffmpeg-dir "$FFMPEG_DIR" --keystore "$KEYSTORE"
 
       - name: Verify packaged layout
         shell: bash

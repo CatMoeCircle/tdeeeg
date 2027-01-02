@@ -22,8 +22,8 @@ target/
 !/packaging/bin/README.md
 
 
-# Android 调试签名库：package-android.sh 找不到就自动生成，不入库
-/packaging/android/debug.keystore
+# Android 签名库（调试 / 发布）：不入库
+/packaging/android/*.keystore
 
 # 日志与截图
 *.log

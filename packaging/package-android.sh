@@ -47,13 +47,14 @@ API="${API:-26}"
 SKIP_BUILD=0
 DO_INSTALL=0
 KEYSTORE=""
+KEYSTORE_EXPLICIT=0
 FFMPEG_DIR_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --abi) ABI="${2:?--abi 需要一个 ABI：arm64-v8a / armeabi-v7a / x86_64 / x86}"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --install) DO_INSTALL=1; shift ;;
-    --keystore) KEYSTORE="${2:?--keystore 需要一个路径}"; shift 2 ;;
+    --keystore) KEYSTORE="${2:?--keystore 需要一个路径}"; KEYSTORE_EXPLICIT=1; shift 2 ;;
     --ffmpeg-dir) FFMPEG_DIR_ARG="${2:?--ffmpeg-dir 需要一个目录}"; shift 2 ;;
     -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -353,6 +354,10 @@ ALIGNED_APK="$STAGE/work/aligned.apk"
 
 KEYSTORE="${KEYSTORE:-packaging/android/debug.keystore}"
 if [ ! -f "$KEYSTORE" ]; then
+  if [ "$KEYSTORE_EXPLICIT" = 1 ]; then
+    echo "指定的签名库不存在：${KEYSTORE}" >&2
+    exit 1
+  fi
   echo "==> 生成调试签名库 ${KEYSTORE}（正式发布请换成自己的 keystore）"
   "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
@@ -360,8 +365,13 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 OUT_APK="$DIST/tdeeeg-$VERSION-android-$ABI.apk"
+KS_ALIAS_ARGS=()
+if [ -n "${TD_ANDROID_KEY_ALIAS:-}" ]; then
+  KS_ALIAS_ARGS+=(--ks-key-alias "$TD_ANDROID_KEY_ALIAS")
+fi
 "$JAVA" -jar "$APKSIGNER_JAR" sign \
   --ks "$KEYSTORE" \
+  "${KS_ALIAS_ARGS[@]+"${KS_ALIAS_ARGS[@]}"}" \
   --ks-pass "${TD_ANDROID_KS_PASS:-pass:android}" \
   --key-pass "${TD_ANDROID_KEY_PASS:-pass:android}" \
   --out "$OUT_APK" "$ALIGNED_APK"
