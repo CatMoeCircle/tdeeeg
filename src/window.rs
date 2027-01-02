@@ -13,10 +13,20 @@ static TITLEBAR_CLICK_ZONE_ON: std::sync::atomic::AtomicBool =
 /// 动态叠加区间同步过来，hit-test 命中时返回 HTCLIENT，否则这些控件会被当成
 /// 标题栏空白处而变成拖动窗口。这些元素都标了 data-tauri-drag-region-exclude。
 ///
-/// 最多两个互不相连的区间：默认模式下 emoji 状态在应用名左边、动态叠加在右边，
-/// 中间的应用名仍要能拖动窗口。
+/// 多个互不相连的区间：默认模式下 emoji 状态在应用名左边、动态叠加在右边，
+/// titlebar 模式还会多出头像组，右侧再有更新提示胶囊；中间的空白仍要能拖动窗口。
+const TITLEBAR_CLICK_ZONE_CAP: usize = 4;
+
 #[cfg(windows)]
-static TITLEBAR_CLICK_ZONES: [[std::sync::atomic::AtomicU32; 2]; 2] = [
+static TITLEBAR_CLICK_ZONES: [[std::sync::atomic::AtomicU32; 2]; TITLEBAR_CLICK_ZONE_CAP] = [
+    [
+        std::sync::atomic::AtomicU32::new(0),
+        std::sync::atomic::AtomicU32::new(0),
+    ],
+    [
+        std::sync::atomic::AtomicU32::new(0),
+        std::sync::atomic::AtomicU32::new(0),
+    ],
     [
         std::sync::atomic::AtomicU32::new(0),
         std::sync::atomic::AtomicU32::new(0),
@@ -262,6 +272,39 @@ pub fn caption_height(hwnd: isize, pixels_per_point: f32) -> f32 {
 #[cfg(not(windows))]
 pub fn caption_height(_hwnd: isize, _pixels_per_point: f32) -> f32 {
     0.0
+}
+
+/// Win11 原生标题栏三按钮区左缘（逻辑 pt，相对窗口客户区左边）；拿不到时返回 None。
+///
+/// 顶部栏的更新提示胶囊要排在三个系统按钮左侧，所以按 DWM 给的按钮区反推位置。
+/// `DWMWA_CAPTION_BUTTON_BOUNDS` 返回的就是窗口坐标（相对窗口左上角，不是屏幕坐标），
+/// 无边框窗口的客户区原点与窗口原点重合，所以直接除 DPI 即得逻辑 pt——
+/// 不能再减窗口左缘，否则胶囊会被多推一个窗口左偏移（实测 318px）。
+#[cfg(windows)]
+pub fn caption_controls_left(hwnd: isize, pixels_per_point: f32) -> Option<f32> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS};
+
+    let handle = HWND(hwnd as *mut core::ffi::c_void);
+    let mut buttons = RECT::default();
+    let buttons_ok = unsafe {
+        DwmGetWindowAttribute(
+            handle,
+            DWMWA_CAPTION_BUTTON_BOUNDS,
+            &mut buttons as *mut _ as *mut core::ffi::c_void,
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .is_ok()
+    };
+    if !(buttons_ok && buttons.right > buttons.left) {
+        return None;
+    }
+    Some(buttons.left as f32 / pixels_per_point.max(0.1))
+}
+
+#[cfg(not(windows))]
+pub fn caption_controls_left(_hwnd: isize, _pixels_per_point: f32) -> Option<f32> {
+    None
 }
 
 /// 让 DWM 原生画出来的最小化/最大化/关闭真正可点击，让标题栏空白处走系统拖动，

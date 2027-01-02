@@ -9148,5 +9148,41 @@
     "ru": "Это действие недоступно для сообщений, видимых только вам.",
     "zh-CN": "仅你可见消息不支持此操作",
     "zh-TW": "僅你可見訊息不支援此操作"
+  },
+  "own.common.update_prompt": {
+    "en": "Show update prompt",
+    "ru": "Показывать уведомление об обновлении",
+    "zh-CN": "显示更新提示",
+    "zh-TW": "顯示更新提示"
+  },
+  "own.common.update_available_version": {
+    "en": "New version available: {version}",
+    "ru": "Доступна новая версия: {version}",
+    "zh-CN": "发现新版本：{version}",
+    "zh-TW": "發現新版本：{version}"
+  },
+  "own.common.up_to_date": {
+    "en": "You're on the latest version",
+    "ru": "У вас последняя версия",
+    "zh-CN": "已是最新版本",
+    "zh-TW": "已是最新版本"
+  },
+  "own.common.update_check_failed": {
+    "en": "Couldn't check for updates",
+    "ru": "Не удалось проверить обновления",
+    "zh-CN": "检查更新失败",
+    "zh-TW": "檢查更新失敗"
+  },
+  "own.common.auto_check_for_updates": {
+    "en": "Check for updates automatically",
+    "ru": "Автоматически проверять обновления",
+    "zh-CN": "自动检查更新",
+    "zh-TW": "自動檢查更新"
+  },
+  "own.common.update_channel": {
+    "en": "Update channel",
+    "ru": "Канал обновлений",
+    "zh-CN": "更新通道",
+    "zh-TW": "更新通道"
   }
 }

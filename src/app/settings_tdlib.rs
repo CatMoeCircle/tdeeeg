@@ -2822,6 +2822,11 @@ fn chat_folder_icon_from_json(value: &Value) -> Option<td::ChatFolderIcon> {
 
 impl App {
     pub(crate) fn handle_settings_command(&mut self, command: SettingsCommand) {
+        // 更新检查是纯客户端的 GitHub 请求，不依赖 TDLib，demo 构建同样可用。
+        if let SettingsCommand::CheckForUpdates = command {
+            self.update_check_from_settings();
+            return;
+        }
         if self.mock {
             return;
         }
@@ -3047,6 +3052,7 @@ impl App {
                     Err(error) => crate::ui::components::toast::error(error),
                 }
             }
+            SettingsCommand::CheckForUpdates => {}
         }
     }
 

@@ -1963,6 +1963,10 @@ fn button_impl(ui: &mut Ui, label: &str, primary: bool, enabled: bool, danger: b
         g,
         color,
     );
+    if !enabled {
+        // 还原：set_opacity 作用于该 Ui 之后的所有绘制，不能留给后面的控件。
+        ui.set_opacity(1.0);
+    }
     enabled && resp.clicked()
 }
 
@@ -2021,12 +2025,28 @@ pub fn small_button_width(label: &str) -> f32 {
 }
 
 pub fn small_button(ui: &mut Ui, label: &str, primary: bool) -> bool {
+    small_button_enabled(ui, label, primary, true)
+}
+
+/// [small_button] 的禁用态版本：不可用时占位但半透明、不响应点击。
+pub fn small_button_enabled(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> bool {
     let label = crate::i18n::tr_owned(label);
     let g =
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(12.5), Color32::WHITE);
     let w = small_button_width(&label).max(g.size().x + 22.0);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(w, 28.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    if !enabled {
+        // 禁用态整体压到 50% 透明度（与 switch_card_readonly 同一口径）。
+        ui.set_opacity(0.5);
+    }
     let fill = if primary {
         if resp.hovered() {
             theme::blend(theme::brand(), Color32::WHITE, 0.15)
@@ -2063,7 +2083,7 @@ pub fn small_button(ui: &mut Ui, label: &str, primary: bool) -> bool {
         g,
         color,
     );
-    resp.clicked()
+    enabled && resp.clicked()
 }
 // ── 选项栏 / 分段控件（统一走钱包「交易记录 / 收藏品」的品牌实心胶囊样式）──
 

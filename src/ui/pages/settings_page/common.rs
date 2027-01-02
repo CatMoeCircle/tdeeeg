@@ -492,6 +492,8 @@ pub enum SettingsCommand {
         stars: i64,
         password: String,
     },
+    /// 高级页「检查更新」：立即向更新通道查一次。
+    CheckForUpdates,
     SendRaw(serde_json::Value),
     LogOut,
 }

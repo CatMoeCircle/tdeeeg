@@ -172,7 +172,13 @@ impl App {
             }
             SettingsPage::Advanced => {
                 let accounts = self.advanced_accounts();
-                crate::ui::pages::settings_net::advanced_page(ui, &mut self.settings, &accounts)
+                let update_checking = self.app_update.checking();
+                crate::ui::pages::settings_net::advanced_page(
+                    ui,
+                    &mut self.settings,
+                    &accounts,
+                    update_checking,
+                )
             }
             #[cfg(debug_assertions)]
             SettingsPage::Developer => {

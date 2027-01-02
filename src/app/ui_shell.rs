@@ -58,6 +58,18 @@ impl App {
                 }
             }),
             drag_id: self.drag_zone_id(),
+            update_version: self
+                .settings
+                .advanced
+                .update_prompt
+                .then(|| {
+                    self.app_update
+                        .available
+                        .as_ref()
+                        .map(|f| f.version.as_str())
+                })
+                .flatten(),
+            caption_controls_left: self.native_caption_controls_left(ui.ctx().pixels_per_point()),
         };
         let mut state = TitleBarUi::default();
         let actions = title_bar::show(ui, &mut state, &data);
@@ -75,6 +87,7 @@ impl App {
                     self.toggle_downloads(ui.ctx());
                 }
                 TitleBarAction::ToggleTheme { origin } => self.toggle_theme(ui.ctx(), origin),
+                TitleBarAction::OpenUpdate => self.open_update_page(ui.ctx()),
                 TitleBarAction::SetClickZones(zones) => {
                     crate::window::set_titlebar_click_zones(&zones)
                 }
@@ -603,6 +616,15 @@ impl App {
 
     pub(crate) fn drag_zone_id(&self) -> egui::Id {
         egui::Id::unique("title_drag_zone_v1")
+    }
+
+    /// Win11 原生标题栏三按钮区左缘（逻辑 pt）；非原生标题栏返回 None。
+    pub(crate) fn native_caption_controls_left(&self, pixels_per_point: f32) -> Option<f32> {
+        if !self.native_caption {
+            return None;
+        }
+        let hwnd = self.hwnd?;
+        crate::window::caption_controls_left(hwnd, pixels_per_point)
     }
 
     pub(crate) fn route_title(&self) -> &'static str {

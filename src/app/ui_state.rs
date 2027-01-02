@@ -376,4 +376,13 @@ pub(crate) fn apply_debug_env(app: &mut App) {
         app.settings
             .set_wallpaper_kind(crate::theme::is_dark(), kind);
     }
+    // 调试：TD_UPDATE_DEMO=<版本> 启动即注入一个「发现新版本」状态（截图用；
+    // 不发网络请求，真实检查仍由后台线程完成）。
+    #[cfg(debug_assertions)]
+    if let Ok(version) = std::env::var("TD_UPDATE_DEMO") {
+        let version = version.trim().trim_start_matches('v').to_owned();
+        if !version.is_empty() {
+            app.app_update.inject_demo(version);
+        }
+    }
 }

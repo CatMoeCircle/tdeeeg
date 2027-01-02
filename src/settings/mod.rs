@@ -1150,6 +1150,12 @@ pub struct AdvancedSettings {
     pub debug_mode: bool,
     /// 同时登录模式下最多常驻的账户 client 数（开发者选项）。
     pub concurrent_account_limit: usize,
+    /// 顶部栏显示「有新版本」更新提示（发现新版本才出现）。
+    pub update_prompt: bool,
+    /// 启动后在后台检查更新（关闭后不再发检查请求）。
+    pub update_check: bool,
+    /// 更新订阅通道：false = releases（正式版），true = rc（含预发布）。
+    pub update_rc: bool,
 }
 
 impl Default for AdvancedSettings {
@@ -1162,6 +1168,9 @@ impl Default for AdvancedSettings {
             api_hash: String::new(),
             debug_mode: false,
             concurrent_account_limit: 5,
+            update_prompt: true,
+            update_check: true,
+            update_rc: false,
         }
     }
 }

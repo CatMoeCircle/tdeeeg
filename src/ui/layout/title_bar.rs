@@ -135,6 +135,11 @@ pub struct TitleBarData<'a> {
     pub downloads_button: bool,
     /// 下载管理器是否展开。
     pub downloads_open: bool,
+    /// 发现的新版本号（`None` = 没有更新提示可显示）。
+    pub update_version: Option<&'a str>,
+    /// 原生标题栏（Win11）三个系统按钮区的左缘（逻辑 pt，相对窗口客户区）；
+    /// `None` 时按 egui 自绘按钮的固定格子推算。
+    pub caption_controls_left: Option<f32>,
 }
 
 /// 标题栏产生的动作，业务层逐条分发。
@@ -158,6 +163,8 @@ pub enum TitleBarAction {
     ToggleTheme { origin: Pos2 },
     /// 把 egui 自己绘制的可点击区间同步给原生标题栏 hit-test。
     SetClickZones(Vec<(f32, f32)>),
+    /// 点了更新提示胶囊：打开对应 Release 页面。
+    OpenUpdate,
 }
 
 /// 标题栏没有需要跨帧保留的 UI 局部状态。
@@ -209,7 +216,7 @@ pub fn show_row(
     // 没有窗口按钮时，右侧整段都归内容区（Android）：拖动区 / 文本裁剪 / 调试 HUD
     // 都以窗口右缘为界，不能再给根本不存在的三个按钮留位置。
     let controls_left = if data.window_controls {
-        window_controls_left
+        data.caption_controls_left.unwrap_or(window_controls_left)
     } else {
         rect.right()
     };
@@ -234,6 +241,23 @@ pub fn show_row(
 
     let is_titlebar_mode = data.avatar_in_titlebar;
     let cy = rect.center().y;
+    // 更新提示胶囊的占位：先算宽度，标题 / 头像组的裁剪右缘要让到它左侧，避免叠字。
+    // 没有更新提示时胶囊宽 0，行为与原来完全一致。
+    let pill_w = data
+        .window_controls
+        .then(|| data.update_version.filter(|v| !v.is_empty()))
+        .flatten()
+        .map(|version| update_pill_width(ui, version))
+        .unwrap_or(0.0);
+    let pill_right = match more_rect {
+        Some(more) => more.left() - 4.0,
+        None => controls_left - 8.0,
+    };
+    let right_limit = if pill_w > 0.0 {
+        (pill_right - pill_w).min(controls_left)
+    } else {
+        controls_left
+    };
     // egui 自绘的可点击区间：同步给原生 WM_NCHITTEST，避免被当成拖动区
     // （对应data-tauri-drag-region-exclude）
     let mut click_zones: Vec<(f32, f32)> = Vec::new();
@@ -285,8 +309,7 @@ pub fn show_row(
 
         // 左侧组不能让长名称压到窗口按钮下面：
         // 文本裁剪到按钮区左缘，超出部分直接裁掉；没有窗口按钮（Android）时可用到右缘。
-        let text_clip =
-            Rect::from_min_max(rect.left_top(), Pos2::new(controls_left, rect.bottom()));
+        let text_clip = Rect::from_min_max(rect.left_top(), Pos2::new(right_limit, rect.bottom()));
         x += paint_title(ui, x, cy, data, content.title_size, text_clip) + content.gap;
 
         if is_titlebar_mode {
@@ -385,6 +408,15 @@ pub fn show_row(
         }
     }
 
+    // 更新提示胶囊：三窗口按钮左侧（主题色描边 + 浅色底 + 主题色文本）。
+    // 单栏窄窗的「更多」按钮也占这段，胶囊排在它左侧，不与它重叠。
+    if data.window_controls {
+        if let Some(version) = data.update_version.filter(|version| !version.is_empty()) {
+            if let Some(rect) = update_pill(ui, pill_right, cy, version, &mut actions) {
+                click_zones.push((rect.left(), rect.right()));
+            }
+        }
+    }
     // 可点击区间同步给原生标题栏 hit-test
     actions.push(TitleBarAction::SetClickZones(click_zones));
 
@@ -458,6 +490,80 @@ fn more_button_rect(bar: Rect, window_controls: bool, hit: f32) -> Rect {
         Pos2::new(right_limit - 8.0 - hit * 0.5, bar.center().y),
         egui::Vec2::splat(hit),
     )
+}
+
+/// 更新提示胶囊的尺寸常量（布局裁剪与绘制共用一份）。
+const UPDATE_PILL_HEIGHT: f32 = 24.0;
+const UPDATE_PILL_PAD_X: f32 = 10.0;
+const UPDATE_PILL_ICON: f32 = 14.0;
+const UPDATE_PILL_GAP: f32 = 4.0;
+
+/// 更新提示胶囊的宽度（`v` + 版本号，图标 + 文本）。
+fn update_pill_width(ui: &Ui, version: &str) -> f32 {
+    let galley = ui.painter().layout_no_wrap(
+        format!("v{version}"),
+        theme::medium_font(12.0),
+        theme::brand(),
+    );
+    UPDATE_PILL_PAD_X * 2.0 + UPDATE_PILL_ICON + UPDATE_PILL_GAP + galley.size().x
+}
+
+/// 顶部栏更新提示胶囊：三窗口按钮左侧，圆形胶囊（两端全圆），
+/// 主题色描边 + 主题色浅底 + 主题色文本，内容 = 更新图标 + 版本号。
+///
+/// `right` 是胶囊右缘（窗口按钮区左缘再留 8pt）；返回实际占用的矩形（用于点击区间）。
+fn update_pill(
+    ui: &mut Ui,
+    right: f32,
+    cy: f32,
+    version: &str,
+    actions: &mut Vec<TitleBarAction>,
+) -> Option<Rect> {
+    let galley = ui.painter().layout_no_wrap(
+        format!("v{version}"),
+        theme::medium_font(12.0),
+        theme::brand(),
+    );
+    let width = update_pill_width(ui, version);
+    let rect = Rect::from_min_size(
+        Pos2::new(right - width, cy - UPDATE_PILL_HEIGHT * 0.5),
+        egui::vec2(width, UPDATE_PILL_HEIGHT),
+    );
+    let resp = ui.interact(
+        rect,
+        ui.scope_id().with("titlebar_update_pill"),
+        egui::Sense::click(),
+    );
+    let radius = UPDATE_PILL_HEIGHT * 0.5;
+    let fill = if resp.hovered() {
+        theme::blend(theme::brand_soft(), theme::brand(), 0.10)
+    } else {
+        theme::brand_soft()
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, theme::brand()),
+        egui::StrokeKind::Inside,
+    );
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + UPDATE_PILL_PAD_X + UPDATE_PILL_ICON * 0.5, cy),
+        egui::Vec2::splat(UPDATE_PILL_ICON),
+    );
+    icons::paint(ui, Icon::RefreshCw, icon_rect, theme::brand());
+    let text_pos = Pos2::new(
+        icon_rect.right() + UPDATE_PILL_GAP,
+        cy - galley.size().y * 0.5,
+    );
+    ui.painter().galley(text_pos, galley, theme::brand());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        actions.push(TitleBarAction::OpenUpdate);
+    }
+    Some(rect)
 }
 
 /// 三个自绘窗口按钮的点击格与控件区左缘（拖动区 / 文本裁剪 / 「更多」按钮布局共用）。

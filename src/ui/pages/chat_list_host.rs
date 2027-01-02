@@ -501,6 +501,8 @@ pub enum ChatListHostAction {
     ToggleTheme { origin: Pos2 },
     /// 下放的顶部栏：头像 / 名称组点击（打开账户菜单）。
     OpenAccountMenu,
+    /// 下放的顶部栏：更新提示胶囊点击（打开 Release 页面）。
+    OpenUpdate,
     /// Account suggestion card click.
     SuggestionOpen,
     /// Suggested action dismiss button.
@@ -549,6 +551,7 @@ fn title_row_action(
         TitleBarAction::ToggleDownloads => Some(ChatListHostAction::ToggleDownloads),
         TitleBarAction::ToggleTheme { origin } => Some(ChatListHostAction::ToggleTheme { origin }),
         TitleBarAction::OpenAccountMenu => Some(ChatListHostAction::OpenAccountMenu),
+        TitleBarAction::OpenUpdate => Some(ChatListHostAction::OpenUpdate),
         TitleBarAction::StartDrag
         | TitleBarAction::WindowClose
         | TitleBarAction::WindowMinimize

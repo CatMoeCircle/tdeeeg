@@ -150,6 +150,18 @@ impl App {
                 // 窄屏一级页右上角的「更多」按钮（菜单含下载 / 夜间模式）随标题栏整行一起下放。
                 downloads_button: true,
                 downloads_open: self.downloads_open,
+                update_version: self
+                    .settings
+                    .advanced
+                    .update_prompt
+                    .then(|| {
+                        self.app_update
+                            .available
+                            .as_ref()
+                            .map(|f| f.version.as_str())
+                    })
+                    .flatten(),
+                caption_controls_left: None,
                 debug: self.settings.advanced.debug_mode.then(|| {
                     let stats = self.perf.stats();
                     crate::ui::layout::debug_hud::DebugHudData {
@@ -310,6 +322,8 @@ impl App {
             ChatListHostAction::ToggleTheme { origin } => self.toggle_theme(ctx, origin),
             // 下放的顶部栏：头像 / 名称组（桌面窄窗的 titlebar 模式才有）打开账户菜单。
             ChatListHostAction::OpenAccountMenu => self.account_menu_open = true,
+            // 下放的顶部栏：更新提示胶囊点击。
+            ChatListHostAction::OpenUpdate => self.open_update_page(ctx),
             ChatListHostAction::SuggestionOpen => self.open_account_suggestion(ctx),
             ChatListHostAction::SuggestionHide => self.hide_account_suggestion(),
         }

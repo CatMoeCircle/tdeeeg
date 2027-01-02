@@ -324,6 +324,8 @@ impl App {
         self.pump_avatar_animation_requests();
         // AI 运行时：drain 引擎事件 / 宿主请求，节流落盘活动条现场。
         self.pump_ai(ui.ctx());
+        // 应用更新：按设置发起一次检查 / 收后台结果（只在已登录主界面之后）。
+        self.update_check_tick(ui.ctx());
         // AI 会话管理弹窗（输入框会话钮打开；全局前景层）。
         self.ai_conversation_dialog_ui(ui);
         // 未接翻译键标记（设置 → 开发者选项 → 文案）：只在 debug 构建存在，

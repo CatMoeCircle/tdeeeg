@@ -373,6 +373,7 @@ impl App {
             requested_avatar_full: HashSet::new(),
             #[cfg(feature = "demo")]
             demo_sticker_set_opened: false,
+            app_update: app_update::UpdateCheck::default(),
         };
 
         // 启动直接用 accounts.json 缓存的名称 / 用户名 / 头像，不等 getMe。

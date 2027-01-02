@@ -43,6 +43,51 @@ pub fn dismiss_advanced_dialog(ctx: &eframe::egui::Context) -> bool {
     true
 }
 
+/// 更新通道行：左侧「更新通道」标题，右侧下拉（releases 正式版 / rc 含预发布）。
+/// 两个词是通道名，不翻译。返回是否切换了通道。
+fn update_channel_row(ui: &mut Ui, update_rc: &mut bool) -> bool {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 54.0), Sense::hover());
+    // 与同卡片开关行同一左边距（toggle_row_fixed 的 12pt）。
+    widgets::text(
+        ui,
+        Pos2::new(rect.left() + 12.0, rect.center().y - 8.0),
+        "own.common.update_channel",
+        14.0,
+        theme::text_primary(),
+    );
+    let combo_w = 150.0;
+    let combo_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - 12.0 - combo_w * 0.5, rect.center().y),
+        Vec2::new(combo_w, 30.0),
+    );
+    let current = usize::from(*update_rc);
+    let mut child = ui.new_child(
+        eframe::egui::UiBuilder::new()
+            .max_rect(combo_rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let picked = kit::select_outline(
+        &mut child,
+        "update_channel",
+        combo_w,
+        &[("releases", true), ("rc", true)],
+        Some(current),
+    );
+    match picked {
+        Some(index) => {
+            let next = index == 1;
+            if next != *update_rc {
+                *update_rc = next;
+                true
+            } else {
+                false
+            }
+        }
+        None => false,
+    }
+}
+
 /// 关于页的版本行（appName vX · arch | TDLib Y， 居中一排）。
 fn version_row(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 68.0), Sense::hover());
@@ -103,6 +148,7 @@ pub fn advanced_page(
     ui: &mut Ui,
     settings: &mut Settings,
     accounts: &[AdvancedAccount],
+    update_checking: bool,
 ) -> PageOutcome {
     ensure_seeded(settings);
     let mut out = PageOutcome::default();
@@ -283,6 +329,38 @@ pub fn advanced_page(
             Vec2::new(44.0, 24.0),
         ) {
             changed = true;
+        }
+        section_sep(ui);
+
+        // ── 更新 ──
+        kit::section_header(ui, "VersionAndUpdates");
+        ui.add_space(20.0);
+        card_frame_pad(ui, false, 0, |ui| {
+            if kit::switch_row(
+                ui,
+                "own.common.update_prompt",
+                None,
+                &mut settings.advanced.update_prompt,
+            ) {
+                changed = true;
+            }
+            kit::divider(ui);
+            if kit::switch_row(
+                ui,
+                "own.common.auto_check_for_updates",
+                None,
+                &mut settings.advanced.update_check,
+            ) {
+                changed = true;
+            }
+            kit::divider(ui);
+            if update_channel_row(ui, &mut settings.advanced.update_rc) {
+                changed = true;
+            }
+        });
+        ui.add_space(12.0);
+        if kit::small_button_enabled(ui, "CheckForUpdates", false, !update_checking) {
+            commands.push(kit::SettingsCommand::CheckForUpdates);
         }
         section_sep(ui);
 

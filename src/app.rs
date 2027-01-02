@@ -45,6 +45,7 @@ mod ai_debug;
 mod ai_runtime;
 mod ai_takeover;
 mod ai_translate_chat;
+mod app_update;
 mod auth;
 mod avatar_history;
 mod avatars;
@@ -1226,4 +1227,6 @@ pub struct App {
     /// demo 截图钩子：`TD_STICKER_SET_DEMO=1` 只自动打开一次示例贴纸包。
     #[cfg(feature = "demo")]
     demo_sticker_set_opened: bool,
+    /// 应用更新检查状态（顶部栏更新提示的数据源）。
+    app_update: app_update::UpdateCheck,
 }
