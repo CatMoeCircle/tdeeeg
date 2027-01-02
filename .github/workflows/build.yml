@@ -690,6 +690,10 @@ jobs:
       actions: read
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
       - name: Download all artifacts
         uses: actions/download-artifact@v7
         with:
@@ -699,6 +703,37 @@ jobs:
 
       - name: List files
         run: ls -lR release
+
+      - name: Install tauri signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tauri-cli.tgz" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.11.5/cargo-tauri-x86_64-unknown-linux-gnu.tgz"
+          tar -xzf "$RUNNER_TEMP/tauri-cli.tgz" -C "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/cargo-tauri"
+          echo "TAURI_CLI=$RUNNER_TEMP/cargo-tauri" >> "$GITHUB_ENV"
+
+      - name: Sign release artifacts and write latest.json
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PREV="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then
+            git log --pretty=format:'- %s (%h)' "$PREV..HEAD" > release-notes.md
+          else
+            git log --pretty=format:'- %s (%h)' HEAD > release-notes.md
+          fi
+          python3 packaging/updater/make_latest_json.py \
+            --release-dir release \
+            --tag "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer "$TAURI_CLI" \
+            --notes-file release-notes.md \
+            --out release/latest.json
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
@@ -713,3 +748,4 @@ jobs:
             release/*.deb
             release/*.dmg
             release/*.apk
+            release/latest.json

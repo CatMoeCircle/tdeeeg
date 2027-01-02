@@ -261,3 +261,10 @@ packaging/package-macos.sh                # 低层打包（要求 FFMPEG_DIR 已
   `target/release/tdeeeg-core`）；没有时只告警，不影响出包。
 
 缺少可选依赖时脚本只告警，不失败；对应能力在运行时自动降级。
+
+## 更新签名（latest.json）
+
+`packaging/updater/` 保存更新提示验签公钥与 `latest.json` 生成脚本，详见
+[`packaging/updater/README.md`](updater/README.md)。`build.yml` 的 publish job 在发布时用
+Secrets 中的 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 给产物签名并生成
+`latest.json`。

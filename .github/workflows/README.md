@@ -44,3 +44,14 @@
 | `android-arm64-v8a` | `tdeeeg-<ver>-android-arm64-v8a.apk` |
 
 凭据 `TG_API_ID` / `TG_API_HASH` 从仓库 secrets 取，缺失时 `build.rs` 只告警。
+
+## 更新签名与 latest.json
+
+- publish job 在 tag 发布时安装 tauri-cli 2.11.5 的 `signer sign`，对全部平台产物签名并生成
+  `latest.json`（Tauri updater 格式：`version` / `notes` / `pub_date` / `platforms.<target>.{signature,url}`），
+  随 Release 资产一起上传。
+- 公钥在 `packaging/updater/tdeeeg-updater.pub`；私钥与密码从仓库 Secrets
+  `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 读取。
+- Android 发布签名：`ANDROID_KEYSTORE_BASE64`（keystore 的 base64）、`ANDROID_KEYSTORE_PASSWORD`、
+  `ANDROID_KEY_PASSWORD`、`ANDROID_KEY_ALIAS`；打包步骤解码到 `$RUNNER_TEMP` 后传给
+  `packaging/build-android.sh --keystore`。
