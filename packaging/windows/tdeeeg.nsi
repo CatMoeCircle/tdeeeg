@@ -15,7 +15,11 @@
 Unicode true
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.3.0"
+  !define APP_VERSION "0.3.0-rc3"
+!endif
+; VIProductVersion 只接受四段数字；预发布后缀（-rc3）由 package.ps1 去掉后经 APP_VERSION_NUMERIC 传入。
+!ifndef APP_VERSION_NUMERIC
+  !define APP_VERSION_NUMERIC "0.3.0.0"
 !endif
 !ifndef SRC_DIR
   !error "SRC_DIR is not defined; pass /DSRC_DIR=<stage>"
@@ -43,7 +47,7 @@ InstallDirRegKey HKCU "Software\${APP_ID}" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-VIProductVersion "${APP_VERSION}.0"
+VIProductVersion "${APP_VERSION_NUMERIC}"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} installer"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"

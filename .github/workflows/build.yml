@@ -681,7 +681,11 @@ jobs:
     name: publish
     needs: build
     # CLI / REST 的 workflow_dispatch 会把布尔输入以字符串 "true" 传入；两种形态都接受。
+    # 显式 always()：tdlib-custom 在走预构建时会被跳过，隐式 success() 会沿依赖链把 publish 一起跳过。
+    # needs.build.result 保证只有构建成功才发布。
     if: >-
+      always() && !cancelled() &&
+      needs.build.result == 'success' &&
       startsWith(github.ref, 'refs/tags/') &&
       (inputs.publish == true || inputs.publish == 'true' || github.event.inputs.publish == 'true')
     runs-on: ubuntu-24.04

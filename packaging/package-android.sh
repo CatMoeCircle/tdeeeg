@@ -36,8 +36,10 @@ cd "$ROOT"
 . "$ROOT/packaging/ffmpeg/android-libvpx.sh"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-VERSION="${VERSION:-0.3.0}"
-IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<<"$VERSION"
+VERSION="${VERSION:-0.3.0-rc3}"
+# versionCode 只取数字段；预发布后缀（如 0.3.0-rc3）不进 versionName 的数值计算。
+VERSION_NUMERIC="${VERSION%%-*}"
+IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<<"$VERSION_NUMERIC"
 VERSION_CODE=$(( ${V_MAJOR:-0} * 10000 + ${V_MINOR:-0} * 100 + ${V_PATCH:-0} ))
 [ "$VERSION_CODE" -gt 0 ] || VERSION_CODE=1
 

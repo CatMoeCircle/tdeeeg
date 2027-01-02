@@ -15,7 +15,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-0.3.0-rc3}"
+# Debian 版本排序：预发布用 ~ 低于同号正式版（0.3.0~rc3 < 0.3.0）。
+DEB_VERSION="${VERSION/-/\~}"
 ARCH="$(uname -m)"
 DEB_ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 EXE="tdeeeg"
@@ -128,7 +130,7 @@ if [ "$NO_DEB" = 0 ]; then
 
   cat > "$DEB_ROOT/DEBIAN/control" <<EOF
 Package: tdeeeg
-Version: $VERSION
+Version: $DEB_VERSION
 Section: net
 Priority: optional
 Architecture: $DEB_ARCH

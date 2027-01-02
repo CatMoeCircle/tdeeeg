@@ -63,6 +63,11 @@ if (-not $Version) {
     $Version = $match.Matches[0].Groups[1].Value
 }
 
+# NSIS 的 VIProductVersion 只接受四段数字；预发布后缀（如 0.3.0-rc3）只保留在展示版本里。
+$numericParts = (@($Version -split '-', 2)[0]) -split '\.'
+while ($numericParts.Count -lt 3) { $numericParts += '0' }
+$VersionNumeric = (($numericParts | Select-Object -First 3) -join '.') + '.0'
+
 $arch = if ($env:CARGO_BUILD_TARGET -match 'aarch64|arm64') { 'arm64' } else { 'x64' }
 $profileDir = if ($Profile -eq 'release') { 'target/release' } else { 'target/debug' }
 $exeName = 'tdeeeg.exe'
@@ -265,7 +270,7 @@ if (-not $NoNsis) {
     $nsi = Join-Path $root 'packaging/windows/tdeeeg.nsi'
     $icon = Join-Path $root 'assets/app/icon.ico'
     Write-Host "==> NSIS installer $setup"
-    & $makensis /V2 "/DAPP_VERSION=$Version" "/DSRC_DIR=$stage" "/DOUT_FILE=$setup" "/DICON_FILE=$icon" $nsi
+    & $makensis /V2 "/DAPP_VERSION=$Version" "/DAPP_VERSION_NUMERIC=$VersionNumeric" "/DSRC_DIR=$stage" "/DOUT_FILE=$setup" "/DICON_FILE=$icon" $nsi
     if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
     $artifacts += $setup
 }

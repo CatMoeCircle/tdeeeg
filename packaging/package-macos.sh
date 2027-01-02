@@ -16,7 +16,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-0.3.0-rc3}"
+# CFBundleVersion 只接受数字段；预发布后缀（如 0.3.0-rc3）只保留在 CFBundleShortVersionString。
+BUILD_VERSION="${VERSION%%-*}"
 ARCH="$(uname -m)"
 EXE="tdeeeg"
 PROFILE_DIR="target/release"
@@ -101,7 +103,7 @@ cat > "$BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_VERSION</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>

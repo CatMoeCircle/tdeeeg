@@ -14,6 +14,7 @@
   - `tdlib_commit`（必填）：40 位十六进制 commit SHA，默认 `c8828d50...`（TDLib 1.8.70 正式版）。
   - `publish`：在所选 tag 上创建 GitHub Release；不勾选只出 artifact。
   - 通过 CLI / REST 触发时，布尔输入可能以字符串 `"true"` 到达；publish job 同时接受布尔与字符串形态，并只为其授予 `contents: write`（下载 artifact 另需 `actions: read`）。
+  - publish job 的 `if` 显式带 `always() && !cancelled()`：走预构建 TDLib 时 `tdlib-custom` 会被跳过，隐式 `success()` 会沿依赖链把 publish 一并跳过（rc / rc2 两次发布均因此没跑 publish job）；`needs.build.result == 'success'` 保证只有构建成功才发布。
 
 ## TDLib
 
