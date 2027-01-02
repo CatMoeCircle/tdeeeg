@@ -173,7 +173,9 @@ pub(super) fn info_rows(data: &ProfileData) -> Vec<InfoRow> {
             });
         }
     }
-    if data.id > 0 {
+    // ID 行恒有（web 频道 / 群组与用户模式都是无条件渲染）。频道 / 超级群的 chat id
+    // 是负数（-100…），不能按 > 0 过滤；只跳过自己资料页在 getMe 之前的占位 0。
+    if data.id != 0 {
         rows.push(InfoRow {
             icon: Icon::IdCard,
             value: data.id.to_string(),
@@ -923,5 +925,73 @@ fn draw_bot_block(
             }
             y += 20.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::models::{ChatItem, ChatKind, ContactItem};
+
+    fn chat_profile(kind: ChatKind, id: i64) -> ProfileData {
+        crate::store::profile::for_chat(&ChatItem {
+            id,
+            kind,
+            title: "T".to_owned(),
+            ..ChatItem::default()
+        })
+    }
+
+    fn id_row(data: &ProfileData) -> Option<InfoRow> {
+        info_rows(data)
+            .into_iter()
+            .find(|row| row.icon == Icon::IdCard)
+    }
+
+    /// 频道 / 超级群的 chat id 是负数（-100…）：ID 行必须照样显示，且值就是 chat id。
+    #[test]
+    fn channel_and_group_show_negative_chat_id() {
+        for kind in [ChatKind::Channel, ChatKind::Group] {
+            let data = chat_profile(kind, -1_002_345_678_901);
+            let row = id_row(&data).expect("频道 / 群组资料页应有 ID 行");
+            assert_eq!(row.value, "-1002345678901");
+            assert_eq!(row.copy_value.as_deref(), Some("-1002345678901"));
+            assert_eq!(row.trailing, InfoRowTrailing::CopyButton);
+        }
+    }
+
+    /// 普通群（basicGroup）的 chat id 同样是负数，同样要有 ID 行。
+    #[test]
+    fn basic_group_shows_id() {
+        let data = chat_profile(ChatKind::Group, -42);
+        assert_eq!(id_row(&data).expect("普通群应有 ID 行").value, "-42");
+    }
+
+    /// 用户资料页显示 user id，且保留复制按钮。
+    #[test]
+    fn user_profile_shows_id_with_copy_button() {
+        let data = crate::store::profile::for_contact(&ContactItem {
+            id: 8292213927,
+            name: "U".to_owned(),
+            ..ContactItem::default()
+        });
+        let row = id_row(&data).expect("用户资料页应有 ID 行");
+        assert_eq!(row.value, "8292213927");
+        assert_eq!(row.trailing, InfoRowTrailing::CopyButton);
+    }
+
+    /// 自己资料页：getMe 回来前 id 是占位 0，不画 ID 行；回来后显示但不给复制按钮。
+    #[test]
+    fn own_profile_skips_placeholder_id_and_hides_copy() {
+        let mut data =
+            crate::store::profile::for_self(&(String::new(), String::new(), 0), None, None);
+        // 示例构建会给固定示例 id，这里显式回到真实链路的占位 0。
+        data.id = 0;
+        assert!(id_row(&data).is_none(), "占位 0 不应出现 ID 行");
+
+        data.id = 8292213927;
+        let row = id_row(&data).expect("自己资料页 getMe 后应有 ID 行");
+        assert_eq!(row.value, "8292213927");
+        assert_eq!(row.trailing, InfoRowTrailing::None);
     }
 }
